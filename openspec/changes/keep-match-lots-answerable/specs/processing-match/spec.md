@@ -121,11 +121,51 @@ The match question SHALL offer add stock, and add stock and fill what's missing,
 - **WHEN** the match question is asked
 - **THEN** it shows the other lot as competing and offers new Part, already imported and something else, but not add stock.
 
+### Requirement: The match question
+
+A lot with candidates SHALL get one app-owned question, listed in Needs you, quoting the candidates, the keys that matched, the agents' match notes and what the Part is missing. Its options SHALL be add stock, add stock and fill what's missing (only when a fillable field is missing), new Part, already imported (leave the lot out) and something else. Research and Images for the lot SHALL NOT start while it is open. Several lots with exact matches MAY be offered as one batch question listing each.
+
+#### Scenario: Waiting for the decision
+
+- **GIVEN** a lot with an exact candidate
+- **WHEN** the match question is open
+- **THEN** Research and Images for that lot stay unstarted, and other lots continue.
+
+#### Scenario: No room to fill the second candidate
+
+- **GIVEN** a lot on RES-0144 whose identifiers find two other Parts, each without a datasheet
+- **WHEN** Match asks about it
+- **THEN** the question offers add stock to all three and filling only the first one found
+- **AND** once the lot is added to the second, Decide again offers to fill it.
+
+### Requirement: Already imported is a Match decision
+
+Already imported on an original-contribution hit SHALL be recorded on the Match decision, not as a Capture exclusion, and Review and Changes SHALL show the contribution as already approved. Once the round that claimed the lot is over without adding it, Match SHALL ask about the lot again and say so, also when it finds nothing. An answer given for a lot's photos SHALL be asked again once they have all left it.
+
+#### Scenario: Answered already imported with no stock
+
+- **GIVEN** that question, where the earlier approval created no stock
+- **WHEN** the operator answers already imported
+- **THEN** the answer is recorded on the Match decision, Review shows the contribution as already approved, and the Capture exclusion guard and approval history are unchanged.
+
+#### Scenario: The round ends without adding the lot
+
+- **GIVEN** a lot answered as already imported while an earlier round claimed it
+- **WHEN** that round ends without adding it
+- **THEN** Match asks about the lot with no action from the operator, and says that the round never added it
+- **AND** an answer of already imported to that question stays, also after Check again.
+
+#### Scenario: The photos it was answered for leave
+
+- **GIVEN** a lot Examine could only describe, answered as already imported
+- **WHEN** the operator moves all its photos to another lot
+- **THEN** Match asks about the lot.
+
 ## ADDED Requirements
 
 ### Requirement: A question offers the Part the lot is on
 
-When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
+When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, and no import round has claimed it, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
 
 #### Scenario: Nothing to search with
 

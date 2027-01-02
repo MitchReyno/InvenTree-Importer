@@ -73,6 +73,21 @@ describe('questions', () => {
     }
   })
 
+  test('a lot whose round never added it is told so, whatever was found', () => {
+    const over = (kind: Kind, candidates: MatchCandidateDto[] = []) =>
+      matchQuestion(kind, 'Packet A', { keys: [], candidates, notes: [] }, true)
+    for (const asked of [
+      over('unresolved'),
+      over('target_lost'),
+      over('candidates', [partCandidate()]),
+    ]) {
+      const [first] = asked.reason.split('\n')
+      assert.include(first, 'the import round that had it is over and never added it')
+      assert.include(first, 'wait for your answer')
+    }
+    assert.strictEqual(over('unresolved').title, 'Packet A was never added')
+  })
+
   test('found Parts are asked about with the lot’s own beside them, told apart by name', () => {
     const same = partCandidate({ part: { pk: '144', name: OWN.name, has_image: true } })
     const found = { keys: [], candidates: [same], notes: [], capture_part: OWN }

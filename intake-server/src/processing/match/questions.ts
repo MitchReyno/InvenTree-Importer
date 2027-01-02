@@ -259,6 +259,9 @@ function titleOf(
   }
 }
 
+const CLAIM_OVER =
+  'You answered that this lot was already imported, but the import round that had it is over and never added it.'
+
 const NOTHING_TO_SEARCH =
   'Match has no identifiers to search InvenTree with for this lot, for example because its photos were moved away or show no part number.'
 
@@ -335,14 +338,24 @@ export function matchQuestion(
     contribution?: MatchContributionHitDto
     capture_part?: CapturePart
   },
+  /** Asked again because the round the lot was left out for never added it. */
+  claimOver = false,
 ): MatchQuestionContent {
   const options = questionOptions(kind, found)
   const searched = searchable(found.keys)
   const own = partInCapture(found)
+  const unresolved = kind === 'unresolved'
+  const reason =
+    claimOver && unresolved
+      ? 'Research and Images wait for your answer.'
+      : reasonOf(kind, found.candidates, found.contribution, searched, own)
   return {
     kind,
-    title: titleOf(kind, found.candidates, lotLabel, searched, own),
-    reason: reasonOf(kind, found.candidates, found.contribution, searched, own),
+    title:
+      claimOver && unresolved
+        ? `${lotLabel} was never added`.slice(0, 120)
+        : titleOf(kind, found.candidates, lotLabel, searched, own),
+    reason: (claimOver ? `${CLAIM_OVER} ${reason}` : reason).slice(0, 2048),
     steps: [
       {
         id: MATCH_STEP_ID,

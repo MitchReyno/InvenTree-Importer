@@ -153,6 +153,16 @@ export function operatorsChoice({
   return targetPartPk !== null && !items.some((item) => item.startsWith(`part:${targetPartPk}:`))
 }
 
+/** Whether the operator left the lot out because an import round had claimed it. */
+export function restsOnClaim({ outcome, covered }: { outcome: MatchOutcomeDto; covered: string }) {
+  const items = strictJson(covered) as string[]
+  return leavesOut(outcome) && items.some((item) => item.split(':')[0] === 'contribution')
+}
+
+function leavesOut({ basis }: MatchOutcomeDto) {
+  return basis.kind === 'decision' && basis.decision === 'already_imported'
+}
+
 /**
  * What an open question shows, as canonical text: what a decision covers, and each candidate's
  * verdict, matched keys, gaps and stock quantities, so a repeat search that changes any of them
@@ -260,12 +270,16 @@ export interface MatchStanding {
     targetPartPk: string | null
     /** The operator's own choice of an existing Part, which no search had found (`operatorsChoice`). */
     chosen?: boolean
+    /** Left out because a round claimed the lot (`restsOnClaim`). */
+    claimed?: boolean
+    /** Whose identity it was decided for; omitted when its search isn't known. */
+    decidedFor?: MatchIdentityDto['kind'] | undefined
   }
   /**
    * The latest outcome recorded, in force or not: a question opened after an add stock decision
    * leaves that decision here, so a later clear search still can't drop its target.
    */
-  recorded?: { outcome: MatchOutcomeDto; chosen?: boolean }
+  recorded?: { outcome: MatchOutcomeDto; chosen?: boolean; claimed?: boolean }
   /** The open question, with what it shows (`questionCoveredOf`) and the identity it asked of. */
   openQuestion?: {
     kind: MatchQuestionKindDto
@@ -294,7 +308,7 @@ export interface MatchStanding {
  * or to a draft for a new one) and a clear search leaves it on a draft; a lot left out doesn't.
  */
 export function checksTarget(outcome: MatchOutcomeDto) {
-  return !(outcome.basis.kind === 'decision' && outcome.basis.decision === 'already_imported')
+  return !leavesOut(outcome)
 }
 
 /** The InvenTree Part an outcome binds the lot to: add stock and fill what's missing name one. */
@@ -328,7 +342,8 @@ export type MatchStep =
   | { kind: 'unavailable' }
   | { kind: 'keep' }
   | { kind: 'keep_question' }
-  | { kind: 'question'; questionKind: MatchQuestionKindDto }
+  /** `claimOver`: the lot was left out for a round's claim, which ended without adding it. */
+  | { kind: 'question'; questionKind: MatchQuestionKindDto; claimOver?: true }
   | { kind: 'clear' }
   /** Nothing to search with yet: Research identifies the lot first, and Images waits. */
   | { kind: 'identify' }
@@ -385,6 +400,19 @@ export function chosenImages(
 }
 
 /**
+ * Whether leaving the lot out was answered for photos it no longer has. With no identifiers, what
+ * the identity says is the same once it is the operator's, so the decision still counts as in force.
+ */
+function photosLeft({ outcome, identity }: MatchStanding) {
+  return (
+    outcome !== undefined &&
+    leavesOut(outcome.outcome) &&
+    outcome.decidedFor === 'examine' &&
+    identity.kind === 'operator'
+  )
+}
+
+/**
  * The rule a settled search follows. A hit on the lot's own approved contribution or a candidate
  * asks the operator, unless the decision or the open question already covers exactly the same;
  * no candidates is a clear verdict, unless it would drop an existing-Part target, or the
@@ -427,13 +455,20 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   }
   if (result.contribution) {
     if (
-      standing.outcome?.outcome.basis.kind === 'decision' &&
-      standing.outcome.outcome.basis.decision === 'already_imported' &&
+      standing.outcome &&
+      leavesOut(standing.outcome.outcome) &&
       standing.outcome.covered === covered
     ) {
       return { kind: 'keep' }
     }
     return asking('contribution')
+  }
+  // Recorded too: once it is asked about, the decision isn't in force, and is still why.
+  const claimOver = (standing.outcome ?? standing.recorded)?.claimed === true
+  if (claimOver || photosLeft(standing)) {
+    const unfound = result.capture_part ? 'target_lost' : 'unresolved'
+    const step = asking(result.candidates.length ? 'candidates' : unfound)
+    return claimOver && step.kind === 'question' ? { ...step, claimOver } : step
   }
   // Capture binds the lot to another Part than its outcome did, or to an existing Part with none
   // decided yet: it is decided afresh rather than researched as found.

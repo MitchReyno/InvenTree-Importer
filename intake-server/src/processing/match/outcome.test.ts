@@ -17,6 +17,7 @@ import {
   IDENTIFY_MODES,
   nextStep,
   operatorsChoice,
+  restsOnClaim,
   outcomeRecord,
   outcomeTarget,
   questionCoveredOf,
@@ -25,7 +26,10 @@ import {
 } from './outcome.ts'
 
 describe('outcome', () => {
-  function decided(decision: 'add_stock' | 'new_part', covered: string): MatchStanding {
+  function decided(
+    decision: 'add_stock' | 'new_part' | 'already_imported',
+    covered: string,
+  ): MatchStanding {
     const outcome = outcomeRecord(
       LOT,
       2n,
@@ -61,6 +65,48 @@ describe('outcome', () => {
     const covered = coveredOf({ candidates: [partCandidate()] })
     assert.isFalse(operatorsChoice({ covered, targetPartPk: '144' }))
     assert.isFalse(operatorsChoice({ covered: '[]', targetPartPk: null }))
+  })
+
+  test('a lot left out for a round’s claim is asked about once nothing claims it', () => {
+    const own = { pk: '200', name: 'Other', has_image: true, state: 'active' as const }
+    const contribution = { readable: false as const }
+    const claimed = coveredOf({ candidates: [], contribution })
+    const { outcome } = decided('already_imported', claimed)
+    assert.isTrue(restsOnClaim(outcome!))
+    assert.isFalse(
+      restsOnClaim({ ...outcome!, covered: coveredOf({ candidates: [partCandidate()] }) }),
+    )
+    assert.isFalse(restsOnClaim(decided('new_part', claimed).outcome!))
+
+    const base = decided('already_imported', claimed)
+    const standing = { ...base, outcome: { ...outcome!, claimed: true } }
+    const asked = (questionKind: 'candidates' | 'target_lost' | 'unresolved') =>
+      ({ kind: 'question', questionKind, claimOver: true }) as const
+    assert.deepEqual(nextStep(matchResult({ contribution }), standing), { kind: 'keep' })
+    assert.deepEqual(nextStep(matchResult(), standing), asked('unresolved'))
+    assert.deepEqual(nextStep(matchResult({ capture_part: own }), standing), asked('target_lost'))
+    const found = matchResult({ candidates: [partCandidate()] })
+    assert.deepEqual(nextStep(found, standing), asked('candidates'))
+
+    // Once asked, a repeat search that finds the same leaves the question.
+    const { identity } = standing
+    const openQuestion = { kind: 'unresolved' as const, covered: questionCoveredOf(matchResult()) }
+    const open = { identity, recorded: standing.outcome, openQuestion }
+    assert.deepEqual(nextStep(matchResult(), open), { kind: 'keep_question' })
+    const again = { ...standing, outcome: { ...outcome!, claimed: false } }
+    assert.deepEqual(nextStep(matchResult(), again), { kind: 'keep' })
+  })
+
+  test('a lot left out for photos it no longer has is asked about', () => {
+    const { outcome } = decided('already_imported', coveredOf({ candidates: [] }))
+    const identity = { kind: 'operator', revision: '2' } as const
+    const step = (decidedFor: 'examine' | 'operator') =>
+      nextStep(matchResult({ searched: 'local_only', keys: [] }), {
+        identity,
+        outcome: { ...outcome!, decidedFor },
+      })
+    assert.deepEqual(step('examine'), { kind: 'question', questionKind: 'unresolved' })
+    assert.deepEqual(step('operator'), { kind: 'keep' })
   })
 
   test('a question follows the lot’s Part in Capture only where its candidates don’t offer it', () => {

@@ -27,6 +27,7 @@ import {
   foundFor,
   nextStep,
   operatorsChoice,
+  restsOnClaim,
   outcomeRecord,
   questionCoveredOf,
   type MatchResult,
@@ -111,11 +112,19 @@ export async function standingOf(
             covered: outcome.covered,
             targetPartPk: outcome.targetPartPk,
             chosen: operatorsChoice(outcome),
+            claimed: restsOnClaim(outcome),
+            decidedFor: (await requestIdentity(client, row.lotId, outcome.generation))?.kind,
           },
         }
       : {}),
     ...(recorded
-      ? { recorded: { outcome: recorded.outcome, chosen: operatorsChoice(recorded) } }
+      ? {
+          recorded: {
+            outcome: recorded.outcome,
+            chosen: operatorsChoice(recorded),
+            claimed: restsOnClaim(recorded),
+          },
+        }
       : {}),
     ...(snapshot ? { captureTarget: captureTargetOf(snapshot, row.lotId) } : {}),
     ...(question && content
@@ -563,7 +572,7 @@ export async function settleInTransaction(
       break
     }
     case 'question': {
-      const question = matchQuestion(step.questionKind, lotLabel, found)
+      const question = matchQuestion(step.questionKind, lotLabel, found, step.claimOver)
       const opened = await openMatchQuestion(client, row, question, generation)
       outcomeRevision = opened.revision
       await updateRow(client, row.lotId, {

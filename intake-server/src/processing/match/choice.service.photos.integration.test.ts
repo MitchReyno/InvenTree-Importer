@@ -518,6 +518,22 @@ describe('a lot the operator added that Examine identified and its photos then l
     assert.deepEqual(await chosen.offered(), ['Add stock to First LED', 'Add stock to Second LED'])
   })
 
+  test('is asked about again when it was left out and its photos then leave', async (t) => {
+    const chosen = await chosenLot(t, { description: 'Red LED' })
+    await chosen.settled()
+    assert.strictEqual((await chosen.reply('already_imported')).status, 200)
+    await chosen.check()
+    assert.isUndefined((await chosen.settled()).question)
+
+    await chosen.lot.photosLeave()
+    const asked = await chosen.settled()
+    assert.strictEqual(asked.question!.kind, 'target_lost')
+    assert.deepEqual(await chosen.offered(), ['Add stock to Red LED'])
+    assert.strictEqual((await chosen.reply('already_imported')).status, 200)
+    await chosen.check()
+    assert.isUndefined((await chosen.settled()).question)
+  })
+
   test('asks nothing of a lot whose Part couldn’t be read, until it is checked again', async (t) => {
     const chosen = await chosenLot(t, { description: 'Red LED' })
     chosen.lot.since.set('3104', 'unread')

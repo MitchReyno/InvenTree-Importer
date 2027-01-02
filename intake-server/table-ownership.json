@@ -1621,7 +1621,7 @@
         {
           "file": "src/processing/match/match.repository.ts",
           "function": "driftedLots",
-          "fingerprint": "6f38ea6507acc61b",
+          "fingerprint": "d9157bba76ab3d92",
           "count": 1
         }
       ]
@@ -2912,11 +2912,7 @@
       "fingerprint": "3c11cc68d0da4058",
       "count": 1,
       "access": "read",
-      "tables": {
-        "agent_session": "agents",
-        "command": "db",
-        "processing_attempt": "processing"
-      },
+      "tables": { "agent_session": "agents", "command": "db", "processing_attempt": "processing" },
       "constants": ["agentSessions", "commands"],
       "reason": "Reads which queued attempts wait for a first turn another handler version queued, so a job no worker here can start says so. Records never asks, as it reads no session table."
     },
@@ -3216,7 +3212,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "6f38ea6507acc61b",
+      "fingerprint": "d9157bba76ab3d92",
       "count": 1,
       "access": "read",
       "tables": {
@@ -3226,10 +3222,11 @@
         "capture_lot_retirement": "capture",
         "capture_selection": "capture",
         "processing_match": "processing/match",
+        "processing_match_outcome": "processing/match",
         "processing_match_own_part": "processing/match",
         "processing_match_question": "processing/match"
       },
-      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval or a stale amendment, so the drift page is consistent."
+      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots asked about, or left out, because of an approval and those on a stale amendment, so the drift page is consistent."
     },
     {
       "file": "src/processing/match/match.repository.ts",

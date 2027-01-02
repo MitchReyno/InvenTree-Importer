@@ -18,7 +18,7 @@ See the [proposal](proposal.md). An answer against stale evidence must still be 
 
 ### DA-2. The sweep acts on a question once
 
-A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot (`contributionReleased`), which was searched again on every pass. Answers now ask the same, so one given after the round is over waits for the search. They ask without the source's guard, which `intake-server/src/execution/claims.md` requires of a writer whose write a release would make wrong, such as an approval. An answer makes no claim and the round's end doesn't read it, so a round that ends between the check and the save leaves what it would if the answer had come just before. A lot answered as already imported while its round ran stays left out either way, which is #1764.
+A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot (`contributionReleased`), which was searched again on every pass. Answers now ask the same, so one given after the round is over waits for the search. They ask without the source's guard, which `intake-server/src/execution/claims.md` requires of a writer whose write a release would make wrong, such as an approval. An answer makes no claim and the round's end doesn't read it, so a round that ends between the check and the save leaves what it would if the answer had come just before. A lot answered as already imported while its round ran is asked about again either way (DA-9).
 
 ### DA-3. The drop is told as before
 
@@ -161,8 +161,20 @@ Not built. It takes away questions, so it waits for the operator's agreement.
   - The search by those keys finds no other Part, no lot in another batch and no stock with the lot's batch code.
   - The reading isn't one that Match holds for the operator to settle first, such as a value of low confidence.
 - **The reading is compared also where Match doesn't search with it.** A lot with an MPN of the operator's keeps it, and Examine's reading isn't searched. Today the early question hides a reading that contradicts it. So when Examine publishes, its reading is compared with their Part by the same rule. Without this the first point isn't safe and mustn't ship.
-- **Nothing is prepared before Examine has read the photos.** The early question holds the lot today. In its place, preparation has to wait while photos that the lot gained are still to be read.
+- **Nothing is prepared before Examine has read the photos.** The early question holds the lot today. In its place, preparation has to wait while photos that the lot gained are still to be read. If Examine fails, is cancelled or never runs for them, Match asks as it does today, so no lot waits with nothing to move it on.
 - **A New Part decision** is confirmed when a search by Examine's keys, read in full, finds nothing. If it finds anything, or Examine reads nothing to search with, Match asks.
+
+### DA-9. Already imported holds while what it was answered for does
+
+The operator can leave a lot out for two reasons. An import round has claimed it, or they know it is in InvenTree. Match kept both for good.
+
+- **Answered for a round's claim:** it holds while a round claims the lot. Once that round is over without adding it, the sweep searches the lot again and Match asks, saying that the round never added it (#1764). Match always asks here, also when nothing is found, as the operator had said to leave the lot out.
+- **Answered for photos the lot no longer has:** Match asks once the lot is the operator's alone. Examine's identity and theirs can both have nothing to search with, and then nothing else tells them apart (#1817).
+- **Any other** stays until the operator decides again, or a search finds more.
+
+`restsOnClaim` works the first out from what the decision covers, so nothing new is stored. An open question isn't a decision, so settlement asks the same of the last one recorded, and the question stays when the lot is searched again. Like a question, a decision is searched once while InvenTree is away: the lot is then `unavailable`, and the sweep looks only at decided ones.
+
+**Rejected:** going on as if the lot had never been left out. With nothing found, Research and Images would start on a lot the operator had said was imported.
 
 ## State, authority and failure behavior
 
