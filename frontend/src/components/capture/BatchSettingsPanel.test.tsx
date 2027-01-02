@@ -17,7 +17,13 @@ import { fixtureScope, render } from '#/test/render'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { CaptureWorkspace } from './CaptureWorkspace'
-import { ApiClientsProvider, UpdateHealthContext, BatchCommandsProvider } from '#/context'
+import {
+  ApiClientsProvider,
+  BatchCommandsProvider,
+  UpdateHealthContext,
+  WriteGateContext,
+} from '#/context'
+import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 
 /** Capture names its unsaved settings for the batch's notice. */
@@ -101,6 +107,7 @@ function Host({
   withoutReview = false,
   uploadLogo,
   mediaRevision = async () => '1',
+  gate,
 }: {
   initial?: CaptureSnapshotDto
   connected?: boolean
@@ -112,6 +119,7 @@ function Host({
   withoutReview?: boolean
   uploadLogo?: SettingsPorts['uploadLogo']
   mediaRevision?: SettingsPorts['mediaRevision']
+  gate?: WriteGate
 }) {
   const [current, setCurrent] = useState(initial)
   const ports: SettingsPorts = {
@@ -141,7 +149,7 @@ function Host({
     uploadLogo,
     mediaRevision,
   }
-  return (
+  const panel = (
     <ApiClientsProvider value={{ operator: {} as never }}>
       <BatchCommandsProvider
         value={batchCommands({ edit: vi.fn(async () => true), observe: observe as never })}
@@ -156,6 +164,7 @@ function Host({
       </BatchCommandsProvider>
     </ApiClientsProvider>
   )
+  return gate ? <WriteGateContext.Provider value={gate}>{panel}</WriteGateContext.Provider> : panel
 }
 
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0))
@@ -715,6 +724,49 @@ test('a logo whose media revision can’t be read is sent once it can', async ()
   await idle()
   expect(uploadLogo.mock.calls.map((call) => call[2])).toEqual(['7'])
   expect(saves).toHaveLength(2)
+})
+
+test('a media revision the server refuses to give keeps the logo for Retry', async () => {
+  const uploadLogo = vi.fn().mockResolvedValue(LOGO_RECEIPT)
+  const mediaRevision = vi
+    .fn()
+    .mockRejectedValueOnce(new IntakeRequestError(404, 'not_found'))
+    .mockResolvedValue('7')
+  const { user, panel } = await supplierWithLogo({ mediaRevision, uploadLogo })
+  expect(within(panel).queryByText(/The logo was refused/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await idle()
+  expect(uploadLogo).toHaveBeenCalledOnce()
+})
+
+test('a logo held since access was lost isn’t uploaded by itself when it returns', async () => {
+  // The gate holds a read until access returns, so the revision answers only then.
+  const gate = createWriteGate()
+  const held = deferred<string>()
+  const uploadLogo = vi.fn().mockResolvedValue(LOGO_RECEIPT)
+  const mediaRevision = vi.fn().mockReturnValueOnce(held.promise).mockResolvedValue('8')
+  const { user, panel } = await supplierWithLogo({ gate, mediaRevision, uploadLogo })
+  act(() => gate.setAccess(false))
+  act(() => gate.setAccess(true))
+  await act(async () => held.resolve('7'))
+  await idle()
+  expect(uploadLogo).not.toHaveBeenCalled()
+  expect(within(panel).getByText(/The logo isn’t uploaded yet/)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Try the same save again' }))
+  await idle()
+  expect(uploadLogo.mock.calls.map((call) => call[2])).toEqual(['8'])
+  expect(saves).toHaveLength(2)
+})
+
+test('a logo isn’t uploaded once its form has gone', async () => {
+  const read = deferred<string>()
+  const uploadLogo = vi.fn().mockResolvedValue(LOGO_RECEIPT)
+  const { view } = await supplierWithLogo({ mediaRevision: () => read.promise, uploadLogo })
+  view.unmount()
+  await act(async () => read.resolve('7'))
+  await settle()
+  expect(uploadLogo).not.toHaveBeenCalled()
 })
 
 test('a logo uploaded while instructions are composed is saved once that ends', async () => {

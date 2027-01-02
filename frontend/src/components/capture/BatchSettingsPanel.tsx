@@ -55,7 +55,9 @@ import { useBatchOrder } from '#/capture/useBatchOrder'
 import { revisionAfter } from '#/operator/revision-after'
 import { useSaveQueue } from '#/capture/useSaveQueue'
 import { holdsSettings, orderSpent } from '#/changes/orders'
-import { useWritesBlocked } from '#/context'
+import { useWriteGate, useWritesBlocked } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
+import { refusedForAccess } from '#/operator/command-failure'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
 import { HeldSupplier } from './HeldSupplier'
@@ -90,6 +92,16 @@ const RECONCILE_RETRY_MS = 2000
 const LOGO_UNCONFIRMED = 'Logo upload not confirmed. Retry the same upload or reload saved values.'
 const LOGO_HELD = 'The logo isn’t uploaded yet. It goes with Try again, once you have access.'
 const LOGO_REFUSED = 'The logo was refused. Choose a PNG or JPEG image within the size limit.'
+
+/** Reads what an upload is checked against. Nothing was sent if that fails, so it can be retried. */
+async function readMediaRevision(read: () => Promise<string>) {
+  try {
+    return await read()
+  } catch (error) {
+    const held = refusedForAccess(error) || error instanceof WritesBlocked
+    throw held ? error : new Error('media_revision_unread', { cause: error })
+  }
+}
 
 const latestInstructions = (review: OperatorReviewDto | undefined) =>
   review?.instructions.find((item) => item.group_id === null)
@@ -141,6 +153,7 @@ export function BatchSettingsPanel({
   const files = useRef(new Map<string, File>())
   // By the upload's key, so that sending one again repeats it exactly.
   const mediaRevisions = useRef(new Map<string, string>())
+  const gate = useWriteGate()
   const logoWhileComposing = useRef(false)
   const connected = ports?.connected ?? false
   // The mounting read is current; only a later reconnection must reconcile before writes.
@@ -227,9 +240,17 @@ export function BatchSettingsPanel({
       queue.register<LogoPayload | null, LogoResult>(
         'logo',
         {
-          send: async (payload, _revision, key) => {
+          send: async (payload, _revision, key, stillWanted) => {
             const { mediaRevision, uploadLogo } = latest.current.ports!
-            const revision = mediaRevisions.current.get(key) ?? (await mediaRevision!())
+            const accessHeld = gate?.watchAccess()
+            const revision =
+              mediaRevisions.current.get(key) ?? (await readMediaRevision(mediaRevision!))
+            if (!stillWanted()) {
+              throw new Error('logo_no_longer_wanted')
+            }
+            if (accessHeld?.() === false) {
+              throw new WritesBlocked('no_access')
+            }
             mediaRevisions.current.set(key, revision)
             const file = files.current.get(payload!.upload_id)!
             const receipt = await uploadLogo!(file, 'Supplier logo', revision, key)
@@ -247,7 +268,7 @@ export function BatchSettingsPanel({
       )
     }
     // The registration-time saved values are read once; later changes go through adoption.
-  }, [queue, hasPorts, instructionLane, logoLane])
+  }, [queue, gate, hasPorts, instructionLane, logoLane])
 
   // Only drafts nothing has been sent for can be dropped here; sent or unconfirmed saves keep
   // their own recovery, so they stay unsaved work the notice doesn't name.
