@@ -875,12 +875,12 @@ export function ProcessingWorkspace({
     ...retained,
     questions: retained.questions.filter((question) => !confirmedAnswer(question.id)),
   }
-  // The batch's session list as rows, once this mount has read it; until then the snapshot's.
-  const sessionList = liveRead(batchSessions.fresh.query)
+  // The batch's session list as rows, once read; until then the snapshot's, which can be fewer. A
+  // list that can't be read again keeps its rows, and its standing says so.
+  const sessionList = batchSessions.list
     ? {
         rows: listedSessions(batchSessions.rows, subjects, activeLotIds),
         more: batchSessions,
-        standing: batchSessions.standing,
       }
     : undefined
   // Rows come from the session list once read, otherwise from the snapshot; each from its own read.
@@ -1565,6 +1565,7 @@ export function ProcessingWorkspace({
                     matchQuestions={attention?.processing.match?.questions ?? 0}
                     onOpenSession={openSession}
                     sessionList={sessionList}
+                    sessionsStanding={agents ? batchSessions.standing : 'current'}
                     sessionRecovery={sessionRecovery}
                     sessionStatusStale={sessionStatusStale}
                     instructions={
@@ -1634,6 +1635,7 @@ export function ProcessingWorkspace({
                     }
                     onOpenSession={openSession}
                     sessionList={sessionList}
+                    sessionsStanding={agents ? batchSessions.standing : 'current'}
                     sessionRecovery={sessionRecovery}
                     sessionStatusStale={sessionStatusStale}
                     help={STEP_HELP[view]}

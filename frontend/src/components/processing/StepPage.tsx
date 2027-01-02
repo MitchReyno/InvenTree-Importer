@@ -25,7 +25,9 @@ type Props = {
   step: WorkStep
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
-  sessionList?: { rows: SourceSession[]; more: MoreSessions; standing: Standing }
+  sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  /** How the session list's read stands, before it has given any rows too. */
+  sessionsStanding?: Standing
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
@@ -60,6 +62,7 @@ export function StepPage({
   focus,
   onOpenSession,
   sessionList,
+  sessionsStanding = 'current',
   sessionRecovery,
   sessionStatusStale,
   help,
@@ -86,7 +89,7 @@ export function StepPage({
         {help && <HelpButton label={`About ${label}`} explanation={help} />}
         {modelWarning}
         {/* The session rows and their count are the list's own, and their pauses Processing's. */}
-        <StandingNote standing={worstStanding([standing, sessionList?.standing ?? 'current'])} />
+        <StandingNote standing={worstStanding([standing, sessionsStanding])} />
         <FieldNote>{[said, sessionCount(sessions.length)].filter(Boolean).join(' · ')}</FieldNote>
         <CaptureLink href={batchHref(batchId, { tab: 'capture' })}>Evidence in Capture</CaptureLink>
       </Head>

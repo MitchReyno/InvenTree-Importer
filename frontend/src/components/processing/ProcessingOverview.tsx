@@ -29,7 +29,9 @@ type Props = {
   batchId: string
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
-  sessionList?: { rows: SourceSession[]; more: MoreSessions; standing: Standing }
+  sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  /** How the session list's read stands, before it has given any rows too. */
+  sessionsStanding?: Standing
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
@@ -122,6 +124,7 @@ export function ProcessingOverview({
   still = false,
   onOpenSession,
   sessionList,
+  sessionsStanding = 'current',
   sessionRecovery,
   sessionStatusStale,
 }: Props) {
@@ -223,7 +226,7 @@ export function ProcessingOverview({
                 standing={worstStanding([
                   // The rows are the session list's; who is working comes from Processing.
                   standing,
-                  sessionList?.standing ?? 'current',
+                  sessionsStanding,
                   sessionLimit === undefined ? 'current' : limitStanding,
                 ])}
               />

@@ -170,7 +170,6 @@ describe('StepPage', () => {
         step="images"
         source={source}
         sessionList={{
-          standing: 'current',
           rows: [failed],
           more: {
             canLoadMore: false,
@@ -295,7 +294,7 @@ describe('StepPage', () => {
         step="images"
         source={source}
         standing="current"
-        sessionList={{ rows: [], more: { canLoadMore: false } as never, standing: 'unavailable' }}
+        sessionsStanding="unavailable"
         summary={{ text: '1 lot · 1 done', state: 'done' }}
         onOpenSession={vi.fn()}
       />,

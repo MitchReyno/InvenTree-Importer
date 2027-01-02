@@ -128,6 +128,8 @@ test.each([
   ['updating', claude({ state: 'stale_sign_in' })],
   ['unavailable', claude({ state: 'stale_sign_in', failure: 'timeout' })],
   ['current', builtin({ state: 'never_read' })],
+  ['unavailable', builtin({ state: 'never_read', failure: 'timeout' })],
+  ['current', builtin({ state: 'not_listed', failure: 'not_listed' })],
 ] as const)('what a list says of a model is %s, by its own state', (standing, view) => {
   expect(listStanding(view)).toBe(standing)
 })
