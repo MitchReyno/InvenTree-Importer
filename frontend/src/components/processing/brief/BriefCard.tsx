@@ -20,6 +20,14 @@ export type BriefLoader = (
   attemptId: string,
 ) => Promise<SessionHistoryBriefDto>
 
+let openings = 0
+
+function nextOpening() {
+  openings += 1
+
+  return openings
+}
+
 /**
  * Keyed by the server scope, as private reads are, but outside its prefix, so reads of the scope
  * leave a brief alone: only a change to the batch's media reads it again (`live-relevance.ts`).
@@ -59,8 +67,8 @@ export function BriefCard({
   const id = label === undefined ? reference.attempt_id : `${reference.attempt_id}:${jobId}`
   const summaryId = briefSummaryId(id)
   const [open, setOpen] = useState(false)
-  // Each opening reads under a key of its own, so a read from an earlier opening, settled or
-  // still in flight, never shows: evidence removed while it was closed can't come back from it.
+  // Each opening reads under a key of its own, on any page, so a read from an earlier opening,
+  // settled or still in flight, never shows: evidence removed meanwhile can't come back from it.
   const [opening, setOpening] = useState(0)
   // Set while the operator's retry is in flight, so its button stays where their focus is.
   const [retrying, setRetrying] = useState(false)
@@ -81,7 +89,7 @@ export function BriefCard({
   function toggled(event: SyntheticEvent<HTMLDetailsElement>) {
     const opened = event.currentTarget.open
     if (opened) {
-      setOpening((count) => count + 1)
+      setOpening(nextOpening())
     }
     setOpen(opened)
   }
@@ -92,7 +100,7 @@ export function BriefCard({
     // The button goes once the brief is read; focus follows only if the operator is still on it.
     const stillOnRetry = document.activeElement === retryButton.current
     setRetrying(false)
-    if (result.data && stillOnRetry) {
+    if (result.isSuccess && stillOnRetry) {
       document.getElementById(summaryId)?.focus()
     }
   }

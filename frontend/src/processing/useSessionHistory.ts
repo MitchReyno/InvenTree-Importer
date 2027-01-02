@@ -6,13 +6,14 @@ import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
 import {
+  joinNewest,
+  needsRange,
+  reachOf,
   readRange,
   shownHistory,
-  showsOlder,
   type NewestRead,
   type RangeRead,
 } from './history-range'
-import { mergeNewestPage } from './session-history'
 import { nextHistoryOrder } from './pending-sends'
 import type { ProcessingClient } from './types'
 
@@ -107,16 +108,19 @@ export function useSessionPageHistory(
   const rangeKey = keyOf('range')
   const [older, setOlder] = useState<'idle' | 'loading' | 'failed' | 'none'>('idle')
   const further = useRef(false)
+
+  const reads = () =>
+    [
+      queryClient.getQueryData<NewestRead>(queryKey),
+      queryClient.getQueryData<RangeRead>(rangeKey),
+    ] as const
+
   const query = useQuery({
     queryKey,
     queryFn: freshReads(queryClient).track(queryKey, async (): Promise<NewestRead> => {
       const { readOrder, ...page } = await readNewestHistory(read, batchId, jobId, attemptId)
 
-      return {
-        ...mergeNewestPage(queryClient.getQueryData<NewestRead>(queryKey), page),
-        readOrder,
-        page,
-      }
+      return joinNewest(page, readOrder, ...reads())
     }),
     // Reconciliation leaves a failed read to this owner, so it retries while failed.
     refetchInterval: useRecoveryInterval(queryKey, true, pollInterval),
@@ -125,12 +129,6 @@ export function useSessionPageHistory(
   const standing = useReadStanding(queryKey)
   const rangeStanding = useReadStanding(rangeKey)
 
-  const held = () =>
-    shownHistory(
-      queryClient.getQueryData<NewestRead>(queryKey),
-      queryClient.getQueryData<RangeRead>(rangeKey),
-    )
-
   const range = useQuery({
     queryKey: rangeKey,
     queryFn: freshReads(queryClient).track(rangeKey, (): Promise<RangeRead> =>
@@ -138,10 +136,10 @@ export function useSessionPageHistory(
         (before) =>
           attemptId ? read(batchId, jobId, before, attemptId) : read(batchId, jobId, before),
         nextHistoryOrder(),
-        { through: held()?.entries.at(-1), further: further.current },
+        { through: reachOf(...reads()), further: further.current },
       ),
     ),
-    enabled: showsOlder(query.data, held()),
+    enabled: needsRange(...reads()),
     // Each hint would start another read of every page, so this paces them itself.
     meta: { liveReconcile: false },
     refetchInterval: useRecoveryInterval(
@@ -189,9 +187,9 @@ export function useSessionPageHistory(
      * How the entries below the newest page stand, while any show. While live updates are off a
      * change can go unseen between reads, so `polled` asks for the time even when they are current.
      */
-    olderRead: showsOlder(query.data, history)
+    olderRead: needsRange(query.data, range.data)
       ? {
-          at: range.dataUpdatedAt,
+          at: range.data?.readAt ?? 0,
           standing: rangeStanding,
           polled: pollInterval !== false,
           checkNow: () => void readAgain(),

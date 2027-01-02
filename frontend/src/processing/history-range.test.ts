@@ -3,13 +3,15 @@ import { runs } from '@invimport/test-kit'
 import type { SessionHistoryDto, SessionHistoryEntryDto } from '@invimport/contracts'
 import { chat, history } from '#/test/session-history'
 import {
+  joinNewest,
+  needsRange,
+  reachOf,
   readRange,
   shownHistory,
-  showsOlder,
   type NewestRead,
   type RangeRead,
 } from './history-range'
-import { mergeNewestPage, type HeldHistory } from './session-history'
+import type { HeldHistory } from './session-history'
 
 const PAGE = 3
 
@@ -80,6 +82,14 @@ describe('reading a range of a session’s history', () => {
     expect([whole.entries.length, whole.before, whole.below]).toEqual([4, undefined, undefined])
   })
 
+  it('fails rather than read for ever when a page leads back to itself', async () => {
+    const stuck = async () => history([chat(5, 50, 'Same page')], { before: 'same' })
+
+    await expect(
+      readRange(stuck, 1, { through: chat(1, 10, 'Never reached'), further: false }),
+    ).rejects.toThrow('history_page_did_not_advance')
+  })
+
   it('looks below a full last page only when asked', async () => {
     const server = sessionOf(PAGE)
     const range = await readRange(server.page, 1, { through: undefined, further: false })
@@ -95,23 +105,85 @@ describe('reading a range of a session’s history', () => {
 })
 
 describe('the history shown', () => {
-  const newestRead = async (server: Server, order: number, held?: NewestRead) => {
-    const page = await server.page()
-    return { ...mergeNewestPage(held, page), readOrder: order, page }
-  }
+  const newestRead = async (server: Server, order: number, held?: NewestRead, range?: RangeRead) =>
+    joinNewest(await server.page(), order, held, range)
 
   it('is the later of the two reads, over what the range holds below it', async () => {
     const server = sessionOf(6)
     const newest = await newestRead(server, 1)
-    expect(showsOlder(newest, shownHistory(newest, undefined))).toBe(false)
+    expect(needsRange(newest, undefined)).toBe(false)
 
     const range = await readRange(server.page, 2, { through: server.rows[5], further: false })
     expect(shownHistory(newest, range)).toBe(range)
-    expect(showsOlder(newest, range)).toBe(true)
+    expect(needsRange(newest, range)).toBe(true)
 
     server.add(30)
-    const later = await newestRead(server, 3, newest)
+    const later = await newestRead(server, 3, newest, range)
     expect(shownHistory(later, range)?.entries).toEqual(server.rows)
+  })
+
+  it('keeps older entries while new rows arrive a few at a time past the range', async () => {
+    const server = sessionOf(6)
+    let newest = await newestRead(server, 1)
+    const range = await readRange(server.page, 2, { through: server.rows[5], further: false })
+    for (let order = 3; order < 9; order += 1) {
+      server.add(40 + order)
+      newest = await newestRead(server, order, newest, range)
+      expect(shownHistory(newest, range)?.entries).toEqual(server.rows)
+    }
+  })
+
+  it('reads down again to what a burst of new rows had to drop', async () => {
+    const server = sessionOf(6)
+    const first = await newestRead(server, 1)
+    const range = await readRange(server.page, 2, { through: server.rows[5], further: false })
+    for (let minute = 40; minute < 48; minute += 1) {
+      server.add(minute)
+    }
+    const newest = await newestRead(server, 3, first, range)
+    expect(shownHistory(newest, range)?.entries).toEqual(server.rows.slice(0, PAGE))
+    expect(needsRange(newest, range)).toBe(true)
+    const again = await readRange(server.page, 4, {
+      through: reachOf(newest, range),
+      further: false,
+    })
+    expect(shownHistory(newest, again)?.entries).toEqual(server.rows)
+  })
+
+  it('reads down again to the start of a session that had fitted one page', async () => {
+    const server = sessionOf(2)
+    const first = await newestRead(server, 1)
+    for (let minute = 40; minute < 44; minute += 1) {
+      server.add(minute)
+    }
+    const newest = await newestRead(server, 2, first)
+    expect(needsRange(newest, undefined)).toBe(true)
+    const range = await readRange(server.page, 3, {
+      through: reachOf(newest, undefined),
+      further: false,
+    })
+    expect(shownHistory(newest, range)?.entries).toEqual(server.rows)
+  })
+
+  it('reads down to the last of several rows saved together', async () => {
+    const server = new Server()
+    for (const minute of [1, 1, 1, 1, 9]) {
+      server.add(minute)
+    }
+    const first = await newestRead(server, 1)
+    const range = await readRange(server.page, 2, { through: undefined, further: true })
+    const newest = await newestRead(server, 3, first, range)
+    expect(reachOf(newest, range)?.id).toBe(server.rows.at(-1)!.id)
+  })
+
+  it('goes on from the newest page when a late row below it leaves nothing else held', async () => {
+    const server = sessionOf(PAGE - 1)
+    const first = await newestRead(server, 1)
+    server.add(40)
+    server.add(1)
+    const newest = await newestRead(server, 2, first)
+    expect(newest.before).toBeDefined()
+    expect(newest.below).toBe(newest.before)
   })
 
   it('never has a gap, and matches the session once both reads follow the last change', async () => {
@@ -129,11 +201,12 @@ describe('the history shown', () => {
       let order = 1
       let newest = await newestRead(server, order)
       let range: RangeRead | undefined
+      let oldest = newest.entries.at(-1)!.at
 
       const readBelow = async (further: boolean) => {
         order += 1
         const started = order
-        const through = shownHistory(newest, range)?.entries.at(-1)
+        const through = reachOf(newest, range)
         range = await readRange(
           async (before) => {
             // A row lands between two pages of one read.
@@ -150,7 +223,7 @@ describe('the history shown', () => {
       const steps: Record<string, () => unknown> = {
         add: () => server.add((minute += 1)),
         late: () => server.add(1 + random(minute)),
-        newest: async () => (newest = await newestRead(server, (order += 1), newest)),
+        newest: async () => (newest = await newestRead(server, (order += 1), newest, range)),
         refresh: () => readBelow(false),
         older: () => readBelow(true),
       }
@@ -161,6 +234,8 @@ describe('the history shown', () => {
         await steps[name]()
         const shown = shownHistory(newest, range)!
         const where = `seed ${seed}: ${log.join(' ')}`
+        const last = shown.entries.at(-1)!.at
+        oldest = last < oldest ? last : oldest
         const ids = shown.entries.map(({ id }) => id)
         expect(new Set(ids).size, where).toBe(ids.length)
         const times = shown.entries.map(({ at }) => at)
@@ -170,10 +245,12 @@ describe('the history shown', () => {
           expect(ids, where).toEqual(expect.arrayContaining(before!.entries.map(({ id }) => id)))
         }
       }
-      newest = await newestRead(server, (order += 1), newest)
-      const through = shownHistory(newest, range)?.entries.at(-1)
+      newest = await newestRead(server, (order += 1), newest, range)
+      const through = reachOf(newest, range)
       range = await readRange(server.page, (order += 1), { through, further: false })
       const shown = shownHistory(newest, range)
+      // However much arrived between reads, it goes down to the oldest entry it ever showed.
+      expect(shown!.entries.at(-1)!.at <= oldest, `seed ${seed}: ${log.join(' ')}`).toBe(true)
       expect(words(shown), `seed ${seed}: ${log.join(' ')}`).toEqual(
         server.rows.slice(0, shown!.entries.length).map(({ summary }) => summary),
       )

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import type { SessionHistoryBriefDto } from '@invimport/contracts'
@@ -20,8 +20,7 @@ const scope: ServerScope = {
 }
 const context = { batchId: H.batch, jobId: H.job, step: 'research' as const }
 
-function mount(load: BriefLoader) {
-  const cache = createServerQueryClient()
+function mount(load: BriefLoader, cache = createServerQueryClient()) {
   render(
     <RetainedPollIntervalContext.Provider value={false}>
       <ServerStateProvider scope={scope} client={cache}>
@@ -101,6 +100,39 @@ test('opening it again shows only what that opening reads, never the earlier cop
   )
   expect(within(card).queryByRole('heading', { name: 'Observations' })).toBeNull()
   expect(load).toHaveBeenCalledTimes(2)
+})
+
+test('a brief opened on a new visit never shows what an earlier visit read', async () => {
+  const user = userEvent.setup()
+  const load = vi
+    .fn<BriefLoader>()
+    .mockResolvedValueOnce(historyBrief())
+    .mockReturnValue(new Promise(() => undefined))
+  const first = mount(load)
+  await user.click(first.summary)
+  await within(first.card).findByRole('heading', { name: 'Observations' })
+  cleanup()
+
+  const { card, summary } = mount(load, first.cache)
+  await user.click(summary)
+  expect(within(card).getByRole('status')).toHaveTextContent('Reading the brief…')
+  expect(within(card).queryByRole('heading', { name: 'Observations' })).toBeNull()
+})
+
+test('a retry that fails again keeps focus on its button', async () => {
+  const user = userEvent.setup()
+  const load = vi
+    .fn<BriefLoader>()
+    .mockResolvedValueOnce(historyBrief())
+    .mockRejectedValue(new Error('down'))
+  const { cache, card, summary } = mount(load)
+  await user.click(summary)
+  await within(card).findByRole('heading', { name: 'Observations' })
+  await act(() => cache.invalidateQueries({ queryKey: ['session-brief'] }))
+  within(card).getByRole('button', { name: 'Try again' }).focus()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(3))
+  expect(await within(card).findByRole('button', { name: 'Try again' })).toHaveFocus()
 })
 
 test('a slow retry keeps its button, and focus stays where the operator moved it', async () => {

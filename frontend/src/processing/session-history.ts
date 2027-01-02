@@ -71,6 +71,20 @@ export function joinBriefs(
 }
 
 /**
+ * The deepest held row the page also holds, or -1: held rows below it are older than the page, since
+ * the page holds every row from its own oldest up, a late commit included.
+ */
+function deepestShared(held: Pick<HeldHistory, 'entries'>, page: SessionHistoryDto) {
+  const storedOnPage = new Set(page.entries.filter(isStoredRow).map((entry) => entry.id))
+
+  return held.entries.findLastIndex((entry) => storedOnPage.has(entry.id))
+}
+
+/** Whether a page meets held entries, so the two join with no gap. */
+export const sharesRow = (held: Pick<HeldHistory, 'entries'>, page: SessionHistoryDto) =>
+  deepestShared(held, page) !== -1
+
+/**
  * Replaces the held newest page with a fresh read of it. Held entries older than the new page
  * stay, with the briefs held pages carried, so one new entry never pushes another out of view;
  * when the new page shares no stored row with the held entries, they are dropped so no gap is
@@ -91,15 +105,16 @@ export function mergeNewestPage(
   if (!held || !page.before) {
     return fresh
   }
-  // The deepest held row the new page also holds: held rows below it are older than the page,
-  // since the page holds every row from its own oldest up, a late commit included.
-  const storedOnPage = new Set(page.entries.filter(isStoredRow).map((entry) => entry.id))
-  const overlapAt = held.entries.findLastIndex((entry) => storedOnPage.has(entry.id))
+  const overlapAt = deepestShared(held, page)
   if (overlapAt === -1) {
     return fresh
   }
   const onPage = new Set(page.entries.map((entry) => entry.id))
   const olderHeld = held.entries.slice(overlapAt + 1).filter((entry) => !onPage.has(entry.id))
+  // With nothing kept below it, the page's own end is where the history goes on.
+  if (olderHeld.length === 0) {
+    return fresh
+  }
 
   return {
     session: page.session,
