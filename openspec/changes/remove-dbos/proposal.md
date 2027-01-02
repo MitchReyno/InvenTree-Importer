@@ -4,13 +4,13 @@
 
 The intake server keeps every session turn and apply dispatch in its own tables and hands a copy to DBOS. It then compares the two, and DBOS needs its own schema, login and connections. The [decision record](README.md) weighs the options. The owner decided on 2027-01-02 to remove DBOS.
 
-The outcome is one record of each job. The session worker starts turns from the session rows, and the apply runner takes dispatches from the dispatch rows. An operator sees no change, except that a dispatch which can't run no longer stays queued for ever.
+The outcome is one record of each job. The session worker starts turns from the session rows, and the apply runner takes dispatches from the dispatch rows. An operator sees two changes: a dispatch that can't run reads "Needs checking" instead of staying queued for ever, and a session from an older version says so.
 
 ## Change identity and linked items
 
 - Canonical change name: `remove-dbos`.
 - Issues: #1228 (this change), #753 (fixed by PR-A), #1352 and #1916 (fixed by PR-B).
-- Related changes: [`bi-033-provision-grants-once`](../bi-033-provision-grants-once/proposal.md) holds its scheduler parts until PR-C takes them out of its plan. `bi-028-push-agent-activity-live` and `bi-081-split-processing-workspace-batch-and-app` don't touch these files.
+- Related changes: [`bi-033-provision-grants-once`](../bi-033-provision-grants-once/proposal.md) holds its scheduler parts until PR-C takes them, and its `outbox` grants, out of its plan. `bi-028-push-agent-activity-live` and `bi-081-split-processing-workspace-batch-and-app` don't touch these files.
 
 ## Current behavior and evidence
 
@@ -34,7 +34,7 @@ Non-goals:
 
 Rows and files:
 
-- No rows need removing first. Queued sessions and dispatches carry on from the app's tables.
+- No rows need removing first. Queued sessions and dispatches carry on from the app's tables, except dispatches that already failed under DBOS, which PR-B marks as needing a check (design D7).
 - An existing database keeps its `dbos` schema, which nothing reads. The operations guide says how to drop it.
 - Backups made before PR-C can't be restored after it.
 
@@ -58,7 +58,7 @@ None.
 
 ## Impact and dependencies
 
-- Database: one migration in PR-C drops `outbox` and two columns of `command`.
+- Database: PR-B's migration settles stuck dispatches, and PR-C's drops `outbox` and two columns of `command`.
 - Configuration: `INTAKE_AGENT_SCHEDULER_DATABASE_URL` and `INTAKE_OP_SCHEDULER_DATABASE_URL` go in PR-C. One left set does nothing.
 - The browser contract doesn't change.
 

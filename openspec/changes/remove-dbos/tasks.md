@@ -43,7 +43,7 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Acceptance: the `processing-coordination` and `processing-agent-sessions` deltas, and every rule in the tests it replaces.
 
-- TDD approach: #753's two cases and the sequence test are written first. The #753 cases fail on `main`.
+- TDD approach: #753's two cases and the sequence test are written first. The #753 and blocked-head cases fail on `main`.
 
 - Verification: design's verification strategy for sessions, and the worker's functional files.
 
@@ -51,15 +51,17 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - [ ] 1.1 RED: #753's cases, a worker with more than 50 older sessions it can't run, and another profile's session ahead.
 
-- [ ] 1.2 Claim in the pass and drive beside it, with the profile and version rules and the minute's wait.
+- [ ] 1.2 Claim in the pass and drive beside it, with the scan's rules, the minute's wait, and the slot claim no longer asking who is ahead.
 
-- [ ] 1.3 The sequence test, with events between two claims of a pass, and mutations that prove it.
+- [ ] 1.3 Show `worker_version_conflict` for a first turn of another handler version.
 
-- [ ] 1.4 Remove the worker's DBOS launch, scheduler pools and dispatcher, and rework raw output's connection budget.
+- [ ] 1.4 The sequence test, with events between two claims of a pass, and mutations that prove it.
 
-- [ ] 1.5 Port the scheduler tests, and prove a killed worker's queued and running sessions with real processes.
+- [ ] 1.5 Remove the worker's DBOS launch, scheduler pools and dispatcher, and rework raw output's connection budget.
 
-- [ ] 1.6 Update the worker, agents, processing and diagnostics guides.
+- [ ] 1.6 Port the scheduler tests, and prove a killed worker's queued and running sessions with real processes.
+
+- [ ] 1.7 Update the worker, agents, processing and diagnostics guides.
 
 ## 2. Apply runs from its own rows
 
@@ -79,17 +81,19 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Risks and decisions: design's child that never stops.
 
-- [ ] 2.1 RED: a permanent refusal before and after the claim, and a second runner during apply.
+- [ ] 2.1 RED: a permanent refusal before and after the claim, stopping a refused run, and a second runner during apply.
 
-- [ ] 2.2 The runner's lock, and what losing it does.
+- [ ] 2.2 The runner's lock and its fence, what losing it does, and the child's check of its dispatch.
 
-- [ ] 2.3 The loop, the start-up inspection under the writer's lock, and settling a dispatch that can't run.
+- [ ] 2.3 The loop, the start-up inspection under the writer's lock, the held host claim, and settling a dispatch that can't run.
 
-- [ ] 2.4 The sequence test, with a kill at each point of an attempt, and mutations that prove it.
+- [ ] 2.4 The migration for dispatches already stuck, and its test.
 
-- [ ] 2.5 The process tests: kill and restart during apply, a second runner, a lost lock, and a stop during a wait and during apply.
+- [ ] 2.5 The sequence test, with a kill at each point of an attempt, and mutations that prove it.
 
-- [ ] 2.6 Remove the runner's DBOS launch and `TODO(#1352)` and `TODO(#1916)`, and update the execution guide.
+- [ ] 2.6 The process tests: kill and restart during apply, a second runner, a lost lock noticed and not, a child held before its writer lock, and a stop during a wait and during apply.
+
+- [ ] 2.7 Remove the runner's DBOS launch and `TODO(#1352)` and `TODO(#1916)`, and update the execution and live app guides.
 
 ## 3. Nothing of DBOS is left
 
@@ -113,11 +117,11 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - [ ] 3.2 The archive format, without the scheduler.
 
-- [ ] 3.3 Remove the scheduler login, URLs and connection limits from setup, operations, deployment and `pnpm dev`, and read a retained config.
+- [ ] 3.3 Remove the scheduler login, URLs and connection limits from setup, operations, deployment and `pnpm dev`, with every retained config and state file still read (design D8).
 
 - [ ] 3.4 Remove the package, its test support, and its rules in test placement, obligations and the development wipe.
 
-- [ ] 3.5 Take the scheduler parts out of `bi-033-provision-grants-once`'s plan and delta spec, and lift its hold.
+- [ ] 3.5 Take the scheduler parts and `outbox` grants out of `bi-033-provision-grants-once`'s plan and delta spec, and lift its hold.
 
 - [ ] 3.6 Update the guides, with how to drop the old schema.
 

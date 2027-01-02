@@ -24,7 +24,7 @@ Physical apply SHALL start only from the explicit runner process after a durable
 
 ### Requirement: One apply runner for a deployment
 
-An apply runner SHALL hold its deployment's runner lock before it takes or inspects any dispatch, and SHALL refuse to start while another runner holds it. A runner that loses the lock MUST NOT claim another dispatch, and SHALL stop its apply process at its next step, wait for it to end and exit.
+An apply runner SHALL hold its deployment's runner lock before it takes or inspects any dispatch, and SHALL refuse to start while another runner holds it. A claim MUST NOT commit unless its runner still holds the lock. A runner that loses it SHALL stop its apply process at its next step, wait for it to end and exit. An apply process MUST NOT send anything once another runner has settled its dispatch.
 
 #### Scenario: Second runner
 
@@ -38,15 +38,37 @@ An apply runner SHALL hold its deployment's runner lock before it takes or inspe
 - **WHEN** the runner's lock connection is lost
 - **THEN** apply stops before its next step, no other dispatch starts, and the next runner settles the dispatch from the journal.
 
-### Requirement: Dispatches run in order and always end
+#### Scenario: Lock lost without the runner noticing
 
-The runner SHALL take queued dispatches one at a time, oldest first, and try a waiting one again until it is decided or cancelled. A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as finished with `dispatch_refused` and nothing sent if it was never claimed, and otherwise from the run's journal. A refusal of the runner's own configuration SHALL stop the runner and leave a queued dispatch queued.
+- **GIVEN** a runner that has claimed a dispatch and lost its lock without noticing, and whose apply process has sent nothing yet
+- **WHEN** another runner starts and settles that dispatch
+- **THEN** the first runner's apply process ends without sending anything, and its next claim is refused.
+
+### Requirement: Dispatches run one at a time, in order
+
+The runner SHALL take queued dispatches one at a time, oldest first, and try a waiting one again until it is decided or cancelled.
+
+#### Scenario: Waiting dispatch ahead of another
+
+- **GIVEN** a dispatch waiting for its writer and another queued behind it
+- **WHEN** the writer check passes
+- **THEN** the first runs to its end before the second is taken.
+
+### Requirement: Dispatches that can't run are settled
+
+A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as interrupted with `dispatch_refused` and nothing sent if it was never claimed, and otherwise from the run's journal. Cancelling a refused run SHALL release its source once its journal is settled. A refusal of the runner's own configuration SHALL stop the runner and leave a queued dispatch queued.
 
 #### Scenario: Refused before the claim
 
 - **GIVEN** a queued dispatch whose stored command doesn't match its run, and another queued behind it
 - **WHEN** the runner takes it
-- **THEN** it is settled as finished with `dispatch_refused`, nothing is sent, and the next dispatch runs.
+- **THEN** it is settled as interrupted with `dispatch_refused`, nothing is sent, the run needs checking and can be resumed, and the next dispatch runs.
+
+#### Scenario: Refused run cancelled
+
+- **GIVEN** a run whose first dispatch was refused before its claim
+- **WHEN** the operator cancels the run
+- **THEN** its source is released, and its lots can be approved again.
 
 #### Scenario: Refused after the claim
 
