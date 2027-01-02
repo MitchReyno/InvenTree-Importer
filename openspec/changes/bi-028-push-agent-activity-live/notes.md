@@ -914,3 +914,17 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Adversarial pass: the walk above; a read from a server that sends no continuation, which keeps the earlier rule.
   - PR-C2 round 4 (`4eb80f3c2`, round 3's fix alone): one blocking, pre-existing, fixed. Asked for every state still wrong, it found one: a session that only a fresh one can replace, as after its sign-in expires. `sessionWorksOn` leaves those out.
     - Checked each continuation action against the server's table (`BY_STATE` and `decideContinuation`): `message`, `queued`, `running` and `none` are the same session going on, now or once something clears. `fresh`, `replaced` and `history` are not.
+  - PR-C2 round 5 (`292b1ca5a`, round 4's fix alone): no findings. Full CI passed. Merged as #1965 (`0a1cdd06d`).
+  - The limit from PR-B5f2 stays: a late status line doesn't mark older entries as updating. It needs 200 newer rows to commit first, so it is filed as #1978 (Low), not built.
+
+## Closing checks
+
+- Every scenario of the change and every clause of the shared test list was read against the tests (task 7.5), by one read-only audit at `0a1cdd06d`. Of 105 scenarios it found 69 covered, 18 covered in part, one with no test, four changed by a recorded departure, and 13 that wait wholly or partly on pushed transcript entries.
+  - Tests added for the gaps where a silent break would do harm: an unconfirmed settings save is never sent again on its own; a line whose window never came isn't shown; a failed session list or header read recovers; a waiting Pause gate keeps waiting; a read of no known kind is handled safely; reconnects back off to 30 s; and Check older history survives a failed refresh.
+  - The rest are parts of an outcome no test asserts, with no known defect. Filed together as #1979 (Testing, Low), beside #524 and #468.
+  - Two scenarios no longer matched the code and are reworded: no settings save resends itself, and an unlisted read family fails to compile rather than failing a test. The earlier note on #526 is out of date too: such a read now loses its proof.
+  - A paused read needs no live frame to recover, since the query library resumes it when the browser is online again.
+- Task 5.4's two-batch check is the automated one (`twoBatches` in `LiveUpdates.test.tsx`), not a manual run.
+- Review round 1 of these tests (`93b44932d`): five blocking and two minor, all introduced; all fixed but one. Four tests could pass with the behaviour broken, and two ticked tasks claimed more than was done. The settings save now meets a real restore in the app. The session page's fixture cursor stayed as it was until round 2.
+- Review round 2 (`be6c46997`): five blocking, in the tests and documents of this change, all fixed. The restore test now waits until the save is unconfirmed and checks that the page took the restored settings; the reconnect test varies its jitter; the failed-refresh fixture has a full page and a cursor as the server encodes it; and two scenarios and one note say exactly what the code does.
+- Review round 3 (`684bb61bb`): two blocking, both in this change's tests and documents, fixed. The restore test uses three different values, so it shows which settings the page took; and the scenario for an unlisted read family claims only what the types ensure.

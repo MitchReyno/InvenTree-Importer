@@ -30,7 +30,7 @@ export function SessionBriefs({ reference, context, load, lotLabel }: Props) {
       <summary id={summaryId}>
         <HistoryText>{briefRefSummary(reference)}</HistoryText>
         <HistoryTime>
-          <EventTime at={at} />
+          <EventTime at={at} clockOnly={context.daysShown} />
         </HistoryTime>
       </summary>
       <Lots>

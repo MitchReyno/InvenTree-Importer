@@ -19,11 +19,11 @@ const failed = { state: 'failed', session_state: 'failed' } as const
 const reader = { rawOutput: vi.fn(), rawOutputTurn: vi.fn() }
 const fresh = { attemptId: H.attempt, run: vi.fn(), disabled: false }
 
-test('a running attempt says why it started, and offers no recovery', () => {
+test('a running attempt says why it started, leaves its state to the header, and offers no recovery', () => {
   const container = show({}, { startFresh: fresh, rawOutput: reader })
   expect(screen.getByRole('separator', { name: 'Attempt 1 · first attempt' })).toBeVisible()
   expect(container.querySelector('time')).toHaveAttribute('datetime', at(1))
-  expect(container).toHaveTextContent(/Running$/)
+  expect(container).not.toHaveTextContent('Running')
   expect(screen.queryByRole('button')).toBeNull()
 })
 
