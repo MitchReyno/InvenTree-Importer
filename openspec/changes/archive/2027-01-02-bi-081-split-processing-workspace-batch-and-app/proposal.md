@@ -10,7 +10,7 @@ Three frontend files are each one large component that most frontend changes edi
 | `frontend/src/components/batches/Batch.tsx`                  | 1,224 | One component of about 1,050 lines: 10 `useState`, 6 `useEffect`, the saved-values lifecycle (`edit`, `answerField`, `commit`, `observe`, reload, retry, discard), per-batch stores and the old-link redirect                               |
 | `frontend/src/App.tsx`                                       | 796   | One component of about 660 lines: the write gate and its `update_required` rule (15 sites: 4 latch calls, 11 comparisons), the page's sign-in access, the bootstrap read, the restored-history handoff, the health read and 12 client memos |
 
-The [frontend guidelines](../../../frontend/CODE_GUIDELINES.md#components-and-state) ask for components cohesive around visible responsibilities, extracting "for clearer UI/state ownership or independent behavior". `App.tsx` is on the unit-test gap list. App's logic is reached only through the `App.*.feature` suites and `ProcessingShell.feature`; Batch's through its `Batch.*` component tests and those suites.
+The [frontend guidelines](../../../../frontend/CODE_GUIDELINES.md#components-and-state) ask for components cohesive around visible responsibilities, extracting "for clearer UI/state ownership or independent behavior". `App.tsx` is on the unit-test gap list. App's logic is reached only through the `App.*.feature` suites and `ProcessingShell.feature`; Batch's through its `Batch.*` component tests and those suites.
 
 The outcome is narrower than first planned. Review round 1 showed that hooks called where their first state sits would move Effects across other hooks, so only parts that can move without changing hook order are extracted:
 
@@ -23,10 +23,10 @@ Each file keeps its role: the Processing page, the batch page and the app shell.
 
 - Canonical change name: `bi-081-split-processing-workspace-batch-and-app`, used in the directory, every delivering branch and every commit and PR subject.
 - Related changes:
-  - [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/) (in progress): PR-B3, PR-B4 and much of PR-B5 have merged, and this change takes them in. The rest of PR-B5, and PR-C, edit the same files; whichever lands second takes the other in.
-  - [`bi-040-save-agent-settings-together`](../archive/2026-12-23-bi-040-save-agent-settings-together/) added the readiness strip to `App.tsx`, at the top of `Main` before the alert block. It is archived, and #1200 holds its remaining VM checks. [`load-inventory-details-on-demand`](../load-inventory-details-on-demand/) task 6 measures splitting the Settings, Agents and Batch route chunks in `App.tsx`. [`speed-up-page-component-tests`](../archive/2026-12-27-speed-up-page-component-tests/) moved page tests, and is archived.
-  - [`bi-011-remove-unused-legacy-code`](../archive/2027-01-02-bi-011-remove-unused-legacy-code/) is archived, so nothing is left to coordinate. The old-link redirect (`legacySubject`) stays in `Batch.tsx`, untouched.
-  - Siblings: [`bi-078-split-session-bridge-by-service`](../archive/2026-12-23-bi-078-split-session-bridge-by-service/), [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/).
+  - [`bi-028-push-agent-activity-live`](../../bi-028-push-agent-activity-live/) (in progress): PR-B3, PR-B4 and much of PR-B5 have merged, and this change takes them in. The rest of PR-B5, and PR-C, edit the same files; whichever lands second takes the other in.
+  - [`bi-040-save-agent-settings-together`](../2026-12-23-bi-040-save-agent-settings-together/) added the readiness strip to `App.tsx`, at the top of `Main` before the alert block. It is archived, and #1200 holds its remaining VM checks. [`load-inventory-details-on-demand`](../../load-inventory-details-on-demand/) task 6 measures splitting the Settings, Agents and Batch route chunks in `App.tsx`. [`speed-up-page-component-tests`](../2026-12-27-speed-up-page-component-tests/) moved page tests, and is archived.
+  - [`bi-011-remove-unused-legacy-code`](../2027-01-02-bi-011-remove-unused-legacy-code/) is archived, so nothing is left to coordinate. The old-link redirect (`legacySubject`) stays in `Batch.tsx`, untouched.
+  - Siblings: [`bi-078-split-session-bridge-by-service`](../2026-12-23-bi-078-split-session-bridge-by-service/), [`bi-079-split-session-tool-handlers`](../../bi-079-split-session-tool-handlers/).
 
 ## Current behavior and evidence
 
@@ -44,7 +44,7 @@ In scope:
 
 Non-goals:
 
-- Any behaviour change, including focus order, request timing, dirty-guard reports, the number of renders a test can observe, and Effect timing. An Effect that the [Effects table](../../../frontend/CODE_GUIDELINES.md#effects) would put in a handler moves unchanged; this change lists it in `notes.md` as a follow-up rather than changing when it runs.
+- Any behaviour change, including focus order, request timing, dirty-guard reports, the number of renders a test can observe, and Effect timing. An Effect that the [Effects table](../../../../frontend/CODE_GUIDELINES.md#effects) would put in a handler moves unchanged; this change lists it in `notes.md` as a follow-up rather than changing when it runs.
 - Styling, markup or copy changes; the screenshot diff must show no pixel change.
 - Route splitting (`load-inventory-details-on-demand`) and removing old-link redirects (BI-011).
 - Moving hooks that are not contiguous, the session drawer, the saved-values lifecycle and the commands. Their state and Effects are interleaved with other hooks.
