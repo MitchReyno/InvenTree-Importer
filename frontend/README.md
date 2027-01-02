@@ -37,7 +37,7 @@ pnpm screenshots:frontend -- --only records   # limit to fixture pages whose nam
 ```
 
 The script starts its own Vite server and needs Chrome (`CHROME_PATH` overrides its location). The baseline is local, in the gitignored `frontend/.screenshots/baseline`, so record it on the base commit before changing anything.
-Captures freeze animations and transitions, hide the decorative masthead scene, and use CPU rasterisation, so an unchanged page is identical from run to run.
+Each page is captured once its text and height stop changing. Captures freeze animations and transitions, hide the decorative masthead scene, and use CPU rasterisation, so an unchanged page is identical from run to run.
 Screenshots are evidence for the PR description, not committed files.
 
 ### Unused code

@@ -3,14 +3,22 @@ import type {
   BatchAttentionDto,
   CaptureEditDto,
   CaptureSnapshotDto,
-  MediaSnapshotDto,
   MediaVersionDto,
 } from '@invimport/contracts'
+import {
+  attentionClient,
+  captureClient,
+  inboxClient,
+  manualClient,
+  mediaClient,
+  operatorReviewClient,
+  processingClient,
+} from '@invimport/contracts/client'
 import { imageSizes } from '@invimport/contracts/media'
 import { GlobalStyle } from '#/components/GlobalStyle'
+import { pageClient, pageData } from '#/test/page-client'
 import { Masthead } from '#/components/masthead/Masthead'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import type { MediaClient } from '#/media/types'
 import { Batch } from '#/components/batches/Batch'
 import { Batches } from '#/components/batches/Batches'
 import { Main, PageContent } from '#/components/AppLayout'
@@ -219,7 +227,7 @@ function version(index: number, pdf: boolean): MediaVersionDto {
   } as MediaVersionDto
 }
 
-const media: MediaSnapshotDto = {
+const media = pageData('MediaSnapshot', {
   batch_id: batchId,
   revision: '3',
   groups,
@@ -229,13 +237,21 @@ const media: MediaSnapshotDto = {
     group_id: file.group === null ? null : groups[file.group].id,
     linked_subject_ids: file.lots.map(lotId),
     ...(index === 3
-      ? { note: { text: 'Taken under the magnifier. The last letter is hard to read.' } }
+      ? {
+          note: {
+            id: 'a1000000-0000-4000-8000-000000000004',
+            version: '1',
+            text: 'Taken under the magnifier. The last letter is hard to read.',
+            actor_id: scope.actorId,
+            created_at: '2026-11-06T09:00:00.000Z',
+          },
+        }
       : {}),
     versions: [version(index + 1, file.pdf ?? false)],
   })),
   attachments: [],
   derivations: [],
-} as unknown as MediaSnapshotDto
+})
 
 const attention: BatchAttentionDto = {
   batch_id: batchId,
@@ -334,7 +350,7 @@ const unsupported = async () => {
   throw new Error('fixture commands are disabled')
 }
 
-const manualClient = {
+const manual = pageClient(manualClient, {
   workspace: async () => ({
     batch_id: batchId,
     revision: batch.revision,
@@ -357,7 +373,7 @@ const manualClient = {
   attachRecordFiles: unsupported,
   stopRecordFiles: unsupported,
   recordByHand: unsupported,
-}
+})
 
 /** As the server words it: issue messages hold 256 characters, so a long reason is shortened. */
 function clipReason(reason: string) {
@@ -365,7 +381,7 @@ function clipReason(reason: string) {
   return characters.length > 200 ? `${characters.slice(0, 199).join('')}…` : reason
 }
 
-const operatorClient = {
+const operator = pageClient(operatorReviewClient, {
   // Follows the batch, which `?agents` edits advance.
   read: async () => ({
     ...operatorReview,
@@ -397,7 +413,7 @@ const operatorClient = {
   bulkEdit: unsupported,
   restructure: unsupported,
   instruct: unsupported,
-}
+})
 
 type Change = CaptureEditDto['change']
 
@@ -545,7 +561,7 @@ function applyEdit(change: Change) {
   return { ...batch }
 }
 
-const captureClient = {
+const capture = pageClient(captureClient, {
   read: async () => {
     if (raceNextCaptureRead) {
       raceNextCaptureRead = false
@@ -554,7 +570,14 @@ const captureClient = {
     await fixtureNetwork()
     return { ...batch }
   },
-  edit: async (_id: string, request: { change: Change }) => applyEdit(request.change),
+  edit: async (_id, request) => applyEdit(request.change),
+  observe: unsupported,
+  answerField: unsupported,
+  list: async () => ({ batches: [], truncated: false }),
+  create: async () => batch,
+})
+
+const inbox = pageClient(inboxClient, {
   list: async () => ({
     batches: [
       {
@@ -573,6 +596,7 @@ const captureClient = {
           open_questions: 3,
           active_jobs: 1,
           latest_round: null,
+          thumbnail: null,
           steps: {
             examine: { jobs: 1, ready: 1, running: 0 },
             research: { jobs: 5, ready: 3, running: 2 },
@@ -597,6 +621,7 @@ const captureClient = {
           approved: 6,
           open_questions: 0,
           active_jobs: 0,
+          thumbnail: null,
           evidence: { photos: 3, documents: 1, other: 0 },
           possible_duplicates: 0,
           latest_round: {
@@ -614,14 +639,15 @@ const captureClient = {
         archived: false,
         updated_at: ago(3 * 24 * 60),
         source_id: batch.source_id,
+        // Its saved records can't be read.
+        workflow: null,
       },
     ],
     truncated: false,
   }),
-  create: async () => batch,
-}
+})
 
-const mediaClient: MediaClient = {
+const mediaFiles = pageClient(mediaClient, {
   snapshot: async () => media,
   removalImpact: async (_batchId, ids) => ({
     evidence_ids: [...ids],
@@ -634,7 +660,7 @@ const mediaClient: MediaClient = {
   upload: async () => {
     throw new Error('fixture uploads are disabled')
   },
-}
+})
 
 // `?agents` adds BI-006 agent data: observations, an Examine lead session and a Research session.
 const agents = new URLSearchParams(location.search).has('agents')
@@ -715,7 +741,8 @@ const sessionJob = (
   questions: [],
 })
 
-const processingSnapshot = {
+const processingSnapshot = pageData('ProcessingSnapshot', {
+  archived: false,
   runner_status: 'native_unverified',
   batch_id: batchId,
   capture_revision: batch.revision,
@@ -795,41 +822,30 @@ const processingSnapshot = {
       ],
     },
   ],
-}
-const processingClient = {
+})
+
+const processing = pageClient(processingClient, {
   read: async () => {
     await fixtureNetwork()
     return { ...processingSnapshot, capture_revision: batch.revision }
   },
-  session: async (_batch: string, jobId: string) => ({
-    job_id: jobId,
-    attempt_id: jobId.replace(/^9/, '8'),
-    session_state: 'running',
-    outbox: [],
-    inbox: [],
-    truncated: false,
-  }),
-  chat: async () => ({ id: 'f0000000-0000-4000-8000-000000000001' }),
-  // An accepted answer settles the question and sets the lot's quantity, as the server does.
+  chat: async () => ({ item_id: 'f0000000-0000-4000-8000-000000000001', seq: '1' }),
+  start: unsupported,
+  cancel: unsupported,
   // An accepted answer settles its question; a quantity answer also sets the lot, as the server does.
-  answer: async (
-    _batch: string,
-    questionId: string,
-    input: { steps: { value: { kind: string; value?: string } }[] },
-  ) => {
-    // The fixture's jobs differ in shape, so they are read through what an answer touches.
-    const jobs = processingSnapshot.jobs as {
-      questions: { id: string; subject_id: string | null }[]
-      session_state: string
-    }[]
-    const job = jobs.find((item) => item.questions.some((question) => question.id === questionId))
+  answer: async (_batch, questionId, input) => {
+    const job = processingSnapshot.jobs.find((item) =>
+      item.questions.some((question) => question.id === questionId),
+    )
     if (!job) {
       throw new Error('fixture question not found')
     }
     const subject = job.questions.find((question) => question.id === questionId)!.subject_id
     job.questions = job.questions.filter((question) => question.id !== questionId)
     job.session_state = 'running'
-    const value = input.steps.find((step) => step.value.kind === 'number')?.value.value
+    const value = input.steps
+      .map((step) => step.value)
+      .find((given) => given.kind === 'number')?.value
     if (value && subject) {
       batch.lots = batch.lots.map((lot) =>
         lot.id === subject ? { ...lot, quantity: { mode: 'set', value } } : lot,
@@ -837,9 +853,15 @@ const processingClient = {
     }
     batch.revision = String(Number(batch.revision) + 1)
     afterAnswer()
-    return { status: 'accepted' }
+    return {
+      answer_id: 'a2000000-0000-4000-8000-000000000001',
+      question_id: questionId,
+      attempt_id: job.attempt_id!,
+      capture_revision: batch.revision,
+      command_id: 'a2000000-0000-4000-8000-000000000002',
+    }
   },
-}
+})
 
 /** List times are relative, so they are set from now to keep the screenshots stable. */
 function ago(minutes: number) {
@@ -858,24 +880,24 @@ export function BatchCaptureProof() {
         {route ? (
           <ApiClientsProvider
             value={{
-              media: mediaClient,
-              operator: operatorClient as never,
-              attention: { read: async () => attention },
-              ...(agents ? { processing: processingClient as never } : {}),
+              media: mediaFiles,
+              operator,
+              attention: pageClient(attentionClient, { read: async () => attention }),
+              ...(agents ? { processing } : {}),
             }}
           >
             <Batch
               key={route.split('/')[0]}
               id={batchId}
               route={route}
-              client={captureClient as never}
-              manual={manualClient as never}
+              client={capture}
+              manual={manual}
               onDirtyChange={() => {}}
             />
           </ApiClientsProvider>
         ) : (
           <PageContent $width="content">
-            <Batches client={captureClient as never} onDirtyChange={() => {}} />
+            <Batches client={{ ...capture, ...inbox }} onDirtyChange={() => {}} />
           </PageContent>
         )}
       </Main>

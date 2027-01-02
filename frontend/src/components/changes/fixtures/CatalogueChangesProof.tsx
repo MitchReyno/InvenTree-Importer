@@ -1,9 +1,10 @@
-import type { ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
+import type { ManualRunDto } from '@invimport/contracts'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Main } from '#/components/AppLayout'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { ApprovalCheck } from '#/components/review/ApprovalCheck'
 import { PageStack } from '#/components/ui'
+import { pageData } from '#/test/page-client'
 import { Added } from '#/components/changes/Added'
 import { PreparationTreeView } from '#/components/changes/PreparationTreeView'
 import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
@@ -50,13 +51,21 @@ const OWNED = {
   purchaseOrders: false,
 }
 
+/** The round's batch, as Capture reads it. */
+const batch = pageData('CaptureSnapshot', catalogueBatch)
+
 const workspace = (runs: ManualRunDto[]) =>
-  ({
+  pageData('ManualWorkspace', {
+    batch_id: catalogueBatch.id,
+    revision: catalogueBatch.revision,
+    supported: true,
+    capability: 'owned-fake-effects/5',
     lots: [{ lot_id: LOT, reviewed: true, issues: [] }],
     runs,
     preparations: runs.length ? [] : [cataloguePreview],
     preparations_truncated: false,
-  }) as unknown as ManualWorkspaceDto
+    cursor: catalogueBatch.cursor,
+  })
 
 const round = (n: number, results: Parameters<typeof catalogueRun>[0]): ManualRunDto => ({
   ...catalogueRun(results),
@@ -74,6 +83,13 @@ const rounds = [
   round(7, { ...madeBefore(KEYS.maker), [KEYS.maker]: NOT_MADE }),
 ]
 
+const tree = pageData('PreparationTree', {
+  preparation_id: cataloguePreview.id,
+  plan_version: 'bench-effects-plan/5',
+  nodes: catalogueNodes,
+  complete: true,
+})
+
 const nothing = () => undefined
 
 export function CatalogueChangesProof() {
@@ -82,14 +98,14 @@ export function CatalogueChangesProof() {
       <GlobalStyle />
       <Main>
         <PageStack>
-          <ApprovalCheck batch={catalogueBatch} issues={catalogueIssues} />
-          <ApprovalCheck batch={catalogueBatch} issues={[valueIssue]} />
+          <ApprovalCheck batch={batch} issues={catalogueIssues} />
+          <ApprovalCheck batch={batch} issues={[valueIssue]} />
           <PreparationTreeView
             label="By category"
             items={categoryTree(withCatalogueDetails(catalogueNodes, cataloguePreview))}
           />
           <Added
-            batch={catalogueBatch}
+            batch={batch}
             workspace={workspace(rounds)}
             busy={false}
             command={nothing}
@@ -97,19 +113,14 @@ export function CatalogueChangesProof() {
             writesTo={OWNED}
           />
           <ReadyToAdd
-            batch={catalogueBatch}
+            batch={batch}
             workspace={workspace([])}
             preview={cataloguePreview}
             busy={false}
             choose={nothing}
             prepareLots={nothing}
             approve={nothing}
-            readTree={async () => ({
-              preparation_id: cataloguePreview.id,
-              plan_version: 'bench-effects-plan/5',
-              nodes: catalogueNodes,
-              complete: true,
-            })}
+            readTree={async () => tree}
             writesTo={OWNED}
           />
         </PageStack>

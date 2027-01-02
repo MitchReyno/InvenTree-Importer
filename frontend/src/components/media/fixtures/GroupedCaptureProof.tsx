@@ -1,18 +1,18 @@
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { useRef, useState } from 'react'
-import type { CaptureSnapshotDto, MediaSnapshotDto, MediaEditDto } from '@invimport/contracts'
-import { IntakeRequestError } from '@invimport/contracts/client'
+import type { MediaSnapshotDto, MediaEditDto } from '@invimport/contracts'
+import { IntakeRequestError, mediaClient } from '@invimport/contracts/client'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
-import type { MediaClient } from '#/media/types'
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
 import { Main, PageContent } from '#/components/AppLayout'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { pageClient, pageData } from '#/test/page-client'
 
 const actor = '30000000-0000-4000-8000-000000000003'
-const batch: CaptureSnapshotDto = {
+const batch = pageData('CaptureSnapshot', {
   ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
@@ -37,10 +37,10 @@ const batch: CaptureSnapshotDto = {
   notes: [],
   observations: [],
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: '0' },
-}
+})
 const groupA = '80000000-0000-4000-8000-000000000008'
 const groupB = '90000000-0000-4000-8000-000000000009'
-const initial: MediaSnapshotDto = {
+const initial: MediaSnapshotDto = pageData('MediaSnapshot', {
   batch_id: batch.id,
   revision: '1',
   groups: [
@@ -56,7 +56,7 @@ const initial: MediaSnapshotDto = {
   })),
   attachments: [],
   derivations: [],
-}
+})
 
 export function GroupedCaptureProof() {
   const retained = useRef(initial)
@@ -129,7 +129,7 @@ export function GroupedCaptureProof() {
     return value
   }
 
-  const media: MediaClient = {
+  const media = pageClient(mediaClient, {
     snapshot: async () => retained.current,
     removalImpact: async (_batchId, ids) => ({
       evidence_ids: [...ids],
@@ -144,7 +144,7 @@ export function GroupedCaptureProof() {
         'Fixture upload intentionally unavailable; use boundary tests for byte receipts.',
       )
     },
-  }
+  })
   return (
     <ServerStateProvider
       scope={{

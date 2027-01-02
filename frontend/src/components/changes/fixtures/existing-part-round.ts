@@ -39,13 +39,13 @@ export const KEYS = {
 }
 type Key = keyof typeof KEYS
 
-const observation = (n: number, model: string, pk: string, label: string, mapping = {}) => ({
+const observation = (n: number, model: string, pk: string, label: string, mapping?: object) => ({
   id: id(n),
   target_context_id: CONTEXT,
   model,
   pk,
   label,
-  mapping: { kind: model, ...mapping },
+  ...(mapping ? { mapping: { kind: model, ...mapping } } : {}),
   observed_at: '2026-12-20T09:00:00.000Z',
 })
 
@@ -327,8 +327,7 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   const stockPks = added ? ['7101'] : []
 
   // Its lot is its own, so `nothingLeft` (`intake-server/src/review/nothing-left.service.ts`) ends these.
-  const over = ({ not_sent_because: why }: SupportedEffectResultDto) =>
-    why === 'kept_as_found'
+  const over = ({ not_sent_because: why }: SupportedEffectResultDto) => why === 'kept_as_found'
 
   /** The record a change goes on (`goesOn`, `intake-server/src/review/step-record.service.ts`). */
   const recordOf = ({ kind, inputs }: SupportedEffectResultDto): StepRecordDto | undefined => {
@@ -354,8 +353,7 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
 
   const effects = supported.map((effect) => {
     const unmade =
-      effect.certainty === 'none' &&
-      (effect.rejected || effect.conflict || effect.not_sent_because)
+      effect.certainty === 'none' && (effect.rejected || effect.conflict || effect.not_sent_because)
     const on = unmade ? recordOf(effect) : undefined
     const answers = unmade ? answersFor(effect) : undefined
     return {

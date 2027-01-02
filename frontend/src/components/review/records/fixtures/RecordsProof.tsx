@@ -8,10 +8,17 @@ import {
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type InventoryPartSpecDto,
-  type ProcessingSnapshotDto,
-  type RecordExistingLookupRequestDto,
 } from '@invimport/contracts'
+import {
+  attentionClient,
+  captureClient,
+  catalogueClient,
+  manualClient,
+  processingClient,
+  recordsClient,
+} from '@invimport/contracts/client'
 import { GlobalStyle } from '#/components/GlobalStyle'
+import { pageClient, pageData } from '#/test/page-client'
 import { Masthead } from '#/components/masthead/Masthead'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { Batch } from '#/components/batches/Batch'
@@ -246,10 +253,27 @@ let current: CaptureSnapshotDto = {
 }
 
 // Research proposed the resistor's category, manufacturer and resistance; the operator set the rest.
-const processing = {
+/** What the server says of a job beside its work: one whose session runs can be cancelled. */
+const attempt = (n: number, state: 'running' | 'ready') => ({
+  revision: '1',
+  state,
+  attempt_id: id('c', n),
+  input_sha256: 'a'.repeat(64),
+  attempt_number: '1',
+  qualification: 'native_unverified',
+  can_cancel: state === 'running',
+})
+
+const processing = pageData('ProcessingSnapshot', {
+  runner_status: 'native_unverified',
+  batch_id: batchId,
+  capture_revision: current.revision,
+  archived: false,
+  cursor: current.cursor,
   jobs: [
     {
       id: id('7', 1),
+      ...attempt(1, 'running'),
       subject_id: id('5', 1),
       stage: 'research',
       proposals: [
@@ -312,6 +336,7 @@ const processing = {
     },
     {
       id: id('7', 4),
+      ...attempt(4, 'running'),
       subject_id: id('5', 3),
       stage: 'research',
       session_state: 'running',
@@ -377,6 +402,7 @@ const processing = {
     // The crystals' typed outputs: Examine's identity with its estimate, Research's Part values.
     {
       id: id('7', 2),
+      ...attempt(2, 'ready'),
       subject_id: id('5', 6),
       stage: 'examine',
       proposals: [
@@ -417,6 +443,7 @@ const processing = {
     },
     {
       id: id('7', 3),
+      ...attempt(3, 'ready'),
       subject_id: id('5', 6),
       stage: 'research',
       proposals: [
@@ -465,7 +492,7 @@ const processing = {
       questions: [],
     },
   ],
-} as unknown as ProcessingSnapshotDto
+})
 
 function apply(change: CaptureEditDto['change']) {
   let parts = current.parts
@@ -525,10 +552,13 @@ const inventreeCategories = [
   category('96', 'Modules/Memory'),
 ]
 
-const captureClient = {
+const capture = pageClient(captureClient, {
   read: async () => current,
-  edit: async (_id: string, request: CaptureEditDto) => apply(request.change),
-  observe: async (_id: string, { model, pk }: { model: string; pk: string }) => {
+  edit: async (_id, request) => apply(request.change),
+  answerField: async () => {
+    throw new Error('fixture answers are disabled')
+  },
+  observe: async (_id, { model, pk }) => {
     const found = inventreeCategories.find((item) => item.pk === pk)
     if (model !== 'category' || !found) {
       throw new Error('fixture target reads are disabled')
@@ -549,9 +579,9 @@ const captureClient = {
   },
   list: async () => ({ batches: [], truncated: false }),
   create: async () => current,
-}
+})
 /** The fixture's InvenTree: each mapped record's current values, as the target would return them. */
-const records = {
+const records = pageClient(recordsClient, {
   read: async () =>
     projectRecords({
       settings: DEFAULT_DECISION_SETTINGS,
@@ -559,7 +589,7 @@ const records = {
       processing,
       lotGroups: null,
     }),
-  existingLookup: async (_batchId: string, body: RecordExistingLookupRequestDto) => {
+  existingLookup: async (_batchId, body) => {
     const mapped = projectRecords({
       settings: DEFAULT_DECISION_SETTINGS,
       capture: current,
@@ -582,13 +612,13 @@ const records = {
       truncated: false,
     }
   },
-}
+})
 
 const unsupported = async () => {
   throw new Error('fixture commands are disabled')
 }
 
-const manualClient = {
+const manual = pageClient(manualClient, {
   workspace: async () => ({
     batch_id: batchId,
     revision: current.revision,
@@ -611,7 +641,7 @@ const manualClient = {
   attachRecordFiles: unsupported,
   stopRecordFiles: unsupported,
   recordByHand: unsupported,
-}
+})
 const noSteps = {
   questions: 0,
   failed: 0,
@@ -651,11 +681,13 @@ const attention: BatchAttentionDto = {
 }
 
 // Ask sends to the session working on the record; the fixture accepts every message.
-const processingClient = {
+const sessions = pageClient(processingClient, {
   read: async () => processing,
-  session: async () => ({ outbox: [], inbox: [], truncated: false, session_state: 'running' }),
-  chat: async () => ({ id: id('f', 1) }),
-}
+  chat: async () => ({ item_id: id('f', 1), seq: '1' }),
+  start: unsupported,
+  cancel: unsupported,
+  answer: unsupported,
+})
 
 /** Examine's records for the tray and the batch they were published in, for the server's checks. */
 export function proofExamined() {
@@ -674,17 +706,17 @@ export function RecordsProof() {
       <Main>
         <ApiClientsProvider
           value={{
-            processing: processingClient as never,
-            attention: { read: async () => attention },
+            processing: sessions,
+            attention: pageClient(attentionClient, { read: async () => attention }),
             records,
-            catalogue: categoryCatalogue(inventreeCategories, current),
+            catalogue: pageClient(catalogueClient, categoryCatalogue(inventreeCategories, current)),
           }}
         >
           <Batch
             id={batchId}
             route={route}
-            client={captureClient as never}
-            manual={manualClient as never}
+            client={capture}
+            manual={manual}
             onDirtyChange={() => {}}
           />
         </ApiClientsProvider>

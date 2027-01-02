@@ -1,6 +1,5 @@
 import type {
   AgentSettingsDto,
-  BatchAttentionDto,
   SessionFailureDto,
   AgentSessionDto,
   CaptureSnapshotDto,
@@ -11,18 +10,26 @@ import type {
   SessionStateDto,
 } from '@invimport/contracts'
 import { continuationAdvice } from '@invimport/contracts'
+import { agentsClient, processingClient } from '@invimport/contracts/client'
 import { useState } from 'react'
 import { createAnswerOutcomes, sentAnswerValues } from '#/processing/answer-outcomes'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Masthead } from '#/components/masthead/Masthead'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { AgentSessions } from '#/components/agents/AgentSessions'
-import { fixtureActivity, fixtureBrief, fixtureHistory, packetQuestion, PACKET_ASKED_AT } from './session-history'
+import {
+  fixtureActivity,
+  fixtureBrief,
+  fixtureHistory,
+  packetQuestion,
+  PACKET_ASKED_AT,
+} from './session-history'
 import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './question-figures'
 import { sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
 import { heyyySessions } from '#/components/agents/fixtures/heyyy'
 import { mediaClient, photoEvidence, photoVersion } from '#/test/media-evidence'
 import { modelCatalog } from '#/test/model-catalog'
+import { pageClient, pageData } from '#/test/page-client'
 import {
   AGENT_LOT,
   continuationFor,
@@ -601,18 +608,29 @@ function failureSummary(failure: SessionFailureDto) {
   return { id, category, summary, recovery, details_available, failed_at: timestamp }
 }
 
-const stepCounts = { questions: 0, failed: 0, jobs: 0, ready: 0, running: 0 }
+const stepCounts = {
+  questions: 0,
+  failed: 0,
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  ready_lots: 0,
+}
 
 /** What the batch header counts: the three agent questions, the failed Images job and two Review decisions. */
-const attention = {
+const attention = pageData('BatchAttention', {
   batch_id: batchId,
   revision: batch.revision,
   processing: {
     questions: 3,
     failed: 1,
     running: 2,
+    lots: 3,
+    paused: false,
     steps: {
-      examine: { ...stepCounts, questions: 1, jobs: 2, ready: 1, running: 1 },
+      examine: { ...stepCounts, questions: 1, jobs: 2, ready: 1, running: 1, ready_lots: 1 },
       research: { ...stepCounts, questions: 2, jobs: 2, running: 2 },
       images: { ...stepCounts, failed: 1, jobs: 1 },
     },
@@ -673,7 +691,7 @@ const attention = {
     },
   ],
   items_truncated: false,
-} as unknown as BatchAttentionDto
+})
 
 /** Paused batches; Pause all and Resume change it, and the next list read shows it. */
 const paused = new Set<string>()
@@ -959,7 +977,7 @@ export function ProcessingProof() {
   const [answerOutcomes] = useState(createAnswerOutcomes)
   const delivery = useInstructionDelivery(batch.id, async () => ({ sessions: 2, woken: 1 }))
   const history = proofHistory()
-  const client = {
+  const answers = pageClient(processingClient, {
     read: async () => {
       await new Promise((settle) => setTimeout(settle, READ_DELAY_MS))
       return proofSnapshot()
@@ -972,7 +990,7 @@ export function ProcessingProof() {
       throw new Error('fixture commands are disabled')
     },
     // Answers are accepted in memory, so the stepped form can be shown end to end.
-    answer: async (_batch: string, questionId: string, input: ProcessingAnswerDto) => {
+    answer: async (_batch, questionId, input) => {
       answered.add(questionId)
       const answer = { input, at: new Date().toISOString() }
       given.set(questionId, answer)
@@ -996,15 +1014,18 @@ export function ProcessingProof() {
     chat: async () => {
       throw new Error('fixture commands are disabled')
     },
-    // The crash variants show Start fresh offered; the command itself stays disabled.
-    ...(imagesCrash
-      ? {
+  })
+  // The crash variants show Start fresh offered; the command itself stays disabled.
+  const client = imagesCrash
+    ? {
+        ...answers,
+        ...pageClient(processingClient, {
           replaceSession: async () => {
             throw new Error('fixture commands are disabled')
           },
-        }
-      : {}),
-  }
+        }),
+      }
+    : answers
 
   return (
     <ServerStateProvider scope={scope}>
@@ -1015,34 +1036,37 @@ export function ProcessingProof() {
           <Main>
             {page.startsWith('agents-heyyy') ? (
               <AgentSessions
-                client={{ sessions: heyyySessions, settings: async () => savedSettings }}
+                client={pageClient(agentsClient, {
+                  sessions: heyyySessions,
+                  settings: async () => savedSettings,
+                })}
               />
             ) : page.startsWith('agents') ? (
               <AgentSessions
                 key={view}
-                client={{
+                client={pageClient(agentsClient, {
                   sessions: async () => fixtureSessions(),
                   failure: async () => shownFailure(),
                   settings: async () => savedSettings,
                   ...pauseClient,
-                }}
+                })}
               />
             ) : (
               <ApiClientsProvider
                 value={{
                   media: mediaClient(batchId, [benchPhoto]),
-                  agents: {
+                  agents: pageClient(agentsClient, {
                     sessions: async () => fixtureSessions(),
                     settings: async () => stepSettings,
                     pause: pauseClient.pause,
                     modelCatalog: async () => modelCatalog(),
-                  },
+                  }),
                 }}
               >
                 <ProcessingWorkspace
                   key={view}
                   batch={batch}
-                  client={client as never}
+                  client={client}
                   view={page as never}
                   focusLotId={processingLink?.lot}
                   sessionPageJobId={processingLink?.sessionPage}

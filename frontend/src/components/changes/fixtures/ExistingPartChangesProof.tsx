@@ -1,9 +1,10 @@
-import type { ManualPreviewDto, ManualRunDto, ManualWorkspaceDto } from '@invimport/contracts'
+import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Main } from '#/components/AppLayout'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { ApprovalCheck } from '#/components/review/ApprovalCheck'
 import { PageStack } from '#/components/ui'
+import { pageData } from '#/test/page-client'
 import { Added } from '#/components/changes/Added'
 import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
 import { LOST, NOT_MADE, kept, refusal } from './catalogue-round'
@@ -37,13 +38,21 @@ const OWNED = {
   purchaseOrders: false,
 }
 
+/** The round's batch, as Capture reads it. */
+const batch = pageData('CaptureSnapshot', partBatch)
+
 const workspace = (runs: ManualRunDto[]) =>
-  ({
+  pageData('ManualWorkspace', {
+    batch_id: partBatch.id,
+    revision: partBatch.revision,
+    supported: true,
+    capability: 'owned-fake-effects/5',
     lots: [{ lot_id: LOT, reviewed: true, issues: [] }],
     runs,
     preparations: runs.length ? [] : [partPreview],
     preparations_truncated: false,
-  }) as unknown as ManualWorkspaceDto
+    cursor: partBatch.cursor,
+  })
 
 type Files = NonNullable<ManualRunDto['record_files']>
 
@@ -131,6 +140,15 @@ const COUNTS: ManualPreviewDto['record_file_counts'] = [
   { model: 'stockitem', count: '1' },
 ]
 
+const tree = pageData('PreparationTree', {
+  preparation_id: partPreview.id,
+  plan_version: 'bench-effects-plan/5',
+  nodes: partNodes,
+  complete: true,
+})
+
+const preview = pageData('ManualPreview', { ...partPreview, record_file_counts: COUNTS })
+
 const nothing = () => undefined
 
 export function ExistingPartChangesProof() {
@@ -139,9 +157,9 @@ export function ExistingPartChangesProof() {
       <GlobalStyle />
       <Main>
         <PageStack>
-          <ApprovalCheck batch={partBatch} issues={partIssues} />
+          <ApprovalCheck batch={batch} issues={partIssues} />
           <Added
-            batch={partBatch}
+            batch={batch}
             workspace={workspace(rounds)}
             busy={false}
             command={nothing}
@@ -149,19 +167,14 @@ export function ExistingPartChangesProof() {
             writesTo={OWNED}
           />
           <ReadyToAdd
-            batch={partBatch}
+            batch={batch}
             workspace={workspace([])}
-            preview={{ ...partPreview, record_file_counts: COUNTS }}
+            preview={preview}
             busy={false}
             choose={nothing}
             prepareLots={nothing}
             approve={nothing}
-            readTree={async () => ({
-              preparation_id: partPreview.id,
-              plan_version: 'bench-effects-plan/5',
-              nodes: partNodes,
-              complete: true,
-            })}
+            readTree={async () => tree}
             writesTo={OWNED}
           />
         </PageStack>

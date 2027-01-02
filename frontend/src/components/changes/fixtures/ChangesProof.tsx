@@ -8,7 +8,14 @@ import type {
   ManualScopeDto,
   PreparationNodeDto,
 } from '@invimport/contracts'
+import {
+  attentionClient,
+  captureClient,
+  headerClient,
+  manualClient,
+} from '@invimport/contracts/client'
 import { GlobalStyle } from '#/components/GlobalStyle'
+import { pageClient } from '#/test/page-client'
 import { Masthead } from '#/components/masthead/Masthead'
 import { HeaderStatus } from '#/components/masthead/HeaderStatus'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -346,7 +353,7 @@ const changed = () => {
   revision += 1
 }
 
-const manualClient = {
+const manual = pageClient(manualClient, {
   workspace: async () => ({
     batch_id: batchId,
     revision: capture.revision,
@@ -478,24 +485,35 @@ const manualClient = {
   recordByHand: async () => {
     throw new Error('fixture answers are disabled')
   },
-}
+})
 
-const captureClient = {
+const client = pageClient(captureClient, {
   read: async () => capture,
   edit: async () => capture,
+  answerField: async () => {
+    throw new Error('fixture answers are disabled')
+  },
   observe: async () => {
     throw new Error('fixture target reads are disabled')
   },
   list: async () => ({ batches: [], truncated: false }),
   create: async () => capture,
-}
+})
 
 const identity = {
   actor_id: scope.actorId,
   target_id: scope.targetId,
   target_context_id: scope.targetContextId,
 }
-const header = {
+
+const targetCommandsDisabled = async () => {
+  throw new Error('fixture target commands are disabled')
+}
+
+const header = pageClient(headerClient, {
+  checkConnection: targetCommandsDisabled,
+  replaceInventoryCredential: targetCommandsDisabled,
+  revertInventoryCredential: targetCommandsDisabled,
   connection: async () => ({
     ...identity,
     target: {
@@ -520,7 +538,7 @@ const header = {
     work_truncated: false,
     sessions_truncated: false,
   }),
-}
+})
 
 const noSteps = {
   questions: 0,
@@ -533,27 +551,29 @@ const noSteps = {
   ready_lots: 0,
 }
 
-const attention = async (): Promise<BatchAttentionDto> => ({
-  batch_id: batchId,
-  revision: capture.revision,
-  processing: {
-    questions: 0,
-    failed: 0,
-    running: 0,
-    lots: 0,
-    paused: false,
-    steps: { examine: noSteps, research: noSteps, images: noSteps },
-  },
-  review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 1, records: 0 },
-  changes: {
-    ready: preparations.length ? preparations[0].selected_lot_ids.length : 0,
-    failed: 0,
-    uncertain: runs.filter((run) => run.effect_certainty === 'unknown').length,
-    to_queue: runs.filter(neverStarted).length,
-    runs: runs.length,
-  },
-  items: [],
-  items_truncated: false,
+const attention = pageClient(attentionClient, {
+  read: async (): Promise<BatchAttentionDto> => ({
+    batch_id: batchId,
+    revision: capture.revision,
+    processing: {
+      questions: 0,
+      failed: 0,
+      running: 0,
+      lots: 0,
+      paused: false,
+      steps: { examine: noSteps, research: noSteps, images: noSteps },
+    },
+    review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 1, records: 0 },
+    changes: {
+      ready: preparations.length ? preparations[0].selected_lot_ids.length : 0,
+      failed: 0,
+      uncertain: runs.filter((run) => run.effect_certainty === 'unknown').length,
+      to_queue: runs.filter(neverStarted).length,
+      runs: runs.length,
+    },
+    items: [],
+    items_truncated: false,
+  }),
 })
 
 export function ChangesProof() {
@@ -563,15 +583,15 @@ export function ChangesProof() {
       <GlobalStyle />
       <Masthead
         breadcrumb={[{ label: 'Batches', href: '#' }]}
-        status={<HeaderStatus client={header as never} batchId={batchId} />}
+        status={<HeaderStatus client={header} batchId={batchId} />}
       />
       <Main>
-        <ApiClientsProvider value={{ attention: { read: attention } }}>
+        <ApiClientsProvider value={{ attention }}>
           <Batch
             id={batchId}
             route={route}
-            client={captureClient as never}
-            manual={manualClient as never}
+            client={client}
+            manual={manual}
             onDirtyChange={() => {}}
           />
         </ApiClientsProvider>

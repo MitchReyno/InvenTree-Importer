@@ -7,8 +7,9 @@ import { Main, PageContent } from '#/components/AppLayout'
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
 import { ProcessingImageCard } from '#/components/processing/images/ProcessingImageCard'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { photoEvidence, photoVersion } from '#/test/media-evidence'
 
-// One page per shape the viewer frames differently; preview ids name the shape for test routes.
+// One page per shape the viewer frames differently.
 const PAGES = {
   portrait: { width: 3024, height: 4032 },
   landscape: { width: 4032, height: 3024 },
@@ -17,34 +18,20 @@ const PAGES = {
 } as const
 type Shape = keyof typeof PAGES
 
+const BATCH_ID = '10000000-0000-4000-8000-000000000001'
+
 function file(shape: Shape): MediaEvidenceDto {
-  return {
-    id: `evidence-${shape}`,
-    label: `${shape}.jpg`,
-    group_id: null,
-    linked_subject_ids: [],
+  const { width, height } = PAGES[shape]
+  const n = 1 + Object.keys(PAGES).indexOf(shape)
+  const { pages, ...version } = photoVersion(n + 0x100, n, {
+    ...(shape === 'document' ? { media_type: 'application/pdf' } : {}),
+  })
+
+  return photoEvidence(n, `${shape}.jpg`, {
     versions: [
-      {
-        id: `version-${shape}`,
-        evidence_id: `evidence-${shape}`,
-        kind: 'original',
-        digest: 'a'.repeat(64),
-        byte_size: '10',
-        media_type: shape === 'document' ? 'application/pdf' : 'image/jpeg',
-        state: 'ready',
-        decoder_build: 'fixture',
-        recipe: null,
-        pages: [
-          {
-            page: 1,
-            ...PAGES[shape],
-            sizes: imageSizes(PAGES[shape].width, PAGES[shape].height),
-            preview_id: `shape-${shape}`,
-          },
-        ],
-      },
+      { ...version, pages: [{ ...pages[0]!, width, height, sizes: imageSizes(width, height) }] },
     ],
-  }
+  })
 }
 
 /** Review › Lots' observation list, standing in for the real one, which needs a batch. */
@@ -85,7 +72,7 @@ export function EvidenceViewerProof() {
           <Pane data-proof="viewer">
             <EvidenceViewer
               key={shape}
-              batchId="fixture"
+              batchId={BATCH_ID}
               evidence={[file(shape)]}
               rail={<Observations />}
             />
@@ -94,7 +81,7 @@ export function EvidenceViewerProof() {
             {(Object.keys(PAGES) as Shape[]).map((value) => (
               <ProcessingImageCard
                 key={value}
-                batchId="fixture"
+                batchId={BATCH_ID}
                 source={file(value)}
                 unavailable={false}
               />
