@@ -7,7 +7,7 @@ x-planning:
   decision: Done
   delivery:
     mergedImplementation: "#1907"
-    acceptance: Every CI job, including the PostgreSQL, functional and end-to-end
+    acceptance: Every CI job that ran, including the PostgreSQL, functional and end-to-end
       tiers, passed on 3faf5ac84, the head that merged, and its last review found
       nothing.
   prerequisites: []

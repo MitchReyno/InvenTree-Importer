@@ -711,6 +711,8 @@ A supplier part number that the app made up SHALL be shown as "Placeholder" besi
 
 When the batch no longer has what a Records form edits, the form SHALL stay while it has unsaved work and SHALL go once it has none. A form that stays SHALL save nothing, SHALL say why, and SHALL let the operator discard its work. In a record the batch no longer has, the record's own notice does both.
 
+A question on a field isn't one of these forms. It stays with its record, and an unsaved answer keeps it after the question closes.
+
 Work the operator can still save in the record's other forms SHALL NOT be affected.
 
 #### Scenario: Another tab chooses an existing Part
