@@ -9,7 +9,7 @@ test('the mounted queue still dispatches after StrictMode replays its effects', 
   const [queue] = result.current
   queue.register('settings', { send, revisionOf: (value) => value.revision }, 'a')
   queue.update('settings', 'b', { immediate: true })
-  expect(send).toHaveBeenCalledWith('b', '1', expect.any(String))
+  expect(send).toHaveBeenCalledWith('b', '1', expect.any(String), expect.any(Function))
 })
 
 test('a genuinely unmounted queue never dispatches', () => {
