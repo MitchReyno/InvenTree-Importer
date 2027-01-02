@@ -25,7 +25,7 @@ import {
   status as sessionStatusEntry,
 } from '#/test/session-history'
 import { deferred } from './test/deferred'
-import { fail, raw, updateRequired, type FakeRequest } from './test/fake-intake'
+import { fail, networkFailure, raw, updateRequired, type FakeRequest } from './test/fake-intake'
 import {
   appServer,
   attentionOf,
@@ -553,6 +553,61 @@ test('navigating away from the session page while holding a chat draft across a 
     expect(await screen.findByText(/Your unsaved input is preserved/)).toBeVisible()
     expect(composer).toHaveValue('Keep this draft across Back to Research')
     expect(location.hash).toBe(sessionPage)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('a settings save with no answer is never sent to the restored database, and its draft stays until discarded', async () => {
+  const user = fakeTime()
+  history.replaceState(null, '', '#settings/agents/defaults')
+  const server = appServer()
+  fakeSockets()
+  agentRoutes(server)
+    .on('PUT /api/v1/agent-settings', () => networkFailure())
+    .on('GET /api/v1/readiness', () => ({
+      status: 'ready',
+      api_version: 'bench-intake-app/1',
+      deployment: 'restricted-local-development',
+      identity: 'development_key',
+      web: 'unavailable',
+      media: 'disabled',
+      updates: 'websocket-with-polling-fallback',
+      apply: 'separately-supervised',
+      apply_target: 'owned_test',
+    }))
+  const view = render(<App />)
+
+  const saves = () => writesSent().filter(({ path }) => path === '/api/v1/agent-settings')
+
+  const tags = () =>
+    screen.findByRole<HTMLInputElement>('switch', { name: 'Suggest tags for new batches' })
+
+  try {
+    const before = (await tags()).checked
+    await user.click(await tags())
+    const edited = (await tags()).checked
+    expect(edited).not.toBe(before)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(saves()).toHaveLength(1))
+
+    server.setPhase('online', { history: restoredHistory })
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    const discard = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(discard).toBeEnabled())
+    await elapse(30_000)
+    expect((await tags()).checked).toBe(edited)
+    expect(saves()).toHaveLength(1)
+
+    await user.click(discard)
+    await waitFor(() => expect(screen.queryByText(/database was restored/)).toBeNull())
+    await elapse(30_000)
+    expect((await tags()).checked).toBe(before)
+    expect(saves()).toHaveLength(1)
   } finally {
     view.unmount()
   }
