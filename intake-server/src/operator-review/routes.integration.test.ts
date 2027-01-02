@@ -17,7 +17,7 @@ describe('operator-review routes', () => {
       const instruct = (text: string, usedKey: ReturnType<typeof randomUUID>) =>
         fixture.http(
           `/batches/${batch.id}/instructions`,
-          { expected_revision: stale, group_id: null, text },
+          { expected_revision: stale, group_id: null, text, base: '' },
           usedKey,
         )
 
@@ -57,6 +57,32 @@ describe('operator-review routes', () => {
       assert.deepEqual(
         (read.value as OperatorReviewDto).instructions.map(({ text }) => text),
         ['Separate packets.'],
+      )
+      const over = async (base: string, text: string) =>
+        fixture.http(`/batches/${batch.id}/instructions`, {
+          expected_revision: (await snapshotOf(fixture, batch.id)).revision,
+          group_id: null,
+          text,
+          base,
+        })
+      const changed = await over('', 'Another text.')
+      const { correlation_id: _changed, ...changedBody } = changed.value
+      assert.deepEqual(
+        [changed.status, changedBody],
+        [
+          412,
+          {
+            code: 'instructions_changed',
+            message: 'Other instructions were saved first. Yours have not been saved.',
+            recovery: 'refresh',
+          },
+        ],
+      )
+      const replaced = await over('Separate packets.', 'Another text.')
+      assert.strictEqual(replaced.status, 200, JSON.stringify(replaced.value))
+      assert.deepEqual(
+        (replaced.value as OperatorReviewDto).instructions.map(({ text }) => text),
+        ['Another text.'],
       )
       const missing = await fixture.http(`/batches/${randomUUID()}/operator-review`)
       assert.strictEqual(missing.status, 404)

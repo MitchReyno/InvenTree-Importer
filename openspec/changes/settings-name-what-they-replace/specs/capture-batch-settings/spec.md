@@ -1,0 +1,83 @@
+## ADDED Requirements
+
+### Requirement: A settings save replaces only what the operator saw
+
+A save from Batch settings SHALL carry only the settings the operator changed, each with the value it replaces. The server SHALL compare that value with the saved one in the save's own transaction, and SHALL refuse the whole save, naming the settings, when any was changed to something else since. A setting already saved as the new value SHALL NOT count as changed. A new supplier or location that a save starts, changes or stops using SHALL be compared in the same way.
+
+#### Scenario: Another client changed a different setting
+
+- **GIVEN** a title edited from "A", and a batch note saved by another client since
+- **WHEN** the operator keeps their edits
+- **THEN** the title is saved and the other client's note stays
+
+#### Scenario: The value was replaced since
+
+- **GIVEN** a save that changes the title from "A" to "B"
+- **WHEN** the saved title is "C"
+- **THEN** the server refuses the save and names the title, and nothing is saved
+
+#### Scenario: Both clients chose the same value
+
+- **GIVEN** a save that changes the title from "A" to "B"
+- **WHEN** the saved title is already "B"
+- **THEN** the save is accepted
+
+#### Scenario: A new supplier edited elsewhere is stopped being used
+
+- **GIVEN** an operator who replaced a new supplier with an existing one, and another client that has changed that new supplier's description since
+- **WHEN** the save reaches the server
+- **THEN** it is refused, and the other client's description stays
+
+### Requirement: Custom instructions replace only the text they were typed over
+
+Every save of custom instructions, for the batch or an evidence group, SHALL carry the text it was typed over. The server SHALL refuse it in the save's own transaction when other text has been saved since, and the page SHALL keep what was typed.
+
+#### Scenario: Instructions changed elsewhere
+
+- **GIVEN** instructions typed over "One", and "Two" saved by another client since
+- **WHEN** they are saved
+- **THEN** the save is refused, "Two" stays saved and the typed text stays on the page
+
+### Requirement: Keep my edits replaces one saved value with one draft
+
+**Keep my edits** SHALL read the saved settings, and the saved instructions when those were changed here, before it sends anything. Settings the operator didn't change SHALL take their saved values. For a setting both clients changed, it SHALL allow exactly the draft shown at the press to replace exactly the value it read.
+
+#### Scenario: Untouched settings follow
+
+- **GIVEN** a refused title edit, and a supplier and instructions saved elsewhere since
+- **WHEN** the operator keeps their edits
+- **THEN** the title is saved over the newer title, and the page shows the newer supplier and instructions
+
+#### Scenario: Supplier and No supplier
+
+- **GIVEN** an operator who chose a supplier, and another client that recorded No supplier
+- **WHEN** the operator keeps their edits
+- **THEN** their supplier is saved with No supplier off, as one choice
+
+#### Scenario: One new supplier edited by both clients
+
+- **GIVEN** a new supplier whose description the operator changed, and whose manufacturer setting another client changed
+- **WHEN** the operator keeps their edits
+- **THEN** both changes are saved if both clients give the supplier the same name, and otherwise the operator's whole record is
+
+#### Scenario: A logo still uploading
+
+- **GIVEN** a logo chosen for a new supplier and not uploaded yet, and that supplier renamed by another client
+- **WHEN** the operator keeps their edits
+- **THEN** the supplier keeps the name shown when the logo was chosen, and the logo goes to it
+
+### Requirement: A kept draft's permission ends with that draft
+
+The permission that **Keep my edits** gives SHALL end when the draft changes, is put back, or is refused because a newer value was saved. A draft put back SHALL show the saved value instead. A draft changed while Keep is reading SHALL leave the conflict for another choice.
+
+#### Scenario: A newer value after Keep
+
+- **GIVEN** a kept title that replaces "C"
+- **WHEN** another client saves "D" before it arrives
+- **THEN** it is refused, "D" stays saved, and the operator is asked again
+
+#### Scenario: Put back while Keep is reading
+
+- **GIVEN** an operator who pressed Keep and then put the title back before its read answered
+- **WHEN** the read answers
+- **THEN** no title is sent, and the page shows the saved one

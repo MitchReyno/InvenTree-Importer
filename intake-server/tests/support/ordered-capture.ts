@@ -1,9 +1,10 @@
 import type {
+  CaptureBatchSettingsChangeDto,
   CaptureReferenceDraftDto,
   CaptureSettingsIntentDto,
   CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { testId } from '@invimport/contracts/testing'
+import { settingsSave, testId } from '@invimport/contracts/testing'
 import { captureService, type CaptureHooks } from '#/capture/capture.service.ts'
 import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
 import {
@@ -52,14 +53,24 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
   const [MOUSER, ELEMENT14] = [reference(COMPANY, 'company', '6'), reference(MAKER, 'company', '7')]
   const setting = orderSetting()
 
-  const save = async (
+  /** A save of these settings over the batch's own as they are now. */
+  const change = async (
     intent: Partial<CaptureSettingsIntentDto> = {},
     supplier = MOUSER,
     drafts: CaptureReferenceDraftDto[] = [],
+  ) => {
+    const settings = orderedSettings(supplier, setting)
+    return settingsSave((await service.read(BATCH)) as CaptureSnapshotDto, {
+      ...settings,
+      drafts,
+      intent: { ...settings.intent, ...intent },
+    })
+  }
+
+  const edit = async (
+    change: CaptureBatchSettingsChangeDto,
   ): Promise<{ code: string; fields?: string[]; snapshot?: CaptureSnapshotDto }> => {
     const revision = String(world.tables.capture_batch![0]!.revision)
-    const settings = orderedSettings(supplier, setting)
-    const change = { ...settings, drafts, intent: { ...settings.intent, ...intent } }
     try {
       const key = `save ${revision} ${JSON.stringify(change)}`
       const snapshot = await service.edit(BATCH, key, { expected_revision: revision, change })
@@ -72,6 +83,7 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
       return { code, ...(fields && { fields }) }
     }
   }
+  const save = async (...settings: Parameters<typeof change>) => edit(await change(...settings))
 
   /** Approves a round that makes the order, and journals what became of its create. */
   const order = async (made: Made) => {
@@ -132,7 +144,7 @@ export function orderedCapture(shown?: MatchRecordResult<HeldOrder>) {
     }
     world.tables.executor_guard![0]!.active_run = null
   }
-  return { ...world, asked, ELEMENT14, order, save, setting }
+  return { ...world, asked, change, edit, ELEMENT14, order, save, setting }
 }
 
 /** What InvenTree shows of an order of this status. */

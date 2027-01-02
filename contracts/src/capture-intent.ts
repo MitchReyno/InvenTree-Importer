@@ -102,24 +102,48 @@ export const CaptureDefaultLocationSetting = Type.Union([
   object({ mode: Type.Literal('draft'), draft_id: Id }),
 ])
 
+/** A changed value with the saved one it replaces, which the server compares under its lock. */
+const replaces = <T extends TSchema>(value: T) => object({ base: value, value })
+
+const orNull = <T extends TSchema>(value: T) => Type.Union([value, Type.Null()])
+
+/** The settings a save can change, each compared alone. */
+const CaptureSettingsEdits = object({
+  title: Type.Optional(replaces(label)),
+  default_location: Type.Optional(replaces(CaptureDefaultLocationSetting)),
+  supplier: Type.Optional(replaces(CaptureSettingsIntent.properties.supplier)),
+  order_number: Type.Optional(
+    replaces(CaptureSettingsIntent.properties.order.properties.reference),
+  ),
+  purchase_date: Type.Optional(
+    replaces(CaptureSettingsIntent.properties.order.properties.purchase_date),
+  ),
+  shared_tags: Type.Optional(replaces(captureTags)),
+  auto_tags: Type.Optional(replaces(Type.Boolean())),
+  /** Null until Create a purchase order is first turned on. */
+  purchase_order: Type.Optional(replaces(orNull(CapturePurchaseOrder))),
+  batch_note: Type.Optional(replaces(orNull(settingNote))),
+  order_note: Type.Optional(replaces(orNull(settingNote))),
+})
+
 /**
- * Complete-state settings save used by autosave. The server writes only changed facts under one
- * revision. Quantity mode is deliberately absent; per-lot exact counts stay in Review.
+ * A new record these settings start using, change or stop using. Null is no record: before, when
+ * the batch has none with this ID, and after, when the settings no longer use it.
+ */
+const CaptureDraftEdit = Type.Union([
+  object({ ...locationDraft, ...replaces(orNull(CaptureLocationDraft)).properties }),
+  object({ ...companyDraft, ...replaces(orNull(CaptureCompanyDraft)).properties }),
+])
+
+/**
+ * What a settings save changes, all under one revision, and what each change replaces. The server
+ * refuses the whole save when a value it replaces is no longer saved. Quantity is deliberately
+ * absent; per-lot exact counts stay in Review.
  */
 export const CaptureBatchSettingsChange = object({
   kind: Type.Literal('batch_settings'),
-  title: label,
-  default_location: CaptureDefaultLocationSetting,
-  intent: CaptureSettingsIntent,
-  notes: object({
-    batch: Type.Union([settingNote, Type.Null()]),
-    order: Type.Union([settingNote, Type.Null()]),
-  }),
-  /**
-   * The active drafts these settings use. A retained draft omitted here is retired, unless a Part
-   * still names it.
-   */
-  drafts: Type.Array(CaptureReferenceDraft, { maxItems: MAX_REFERENCE_DRAFTS }),
+  settings: CaptureSettingsEdits,
+  drafts: Type.Array(CaptureDraftEdit, { maxItems: MAX_REFERENCE_DRAFTS }),
   /**
    * The batch's stock defaults, complete when present, with the values they were edited from;
    * omitted leaves them unchanged.
@@ -144,6 +168,8 @@ export type CaptureSettingNoteRecordDto = Static<typeof CaptureSettingNoteRecord
 export type CaptureSettingNoteScopeDto = Static<typeof CaptureSettingNoteScope>
 export type CaptureDefaultLocationSettingDto = Static<typeof CaptureDefaultLocationSetting>
 export type CaptureBatchSettingsChangeDto = Static<typeof CaptureBatchSettingsChange>
+export type CaptureSettingsEditsDto = Static<typeof CaptureSettingsEdits>
+export type CaptureDraftEditDto = Static<typeof CaptureDraftEdit>
 
 /** The intent of a batch whose settings were never saved. */
 export function emptySettingsIntent(): CaptureSettingsIntentDto {
