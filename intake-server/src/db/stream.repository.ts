@@ -52,18 +52,19 @@ export function selectStreamHeadText(client: PoolClient, streamId: string) {
   )
 }
 
-/** The stream's events after `cursor` up to `head`, oldest first. */
+/** The stream's events after `cursor` up to `head`, oldest first, with the bytes of `payloadsOf`. */
 export function selectEventWindow(
   db: Statements,
   streamId: string,
   cursor: string,
   head: string,
   limit: number,
+  payloadsOf: string,
 ) {
-  return db.query<{ sequence: string; kind: string }>(
-    `SELECT sequence,kind FROM public.ui_event
+  return db.query<{ sequence: string; kind: string; payload: Buffer | null }>(
+    `SELECT sequence,kind,CASE WHEN kind=$5 THEN public_bytes END AS payload FROM public.ui_event
      WHERE stream_id=$1 AND sequence>$2 AND sequence<=$3
      ORDER BY sequence LIMIT $4`,
-    [streamId, cursor, head, limit],
+    [streamId, cursor, head, limit, payloadsOf],
   )
 }

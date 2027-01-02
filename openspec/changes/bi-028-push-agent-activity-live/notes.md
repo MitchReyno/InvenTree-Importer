@@ -866,3 +866,16 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A brief's retry moved focus although another media change had kept its button.
     - Adversarial pass: a range newer and older than a page with nothing older, and one landing after the next page; a retry overtaken, failing and succeeding.
   - Round 3 (`4168dfa0f`, round 2's fixes alone): one minor, introduced. A brief's retry button could go later, with a follow-up read, and take focus with it. It was the third finding about when that button goes, so focus now moves as the button leaves the page, whichever read took it away, and the card no longer predicts it.
+  - Round 4 (`018f453a9`, round 3's fix alone): one nitpick, introduced. `RetryButton` should have its own file; PR-C2 moves it, as it opens that folder's checks anyway. Merged as #1945 (`4e21dbdf0`).
+
+## PR-C
+
+- PR-C is three pull requests: PR-C1 sends status lines, PR-C2 shows them, and PR-C3 adds the other transcript entries on both sides. Status lines are most of what an operator watches and need no change to how the agent tools record their events; the other entries do (task 8's outbox references).
+- PR-C1 decisions:
+  - The window's own `session_status` events name the rows, so progress needs no other record. Its payloads are read only for that kind (`selectEventWindow`).
+  - Two reads, one of each owner's tables, in place of one joined read: the lines by place, and which of the sessions are the batch's. A session of another batch, a missing row or an unreadable name leaves the window uncovered, and the other lines still go.
+  - A row was validated when written, so its frame needs no check of its own beyond the one every frame gets.
+  - A failed read fails the pass, as any other statement of it does, and the browser falls back to reading.
+  - Today's pages accept a `progress` frame and drop it, without moving their cursor, so the server can ship first and the client level stays.
+  - Cost on a local PostgreSQL: 2.4 ms for a pass with nothing new, and 31 ms for the largest window there can be, 128 status lines. The pass has 5 s.
+  - Impact check: searched every caller of `selectEventWindow`, `passFrames` and `liveProjection`, and every reader of `progress` frames. Adversarial pass: two sessions in one window; lines out of order and at one time; a line named twice over two passes; sequences past the safe integer range; a batch moved out of the subscription; more sessions than a window may name; a reset; an event from before lines were named.

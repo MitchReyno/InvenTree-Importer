@@ -448,7 +448,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] 8.1 RED: progress projection, bound, failure, rollback and frame-order tests; parity between the HTTP `latest_status.seq` and the progress frame's sequence.
 
 - [ ] 8.2 GREEN: outbox references on events, `live/progress.ts`, the summarizer, and route ordering.
-  - [ ] 8.2.1 Status lines for every subscribed stream.
+  - [x] 8.2.1 Status lines for every subscribed stream (PR-C1).
   - [ ] 8.2.2 Transcript summaries for each subscribed stream, eight per window in total.
 
 - [ ] 8.3 Regenerate contracts; confirm progress frames and HTTP reads agree on the status sequence.
@@ -506,9 +506,9 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [x] PR-B2: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#369](https://github.com/MitchReyno/InvenTree-Importer/pull/369).
 - [x] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#376](https://github.com/MitchReyno/InvenTree-Importer/pull/376).
 - [x] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#1763](https://github.com/MitchReyno/InvenTree-Importer/pull/1763).
-- [ ] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 
 Keep `notes.md` current. Update BI-028's status in `.openspec.yaml` as PRs land; it is Done only after PR-A, PR-B1 to PR-B5 and PR-C are merged and accepted. Before syncing or archiving, run `pnpm openspec:overlap --change bi-028-push-agent-activity-live` and update the `live-updates` Purpose by hand to mention display-only progress.

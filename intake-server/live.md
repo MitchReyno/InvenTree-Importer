@@ -20,7 +20,8 @@ A status line appends `session_status`, whose payload names its outbox row (`bat
 
 Under `bench-intake-live/3` `LiveSubscribe` carries no `batch_id` (streams are ordered by `updated_at DESC, id DESC`, up to 100, with no `live_batch_unavailable`), each `ready` cursor names its batch, and a stream leaving a subscription that stays authorized gets one replacement `ready`.
 Each `changed` frame carries the topics of its window's committed kinds, read from the replay query; a window that is too long, not contiguous or holds a kind with no mapping goes out as a reset naming every topic.
-It also carries `progress_count` and `status_covered`, which this server always sends as 0 and false: it sends no `progress` frames yet.
+Before a `changed` frame go the window's `progress` frames (`live/progress.service.ts`), one for each session whose status lines it announced. Each has the session's newest line with its outbox `seq`, the history position of its lowest line in the window (`min_sort`) and short summaries, eight in all.
+`progress_count` counts them. `status_covered` is true only when every line the window announced was found in this batch and its session was sent; otherwise the browser reads the lines. They are for display alone and never stand for a read.
 The browser checks each `changed` and `progress` frame against the binding its own socket's `ready` gave the stream and refuses a repeated sequence.
 A replacement `ready` on the same socket counts as a coverage loss, since it can drop a stream or move one past a window no `changed` frame described, so no read proven before it lets a revisionless command through.
 A `changed` frame marked as a reset names every topic, which the contract enforces. A pass also reads the scope's agent settings revision in the heads' snapshot (`agentSettingsRevision` in `agents/settings.service.ts`).
