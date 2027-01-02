@@ -169,6 +169,9 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - The guide and the design said preparation always leaves such a step out. It sends an image again once the first is removed, so both now call the rule cautious.
   - **Pass over the change:** compared the conditions with those before this change, one by one: a claim on what the step makes, pages already attached, a later round of the step's lots or its own claim, and a lot that is free and not split. **Tried:** each of round 16 to 19's cases, and files on another Part or manufacturer part. Files are compared by their bytes, as preparation does, where they were by version.
 
+- **2027-01-02T11:08+11:00, round 20 (`29b74f6ff`, same reviewer), one blocking, Introduced, fixed:** the new sentences said a later round at the same place on a Part in InvenTree stops the offer. The rule goes by the batch's Part, and two of those can be one in InvenTree. Each place now says so, and the offer, which was made before this change too, is in #1874. The reviewer compared every condition with those before and found no other new offer.
+  - **Pass over the fix:** searched the spec, design, guide and comments for `same place` and `later round` and read each against `partImageKey`, `gapsFillKey`, `existingPartChangeKey` and `partTransferKey`, which all start from the batch's Part.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.
