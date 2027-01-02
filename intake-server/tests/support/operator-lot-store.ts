@@ -68,6 +68,31 @@ const CATEGORY = {
   reference: observed(6, 'category', '81'),
   mapping: { kind: 'category' as const },
 }
+/** What Examine read the lot's marking from: its identity names an active observation of the lot. */
+const MARKING: CaptureSnapshotDto['evidence_observations'][number] = {
+  id: examineIdentity().markings[0]!.observation_id,
+  evidence_version_id: testId('7', 1),
+  page: 1,
+  region: {
+    kind: 'pixels',
+    ...{ x: 0, y: 0, width: 10, height: 10, source_width: 100, source_height: 100 },
+  },
+  readings: { markings: ['1N4148'], confidence: 'high' },
+  visible_count: 1,
+  status: 'active',
+  supersedes_observation_id: null,
+  origin: 'agent',
+  agent_session_id: AGENT_LOT.agent_session_id,
+  operator_edited: false,
+  revision: '1',
+  lot_id: LOT,
+  suggested_lot_ids: [],
+}
+const EXAMINED_LOT = {
+  ...AGENT_LOT,
+  evidence_observation_ids: [MARKING.id],
+  observation_set_version: '1',
+}
 const PART = { label: 'RES-0144', reference: observed(7, 'part', '144') }
 const [source] = examineIdentity().sources
 const examinedBy = examineIdentity().candidates[0]!.sources
@@ -156,9 +181,10 @@ export function operatorLotStore(
       lots: [
         captureLot({
           ...{ id: LOT, part_subject_id: part },
-          ...(byExamine ? AGENT_LOT : {}),
+          ...(byExamine ? EXAMINED_LOT : {}),
         }),
       ],
+      evidence_observations: byExamine ? [MARKING] : [],
       catalogue_drafts: [...makers].map(([name, draft_id]) => ({
         draft_id,
         kind: 'manufacturer',
@@ -685,6 +711,7 @@ export function operatorLotStore(
     },
     amendments: () => decodeIdentity(row!).amendments ?? [],
     /** Whether one went stale during a search, which the next edit or sweep leaves out. */
+    isStale: (id: string) => stale.has(id),
     hasStale: () => (decodeIdentity(row!).amendments ?? []).some((id) => stale.has(id)),
     /** Whether the New Part decision is for the lot's identity and keys now. */
     stands: () => decidedFor === pins(),

@@ -92,6 +92,8 @@ async function run(events: readonly Event[]) {
   await lot.settle()
   const kinds = [lot.identity().kind]
   const reads: string[] = []
+  /** What each merged reading names, as the operator's draft would give it. */
+  const named = new Map<string, string>()
   /** The decisions Match didn't take: it asks nothing now, or doesn't offer them. */
   const refused: string[] = []
   /** What the operator's draft gives, or gave before a New Part decision. */
@@ -123,9 +125,14 @@ async function run(events: readonly Event[]) {
         gave.set(lot.on(), given)
         break
       }
-      case 'read':
-        reads.push((await lot.research(event)).outcome)
+      case 'read': {
+        const read = await lot.research(event)
+        reads.push(read.outcome)
+        if (read.outcome === 'merges') {
+          named.set(read.id, `${event.maker} ${event.mpn}`)
+        }
         break
+      }
       case 'examine':
         await lot.examine(event.mpn, event.maker)
         break
@@ -186,6 +193,11 @@ async function run(events: readonly Event[]) {
     if (own) {
       const { mpn: named, maker: by } = await lot.part()
       assert.strictEqual(`${by} ${named}`, own, 'the lot is what the operator says it is')
+    }
+    if (own && before.identity.kind === 'examine' && lot.identity().kind === 'operator') {
+      const agreed = (before.identity.amendments ?? []).filter((id) => named.get(id) === own)
+      const current = agreed.filter((id) => !lot.isStale(id))
+      assert.includeMembers(lot.amendments(), current, 'a correction keeps what agrees with it')
     }
     const searched = JSON.stringify(lot.keys())
     for (const sku of given.filter((item) => item !== own)) {

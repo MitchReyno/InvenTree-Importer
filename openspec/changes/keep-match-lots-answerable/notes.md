@@ -228,6 +228,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 29, own attempt to break it:** searched for every place that makes `{ kind: 'operator', revision: '1' }` and every caller of `operatorSearch`. Tried amendments that agree, name another part, or give only an IPN, before a correction made by an edit. The new test fails without the rule. With the store corrected, 4,000 orders pass.
 
+- **2027-01-02, task 3, round 30, impact:** searched for every reader of `mergedIdentityOf`, `shownIdentity` and `readMatchLots`. The batch read and the brief show what the lot is, so they pass the draft. Value notices compare what the agents gave with the draft, so they don't. `fillTargetOf` and `locationProposalOf` don't read the identity. The PostgreSQL files that reach these readers are now part of this change's local set, not only Match's own.
+
+- **2027-01-02, task 3, round 30, own attempt to break it:** ran the notice files before the fix, where three tests fail, and after. Took out the rule that keeps agreeing findings: the sequence's new check finds it within 4,000 orders, where before only the one scenario did.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -370,3 +374,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **Task 3, round 28 (`250ed7045`), Codex, one blocking, three others, all fixed:**
   - Introduced: a correction that an edit or a Review command began dropped every finding of Research's, though one the sweep or Check again began kept those that say nothing else. Round 26's rule was written for the second path only. There is now one function for both. Edits did this on main too, but there Review's commands began none.
   - Introduced, tests only: the store took amendments on an identity the session hadn't been told of, made Examine's identity stale when a draft was only renamed, and gave an amendment's question a remote search.
+- **Task 3, round 29 (`8f78cd04b`), Codex, one blocking, three others, all fixed:**
+  - Introduced: the session that read a manufacturer wasn't told when the operator confirmed another. The merge already had the operator's manufacturer in its place, so nothing was seen to differ. Three existing PostgreSQL tests fail on it. They weren't in the local set, and CI hadn't run on the draft.
+  - Introduced, tests only: Examine's lot in the store had no observation, and the sequence didn't check that a correction keeps the findings that agree.
+  - Introduced, documentation: the table of stored fields left out a setter of `operator_keys`.

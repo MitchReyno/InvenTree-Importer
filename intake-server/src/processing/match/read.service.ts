@@ -79,7 +79,7 @@ async function labelSuggestion(
 async function lotOf(
   client: PoolClient,
   row: MatchRow,
-  /** Left out by a caller that doesn't read what the lot is. */
+  /** Left out by a caller that doesn't read what the lot is, or reads only what agents gave. */
   snapshot?: CaptureSnapshotDto,
 ): Promise<MatchLotDto> {
   const requested = await searchRow(client, row.lotId, row.searchGeneration)
@@ -247,13 +247,18 @@ export async function batchMatchIn(
   return read
 }
 
-/** The Match state of one lot, or of every lot of the batch when none is named, for a brief. */
+/**
+ * The Match state of one lot, or of every lot of the batch when none is named. With `snapshot`, an
+ * identity of Examine's has what the lot's draft confirms put over it. Without, it is what the
+ * agents gave, which an operator's edit is compared with.
+ */
 export async function readMatchLots(
   client: PoolClient,
-  snapshot: CaptureSnapshotDto,
+  batchId: string,
   lotId: string | null,
+  snapshot?: CaptureSnapshotDto,
 ) {
-  const rows = await selectMatchLots(client, snapshot.id, lotId)
+  const rows = await selectMatchLots(client, batchId, lotId)
   const lots: MatchLotDto[] = []
   for (const row of rows) {
     lots.push(await lotOf(client, row, snapshot))
