@@ -13,7 +13,7 @@ export function SessionDrawerSubject({
   read,
   subjectLabel,
   attemptId,
-}: Omit<SessionDrawerProps, 'paused'>) {
+}: Omit<SessionDrawerProps, 'paused' | 'currentJob' | 'standing'>) {
   const history = useNewestHistory(read, batchId, job.id, attemptId)
   const own = subjectLabel(job.subject_id)
   const attempt = history.data && drawerAttemptOf(history.data.session, job)
