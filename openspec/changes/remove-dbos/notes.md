@@ -115,3 +115,13 @@ It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/In
 The sequence test makes no provenance-file events, no stop and no lock loss that the runner notices. Fixed cases in `runner-main.functional.test.ts`, `runner-lifecycle.test.ts` and the file pass's own sequence test cover those.
 
 **Round 2**, the same reviewer on `59a1cfef3`: eight findings closed and no new behaviour problem. The new database scenario said the next runner always settles the dispatch. The first one often does, before it exits. The scenario, the design and the test now say when each does.
+
+**Round 3**, the same reviewer on `7dcadf500`: closed, nothing new.
+
+### CI after round 3
+
+The full tiers failed on tests only.
+
+- **Files sent without being taken up.** The support that sends a round's files went straight from asking to sending. The child now refuses a request no runner has taken up, so the support takes it up first, as a pass does.
+- **The writer check's order.** A test expected the writer to be read for a dispatch that doesn't exist. Only a queued dispatch asks now.
+- **The `dbos` schema in a restored backup.** A recovery test expected it. Nothing makes that schema any more.
