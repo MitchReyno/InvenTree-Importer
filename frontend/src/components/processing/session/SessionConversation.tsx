@@ -104,6 +104,7 @@ export function SessionConversation({
 
 const NO_DAYS: ReadonlyMap<string, string> = new Map()
 
+// TODO(#1984): a message in flight across midnight can sit under the wrong or a repeated day.
 /** The sends that start a new local day after the last one the history named, by delivery key. */
 function pendingDays(pending: readonly PendingSend[], lastNamed: string | undefined) {
   const starts = new Map<string, string>()

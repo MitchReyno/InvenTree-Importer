@@ -46,6 +46,10 @@ None.
 
 - **2027-01-03T02:00+11:00, PR-B, round 10 (GPT-6.2 Sol on fb0aa6c4b):** One blocking finding and one not, both from this change. Round 9's fix dated a message on its way by the clock now, so one sent near midnight could move to the wrong day. The store now keeps when each send started, set on start and retry, kept when it settles and dropped with the send, and the row's day comes from it. The header's Details was too small to tap on a phone and now has the touch size. Impact: sends are kept in memory only, so none lacks the time; the other readers of a send ignore it.
 
+- **2027-01-03T02:30+11:00, PR-B, round 11 (GPT-6.2 Sol on b5ab8b73c):** Two findings marked blocking, both from this change and both needing a message in flight or unconfirmed across midnight: it can sit below the new day under a repeated heading, and a retry after midnight takes the retry's day. Below the agreed bar of normal use, since only a heading is wrong and only until the history returns the message, so both went to #1984.
+
 ## Open items
+
+- Introduced by PR-B: #1984, a session message in flight across midnight can sit under the wrong day. Left because it is rare and corrects itself.
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.
