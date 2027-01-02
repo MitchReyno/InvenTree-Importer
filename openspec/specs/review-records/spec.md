@@ -711,7 +711,7 @@ A supplier part number that the app made up SHALL be shown as "Placeholder" besi
 
 When the batch no longer has what a Records form edits, the form SHALL stay while it has unsaved work and SHALL go once it has none. A form that stays SHALL save nothing, SHALL say why, and SHALL let the operator discard its work. In a record the batch no longer has, the record's own notice does both.
 
-A question on a field isn't one of these forms. It stays with its record, and an unsaved answer keeps it after the question closes.
+This is about the forms that edit the batch's own records, and an agent's flags. Questions on a field, and the values to fill or change on an existing Part, have rules of their own. They also keep what is unsaved.
 
 Work the operator can still save in the record's other forms SHALL NOT be affected.
 

@@ -81,3 +81,4 @@
 - 2027-01-02T16:46:45+11:00 Review of the archive (Claude Opus 5.6, `7146424c9`): two sentences promised more than the code does. Neither loses work, and both behaviours are older than this change.
   - Review opens the lot again when it takes a newer batch, which closes an open answer form. The requirement now says so, and #1943 covers it.
   - Questions on a field don't follow the rule for forms, as the proposal says. The requirement now says it too.
+- 2027-01-02T16:50:46+11:00 Second review of the archive (Claude Opus 5.6, `f9c945119`): the focus isn't moved when one value to fill on an existing Part goes and others stay. This is the same fault as the questions on a field: the proposal leaves both out, and the requirement didn't. It now says which forms it is about. The lost focus is pre-existing and is added to #1920.
