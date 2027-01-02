@@ -1,4 +1,5 @@
-const RESUMED = /^You have (\d+) new inbox item\(s\)\. Call read_inbox and continue\.$/
+const RESUMED =
+  /^You have (\d+) new inbox item\(s\)\. Call read_inbox and continue\.(?: Match has released .+)?$/
 
 /**
  * The new inbox items a session turn's first prompt counts, in either form `openingText`

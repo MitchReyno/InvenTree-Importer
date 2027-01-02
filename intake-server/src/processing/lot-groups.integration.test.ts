@@ -43,6 +43,7 @@ import {
   refusingClaims,
   lotLeavingDuringSharedPreview,
 } from '#test/support/lot-groups.ts'
+import { promptedInbox } from '#test/support/opening-prompt.ts'
 import { stageJobs, groupBatch, requeueLot } from '#test/support/lot-jobs.ts'
 import { tools, result, type Result } from '#test/support/stage-outputs.ts'
 
@@ -264,13 +265,15 @@ describe('lot-groups', () => {
     )
     // As the coordinator does: Match holds one lot while the turn waits for a peer, then it sends.
     let sent = 0
+    let prompt = ''
     const deps = {
       ...batch.deps,
       drivers: {
         'synthetic-session/1': async (
-          _turn: unknown,
+          turn: { text: string },
           context: { sendGate?: (send: () => Promise<void>) => Promise<void> },
         ) => {
+          prompt = turn.text
           await fixture.db.pool.query(
             'UPDATE processing_match SET identity_revision = identity_revision + 1 WHERE lot_id=$1',
             [held],
@@ -283,6 +286,11 @@ describe('lot-groups', () => {
     const settled = await runSessionTurn(deps as never, attemptId, new AbortController().signal)
     assert.ok(['finished', 'waiting_input'].includes(settled), settled)
     assert.strictEqual(sent, 1)
+    // Nothing new is in the inbox, so only the prompt says which lots the turn is for.
+    assert.strictEqual(promptedInbox(prompt), 0)
+    for (const { lot_id: lotId } of before) {
+      assert.include(prompt, lotId)
+    }
     const after = new Map((await owed()).map((row) => [row.lot_id, row.continued]))
     assert.strictEqual(after.get(held), false)
     for (const peer of peers) {

@@ -73,6 +73,13 @@ describe('how a session opens', () => {
     assert.strictEqual(text, 'You have 3 new inbox item(s). Call read_inbox and continue.')
   })
 
+  test('a resumed session is told which lots Match released and it has not worked on', () => {
+    const lots = [testId('c', 1), testId('c', 2)]
+    const text = openingText(manifest('images'), 0, true, ATTEMPT, lots)
+    assert.match(text, /^You have 0 new inbox item\(s\)\./)
+    assert.include(text, `Match has released ${lots.join(', ')}`)
+  })
+
   test('a stage session opens with its brief, not a list of evidence', () => {
     const input = manifest('research')
     const first = opening(input, 2)
