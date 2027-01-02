@@ -101,6 +101,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.2 Run the merge with two clients and a logo in random order.
 
+- [x] 3.3 Keep the upload out of the merge, so that a logo and a permission never overlap, and run the random orders with uploads that fail, hang, lose their answer or are dropped.
+
 ## 4. The page names what each edit was made from
 
 - PR delivery: PR-C.
@@ -126,6 +128,12 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [ ] 4.3 Add the seeded sequence test of two clients, and the cases in the design's list of event orders.
 
 - [ ] 4.4 RED then GREEN: a second logo survives the refusal of an unconfirmed first (#1929).
+
+- [ ] 4.5 RED then GREEN: Keep waits for a logo and says so, an upload goes during a conflict, and one that hangs can be retried or dropped.
+
+- [ ] 4.6 RED then GREEN: an upload refused for other photos sends itself again, and lost access is offered before a conflict's choices.
+
+- [ ] 4.7 Follow the saved values whenever nothing is unsaved, at the same revision too.
 
 ## 5. Sync specs and archive
 

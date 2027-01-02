@@ -68,15 +68,15 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 
 #### Scenario: A logo still uploading
 
-- **GIVEN** a logo chosen for a new supplier and not uploaded yet, and that supplier renamed by another client
-- **WHEN** the operator keeps their edits
-- **THEN** the supplier keeps the name shown when the logo was chosen, and the logo goes to it
+- **GIVEN** a refused save, and a logo for a new supplier that is still uploading
+- **WHEN** the operator looks for a way on
+- **THEN** **Keep my edits** isn't available and the page says it waits for the logo, and it is available once the logo has joined the supplier or failed
 
 #### Scenario: Another logo saved while one uploads
 
-- **GIVEN** a logo chosen for a new supplier and not uploaded yet, and a different logo saved for that supplier by another client
-- **WHEN** the operator keeps edits they made before choosing it
-- **THEN** the other client's logo stays until the operator chooses again
+- **GIVEN** a logo uploading for a new supplier, and a different logo saved for that supplier by another client since
+- **WHEN** the upload finishes and the supplier is saved
+- **THEN** the save is refused, and the other client's logo stays until the operator keeps their own
 
 ### Requirement: A supplier's logo upload doesn't depend on other saves
 
@@ -87,6 +87,28 @@ Uploading a logo for a new supplier SHALL NOT be refused because the batch's set
 - **GIVEN** a new supplier that has been saved
 - **WHEN** the operator chooses a logo for it, then changes the title
 - **THEN** both are saved
+
+#### Scenario: Other photos added first
+
+- **GIVEN** a logo upload refused because another client added a photo to the batch
+- **WHEN** the refusal arrives
+- **THEN** the page sends the logo again by itself, at most three times in all, and asks for nothing
+
+### Requirement: A logo upload never blocks saving for good
+
+An upload without an answer SHALL end at a time limit. The operator SHALL then be able to retry the same upload or drop the logo. Dropping it SHALL leave every other unsaved edit as it is, and SHALL let saving and **Keep my edits** go on.
+
+#### Scenario: A stuck upload during a conflict
+
+- **GIVEN** a refused title edit, and a logo upload that reached its time limit
+- **WHEN** the operator drops the logo
+- **THEN** **Keep my edits** is available, and keeps the title they typed
+
+#### Scenario: Retrying an upload that did arrive
+
+- **GIVEN** a logo upload whose answer was lost after the server stored it
+- **WHEN** the operator retries it
+- **THEN** the supplier gets that logo, and the image is stored once
 
 ### Requirement: A kept draft's permission ends with that draft
 

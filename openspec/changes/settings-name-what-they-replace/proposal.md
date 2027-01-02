@@ -30,6 +30,7 @@ Included:
 
 - The `batch_settings` edit, the instruction edit, and every page that sends one.
 - **Keep my edits**, its effect on each setting, and when its permission ends.
+- A supplier logo's upload: it goes during a conflict, Keep waits for it, and the operator can drop it.
 - A new client level. No migration, as nothing new is stored.
 
 Not included:
@@ -66,4 +67,4 @@ None.
 
 ## Open decisions and assumptions
 
-None. The operator keeps every choice they have today.
+None. The operator keeps every choice they have today, and can also drop a logo that is stuck. **Keep my edits** waits while a logo uploads.
