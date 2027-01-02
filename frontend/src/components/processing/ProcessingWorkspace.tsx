@@ -11,6 +11,7 @@ import { color, radius, ring, size, space } from '#/theme/generated/tokens'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
+import { usePushedSnapshot } from '#/processing/live-progress'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { readAfterHint } from '#/queries/useReadAfterHint'
 import { isLaterRead } from '#/capture/later-read'
@@ -286,6 +287,7 @@ export function ProcessingWorkspace({
   const snapshotQuery = fresh.query
   useSnapshotWriter('processing', batch.id, fresh.verifiedData, fresh.verifiedOrder)
   const snapshot = fresh.data
+  const shownSnapshot = usePushedSnapshot(snapshot, fresh.standing !== 'unavailable')
   const fieldQuestions = useFieldQuestions(client, batch.id, view === 'examine')
   // Examine's values show how their lots use them, as Review does, from the same records.
   const lotRecords = useBatchRecords(
@@ -829,7 +831,9 @@ export function ProcessingWorkspace({
       .map((question) => <div key={`closed:${question.id}`}>{questionOutcome(question)}</div>)
   }
 
-  const retained = snapshot ? retainedJobsSource(snapshot, subjects, activeLotIds, retired) : null
+  const retained = shownSnapshot
+    ? retainedJobsSource(shownSnapshot, subjects, activeLotIds, retired)
+    : null
   // A question this tab answered leaves the open lists at once, before any read says so.
   const source = retained && {
     ...retained,

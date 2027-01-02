@@ -105,6 +105,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'contracts/confirmed-origins': 200,
     'contracts/lot-fields-levels': 300,
     'frontend/session-history': 60,
+    'frontend/pushed-lines': 40,
     'frontend/write-gate': 120,
     'frontend/credential-check': 200,
     'frontend/chatgpt-sign-in': 200,

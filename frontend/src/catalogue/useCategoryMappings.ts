@@ -38,6 +38,7 @@ export function useCategoryMappings(
 
   return {
     mappings: query.data ?? null,
+    // TODO(#1967): false while a failed read is tried again, so the message flickers.
     unavailable: wanted && (!client || query.isError || query.fetchStatus === 'paused'),
     /** Drops what was read, once a pick has shown it out of date. */
     forget: () => void queryClient.resetQueries({ queryKey, exact: true }),

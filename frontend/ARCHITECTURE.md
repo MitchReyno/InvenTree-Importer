@@ -47,7 +47,7 @@ Never overwrite an accepted draft on refetch. After a conflict retain input unti
 
 ## Live server updates
 
-A socket frame invalidates the reads [it affects](src/queries/README.md#which-reads-a-hint-affects). Only a verified HTTP response can restore freshness. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
+A socket frame invalidates the reads [it affects](src/queries/README.md#which-reads-a-hint-affects). Only a verified HTTP response can restore freshness. Agents' status lines are the one thing a frame carries to show. [`live-progress.ts`](src/processing/live-progress.ts) keeps them apart from every read, puts one over a read's older line, and lets no command use it. Show a session's line through `withPushedLine` or `usePushedSnapshot`. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
 A history boundary stops requests and late results. Preserve unsaved work for comparison and explicit discard. Never send it into restored history. Read [handoff rules](src/lifecycle/README.md) before changing bootstrap, transport, navigation or resend handling.
 
 ## Capture grouped workspace

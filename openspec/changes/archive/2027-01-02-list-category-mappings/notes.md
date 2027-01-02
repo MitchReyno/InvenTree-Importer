@@ -31,3 +31,8 @@
   - Introduced: a warning stayed after the parameter was dropped, an error stayed after the mapping fitted again, and a comment had lost its subject.
   - The coordinator agreed to the check in `partSpecFromValues`. The rule belongs on the server, filed as #1964. Another rare way to send an old mapping goes there and doesn't hold this change.
 - 2027-01-02T18:06:03+11:00 Impact check before round 5. `partSpecFromValues` has one caller, `captureEditorChange`, which a save and its resend both use. Nothing calls it while drawing, so throwing there can't break the form. `referenceChoice` moved to `catalogue-drafts.ts`, and both of its other users follow it.
+- 2027-01-02T18:41:23+11:00 Review round 5 (Claude Opus 5.6, `438c0ba3a`): nothing blocking, three small points introduced here. They are filed as #1967 and #1968. Merged as `ca2a6131c` (#1953).
+- 2027-01-02T18:41:23+11:00 Open items at archive.
+  - Introduced here: #1967, a failed read's retries log every time and the picker's message flickers. #1968, a mapping that finishes reading just before another edit can be dropped. PR-B of `edit-saved-values-one-way` should fix #1968, which goes against design D4.
+  - Pre-existing: #1964, the server takes a mapping by an older read. #1971, `BatchSettingsPanel.test.tsx` is over its time budget on `main`.
+  - Each but #1971 has a `TODO` where it sits, added with the archive.

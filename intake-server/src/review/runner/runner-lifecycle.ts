@@ -1,3 +1,5 @@
+import { sleep } from '#/time/clock.ts'
+
 /**
  * A runner's stop and the attempts still in flight when it stops. An attempt checks the stop in
  * its claim's transaction just before it writes the claim: a stop seen there means nothing is
@@ -6,7 +8,17 @@
  */
 export interface RunnerLifecycle {
   stopping(): boolean
+  /** Starts nothing more; an apply already running goes on to its end. */
   stop(): void
+  /**
+   * Stops, and tells a running apply child to end at its next step, for a runner that may no longer
+   * own its deployment. `settled` then rejects with the first such error.
+   */
+  fail(error: Error): void
+  /** Aborted by `fail`. One aborted before a child is forked means it never is. */
+  readonly halt: AbortSignal
+  /** Waits, or returns early once the runner is stopping. */
+  pause(ms: number): Promise<void>
   /** Runs one attempt, counted until it ends. */
   track<T>(attempt: () => Promise<T>): Promise<T>
   /** Resolves once no counted attempt is running, however long that takes. */
@@ -14,14 +26,32 @@ export interface RunnerLifecycle {
 }
 
 export function runnerLifecycle(): RunnerLifecycle {
-  let stopping = false
+  const stopped = new AbortController()
+  const halted = new AbortController()
+  let failure: Error | undefined
   const running = new Set<Promise<unknown>>()
 
   return {
-    stopping: () => stopping,
+    halt: halted.signal,
+
+    stopping: () => stopped.signal.aborted,
 
     stop() {
-      stopping = true
+      stopped.abort()
+    },
+
+    fail(error) {
+      failure ??= error
+      stopped.abort()
+      halted.abort()
+    },
+
+    async pause(ms) {
+      await sleep(ms, { signal: stopped.signal }).catch((error: unknown) => {
+        if (!stopped.signal.aborted) {
+          throw error
+        }
+      })
     },
 
     async track<T>(attempt: () => Promise<T>) {
@@ -38,21 +68,9 @@ export function runnerLifecycle(): RunnerLifecycle {
       while (running.size) {
         await Promise.allSettled([...running])
       }
+      if (failure) {
+        throw failure
+      }
     },
   }
-}
-
-/** The part of DBOS a runner's stop uses. */
-interface Drained {
-  shutdown(options: { workflowCompletionTimeoutMS: number }): Promise<void>
-}
-
-/**
- * Stops a runner's work: DBOS's drain, which gives up after `completionMs`, then every attempt
- * still running, without a limit, since an apply child must be reaped before the runner exits.
- */
-export async function drainRunner(dbos: Drained, lifecycle: RunnerLifecycle, completionMs: number) {
-  lifecycle.stop()
-  await dbos.shutdown({ workflowCompletionTimeoutMS: completionMs })
-  await lifecycle.settled()
 }

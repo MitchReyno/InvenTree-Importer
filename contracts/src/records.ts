@@ -1135,6 +1135,7 @@ function requireLink(
   }
   const categoryPk = pkOf(category)
   const templatePk = pkOf(parameter.template)
+  // TODO(#1964): takes the read the save names, even if a later one shows another pair.
   if (
     categoryPk === undefined ||
     templatePk === undefined ||

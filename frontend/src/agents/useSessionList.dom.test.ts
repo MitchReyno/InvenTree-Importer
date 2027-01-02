@@ -5,6 +5,7 @@ import type { AgentSessionFilter } from '@invimport/contracts'
 import { createServerQueryClient } from '#/queries/client'
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { deferred } from '#/test/deferred'
+import { pushLine } from '#/test/pushed-line'
 import { serverState } from '#/test/server-state'
 import type { SessionListRead } from './session-list'
 import { useSessionList } from './useSessionList'
@@ -118,5 +119,34 @@ describe('useSessionList', () => {
     await waitFor(() => expect(result.current.rows).toHaveLength(2))
     expect(result.current.moreFailed).toBe(false)
     expect(read.mock.calls[2][0]?.before).toBe('after-1')
+  })
+
+  it('shows a pushed line on a row of any page, but not on one whose page can’t be read', async () => {
+    const live = (n: number) => ({ ...row(n), state: 'running', session_state: 'running' }) as const
+
+    const read = vi
+      .fn<SessionListRead>()
+      .mockResolvedValueOnce({ ...page([1], 'after-1'), sessions: [live(1)] })
+      .mockResolvedValueOnce({ ...page([2]), sessions: [live(2)] })
+    const { result } = list(read)
+    await waitFor(() => expect(result.current.canLoadMore).toBe(true))
+    act(() => result.current.loadMore())
+    await waitFor(() => expect(result.current.rows).toHaveLength(2))
+
+    pushLine(cache, S.attempt(1), '3', 'Reading the label')
+    pushLine(cache, S.attempt(2), '4', 'Checking the datasheet')
+
+    const lines = () => result.current.rows.map(({ latest_status }) => latest_status?.text)
+
+    expect(lines()).toEqual(['Reading the label', 'Checking the datasheet'])
+
+    read.mockImplementation(async (query) => {
+      if (query?.before) {
+        throw new Error('offline')
+      }
+      return { ...page([1], 'after-1'), sessions: [live(1)] }
+    })
+    await act(() => cache.refetchQueries())
+    await waitFor(() => expect(lines()).toEqual(['Reading the label', undefined]))
   })
 })

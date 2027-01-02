@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { QueryClient } from '@tanstack/react-query'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { useSessionStatuses } from './session-status'
 import type { ProcessingClient } from './types'
 import type { ReactNode } from 'react'
@@ -10,6 +10,7 @@ import { createServerQueryClient, RETAINED_POLL_INTERVAL_MS } from '#/queries/cl
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
+import { pushLine } from '#/test/pushed-line'
 import { fixtureScope } from '#/test/render'
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -226,4 +227,103 @@ it('after a failed read, a new revision does not bring back the old lines while 
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('shows a pushed line at once, a lot’s first included, and drops them all when its read fails', async () => {
+  const cache = createServerQueryClient()
+
+  const running = (id: string, stage: string, subject: string | null) => ({
+    ...job(id, stage, subject, null),
+    attempt_id: `attempt-${id}`,
+    state: 'running',
+  })
+
+  const lead = {
+    ...running('lead', 'examine', null),
+    latest_status: { text: 'Finding items', at: '2026-11-06T01:00:00.000Z', seq: '9' },
+  }
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ jobs: [lead, running('r1', 'research', 'l1')] })
+    .mockRejectedValueOnce(new Error('offline'))
+  const client = { read, history: vi.fn() } as unknown as ProcessingClient
+  const { result } = renderHook(() => useSessionStatuses(client, 'b', '4'), {
+    wrapper: liveWrapper(cache),
+  })
+  await waitFor(() => expect(result.current.lead).toBe('Finding items'))
+
+  pushLine(cache, 'attempt-lead', '10', 'Counting the reels')
+  pushLine(cache, 'attempt-r1', '1', 'Checking the datasheet')
+  expect(result.current.lead).toBe('Counting the reels')
+  expect(result.current.lots.get('l1')).toBe('Research · Checking the datasheet')
+  expect(result.current.statusCurrent).toBe(true)
+  expect(read).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    await cache.refetchQueries({ queryKey: statusKey('4') })
+  })
+  await waitFor(() => expect(result.current.leadState).toBe('unavailable'))
+  expect(result.current.lead).toBeUndefined()
+  expect(result.current.lots.size).toBe(0)
+})
+
+it('leaves out lots that left a group whose session goes on, and follows one awaiting a photo', async () => {
+  const cache = createServerQueryClient()
+
+  const member = (id: string, state: string, departed: boolean) => ({
+    ...job(id, 'research', id, 'Comparing both lots', '2026-11-06T01:00:00.000Z'),
+    attempt_id: 'shared',
+    state,
+    continuation: {
+      action: 'running',
+      needs: [],
+      ...(departed ? { lot: { standing: 'departed', via: null } } : {}),
+    },
+    latest_status: { text: 'Comparing both lots', at: '2026-11-06T01:00:00.000Z', seq: '4' },
+  })
+
+  const read = vi.fn().mockResolvedValue({
+    jobs: [
+      member('l1', 'cancelled', true),
+      // Match skipped its Research: it reads as the lot awaiting a photo does, but for its standing.
+      member('l3', 'superseded', true),
+      member('l2', 'superseded', false),
+    ],
+  })
+  const client = { read, history: vi.fn() } as unknown as ProcessingClient
+  const { result } = renderHook(() => useSessionStatuses(client, 'b', '4'), {
+    wrapper: liveWrapper(cache),
+  })
+  await waitFor(() => expect(result.current.lots.size).toBe(1))
+
+  pushLine(cache, 'shared', '5', 'Checking the pinout')
+  expect([...result.current.lots]).toEqual([['l2', 'Research · Checking the pinout']])
+})
+
+it('drops its statuses when a refresh outlasts its deadline, though it is still running', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const cache = createServerQueryClient()
+  const lead = { ...job('lead', 'examine', null, 'Sorting reels'), attempt_id: 'lead' }
+  const read = vi.fn().mockResolvedValueOnce({ jobs: [lead] })
+  read.mockReturnValue(new Promise(() => {}))
+  const client = { read, history: vi.fn() } as unknown as ProcessingClient
+  const { result, rerender } = renderHook(
+    ({ revision }) => useSessionStatuses(client, 'b', revision),
+    { initialProps: { revision: '4' }, wrapper: liveWrapper(cache) },
+  )
+  await waitFor(() => expect(result.current.lead).toBe('Sorting reels'))
+  act(() => {
+    freshReads(cache).noteHint()
+    void cache.invalidateQueries({ queryKey: statusKey('4') })
+  })
+  expect(result.current.leadState).toBe('updating')
+
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect(result.current.leadState).toBe('unavailable')
+  expect(result.current.lead).toBeUndefined()
+
+  // A new capture revision's read doesn't bring the old line back while it is out.
+  rerender({ revision: '5' })
+  expect(result.current.lead).toBeUndefined()
 })

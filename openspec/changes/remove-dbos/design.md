@@ -59,7 +59,7 @@ Rejected: using the writer's lock for this. Apply's child holds that one, and ho
 
 ### D5. Inspect what was left running, holding the writer's lock
 
-At every start, the runner takes the writer's advisory lock on its own connection, trying again until it is free. It inspects each `running` dispatch in order, then gives the lock back. Only then does it take new work.
+At every start, the runner inspects each `running` dispatch in order, and ends each provenance-file request left `sending`. Each settlement is a transaction that holds the writer's advisory lock until it commits, tried again until that lock is free. Only then does the runner take new work.
 
 - An apply child that outlived its runner holds that lock until it stops, and it stops at its next step once its parent is gone or tells it to. So nothing is inspected while it can still send.
 - A child that has been forked but doesn't hold the lock yet is closed off from the other side. Once it has the lock, and before its first request, an apply child checks that its dispatch is still `running`, and a provenance-file child that its request is still `sending`. Either ends if not. The apply child is given its dispatch's ID for this. Inspection and this check both happen under the writer's lock, so one always sees the other.
@@ -82,7 +82,7 @@ An attempt that throws settles its dispatch:
 
 | The dispatch was | It becomes                                                                                               | Code                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `queued`         | `interrupted`, with nothing sent                                                                         | `dispatch_refused`                          |
+| `queued`         | `interrupted`, with nothing sent, and its source released if the journal is settled                      | `dispatch_refused`                          |
 | `running`        | `finished` if its journal says the run is over, and `interrupted` if not or if the journal can't be read | none, or `original_run_inspection_required` |
 
 The run then reads "Needs checking", and the operator can resume it or cancel it. `finished` would be wrong for a refused start: the run would read "waiting to be queued", with a Start that does nothing. The reason is in the log and the row, not on the page, so the browser contract doesn't change.
@@ -124,17 +124,17 @@ No persisted field is added. These change:
 
 What each failure leads to:
 
-| Failure                                      | Result                                                                                                           |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| The worker dies in a turn                    | As now: the next one confirms the slot and interrupts the session                                                |
-| The worker dies between a claim and its turn | The same, since the claim recorded the turn                                                                      |
-| The runner dies before a claim               | The dispatch is still queued                                                                                     |
-| The runner dies after a claim                | The next one inspects it once the writer lock is free (D5)                                                       |
-| The runner loses its lock and notices        | It stops its child and exits (D4)                                                                                |
-| The runner loses its lock and doesn't notice | Its claims are refused, and its child ends before sending if the next runner has inspected the dispatch (D4, D5) |
-| The intake database is lost as apply ends    | The attempt waits and then inspects, as now                                                                      |
-| A second runner starts                       | It refuses                                                                                                       |
-| The app stops between a commit and a start   | Nothing to repair, since the commit is the record                                                                |
+| Failure                                      | Result                                                                                                                                                                                                                                            |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The worker dies in a turn                    | As now: the next one confirms the slot and interrupts the session                                                                                                                                                                                 |
+| The worker dies between a claim and its turn | The same, since the claim recorded the turn                                                                                                                                                                                                       |
+| The runner dies before a claim               | The dispatch is still queued                                                                                                                                                                                                                      |
+| The runner dies after a claim                | The next one inspects it once the writer lock is free (D5)                                                                                                                                                                                        |
+| The runner loses its lock and notices        | It stops its child and exits (D4)                                                                                                                                                                                                                 |
+| The runner loses its lock and doesn't notice | Its claims are refused, and its child ends before sending if the next runner has inspected the dispatch (D4, D5)                                                                                                                                  |
+| The intake database is lost as apply ends    | The attempt waits and then inspects, if the runner keeps its lock. A database restart takes the lock with it, so the runner exits. It settles first if the database is back and no other runner has the lock, and otherwise the next one inspects |
+| A second runner starts                       | It refuses                                                                                                                                                                                                                                        |
+| The app stops between a commit and a start   | Nothing to repair, since the commit is the record                                                                                                                                                                                                 |
 
 ## Verification strategy
 
@@ -166,6 +166,6 @@ PR-C's migration drops what nothing reads. Going back past it isn't supported.
 ## Risks and open decisions
 
 - **An apply child that never stops** keeps the writer lock, so the next runner waits before it inspects. It logs that it is waiting. Today the run would be inspected while the child may still send.
-- **The runner login's connections.** Its pool of four, the runner lock and the writer lock use all six that development allows. A deployment that sets its own limit needs the same.
+- **The runner login's connections.** The runner lock takes one of its pool's four for good, and each settlement at a start holds the writer lock on one more. The loop, the pass over cancelled runs and the file pass each use one at a time.
 - **Long claims.** Claims now run one after another in the pass. Each is one short transaction, and a pass ends its claims at the first that finds no slot.
 - **Tests that start DBOS** are many. PR-A and PR-B move only those whose loop changes, and PR-C removes the rest of the support.

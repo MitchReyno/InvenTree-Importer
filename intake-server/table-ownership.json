@@ -1884,6 +1884,23 @@
     {
       "producer": {
         "owner": "review",
+        "file": "src/review/dispatches.repository.ts",
+        "name": "later",
+        "fingerprint": "5cd34ad7cee048f1"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/review/dispatches.repository.ts",
+          "function": "selectCancelledDispatches",
+          "fingerprint": "fc13abd7118c7a25",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "review",
         "file": "src/review/preparation/preparations.repository.ts",
         "name": "preparationColumns",
         "fingerprint": "8117278cdcb1ef00"
@@ -3454,7 +3471,7 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "6956d8defa22f5bf",
+      "fingerprint": "fc13abd7118c7a25",
       "count": 1,
       "access": "read",
       "tables": {
@@ -3466,39 +3483,32 @@
         "manual_run": "review"
       },
       "constants": ["executorCancels"],
-      "reason": "Pages the runner's queued dispatches whose run has a cancellation, so the runner can settle every revoked one whatever else is queued."
+      "reason": "Pages the runner's queued and interrupted dispatches whose run has a cancellation, so the runner can settle every revoked one whatever else is queued."
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "360edeb2df78ab17",
+      "fingerprint": "3a2da0f1db51b7d3",
       "count": 1,
       "access": "read",
       "tables": {
+        "command": "db",
         "manual_approval": "review",
         "manual_dispatch": "review",
         "manual_preparation": "review",
         "manual_prepare_command": "review",
-        "manual_run": "review",
-        "outbox": "db"
+        "manual_run": "review"
       },
-      "constants": ["outbox"],
-      "reason": "Selects the dispatches still undelivered on the outbox for the configured deployment and context, in one bounded read."
+      "constants": ["commands"],
+      "reason": "Selects the runner's own queued or claimed dispatches, oldest first, each with the command an attempt checks."
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "bbb117d8fbeae91c",
+      "fingerprint": "113c03a12c73728c",
       "count": 1,
       "access": "read",
-      "tables": {
-        "manual_approval": "review",
-        "manual_dispatch": "review",
-        "manual_preparation": "review",
-        "manual_prepare_command": "review",
-        "manual_run": "review",
-        "outbox": "db"
-      },
-      "constants": ["outbox"],
-      "reason": "Asks in one read whether a deliverable dispatch of the runner's deployment waits, so files being sent give way to it."
+      "tables": { "command": "db", "manual_dispatch": "review" },
+      "constants": ["commands"],
+      "reason": "Reads the state of a command's dispatch, so only a queued one waits for the writer check."
     },
     {
       "file": "src/review/preparation/preparation-issues.repository.ts",
@@ -3523,6 +3533,20 @@
         "manual_run": "review"
       },
       "reason": "Picks the next settled round whose provenance files are due by its latest dispatch and its newest request for them. Asked twice a second, so it can't read every round to compare the two."
+    },
+    {
+      "file": "src/review/record-file-rounds.repository.ts",
+      "fingerprint": "1273a47aef3a7262",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_record_file_request": "execution",
+        "manual_approval": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review"
+      },
+      "reason": "Lists the file requests an earlier runner of this deployment left being sent, so a new one can end them."
     }
   ]
 }
