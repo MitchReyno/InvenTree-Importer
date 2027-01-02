@@ -1,16 +1,12 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import type { SettingsPorts } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
-import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
 import { changedValues } from '#/test/saved-settings'
-import { createWriteGate } from '#/lifecycle/write-gate'
 import {
   batch,
-  Host,
   idle,
   installBatchSettingsPanelTest,
   latest,
@@ -83,176 +79,6 @@ test('a fuzzy supplier suggestion is observed before retention; No supplier keep
   expect(within(panel).getByRole('combobox', { name: 'Supplier' })).toBeDisabled()
 })
 
-test('a refused logo is reported and a replacement file can be chosen', async () => {
-  const uploadLogo = vi.fn(async () => {
-    throw new IntakeRequestError(415, 'unsupported_media')
-  })
-  const dirty = vi.fn()
-  const { user, panel } = setup({ uploadLogo, onDirtyChange: dirty })
-  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
-  await user.type(supplier, 'Rare Parts')
-  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
-  await settle()
-  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
-  await settle()
-  const file = new File(['png'], 'logo.png', { type: 'image/png' })
-  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
-  await settle()
-  expect(uploadLogo).toHaveBeenCalledOnce()
-  expect(await within(panel).findByText(/The logo was refused/)).toBeVisible()
-  expect(within(panel).getByLabelText('Supplier logo (optional)')).toBeEnabled()
-  expect(dirty).toHaveBeenLastCalledWith(false)
-})
-
-const LOGO = { evidence_id: batch.id, version_id: batch.source_id }
-
-const LOGO_RECEIPT = { evidence_id: LOGO.evidence_id, version: { id: LOGO.version_id } }
-
-/** A new supplier saved at revision 2, and the logo file chosen for it. */
-async function supplierWithLogo(props: Parameters<typeof Host>[0]) {
-  const view = setup(props)
-  const { user, panel } = view
-  await user.type(within(panel).getByRole('combobox', { name: 'Supplier' }), 'Rare Parts')
-  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
-  await settle()
-  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
-  await settle()
-  const file = new File(['png'], 'logo.png', { type: 'image/png' })
-  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
-  await settle()
-  return { ...view, file }
-}
-
-test('a logo is uploaded over the media’s own revision, and saved over the batch’s', async () => {
-  const uploadLogo = vi
-    .fn()
-    .mockRejectedValueOnce(new TypeError('network'))
-    .mockResolvedValueOnce(LOGO_RECEIPT)
-  const mediaRevision = vi.fn().mockResolvedValueOnce('7').mockResolvedValue('8')
-  const { user, file } = await supplierWithLogo({ mediaRevision, uploadLogo })
-  expect(uploadLogo.mock.calls).toEqual([[file, 'Supplier logo', '7', expect.any(String)]])
-
-  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
-  await idle()
-  // The same request, though the media has moved on since.
-  expect(uploadLogo.mock.calls[1]).toEqual(uploadLogo.mock.calls[0])
-  expect(saves.map((save) => save.revision)).toEqual(['1', '2'])
-  expect(saves[1].change.drafts[0]).toMatchObject({ value: { logo: LOGO } })
-})
-
-test('a logo refused because other media was added goes over that once it is kept', async () => {
-  const uploadLogo = vi
-    .fn()
-    .mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
-    .mockResolvedValueOnce(LOGO_RECEIPT)
-  const mediaRevision = vi.fn().mockResolvedValueOnce('7').mockResolvedValue('8')
-  const { user } = await supplierWithLogo({ mediaRevision, uploadLogo })
-  await user.click(screen.getByRole('button', { name: /Keep my edits/ }))
-  await settle()
-  // The settings kept with it go first.
-  await act(async () => saves[1].resolve(nextSnapshot(batch, saves[1])))
-  await idle()
-  const [refused, kept] = uploadLogo.mock.calls
-  expect([refused[2], kept[2]]).toEqual(['7', '8'])
-  expect(kept[3]).not.toBe(refused[3])
-  expect(saves.at(-1)!.change.drafts[0]).toMatchObject({ value: { logo: LOGO } })
-})
-
-test('a logo whose media revision can’t be read is sent once it can', async () => {
-  const uploadLogo = vi.fn().mockResolvedValue(LOGO_RECEIPT)
-  const mediaRevision = vi
-    .fn()
-    .mockRejectedValueOnce(new TypeError('network'))
-    .mockResolvedValue('7')
-  const { user } = await supplierWithLogo({ mediaRevision, uploadLogo })
-  expect(uploadLogo).not.toHaveBeenCalled()
-  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
-  await idle()
-  expect(uploadLogo.mock.calls.map((call) => call[2])).toEqual(['7'])
-  expect(saves).toHaveLength(2)
-})
-
-test('a media revision the server refuses to give keeps the logo for Retry', async () => {
-  const uploadLogo = vi.fn().mockResolvedValue(LOGO_RECEIPT)
-  const mediaRevision = vi
-    .fn()
-    .mockRejectedValueOnce(new IntakeRequestError(404, 'not_found'))
-    .mockResolvedValue('7')
-  const { user, panel } = await supplierWithLogo({ mediaRevision, uploadLogo })
-  expect(within(panel).queryByText(/The logo was refused/)).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
-  await idle()
-  expect(uploadLogo).toHaveBeenCalledOnce()
-})
-
-test('a logo held since access was lost isn’t uploaded by itself when it returns', async () => {
-  // The gate holds a read until access returns, so the revision answers only then.
-  const gate = createWriteGate()
-  const held = deferred<string>()
-  const uploadLogo = vi.fn().mockResolvedValue(LOGO_RECEIPT)
-  const mediaRevision = vi.fn().mockReturnValueOnce(held.promise).mockResolvedValue('8')
-  const { user, panel } = await supplierWithLogo({ gate, mediaRevision, uploadLogo })
-  act(() => gate.setAccess(false))
-  act(() => gate.setAccess(true))
-  await act(async () => held.resolve('7'))
-  await idle()
-  expect(uploadLogo).not.toHaveBeenCalled()
-  expect(within(panel).getByText(/The logo isn’t uploaded yet/)).toBeVisible()
-
-  await user.click(screen.getByRole('button', { name: 'Try the same save again' }))
-  await idle()
-  expect(uploadLogo.mock.calls.map((call) => call[2])).toEqual(['8'])
-  expect(saves).toHaveLength(2)
-})
-
-test('a logo isn’t uploaded once its form has gone', async () => {
-  const read = deferred<string>()
-  const uploadLogo = vi.fn().mockResolvedValue(LOGO_RECEIPT)
-  const { view } = await supplierWithLogo({ mediaRevision: () => read.promise, uploadLogo })
-  view.unmount()
-  await act(async () => read.resolve('7'))
-  await settle()
-  expect(uploadLogo).not.toHaveBeenCalled()
-})
-
-test('a logo uploaded while instructions are composed is saved once that ends', async () => {
-  const uploaded = deferred<typeof LOGO_RECEIPT>()
-  const uploadLogo = vi.fn(() => uploaded.promise as Promise<never>)
-  const { panel } = await supplierWithLogo({ uploadLogo })
-  const text = within(panel).getByRole('textbox', { name: 'Custom instructions' })
-
-  fireEvent.compositionStart(text)
-  await act(async () => uploaded.resolve(LOGO_RECEIPT))
-  await idle()
-  expect(saves).toHaveLength(1)
-  fireEvent.compositionEnd(text)
-  await idle()
-  expect(saves).toHaveLength(2)
-  expect(saves[1].change.drafts[0]).toMatchObject({ value: { logo: LOGO } })
-})
-
-test('a logo picked as access is lost is kept, and goes with Try again', async () => {
-  const uploadLogo = vi
-    .fn<NonNullable<SettingsPorts['uploadLogo']>>()
-    .mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
-    .mockReturnValue(new Promise(() => undefined))
-  const { user, panel } = setup({ uploadLogo })
-  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
-  await user.type(supplier, 'Rare Parts')
-  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
-  await settle()
-  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
-  await settle()
-  const file = new File(['png'], 'logo.png', { type: 'image/png' })
-  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
-  await settle()
-  expect(await within(panel).findByText(/The logo isn’t uploaded yet/)).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Try the same save again' }))
-  await settle()
-  expect(uploadLogo).toHaveBeenCalledTimes(2)
-  expect(uploadLogo.mock.calls[1][0]).toBe(file)
-})
-
 test('a supplier refused for a manufacturer draft’s name says which draft and what to do', async () => {
   const drafted: CaptureSnapshotDto = {
     ...batch,
@@ -281,33 +107,6 @@ test('a supplier refused for a manufacturer draft’s name says which draft and 
   await user.clear(within(panel).getByLabelText('Supplier name'))
   await user.type(within(panel).getByLabelText('Supplier name'), 'Northbay Supply')
   expect(within(panel).queryByText(/already a new manufacturer/)).not.toBeInTheDocument()
-})
-
-test('an unconfirmed logo upload says so until the same upload is retried', async () => {
-  const uploadLogo = vi
-    .fn()
-    .mockRejectedValueOnce(new Error('lost'))
-    .mockResolvedValueOnce({ evidence_id: 'e-logo', version: { id: 'v-logo' } })
-  const dirty = vi.fn()
-  const { user, panel } = setup({ uploadLogo, onDirtyChange: dirty })
-  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
-  await user.type(supplier, 'Rare Parts')
-  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
-  await settle()
-  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
-  await settle()
-  const file = new File(['png'], 'logo.png', { type: 'image/png' })
-  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
-  await settle()
-  const unconfirmed = 'Logo upload not confirmed. Retry the same upload or reload saved values.'
-  expect(await within(panel).findByText(unconfirmed)).toBeVisible()
-  // An unconfirmed upload keeps its own recovery, so the notice offers no Discard for it.
-  expect(dirty).toHaveBeenLastCalledWith(true)
-  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
-  await settle()
-  expect(uploadLogo).toHaveBeenCalledTimes(2)
-  expect(uploadLogo.mock.calls[1][3]).toBe(uploadLogo.mock.calls[0][3])
-  expect(within(panel).queryByText(unconfirmed)).not.toBeInTheDocument()
 })
 
 function supplierCatalogue() {

@@ -116,6 +116,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/agents-page': 300,
     'frontend/identity-answer': 10,
     'frontend/refused-actions': 40,
+    'frontend/capture-settings-order': 8,
     'frontend/processing-follows-batch': 20,
     'frontend/picks-during-changes': 30,
     'frontend/typed-edits-survive-changes': 12,
@@ -147,6 +148,8 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
     'intake/capture-catalogue-drafts': 3000,
     'intake/operator-corrections': 4000,
     'intake/operator-identity': 4000,
+    'frontend/capture-settings-order': 140,
+    'frontend/settings-merge-order': 4000,
   })
   assert.strictEqual(runs('intake/fresh-batch-start', { TEST_PROFILE: 'quick' }), 5)
   assert.strictEqual(runs('intake/fresh-batch-start', { TEST_PROFILE: 'ci' }), 5)

@@ -8,13 +8,29 @@
 
 - 2027-01-02T11:38+11:00, task 1: the main spec's "without silent rebasing" and "stays at its own save's revision" still hold, since the batch revision check stays. The delta only adds requirements.
 
+- 2027-01-02T12:20+11:00, task 4: `base` and `kept` live in the settings form with the values, not in a ref beside it, so Discard and following reset all three at once.
+
+- 2027-01-02T12:20+11:00, task 4: the stock defaults are sent only when one of them changed. Each save used to send all of them, so a title could be refused for a default somebody else saved.
+
+- 2027-01-02T12:20+11:00, task 4: a logo chosen while Keep was reading counted as allowed by that press. The seeded test's model showed it. Keep now compares the chosen logo too.
+
+- 2027-01-02T13:05+11:00, task 4: an edit put back while its save's answer was lost is an edit of its own, because the save may have landed. The page already did this. The seeded test first took it for an edit nobody made, so its model now follows it until the save is answered.
+
+- 2027-01-02T14:09+11:00, task 4: the seeded test found an edit dropped when Keep was pressed again after a refusal. What a permission remembered as the earlier value was the operator's own, for fields not in conflict. `Introduced`, and fixed here.
+
+- 2027-01-02T14:09+11:00, task 4: a second logo, chosen while the first was unconfirmed, was dropped unsent if the first was then refused. `Pre-existing`, from #87. The seeded test found it ([#1929](https://github.com/MitchReyno/InvenTree-Importer/issues/1929)), and it is fixed here.
+
+- 2027-01-02T14:09+11:00, task 4: the seeded test opens every fourth seed with one of two exact orders, because random events almost never reach a logo chosen in Keep's read or one uploaded while text is composed. CI's count runs both.
+
+- 2027-01-02T14:18+11:00, task 4: with a logo waiting, unticking No supplier on a kept supplier counted as putting it back, so the supplier went and the logo with it. `Introduced`, and fixed here. The seeded test found it. `logoWaitsFor` is now the one rule for a waiting logo, and both `mergeSaved` and `afterChange` use it.
+
+- 2027-01-02T14:18+11:00, task 4: the seeded test ran with time moving by itself, so a seed could give another result on a slower machine. Only its events move time now. Two of its failures were its own: it typed after its last round, and it forgot an uploaded logo when a later one was refused.
+
 - 2027-01-02T15:05+11:00, plan: split into two PRs. The design said one was needed, because two would mean reading both shapes. That was wrong: the page can send the new shape first, with the values its save was going to replace anyway, and change its own logic afterwards.
 
 - 2027-01-02T15:05+11:00, plan: #1913 moved to #1925, because it is small and High. Its first review found that reading before the upload let the upload go by itself after access returned. `Introduced` there, and fixed before it merged. Any save that reads first needs the same check.
 
 - 2027-01-02T15:05+11:00, task 1: the rule moved to `contracts/src/replaced-value.ts`, which knows nothing about settings. Behaviour is the same. PR-A holds only what the server asks, whether a save may replace what is saved. How a form's value stands and what a permission allows come with the page, their only caller.
-
-- 2027-01-02T15:30+11:00, plan: notes on the page arrive with PR-C, which holds that work.
 
 - 2027-01-02T15:30+11:00, task 1.5: a save works out what it replaces as it is sent, from the batch at the queue's revision (`standsOn`). A settings draft can wait behind another save, so what it was queued from can be out of date. A retry repeats the change kept with its key.
 
@@ -30,11 +46,50 @@
 
 - 2027-01-02T17:54+11:00, task 3: random forms put through the merge found one fault. With no order saved before, accepting one of the order's choices took the whole saved order as `base`, a refused choice included, so the next comparison saw no conflict. `Introduced`, and fixed here.
 
+- 2027-01-02T18:32+11:00, task 4: once #1961 put a permission back when its logo was gone, the page had to ask at that moment. A supplier kept only for a logo now follows what is saved when the logo is refused. That needs its own save to be refused first, because settings go before the logo.
+
+- 2027-01-02T18:32+11:00, task 4: **Keep my edits** shows that it is reading, and keeps focus. A failed read still shows nothing. `Pre-existing`.
+
+### For other forms that want this rule
+
+Harder than planned:
+
+- **Comparing is the easy part. What counts as one value is hard.** A supplier, No supplier and the new record it names have to be decided together. Most faults found here came from comparing one part with the wrong thing. Decide the units first, and compare each with what that unit was taken from.
+- **When a permission ends.** It needs the draft it covers and the value from before it. Without the second, putting a draft back sends the old value over the newer one.
+- **A change the value doesn't show yet**, such as a file still uploading. It has to count as an edit everywhere the value is compared, hence `pending`.
+- **An edit made between the page's own calls.** Keep reads twice and then writes. Only a seeded test that puts events between those calls found those faults.
+- **A lost reply.** Until it is answered, the saved value may be either one, so a put-back is an edit of its own.
+
+What wouldn't suit every form:
+
+- **Merging two edits of one record field by field.** It suits a record nobody else uses yet. A form whose fields depend on each other, such as a quantity and its unit, should treat them as one value.
+
+- **Values instead of versions.** It is right where a saved value means the same whoever wrote it. It can't tell that something was approved, counted or sent in between. A form that must notice that needs the version as well.
+
+- **Following newer values while open.** It suits a form that saves by itself. One with its own Save button may need to show what changed first.
+
+- **Exact text.** A quantity that can be written as 1 or 1.0 needs its own `same`, used on both the page and the server.
+
+- 2027-01-02T21:24+11:00, task 4: an unconfirmed upload used to replace a conflict in the queue, so dropping it lost the conflict. The queue now keeps both, and works out which the operator decides first.
+
+- 2027-01-02T21:24+11:00, task 4: #1925's test of a photo added elsewhere expected a press of Keep. The upload now sends itself again, so it expects none.
+
+- 2027-01-02T21:24+11:00, task 4: the seeded test drops logos too, and checks that Keep waits exactly while one is on its way. In the first 1,400 seeds it failed at three, all its own: it took an upload from a form since reloaded for one of the new form's.
+
+- 2027-01-02T22:14+11:00, task 4: a conflict over the supplier names both. It can come at the revision the page already has, once a permission has ended, so it compares whenever the batch read is not older than the page. It appears once the newer batch is read, which live updates and the poll do without a press.
+
+- 2027-01-02T22:14+11:00, task 4: broke 28 rules of the queue and the panel in turn. Three had no test that failed: dropping a send on its way, a logo that got no answer while Keep reads, and the field after a logo is dropped. Each has one now.
+
 ## Review rounds
 
-- 2027-01-02T14:09+11:00, round 1, `gpt-6.3-astra` on 235b05e9a, before the split: 3 blocking, 3 not. All fixed. Two are about what PR-A holds, and PR-C's notes have the rest.
+- 2027-01-02T14:09+11:00, round 1, `gpt-6.3-astra` on 235b05e9a: 3 blocking, 3 not. All fixed.
+  - `Pre-existing`, blocking: a logo chosen in Keep's read replaced another client's under the same supplier name. A waiting logo is now a change to that field.
+  - `Introduced`, blocking: when both clients first turned on a purchase order, its other two choices were merged as if nobody had made them. Each part is now compared as it was given.
+  - `Pre-existing`, blocking: a logo uploaded while instructions were composed stayed unsaved. Both are now sent when composing ends.
   - `Introduced`: the server took a new record the settings start using without its base. It now refuses it, as it did for one they stop using.
+  - The seeded test didn't follow the logo. It does now, with its own revision.
   - The design said an instruction retry gives its first answer. It gives the review as it is by then.
+- Two of these and the seeded test's fault share one rule: compare each part of a setting with what that part came from, and give back only what was in conflict. `mergeSaved` and `mergedRecord` are the only places that merge. `afterSave` goes through them. `putBack`, `withLogo` and `afterChange` take whole settings, so the rule doesn't reach them.
 - 2027-01-02T15:05+11:00: from the next round on, a fresh Claude Opus 5.6 reviews instead of `gpt-6.3-astra`.
 - 2027-01-02T15:48+11:00, impact check before PR-A's first round. Searched for every other use of `batch_settings`, the instructions route and `revision_conflict`. Only the Records fixture still reads the edit unchanged, for its stock defaults. A 412 is already a conflict on every page. Tried to break it with a lost reply then Retry, a draft waiting behind another save, a review older than this page's own save, and text composed over a newer save.
   - Found: nothing checked that an edit is based on what Keep read, or on what the panel followed. Both have tests now, and each fails without its line.
@@ -141,4 +196,19 @@
   - Found by a PostgreSQL test: a first simplification of `settingsEdit` sent nothing for a form that names a record it doesn't hold, which the server must refuse. It is as it was, and both conditions have a test.
   - A contracts test still expected an edited record without its choice. It has failed since df3bdb668, whose checks ran only one contracts file.
 - 2027-01-03T00:54+11:00: df3bdb668 was pushed, the wip branch 18e0c11e8 was committed, and this work was begun, without reading the guides again after a context reset. All were read before this commit, and the work checked against them.
+- 2027-01-03T01:14+11:00, task 4.8: merged the whole-order rule here. The panel's one line for the order's new unit was edited before the guides were read again after another context reset. All were read before this commit, and the line checked against them.
+  - Found in the impact check, `Introduced`: an order that couldn't be turned off went back whole, and a Receiving chosen since was lost. Only which order and on or off go back now, as on main.
+- 2027-01-03T01:36+11:00, PR-B round 8, a fresh Claude Opus 5.6 on 2853d1e55: nothing wrong found. Two guards, in `putBack` and `settingsEdit`, had no test that failed without them. The page can't reach either. Both have one now, added with PR-C.
+- 2027-01-03T01:36+11:00, task 4.8: the question covers the purchase order. Keep compares it again after its read, and asks again about anything it didn't name. A test of the whole app holds its batch as the real page does, which the panel's own tests had missed. The random orders check that everything Keep replaces in a supplier or order was named first.
+  - Their first three failures were the model's own. It took an answer to one save for the end of another's edit, and forgot what an earlier press had named.
+  - Seven faults put into the question or its second check each fail the random orders. Every fourth seed now opens with a change made in Keep's read, because CI's count rarely reached one otherwise.
+- 2027-01-03T01:46+11:00: the two guards' tests, the random orders' openings and the two entries above were written before the guides were read again after a context reset. All were read before this commit. One nested ternary broke them, and is gone.
+- 2027-01-03T01:46+11:00, `Pre-existing`, from #1778: [#2016](https://github.com/MitchReyno/InvenTree-Importer/issues/2016), Medium. A test's database can't be dropped while its last session sleeps. It failed one of PR-B's CI jobs. Its `TODO` is added here.
+- 2027-01-03T02:02+11:00, task 4.8: asking again hid a guard from its test, `Introduced`. A logo chosen in Keep's read still stopped Keep, but the two tests of it passed without that check. They now answer the refusal's read first, and one fails without it.
+- 2027-01-03T02:02+11:00, `Pre-existing`: an app test typed a title key by key and expected one save of it. On a runner ten times slower than usual, the first key was saved alone. The title now goes in as one change.
 - 2027-01-03T02:11+11:00, PR-B: CI runs 200 random orders, not 400. The file was over its time budget there, `Introduced`, because CI takes about twice as long as the machine it was timed on. 200 orders alone catch 43 of 65 deliberate faults, where 400 catch 45. The unit tests catch all of them.
+- 2027-01-03T02:25+11:00, PR-B round 9, a fresh Claude Opus 5.6 on b22466c05: nothing blocking, 3 smaller, all `Introduced`. Two are settled here. Deep keeps its 4,000 orders, and every opening now gets every kind of event, where the seed alone used to decide both. 21,000 new orders pass.
+- 2027-01-03T02:25+11:00, task 4.8: CI runs 8 of the panel's random orders, not 14, for the same reason as the merge's. They still hold every opening and every event.
+- 2027-01-03T02:25+11:00: 91b1139da was written and pushed before the guides were read again after a context reset. All were read since, and it was checked against them. Its impact record said that no other app test asserts a title typed key by key. One does, in `App.navigation`, with fake time, so a slow machine can't split it.
+- 2027-01-03T02:35+11:00, task 4.8: new random orders found a supplier replaced without being named, `Introduced`. Keep a supplier and edit it again before it is sent, and that save is refused at the revision the page already holds. The question then said "isn't known yet" for good, and a second Keep replaced the other client's without naming it. It now names what the batch already shows, and a batch that Keep just read is never called unread. Two tests failed first. The panel's earlier tests all raised the revision before a refusal, so none could show it. 840 new random orders pass.
+- 2027-01-03T02:56+11:00, PR-C, own pass before review on 66937eea4: read the panel and the queue for anything else decided from a revision already held, and for a kept setting that waits while another one is refused. Nothing more found. Ten faults put into the question all fail its fixed tests. CI's 8 random orders catch 8 of them alone.

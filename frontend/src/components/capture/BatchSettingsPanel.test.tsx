@@ -17,20 +17,20 @@ import {
   idle,
   installBatchSettingsPanelTest,
   instructs,
+  keepButton,
   nextSnapshot,
-  type Save,
+  refuse,
   savedRevision,
   saves,
   settle,
   setup,
+  titleOf,
 } from '#/test/batch-settings-panel'
 
 installBatchSettingsPanelTest()
 
 /** Capture names its unsaved settings for the batch's notice. */
 const settingsChange = { label: 'the batch settings', discard: expect.any(Function) }
-
-const titleOf = ({ change }: Save) => change.settings.title?.value
 
 test('the panel has the simplified fields, no explicit save and the disabled PO directly below supplier', async () => {
   const { panel } = setup()
@@ -170,6 +170,51 @@ test('a conflict keeps local input and only an explicit choice sends it over the
     revision: '5',
     change: { settings: { title: { base: 'Other operator', value: 'Two packets A' } } },
   })
+})
+
+test('keeping edits leaves every setting the operator never changed as the other client saved it', async () => {
+  const newer = {
+    ...batch,
+    revision: '5',
+    title: 'Their title',
+    setting_notes: [
+      {
+        scope: 'batch',
+        text: 'Their note',
+        version: '5',
+        actor_id: batch.actor_id,
+        created_at: '',
+      },
+    ],
+  } as CaptureSnapshotDto
+  const { user, panel } = setup({ read: async () => newer })
+  const tag = within(panel).getByRole('textbox', { name: 'Add a tag to every Part' })
+  await user.type(tag, 'bench{Enter}')
+  await settle()
+  await refuse(saves[0])
+  await user.click(keepButton())
+  await settle()
+  expect(saves[1]).toMatchObject({ revision: '5' })
+  expect(changedValues(saves[1].change)).toEqual({ shared_tags: ['bench'] })
+  expect(screen.getByLabelText('Batch title')).toHaveValue('Their title')
+  expect(screen.getByLabelText('Notes for the whole batch')).toHaveValue('Their note')
+})
+
+test('a kept title put back after its save failed shows the newer one it was to replace', async () => {
+  const { user, title } = setup({
+    read: async () => ({ ...batch, title: 'Their title', revision: '5' }),
+  })
+  await user.type(title, ' A')
+  await idle()
+  await refuse(saves[0])
+  await user.click(keepButton())
+  await settle()
+  await act(async () => saves[1].reject(new IntakeRequestError(409, 'stored_data_damaged')))
+  await user.type(title, 'B')
+  fireEvent.change(title, { target: { value: batch.title } })
+  await idle()
+  expect(title).toHaveValue('Their title')
+  expect(saves).toHaveLength(2)
 })
 
 test('a disconnected API disables fields, keeps drafts and reads before resuming', async () => {

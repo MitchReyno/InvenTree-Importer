@@ -58,8 +58,15 @@ A pinned evidence reference includes its source, version and page. Keep a missin
 
 [Application availability](src/capture/useApplicationAvailable.ts) requires an online browser and a fresh scoped connection or batch read since recovery. Neither read may be failing. Synchronously guard dirty edits across navigation, archive and unload. A clean panel may adopt newer values without sending. Never reset a dirty one.
 
-[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. What a save replaces is added when it is first sent, and a retry repeats it. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
-Acknowledge before advancing the revision. A logo is checked against the media revision, which its first send reads, and leaves the batch's as it is. After that read it is sent only if access held and the form is still there. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
+The settings form keeps the saved value each setting was taken from beside the one it shows. Each save names both, and the server refuses it when that value has changed since.
+Every change to either goes through [`settings-merge.ts`](src/capture/settings-merge.ts). Never move a base to a newer value while the operator's own edit stays, unless they chose **Keep my edits** over that value. That choice ends when they change the draft again.
+
+[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. Each names what it replaces, so a retry repeats that too. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
+Acknowledge before advancing the revision. On conflict require explicit reconciliation. The batch page holds its batch while settings are unsaved, so the panel reads the newer one itself.
+**Keep my edits** takes a supplier, location or purchase order whole. [`keep-question.ts`](src/capture/keep-question.ts) names each detail that replaces, and a press that finds any other asks again.
+A logo replaces nothing, so it goes during a conflict too. It is checked against the media revision, which its first send reads, and leaves the batch's as it is. After that read it is sent only if access held and the form is still there. Refused for other media, it sends itself again, three times at most.
+**Keep my edits** waits while a logo is on its way, because the logo would change the draft it allows. Anything that holds a logo back must let the operator drop it.
+Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
 
 [CaptureWorkspace](src/components/capture/CaptureWorkspace.tsx) prevents settings, evidence media and evidence note commands from overlapping while unacknowledged. After evidence changes, only the newest refresh may release settings when it adopts the new revision.
 A failed read leaves settings paused and offers explicit refresh. Discarding unsent drafts offline cannot resolve a sent request.

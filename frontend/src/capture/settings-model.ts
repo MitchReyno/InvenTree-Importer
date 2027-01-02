@@ -1,10 +1,13 @@
 import {
   ORDER_NUMBER_MAX_CHARACTERS,
   STOCK_DEFAULT_FIELDS,
+  draftsInUse,
   effectiveSettingsIntent,
   sameSelection,
+  sameSaved,
   savedBatchSettings,
   settingsEdit,
+  settingsIntent,
   stockDefaults,
   storedText,
   validate,
@@ -18,7 +21,7 @@ import {
   type CaptureReferenceDraftDto,
   type CaptureSettingsIntentDto,
 } from '@invimport/contracts'
-import { canonical } from '@invimport/contracts/json'
+import type { Held, SettingsDraft } from './settings-merge'
 import type { Snapshot } from './types'
 import {
   CHANGED_SINCE,
@@ -56,9 +59,10 @@ export type SettingsValues = {
   stockBase: StockDefaultSelections
 }
 
-function note(batch: Snapshot, scope: 'batch' | 'order') {
-  return batch.setting_notes.find((record) => record.scope === scope)?.text ?? null
-}
+/** All the panel's form holds: what it shows, and what each value was taken from. */
+export type SettingsForm = SettingsValues & {
+  instructions: string
+} & Pick<SettingsDraft, 'base' | 'kept'>
 
 type Selection = { mode: string; value?: unknown }
 
@@ -91,29 +95,86 @@ export function stockDefaultFields(
     : { [field]: shown[field] }
 }
 
+type Shown = Omit<SettingsValues, 'stock' | 'stockBase'>
+
+/** These settings as the form's fields hold them. */
+const shownSettings = ({ settings, drafts }: BatchSettingsState): Shown => ({
+  title: settings.title,
+  batchNote: settings.batch_note,
+  orderNote: settings.order_note,
+  defaultLocation: settings.default_location,
+  intent: settingsIntent(settings),
+  drafts: [...drafts],
+})
+
 export function settingsValues(batch: Snapshot): SettingsValues {
-  const draftLocation = batch.settings_intent?.default_location_draft
-  const location = batch.defaults.location
   return {
-    title: batch.title,
-    batchNote: note(batch, 'batch'),
-    orderNote: note(batch, 'order'),
-    defaultLocation: draftLocation
-      ? { mode: 'draft', draft_id: draftLocation }
-      : location.mode === 'set'
-        ? location.value.model === 'location'
-          ? { mode: 'set', value: { ...location.value, model: 'location' } }
-          : { mode: 'unknown' }
-        : location.mode === 'inherit'
-          ? { mode: 'unset' }
-          : location,
-    intent: effectiveSettingsIntent(batch),
-    drafts: batch.reference_drafts.map(
-      ({ draft_id, kind, value }) => ({ draft_id, kind, value }) as CaptureReferenceDraftDto,
-    ),
+    ...shownSettings(savedBatchSettings(batch)),
     stock: stockDefaultValues(stockDefaults(batch.stock)),
     stockBase: stockDefaults(batch.stock),
   }
+}
+
+/** What the batch has saved, with its custom instructions. */
+export const savedValues = (batch: Snapshot, instructions: string): Held => ({
+  ...savedBatchSettings(batch),
+  instructions,
+})
+
+/** The form as it opens on what is saved. */
+export function settingsForm(batch: Snapshot, instructions: string): SettingsForm {
+  const base = savedValues(batch, instructions)
+  return { ...settingsValues(batch), instructions, base, kept: {} }
+}
+
+/** The form with everything changed in it dropped. */
+export const discardedForm = ({ base, stockBase }: SettingsForm): SettingsForm => ({
+  ...shownSettings(base),
+  instructions: base.instructions,
+  stock: stockDefaultValues(stockBase),
+  stockBase,
+  base,
+  kept: {},
+})
+
+/** What the fields hold, as a save would keep it. A copy, since the form changes in place. */
+function heldValues(form: Shown & { instructions: string }): Held {
+  const { supplier, order, shared_tags: tags, purchase_order } = form.intent
+  return structuredClone({
+    settings: {
+      title: form.title,
+      default_location: form.defaultLocation,
+      supplier,
+      order_number: order.reference,
+      purchase_date: order.purchase_date,
+      shared_tags: tags.manual,
+      auto_tags: tags.auto,
+      purchase_order: purchase_order ?? null,
+      batch_note: noteText(form.batchNote),
+      order_note: noteText(form.orderNote),
+    },
+    drafts: form.drafts,
+    instructions: form.instructions,
+  })
+}
+
+export const settingsDraft = (form: SettingsForm): SettingsDraft => ({
+  values: heldValues(form),
+  base: form.base,
+  kept: form.kept,
+})
+
+/** The fields a step changed. The rest stay as typed, such as a note of spaces alone. */
+export function changedFields(before: SettingsDraft, { values, base, kept }: SettingsDraft) {
+  const was = { ...shownSettings(before.values), instructions: before.values.instructions }
+  const now = { ...shownSettings(values), instructions: values.instructions }
+  const names = Object.keys(now) as (keyof typeof now)[]
+  const changed = names.filter((name) => !sameSaved(was[name], now[name]))
+  return {
+    ...Object.fromEntries(changed.map((name) => [name, now[name]])),
+    base,
+    kept,
+  } as Partial<SettingsForm>
 }
 
 const UNSET = { mode: 'unset' } as const
@@ -288,137 +349,67 @@ export function withOrder(
   }
 }
 
-/** The new supplier the settings name, with what was entered of it. */
-function supplierDraft({ intent, drafts }: SettingsValues) {
-  const { selection } = intent.supplier
-  return selection.mode === 'draft'
-    ? drafts.find((draft) => draft.draft_id === selection.draft_id)
-    : undefined
-}
-
-const orderMadeWith = (values: SettingsValues) =>
-  canonical({
-    supplier: values.intent.supplier,
-    draft: supplierDraft(values) ?? null,
-    order: values.intent.order,
-  })
-
-/** Whether anything an order is made with was changed here and isn't saved. */
-export const changesOrder = (values: SettingsValues, batch: Snapshot) =>
-  orderMadeWith(values) !== orderMadeWith(settingsValues(batch))
-
-/** Puts back the settings named, of those an order is made with, as they are saved. */
-export function withSavedOrder(
-  { intent, drafts }: SettingsValues,
-  batch: Snapshot,
-  fields: { supplier: boolean; order_number: boolean; purchase_date: boolean },
-): Pick<SettingsValues, 'intent' | 'drafts'> {
-  const saved = settingsValues(batch)
-  const draft = fields.supplier ? supplierDraft(saved) : undefined
-  // In its own place, since the queue takes another order of drafts for a change.
-  const known = drafts.some((entry) => entry.draft_id === draft?.draft_id)
-  const { reference, purchase_date: date } = saved.intent.order
-  return {
-    intent: {
-      ...intent,
-      supplier: fields.supplier ? saved.intent.supplier : intent.supplier,
-      order: {
-        reference: fields.order_number ? reference : intent.order.reference,
-        purchase_date: fields.purchase_date ? date : intent.order.purchase_date,
-      },
-    },
-    drafts: known
-      ? drafts.map((entry) => (entry.draft_id === draft?.draft_id ? draft : entry))
-      : [...drafts, ...(draft ? [draft] : [])],
-  }
-}
-
-/**
- * The settings a save queues: all of them as the form holds them. What each replaces is added as it
- * is sent, because a save acknowledged between queueing and sending moves that on, and a queued
- * draft is compared with the saved one by its values alone.
- */
-export type SettingsPayload = BatchSettingsState & { stock_defaults: CaptureStockDefaultsDto }
-
-/** The save that takes the batch from what it stands on to these settings. */
-export function settingsSave(
-  { stock_defaults, ...next }: SettingsPayload,
-  saved: Snapshot,
-  stockBase: StockDefaultSelections,
-): CaptureBatchSettingsChangeDto {
-  const edit = settingsEdit(savedBatchSettings(saved), next)
-  return {
-    ...(edit ?? { kind: 'batch_settings', settings: {}, drafts: [] }),
-    stock_defaults: { ...stock_defaults, base: stockBase },
-  }
-}
-
 /** Blank text means no current note; a cleared note becomes a Remove tombstone. */
 const noteText = (value: string | null) => (value && value.trim() ? value : null)
 
-/** Drafts not referenced by a current selection are omitted, which retires them server-side. */
-function activeDrafts(values: SettingsValues) {
-  const used = new Set<string>()
-  if (values.defaultLocation.mode === 'draft') {
-    used.add(values.defaultLocation.draft_id)
-  }
-  if (values.intent.supplier.selection.mode === 'draft') {
-    used.add(values.intent.supplier.selection.draft_id)
-  }
-  return values.drafts.filter((draft) => used.has(draft.draft_id))
-}
+/** What a save of the settings changes: null for nothing, or `invalid` for input it can't take. */
+export type SettingsSave = CaptureBatchSettingsChangeDto | null | 'invalid'
 
 /**
- * The settings to save, or null when local input is not valid yet. It is a deep copy: form state
- * is mutated in place, and a queued request must stay frozen.
+ * The save these values need, each with the value it replaces. It is a deep copy: form state is
+ * mutated in place, and a queued request must stay frozen.
  */
-export function settingsChange(values: SettingsValues, batch: Snapshot): SettingsPayload | null {
+export function settingsChange(
+  values: SettingsValues,
+  base: BatchSettingsState,
+  batch: Snapshot,
+): SettingsSave {
   const stock = storedDefaults(values.stock)
   const order = orderProblems(values, batch)
   if ('problem' in stock || stockDefaultsProblem(values, batch) || order.number || order.date) {
+    return 'invalid'
+  }
+  const { settings, drafts } = heldValues({ ...values, instructions: '' })
+  const used = draftsInUse(settings)
+  const next = { settings, drafts: drafts.filter((draft) => used.has(draft.draft_id)) }
+  const edit = settingsEdit(base, next)
+  const stockChanged = STOCK_DEFAULT_FIELDS.some(
+    (field) => !sameSelection(stock.defaults[field]!, values.stockBase[field]),
+  )
+  if (!edit && !stockChanged) {
     return null
   }
-  const { supplier, order: made, shared_tags: tags, purchase_order } = values.intent
-  const payload: SettingsPayload = structuredClone({
-    settings: {
-      title: values.title,
-      default_location: values.defaultLocation,
-      supplier,
-      order_number: made.reference,
-      purchase_date: made.purchase_date,
-      shared_tags: tags.manual,
-      auto_tags: tags.auto,
-      purchase_order: purchase_order ?? null,
-      batch_note: noteText(values.batchNote),
-      order_note: noteText(values.orderNote),
-    },
-    drafts: activeDrafts(values),
-    stock_defaults: stock.defaults,
+  const change: CaptureBatchSettingsChangeDto = structuredClone({
+    ...(edit ?? { kind: 'batch_settings', settings: {}, drafts: [] }),
+    ...(stockChanged && { stock_defaults: { ...stock.defaults, base: values.stockBase } }),
   })
   try {
     // The queue supplies the real revision when it sends; validation only checks the change.
-    const change = settingsSave(payload, batch, values.stockBase)
     validate('CaptureEdit', { expected_revision: '1', change })
-    return payload
+    return change
   } catch {
-    return null
+    return 'invalid'
   }
 }
 
 /**
- * Why the settings can't be saved as entered, when no field says so itself: the stock defaults
- * show their own problem, and the title and the order's fields theirs, so this covers any other value the contract refuses.
+ * Why the settings can't be saved as entered, when no field says so itself: the stock defaults, the
+ * title and the order's fields show their own problem, so this covers any other value refused.
  */
-export function unsavableSettings(values: SettingsValues, batch: Snapshot) {
+export function unsavableSettings(
+  values: SettingsValues,
+  base: BatchSettingsState,
+  batch: Snapshot,
+) {
   const order = orderProblems(values, batch)
   // The order's fields show only while it is on.
   const saidThere = values.intent.purchase_order?.enabled && (order.number || order.date)
   if (!values.title.trim() || stockDefaultsProblem(values, batch) || saidThere) {
     return null
   }
-  return settingsChange(values, batch)
-    ? null
-    : 'These settings can’t be saved as entered, so nothing was sent. Check each value.'
+  return settingsChange(values, base, batch) === 'invalid'
+    ? 'These settings can’t be saved as entered, so nothing was sent. Check each value.'
+    : null
 }
 
 export function referenceLabel(batch: Snapshot, observationId: string) {

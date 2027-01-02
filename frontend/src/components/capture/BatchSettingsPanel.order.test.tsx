@@ -328,6 +328,19 @@ test('a refused order field leaves the other choices as they were made', async (
   })
 })
 
+test('an order that can’t be turned off keeps a choice made on it since', async () => {
+  const { user, order, toggle } = setup(settled({ purchase_order: ORDER }))
+  await user.click(toggle)
+  const off = await saved(1)
+  await user.click(toggle)
+  await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
+  await act(async () => off.refuse('order_unsettled'))
+  expect(toggle).toBeChecked()
+  expect(changedValues((await saved(2)).change)).toEqual({
+    purchase_order: { ...ORDER, receiving: 'link' },
+  })
+})
+
 test('a number being typed when another window approves the round goes back', async () => {
   const reference = { mode: 'manual' as const, value: 'R-771' }
   const settings = { reference, purchase_date: { mode: 'auto' as const } }

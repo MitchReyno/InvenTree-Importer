@@ -787,15 +787,18 @@ function run(seed: number, steps: number, alone: boolean) {
     },
   }
   // Each seed favours some events, so that ones which are rarely close together often are.
-  const quiet = alone || seed % 3 === 0
+  // By lap, so that every opening gets every kind of event.
+  const lap = Math.floor(seed / OPENINGS.length)
+  const quiet = alone || lap % 3 === 0
   const all = { ...mine, ...myPlaces, ...myOrder, ...theirs, ...theirPlaces, ...theirOrder }
 
   const weighed = (group: Record<string, () => void>) =>
     Object.keys(group).flatMap((name) => Array.from({ length: pick(WEIGHTS) }, () => name))
 
   // Most seeds leave locations or the order alone, so that events of one setting stay close.
-  const places = seed % 4 > 1
-  const orders = seed % 4 === 1 || seed % 8 === 3
+  const places = lap % 4 > 1
+  const orders = lap % 4 === 1 || lap % 8 === 3
+  const mixed = random() < 0.5
   const events = [
     ...weighed(mine),
     ...(places ? weighed(myPlaces) : []),
@@ -879,7 +882,7 @@ function run(seed: number, steps: number, alone: boolean) {
     if (!alone) {
       for (const name of opening.steps) {
         // Half of them have other events in between, to reach the orders close to each opening.
-        if (Math.floor(seed / OPENINGS.length) % 2 === 1 && random() < 0.25) {
+        if (mixed && random() < 0.25) {
           step(pick(events) ?? name)
         }
         step(name)

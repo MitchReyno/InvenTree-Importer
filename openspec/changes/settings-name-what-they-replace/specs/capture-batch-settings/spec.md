@@ -84,7 +84,7 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 
 ### Requirement: Keep my edits says what it would replace
 
-Before **Keep my edits** can be pressed over another client's supplier, location or purchase order, the page SHALL name each detail it would replace, or say that it can't tell yet.
+Before **Keep my edits** can be pressed over another client's supplier, location or purchase order, the page SHALL name each detail it would replace, or say that it can't tell yet. When the press finds a detail the page didn't name, it SHALL save nothing and name that too.
 
 #### Scenario: Each client has its own supplier
 
@@ -94,9 +94,22 @@ Before **Keep my edits** can be pressed over another client's supplier, location
 
 #### Scenario: What was saved since isn't known yet
 
-- **GIVEN** a refused supplier, and a batch the page hasn't read again since
+- **GIVEN** a refused supplier, and a batch the page hasn't read again since, which shows no newer supplier
 - **WHEN** the page asks the operator what to do
 - **THEN** it says that it can't tell yet what would be replaced
+
+#### Scenario: A kept supplier edited again
+
+- **GIVEN** an operator who kept their supplier over another client's, and edited it again before it was saved
+- **WHEN** that save is refused, with nothing newer saved since
+- **THEN** the page names the other client's supplier and details again before **Keep my edits** can replace them
+
+#### Scenario: Something newer was saved before the press
+
+- **GIVEN** a page that names another client's description, which that client has changed again since
+- **WHEN** the operator keeps their edits
+- **THEN** nothing is saved, and the page names the newer description
+- **AND** keeping them again saves the operator's supplier
 
 #### Scenario: One new supplier edited by both clients
 

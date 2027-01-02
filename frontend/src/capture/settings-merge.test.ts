@@ -833,6 +833,18 @@ describe('settings put back as saved', () => {
     }
   })
 
+  it('show the record that Keep my edits replaced as it is saved, once nobody chooses it', () => {
+    const draft: SettingsDraft = {
+      values: held({ supplier: existing }, [company({ description: 'Mine' })]),
+      base: held({ supplier: names(COMPANY) }, [company()]),
+      kept: {
+        supplier: { draft: held({ supplier: existing }), before: held() },
+      },
+    }
+    const saved = held({}, [company({ description: 'Theirs' })])
+    expect(putBack(draft, saved, ['supplier'])).toEqual(edited(saved, saved))
+  })
+
   it('bring a supplier’s new record back, and leave another as entered', () => {
     const saved = held({ supplier: names(COMPANY) }, [company()])
     const renamed = { ...saved, drafts: [company({ name: '' }), shelf('Mine')] }

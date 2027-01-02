@@ -13,6 +13,7 @@ import {
   installBatchSettingsPanelTest,
   nextSnapshot,
   type Save,
+  savedRevision,
   saves,
   settle,
   setup,
@@ -33,22 +34,13 @@ function sentDefaults(save: Save) {
   return defaults
 }
 
-/** The snapshot after a save, with the stock defaults the server then holds: those it wrote. */
-function savedWithStock(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
-  const defaults = Object.fromEntries(
-    Object.entries(sentDefaults(save)).filter(([, value]) => value.mode !== 'unset'),
-  )
-  return { ...nextSnapshot(base, save), stock: { defaults, lots: base.stock.lots } }
-}
-
-test('stock defaults for every lot autosave with the batch settings, each save sending them all', async () => {
+test('stock defaults for every lot autosave with the batch settings, all of them once one changes', async () => {
   const { user, panel, title } = setup()
   await user.type(title, '!')
   await user.tab()
   await settle()
-  // Unchanged defaults write nothing, so a batch without any sends them all unset, from unset.
-  expect(saves[0].change.stock_defaults).toEqual({ ...NO_STOCK_DEFAULTS, base: NO_STOCK_DEFAULTS })
-  await act(async () => saves[0].resolve(savedWithStock(batch, saves[0])))
+  expect(saves[0].change.stock_defaults).toBeUndefined()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
   await settle()
 
   const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
@@ -61,7 +53,7 @@ test('stock defaults for every lot autosave with the batch settings, each save s
   // defaults that save left: the operator's own, so the server doesn't refuse them as changed.
   for (let index = 1; index < saves.length; index += 1) {
     const save = saves[index]
-    await act(async () => save.resolve(savedWithStock(batch, save)))
+    await act(async () => save.resolve(nextSnapshot(batch, save)))
     await idle()
   }
   expect(saves.length).toBeGreaterThan(2)
@@ -83,7 +75,7 @@ test('a stock default saved once can be cleared again', async () => {
   await idle()
   for (let index = 0; index < saves.length; index += 1) {
     const save = saves[index]
-    await act(async () => save.resolve(savedWithStock(batch, save)))
+    await act(async () => save.resolve(nextSnapshot(batch, save)))
     await idle()
   }
   expect(saves.at(-1)?.change.stock_defaults?.batch).toEqual({ mode: 'set', value: '8231' })
@@ -120,9 +112,10 @@ async function keepOverNewer(user: ReturnType<typeof setup>['user']) {
 test('a default the operator left alone follows one saved since, with no conflict', async () => {
   let read = withCurrency('AUD', '5')
   const { user, panel, title } = setup({ read: async () => read })
+  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
+  await user.type(within(stock).getByRole('textbox', { name: 'Stock batch' }), '8231')
   await user.type(title, ' A')
   await keepOverNewer(user)
-  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
   expect(within(stock).queryByRole('group', { name: /changed since/ })).toBeNull()
   expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
   expect(saves[1]).toMatchObject({
@@ -209,10 +202,9 @@ test('a default the operator changed that was saved since can be taken in place 
   await idle()
   const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
   expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
-  expect(saves[1].change.stock_defaults).toMatchObject({
-    currency: { mode: 'set', value: 'AUD' },
-    base: { currency: { mode: 'set', value: 'AUD' } },
-  })
+  // It is what is saved, so there is nothing left to send.
+  expect(saves).toHaveLength(1)
+  expect(savedRevision('Batch settings')).toBe('5')
 })
 
 test('stock defaults say they are not applied only when the deployment reports so', () => {

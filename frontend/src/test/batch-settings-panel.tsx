@@ -9,13 +9,14 @@ import type {
   CaptureSnapshotDto,
   OperatorReviewDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import type { SettingsPorts } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
 import { fixtureScope, render } from '#/test/render'
 import { savedSettings } from '#/test/saved-settings'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider, WriteGateContext } from '#/context'
-import type { WriteGate } from '#/lifecycle/write-gate'
+import { type WriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 
 /** The revision behind a "<label>: Saved" status; the number is kept off the visible text. */
@@ -90,6 +91,8 @@ export let instructs: {
 /** The batch as last saved by this page, over which its next save goes. */
 export let latest: CaptureSnapshotDto | undefined
 
+export const titleOf = ({ change }: Save) => change.settings.title?.value
+
 export function nextSnapshot(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
   const from = latest && BigInt(latest.revision) > BigInt(base.revision) ? latest : base
   latest = savedSettings(from, save.change)
@@ -105,6 +108,7 @@ export function Host({
   observe = async () => null,
   operatorReview = review,
   savedReview,
+  readReview = async () => savedReview ?? operatorReview,
   withoutReview = false,
   uploadLogo,
   mediaRevision = async () => '1',
@@ -119,6 +123,7 @@ export function Host({
   operatorReview?: OperatorReviewDto
   /** The instructions saved now, where the page hasn't read them yet. */
   savedReview?: OperatorReviewDto
+  readReview?: () => Promise<OperatorReviewDto>
   withoutReview?: boolean
   uploadLogo?: SettingsPorts['uploadLogo']
   mediaRevision?: SettingsPorts['mediaRevision']
@@ -149,7 +154,7 @@ export function Host({
           reject,
         }),
       ),
-    readReview: async () => savedReview ?? operatorReview,
+    readReview,
     catalogue,
     uploadLogo,
     mediaRevision,
@@ -181,6 +186,18 @@ export function setup(props: Parameters<typeof Host>[0] = {}) {
   const view = render(<Host {...props} />)
   const panel = screen.getByRole('region', { name: 'Batch settings' })
   return { user, view, panel, title: within(panel).getByLabelText('Batch title') }
+}
+
+const KEEP = 'Keep my edits and save them over the newer version'
+
+export const keepButton = () => screen.getByRole('button', { name: KEEP })
+
+export const refuse = async (
+  send: { reject: (error: unknown) => void },
+  code = 'revision_conflict',
+) => {
+  await act(async () => send.reject(new IntakeRequestError(412, code)))
+  await settle()
 }
 
 /** Gives each test fake timers and no saves yet. Call it once at the top of a test file. */

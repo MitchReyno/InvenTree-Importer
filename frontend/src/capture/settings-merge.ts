@@ -1,4 +1,3 @@
-/** @planned settings-name-what-they-replace The Batch settings panel uses it in the next change. */
 import {
   permissionStanding,
   sameSaved,
@@ -50,7 +49,7 @@ const withChoice = (unit: Unit, into: Held, from: Held): Held =>
     : { ...into, settings: { ...into.settings, [unit]: from.settings[unit] } }
 
 /** The new record a unit names, if it names one. */
-function recordNamed(unit: Unit, { settings }: Held) {
+export function recordNamed(unit: Unit, { settings }: Held) {
   const { default_location: location, supplier } = settings
   if (unit === 'default_location') {
     return location.mode === 'draft' ? location.draft_id : null
@@ -64,7 +63,8 @@ function recordNamed(unit: Unit, { settings }: Held) {
 const recordsNamed = (unit: Unit, ...held: Held[]) =>
   new Set(held.map((each) => recordNamed(unit, each)).filter((id) => id !== null))
 
-const recordOf = ({ drafts }: Held, id: string) => drafts.find((draft) => draft.draft_id === id)
+export const recordOf = ({ drafts }: Held, id: string) =>
+  drafts.find((draft) => draft.draft_id === id)
 
 function withRecord(into: Held, id: string, record: CaptureReferenceDraftDto | undefined): Held {
   const others = into.drafts.filter((draft) => draft.draft_id !== id)

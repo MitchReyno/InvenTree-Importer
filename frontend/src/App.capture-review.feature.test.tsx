@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { captureClient, manualClient } from '@invimport/contracts/client'
 import { Batch } from './components/batches/Batch'
 import { render } from './test/render'
@@ -143,8 +143,8 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
   const user = userEvent.setup()
   render(<App />)
   await screen.findByRole('heading', { name: 'Separate packets' })
-  await user.clear(screen.getByLabelText('Batch title'))
-  await user.type(screen.getByLabelText('Batch title'), 'My unsaved title')
+  // One change, as a pause between keys on a slow machine would save the first of them.
+  fireEvent.change(screen.getByLabelText('Batch title'), { target: { value: 'My unsaved title' } })
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(await screen.findByRole('alert')).toHaveTextContent('another change was saved first')
   expect(screen.getByLabelText('Batch title')).toHaveValue('My unsaved title')
@@ -155,18 +155,6 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
         kind: 'batch_settings',
         settings: { title: { base: 'Separate packets', value: 'My unsaved title' } },
         drafts: [],
-        stock_defaults: {
-          batch: { mode: 'unset' },
-          tags: { mode: 'unset' },
-          packaging: { mode: 'unset' },
-          currency: { mode: 'unset' },
-          base: {
-            batch: { mode: 'unset' },
-            tags: { mode: 'unset' },
-            packaging: { mode: 'unset' },
-            currency: { mode: 'unset' },
-          },
-        },
       },
     },
   ])

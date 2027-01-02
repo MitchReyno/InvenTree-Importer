@@ -137,6 +137,7 @@ describe('statements issued together on one connection', () => {
     const client = await db.pool.connect()
     client.on('error', () => undefined)
     const started = performance.now()
+    // TODO(#2016): this session can outlast the drop of the file's database on a slow runner.
     const running = client.query('SELECT pg_sleep(4)')
     const queued = client.query('SELECT 1')
     const dropped = Promise.allSettled([running, queued])

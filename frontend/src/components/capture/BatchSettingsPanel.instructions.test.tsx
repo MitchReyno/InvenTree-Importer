@@ -3,11 +3,9 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
-import { IntakeRequestError } from '@invimport/contracts/client'
 import type { SettingsPorts } from '#/capture/types'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
-import { changedValues } from '#/test/saved-settings'
 import { BatchSettingsPanel } from './BatchSettingsPanel'
 import {
   batch,
@@ -16,20 +14,19 @@ import {
   installBatchSettingsPanelTest,
   instruction,
   instructs,
+  keepButton,
   latest,
   nextSnapshot,
+  refuse,
   review,
   savedRevision,
   saves,
   settle,
   setup,
+  titleOf,
 } from '#/test/batch-settings-panel'
 
 installBatchSettingsPanelTest()
-
-const KEEP = 'Keep my edits and save them over the newer version'
-
-const keepButton = () => screen.getByRole('button', { name: KEEP })
 
 const instructionsField = () => screen.getByRole('textbox', { name: 'Custom instructions' })
 
@@ -42,11 +39,6 @@ const reviewAt = (revision: string, text: string): OperatorReviewDto => ({
 
 /** The batch after another client's saves. */
 const newerBatch = { ...batch, revision: '5' }
-
-const refuse = async (send: { reject: (error: unknown) => void }, code = 'revision_conflict') => {
-  await act(async () => send.reject(new IntakeRequestError(412, code)))
-  await settle()
-}
 
 test('instructions typed over newer ones not read yet are refused, and sent over them only once kept', async () => {
   const read = async () => latest ?? newerBatch
@@ -66,11 +58,8 @@ test('instructions typed over newer ones not read yet are refused, and sent over
 
   await user.click(keepButton())
   await settle()
-  // The settings go first, though nothing in them changed.
-  expect(saves[0].revision).toBe('5')
-  expect(changedValues(saves[0].change)).toEqual({})
-  await saveSettings()
-  expect(instructs[1]).toMatchObject({ text: 'Mine', base: 'Theirs', revision: '6' })
+  expect(instructs[1]).toMatchObject({ text: 'Mine', base: 'Theirs', revision: '5' })
+  expect(saves).toHaveLength(0)
 })
 
 const saveSettings = async () => {
@@ -78,7 +67,7 @@ const saveSettings = async () => {
   await settle()
 }
 
-/** An edit of "One" is refused and kept over "Two"; the settings that go before it are on their way. */
+/** An edit of "One" is refused and kept over "Two", behind a title that is on its way. */
 async function keepInstructions() {
   const read = async () => latest ?? newerBatch
 
@@ -87,6 +76,7 @@ async function keepInstructions() {
   await page.user.type(instructionsField(), '!')
   await idle()
   await refuse(instructs[0])
+  await page.user.type(page.title, ' A')
   await page.user.click(keepButton())
   await settle()
 
@@ -102,29 +92,18 @@ async function keepInstructions() {
 /** What the page reads after the settings are saved: the other client's instructions still stand. */
 const reviewAfterKeep = { ...reviewAt('5', 'Two'), revision: '6' }
 
-test('kept instructions put back before they are sent leave the newer ones saved', async () => {
+test('kept instructions put back before they are sent show the newer ones, and send nothing', async () => {
   const { user, show } = await keepInstructions()
   await user.type(instructionsField(), '{Backspace}')
+  expect(instructionsField()).toHaveValue('Two')
   await saveSettings()
   await idle()
   expect(instructs).toHaveLength(1)
+  show({ operatorReview: reviewAfterKeep })
 
-  // What is typed next was typed over the text put back, not over what Keep read.
   await user.type(instructionsField(), '?')
   await idle()
-  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One', revision: '6' })
-  await refuse(instructs[1], 'instructions_changed')
-  show({ operatorReview: reviewAfterKeep })
-  expect(instructionsField()).toHaveValue('One?')
-})
-
-test('kept instructions put back show the newer ones', async () => {
-  const { user, show } = await keepInstructions()
-  await user.type(instructionsField(), '{Backspace}')
-  await saveSettings()
-  show({ operatorReview: reviewAfterKeep })
-  await settle()
-  expect(instructionsField()).toHaveValue('Two')
+  expect(instructs[1]).toMatchObject({ text: 'Two?', base: 'Two', revision: '6' })
 })
 
 test('an edit after kept instructions are saved replaces those', async () => {
@@ -137,17 +116,17 @@ test('an edit after kept instructions are saved replaces those', async () => {
   expect(instructs[2]).toMatchObject({ text: 'One!?', base: 'One!' })
 })
 
-test('discarding kept instructions ends what they may replace', async () => {
+test('discarding kept instructions shows the ones they were to replace', async () => {
   const { user, show } = await keepInstructions()
   show({ withoutReview: true, connected: false })
   await saveSettings()
   await user.click(screen.getByRole('button', { name: 'Discard unsent settings edits' }))
-  expect(instructionsField()).toHaveValue('One')
+  expect(instructionsField()).toHaveValue('Two')
   show({ withoutReview: true })
   await settle()
   await user.type(instructionsField(), '?')
   await idle()
-  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One' })
+  expect(instructs[1]).toMatchObject({ text: 'Two?', base: 'Two' })
 })
 
 test('a lost save of kept instructions is sent again as it was, though they were put back since', async () => {
@@ -162,22 +141,145 @@ test('a lost save of kept instructions is sent again as it was, though they were
   expect(instructs[2]).toMatchObject({ text, base, revision, key })
 })
 
-test('edits are kept once, however often it is asked', async () => {
-  const reads = [deferred<CaptureSnapshotDto>(), deferred<CaptureSnapshotDto>()]
-  const read = vi.fn(() => reads[read.mock.calls.length - 1].promise)
-  const { user, title } = setup({ read })
-  await user.type(title, ' A')
+/** A title edit met a newer batch, and the operator kept it: its read is still on the way. */
+async function keepWhileReading() {
+  const read = deferred<CaptureSnapshotDto>()
+  const reads = vi.fn(() => read.promise)
+  const page = setup({ read: reads })
+  await page.user.type(page.title, ' A')
   await idle()
   await refuse(saves[0])
-  await user.click(keepButton())
-  expect(keepButton()).toBeDisabled()
-  await user.click(keepButton())
-  expect(read).toHaveBeenCalledTimes(1)
+  // The refusal reads the newer batch too.
+  reads.mockClear()
+  await page.user.click(keepButton())
+  return {
+    ...page,
+    reads,
+    read,
+    async answer() {
+      await act(async () => read.resolve({ ...batch, revision: '5', title: 'Other operator' }))
+      await settle()
+    },
+  }
+}
 
-  await act(async () => reads[0].reject(new TypeError('network')))
+test('edits are kept once, however often it is asked', async () => {
+  const { user, read, reads } = await keepWhileReading()
+  expect(keepButton()).toHaveAttribute('aria-busy', 'true')
+  await user.click(keepButton())
+  expect(reads).toHaveBeenCalledTimes(1)
+
+  await act(async () => read.reject(new TypeError('network')))
   await settle()
+  expect(keepButton()).not.toHaveAttribute('aria-busy')
+})
+
+test('a draft put back while what is saved is being read follows it, and sends nothing', async () => {
+  const { user, title, answer } = await keepWhileReading()
+  await user.type(title, '{Backspace}{Backspace}')
+  await answer()
+  await idle()
+  expect(title).toHaveValue('Other operator')
+  expect(saves).toHaveLength(1)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('a draft changed while what is saved is being read has to be kept again', async () => {
+  const { user, title, answer } = await keepWhileReading()
+  await user.type(title, 'B')
+  await answer()
+  await idle()
+  expect(title).toHaveValue('Two packets AB')
+  expect(saves).toHaveLength(1)
+  await user.click(keepButton())
+  await settle()
+  expect(saves[1].change.settings.title).toEqual({
+    base: 'Other operator',
+    value: 'Two packets AB',
+  })
+})
+
+test('text being composed when what is saved arrives has to be kept again', async () => {
+  const { user, title, answer } = await keepWhileReading()
+  fireEvent.compositionStart(title)
+  fireEvent.change(title, { target: { value: 'Two packets 電子' } })
+  await answer()
+  fireEvent.compositionEnd(title)
+  await idle()
+  expect(title).toHaveValue('Two packets 電子')
+  expect(saves).toHaveLength(1)
+  await user.click(keepButton())
+  await settle()
+  expect(titleOf(saves[1])).toBe('Two packets 電子')
+})
+
+test('nothing is kept while a field is being composed, even before its text changes', async () => {
+  const { title, answer } = await keepWhileReading()
+  fireEvent.compositionStart(title)
+  await answer()
+  expect(screen.getByRole('alert')).toHaveTextContent('another change was saved first')
+  fireEvent.compositionEnd(title)
+  await idle()
+  expect(saves).toHaveLength(1)
   expect(keepButton()).toBeEnabled()
 })
+
+test('a kept draft changed before its save is answered is compared with what the operator saw', async () => {
+  const { user, title, answer } = await keepWhileReading()
+  await answer()
+  await user.type(title, 'B')
+  await refuse(saves[1])
+  await idle()
+  expect(saves).toHaveLength(2)
+  expect(title).toHaveValue('Two packets AB')
+  expect(keepButton()).toBeEnabled()
+})
+
+/** An edit of "One" is refused, and Keep's reads answer only when the test says so. */
+async function refusedInstructions() {
+  const [reviewRead, batchRead] = [deferred<OperatorReviewDto>(), deferred<CaptureSnapshotDto>()]
+  const page = setup({
+    read: () => batchRead.promise,
+    readReview: () => reviewRead.promise,
+    operatorReview: reviewAt('1', 'One'),
+  })
+  await page.user.type(instructionsField(), '!')
+  await idle()
+  await refuse(instructs[0], 'instructions_changed')
+  return {
+    ...page,
+    reviewAnswers: () => act(async () => reviewRead.resolve(reviewAt('5', 'Two'))),
+    batchAnswers: () => act(async () => batchRead.resolve(newerBatch)),
+  }
+}
+
+test('instructions put back while the conflict waits need no choice, and send nothing', async () => {
+  const { user } = await refusedInstructions()
+  await user.type(instructionsField(), '{Backspace}')
+  await idle()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(instructs).toHaveLength(1)
+})
+
+test.each(['review', 'batch'])(
+  'instructions put back while Keep reads the %s follow the newer ones',
+  async (during) => {
+    const { user, view, reviewAnswers, batchAnswers } = await refusedInstructions()
+    await user.click(keepButton())
+    if (during === 'batch') {
+      await reviewAnswers()
+    }
+    await user.type(instructionsField(), '{Backspace}')
+    await reviewAnswers()
+    await batchAnswers()
+    await idle()
+    // Nothing is left to keep, so they follow the review the page reads for itself.
+    view.rerender(<Host operatorReview={reviewAt('5', 'Two')} />)
+    await settle()
+    expect(instructionsField()).toHaveValue('Two')
+    expect(instructs).toHaveLength(1)
+  },
+)
 
 /** The panel given each batch and review by the test, as the page reads them. */
 function panelShowing(instruct?: SettingsPorts['instruct']) {
