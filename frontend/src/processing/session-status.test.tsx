@@ -275,7 +275,7 @@ it('leaves out lots that left a group whose session goes on, and follows one awa
     attempt_id: 'shared',
     state,
     continuation: {
-      action: departed ? 'none' : 'running',
+      action: 'running',
       needs: [],
       ...(departed ? { lot: { standing: 'departed', via: null } } : {}),
     },

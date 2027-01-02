@@ -192,6 +192,27 @@ describe('session-continuation', () => {
     )
   })
 
+  test('a lot that left a running group is told so, and the lots it still works on are not', () => {
+    const active = member('a')
+    const held = member('b', { held: true })
+    const skipped = member('c', { membership: 'finished', state: 'superseded' })
+    const seenFrom = (viewer: string, members: GroupMember[]) =>
+      decideContinuation(facts('running', { group: { viewerJobId: viewer, members }, gates: null }))
+
+    const running: SessionContinuationDto = { action: 'running', needs: [] }
+    const members = [held, active, skipped]
+    assert.deepEqual(seenFrom('a', members), running)
+    assert.deepEqual(seenFrom('b', members), running)
+    assert.deepEqual(seenFrom('c', members), {
+      ...running,
+      lot: { standing: 'departed', via: { job_id: 'a', lot_id: 'lot-a' } },
+    })
+    assert.deepEqual(seenFrom('c', [held, skipped]), {
+      ...running,
+      lot: { standing: 'departed', via: null },
+    })
+  })
+
   test('a group lot that Match holds or that left is sent through a peer, or waits when none can take it', () => {
     // The inbox takes an active, unheld lot's send (`readsLot`); a held or departed lot's it refuses.
     const group = (viewer: string, members: GroupMember[]) => ({

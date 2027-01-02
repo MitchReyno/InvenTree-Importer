@@ -221,6 +221,26 @@ function queuedGroup(
     : continuation
 }
 
+/**
+ * A running group as a lot that left it sees it: the session goes on without the lot and reads none
+ * of its messages. What parks a running group's lots isn't read, so a held lot isn't marked.
+ */
+function besideRunningGroup(
+  continuation: SessionContinuationDto,
+  { viewerJobId, members }: NonNullable<ContinuationFacts['group']>,
+): SessionContinuationDto {
+  const viewer = members.find((member) => member.jobId === viewerJobId)
+  if (!viewer || viewer.membership === 'active') {
+    return continuation
+  }
+  const peer = members.find((member) => member.membership === 'active' && !member.held)
+
+  return {
+    ...continuation,
+    lot: { standing: 'departed', via: peer ? { job_id: peer.jobId, lot_id: peer.lotId } : null },
+  }
+}
+
 function withWaits(
   continuation: SessionContinuationDto,
   waits: readonly SessionContinuationWait[],
@@ -289,6 +309,9 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     needs: prerequisites(action, state, facts),
     ...(action === 'fresh' && stopped ? { stopped } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
+  }
+  if (action === 'running' && facts.group) {
+    return besideRunningGroup(continuation, facts.group)
   }
   if (action !== 'message' && action !== 'queued') {
     return continuation
