@@ -59,6 +59,16 @@ async function supplierWithLogo(props: Parameters<typeof Host>[0]) {
   return { ...view, file }
 }
 
+/** What the refusal reads, then what Keep my edits reads, each answered by the test. */
+function twoReads() {
+  const [refusal, keep] = [deferred<CaptureSnapshotDto>(), deferred<CaptureSnapshotDto>()]
+  const read = vi
+    .fn<() => Promise<CaptureSnapshotDto>>()
+    .mockReturnValueOnce(refusal.promise)
+    .mockReturnValueOnce(keep.promise)
+  return { refusal, keep, read }
+}
+
 /** That supplier renamed here, in a save that another client's rename came before. */
 async function supplierInConflict(props: Parameters<typeof Host>[0]) {
   const view = await newSupplier({ read: async () => theirs(), ...props })
@@ -304,14 +314,15 @@ test('an unconfirmed logo upload says so until the same upload is retried', asyn
 })
 
 test('a logo chosen while what is saved is being read leaves the conflict until it has joined', async () => {
-  const read = deferred<CaptureSnapshotDto>()
+  const { refusal, keep, read } = twoReads()
   const uploaded = deferred<typeof LOGO_RECEIPT>()
-  const reads = vi.fn(() => read.promise)
   const uploadLogo = vi.fn(() => uploaded.promise as Promise<never>)
-  const { user, choose, theirs } = await supplierInConflict({ read: reads, uploadLogo })
+  const { user, choose, theirs } = await supplierInConflict({ read, uploadLogo })
+  await act(async () => refusal.resolve(theirs()))
+  read.mockResolvedValue(theirs())
   await user.click(keepButton())
   await choose()
-  await act(async () => read.resolve(theirs()))
+  await act(async () => keep.resolve(theirs()))
   await idle()
   expect(uploadLogo).toHaveBeenCalledOnce()
   expect(saves).toHaveLength(2)
@@ -407,16 +418,14 @@ test('a logo held back for access is offered before the conflict’s choices, an
 })
 
 test('a logo that got no answer by the time Keep has read stays to be retried', async () => {
-  const read = deferred<CaptureSnapshotDto>()
+  const { refusal, keep, read } = twoReads()
   const uploadLogo = vi.fn().mockRejectedValue(new TypeError('network'))
-  const { user, choose, theirs } = await supplierInConflict({
-    read: () => read.promise,
-    uploadLogo,
-  })
+  const { user, choose, theirs } = await supplierInConflict({ read, uploadLogo })
+  await act(async () => refusal.resolve(theirs()))
   await user.click(keepButton())
   await choose()
   await settle()
-  await act(async () => read.resolve(theirs()))
+  await act(async () => keep.resolve(theirs()))
   await idle()
   expect(saves).toHaveLength(2)
   expect(screen.getByRole('button', { name: 'Retry the same save' })).toBeVisible()
