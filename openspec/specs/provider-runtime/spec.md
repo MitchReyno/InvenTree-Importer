@@ -20,11 +20,11 @@ The web process SHALL only register Agent settings, session history and Processi
 
 - **GIVEN** no agent worker running
 - **WHEN** the operator starts Processing for a lot
-- **THEN** the attempt and its command are queued and stay queued; no inference happens until a separately started worker claims the command.
+- **THEN** the lot's work is queued and stays queued; no inference happens until a separately started worker claims it.
 
 ### Requirement: Provider worker startup gates
 
-Each agent worker SHALL be a separately started process that refuses to start unless its matching processing profile and channel secret are configured, its database and scheduler URLs are loopback PostgreSQL, its agent state root is an absolute directory owned by the worker user with no group or other access and no symbolic link, and the database schema is compatible. Refusals SHALL report only a fixed safe code.
+Each agent worker SHALL be a separately started process that refuses to start unless its matching processing profile and channel secret are configured, its database URLs are loopback PostgreSQL, its agent state root is an absolute directory owned by the worker user with no group or other access and no symbolic link, and the database schema is compatible. Refusals SHALL report only a fixed safe code.
 
 #### Scenario: Remote database
 

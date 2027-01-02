@@ -33,7 +33,7 @@ describe('operations-recovery', () => {
   }
 
   test(
-    'real DBOS/manual run publishes live completion; older coherent restore cannot repeat its later remote create',
+    'a real run publishes live completion; older coherent restore cannot repeat its later remote create',
     { timeout: 90000 },
     async () => {
       const fixture = await manualProcess()
@@ -67,7 +67,6 @@ describe('operations-recovery', () => {
         await setActivation(fixture.gateRoot, false)
         const config = {
           databaseUrl: fixture.db.url,
-          schedulerDatabaseUrl: fixture.scheduler.url,
           gateRoot: fixture.gateRoot,
           archive: join(root, 'archive'),
         }
@@ -125,20 +124,11 @@ describe('operations-recovery', () => {
           {
             ...config,
             databaseUrl: restored.url,
-            schedulerDatabaseUrl: restored.url,
             blobRoot: join(root, 'restored-blobs'),
           },
           ownedPgTools,
         )
         assert.strictEqual(result.status, 'restored-quarantined')
-        assert.strictEqual(
-          (
-            await restored.pool.query(
-              "SELECT count(*) FROM information_schema.tables WHERE table_schema='dbos'",
-            )
-          ).rows[0].count === '0',
-          false,
-        )
         await expect(
           startApply({
             databaseUrl: restored.url,

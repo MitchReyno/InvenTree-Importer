@@ -9,6 +9,9 @@ import { applyCatalogueDraftChange } from './catalogue-drafts.service.ts'
 import {
   companyPartChoices,
   confirmCompanyPart,
+  lastCompanyPartChoices,
+  partsInUse,
+  lotTargets,
   snapshotTargets,
 } from './existing-part-choices.service.ts'
 
@@ -186,6 +189,36 @@ describe('existing-part-choices', () => {
     assert.deepEqual(targets({ mode: 'set', value }), [[LOT, '144']])
     assert.isEmpty(targets({ mode: 'set', value }, []))
     assert.isEmpty(targets({ mode: 'unknown' }))
+  })
+
+  test('a lot on a new Part has no target, and one with no Part is in neither', async () => {
+    const rows = [
+      { lot_id: LOT, part_pk: null },
+      { lot_id: testId('a', 3), part_pk: '144' },
+    ]
+    const lots = [LOT, testId('a', 3), testId('a', 4)]
+    const parts = await partsInUse(client(rows), TEST_IDS.batch, lots)
+    assert.deepEqual(
+      [...parts],
+      [
+        [LOT, null],
+        [testId('a', 3), '144'],
+      ],
+    )
+    const targets = await lotTargets(client(rows), TEST_IDS.batch, lots)
+    assert.deepEqual([...targets], [[testId('a', 3), '144']])
+  })
+
+  test('the last choice is read whatever Part the lot uses, a cleared one as null', async () => {
+    const rows = [row({ part_pk: '9' }), row({ number: null, observation_id: null })]
+    const last = await lastCompanyPartChoices(client(rows), TEST_IDS.batch, [LOT])
+    assert.deepEqual(
+      last.map(({ partPk, choice }) => [partPk, choice?.number ?? null]),
+      [
+        ['9', 'SKU-1'],
+        ['144', null],
+      ],
+    )
   })
 
   test('counts only a standing choice for the Part the lot uses now', async () => {

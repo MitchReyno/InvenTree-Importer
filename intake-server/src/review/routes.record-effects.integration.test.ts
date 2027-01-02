@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -33,40 +34,41 @@ describe('record-effects', () => {
       : null
     const locationDraft = randomUUID()
     const companyDraft = randomUUID()
-    await capture.edit({
-      kind: 'batch_settings',
-      title: batch.title,
-      default_location: { mode: 'draft', draft_id: locationDraft },
-      intent: {
-        supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
-        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-        shared_tags: { manual: [], auto: false },
-      },
-      notes: { batch: null, order: null },
-      drafts: [
-        {
-          draft_id: locationDraft,
-          kind: 'location',
-          value: {
-            name: 'Reel shelf',
-            description: 'Opened reels',
-            parent: parentObservation
-              ? {
-                  observation_id: parentObservation.id,
-                  target_context_id: parentObservation.target_context_id,
-                  model: 'location',
-                  pk: parentObservation.pk,
-                }
-              : null,
+    await capture.edit(
+      settingsSave(batch, {
+        title: batch.title,
+        default_location: { mode: 'draft', draft_id: locationDraft },
+        intent: {
+          supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
+          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+          shared_tags: { manual: [], auto: false },
+        },
+        notes: { batch: null, order: null },
+        drafts: [
+          {
+            draft_id: locationDraft,
+            kind: 'location',
+            value: {
+              name: 'Reel shelf',
+              description: 'Opened reels',
+              parent: parentObservation
+                ? {
+                    observation_id: parentObservation.id,
+                    target_context_id: parentObservation.target_context_id,
+                    model: 'location',
+                    pk: parentObservation.pk,
+                  }
+                : null,
+            },
           },
-        },
-        {
-          draft_id: companyDraft,
-          kind: 'company',
-          value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo },
-        },
-      ],
-    })
+          {
+            draft_id: companyDraft,
+            kind: 'company',
+            value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo },
+          },
+        ],
+      }),
+    )
     async function renameLocation(name: string) {
       const current = capture.batch
       const drafts = current.reference_drafts.map(({ draft_id, kind, value }) =>
@@ -74,14 +76,15 @@ describe('record-effects', () => {
           ? { draft_id, kind, value: { ...value, name } }
           : { draft_id, kind, value },
       )
-      await capture.edit({
-        kind: 'batch_settings',
-        title: current.title,
-        default_location: { mode: 'draft', draft_id: locationDraft },
-        intent: current.settings_intent!.value,
-        notes: { batch: null, order: null },
-        drafts,
-      } as never)
+      await capture.edit(
+        settingsSave(current, {
+          title: current.title,
+          default_location: { mode: 'draft', draft_id: locationDraft },
+          intent: current.settings_intent!.value,
+          notes: { batch: null, order: null },
+          drafts,
+        }),
+      )
     }
     return { capture, locationDraft, companyDraft, renameLocation }
   }
@@ -112,25 +115,26 @@ describe('record-effects', () => {
         200,
       )
       const current = capture.batch
-      await capture.edit({
-        kind: 'batch_settings',
-        title: current.title,
-        default_location: {
-          mode: 'draft',
-          draft_id: current.reference_drafts.find((draft) => draft.kind === 'location')!.draft_id,
-        },
-        intent: current.settings_intent!.value,
-        notes: { batch: null, order: null },
-        drafts: current.reference_drafts.map(({ draft_id, kind, value }) =>
-          kind === 'company'
-            ? {
-                draft_id,
-                kind,
-                value: { ...value, name: 'Acme Reels Pty', also_manufacturer: false },
-              }
-            : { draft_id, kind, value },
-        ),
-      } as never)
+      await capture.edit(
+        settingsSave(current, {
+          title: current.title,
+          default_location: {
+            mode: 'draft',
+            draft_id: current.reference_drafts.find((draft) => draft.kind === 'location')!.draft_id,
+          },
+          intent: current.settings_intent!.value,
+          notes: { batch: null, order: null },
+          drafts: current.reference_drafts.map(({ draft_id, kind, value }) =>
+            kind === 'company'
+              ? {
+                  draft_id,
+                  kind,
+                  value: { ...value, name: 'Acme Reels Pty', also_manufacturer: false },
+                }
+              : { draft_id, kind, value },
+          ),
+        }),
+      )
       const stale = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope())
       assert.notStrictEqual(stale.value.status, 'prepared', JSON.stringify(stale.value))
       const fresh = await prepare(fixture, capture.batch, capture.a.id)

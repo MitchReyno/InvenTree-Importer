@@ -425,7 +425,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - PR-B2b Round 11 (`gpt-6.2-sol` on `43f2ceea`, scoped to that test commit) was clean. Its one Minor, the held history response typed through an untyped mock, now uses `deferred<SessionHistoryDto>()`.
 
-- PR-B2b merged as #376 (`f8d6d121`) after CI passed on `b89f9e21`. A post-merge review of the squash commit (`gpt-6.2-sol`, at Mitch's request) found no merge loss from #338 or #375 and five Minor items, recorded as `#521` to `#525` (see open items), with `TODO(#521)` in `BriefBody.tsx`.
+- PR-B2b merged as #376 (`f8d6d121`) after CI passed on `b89f9e21`. A post-merge review of the squash commit (`gpt-6.2-sol`, at Mitch's request) found no merge loss from #338 or #375 and five Minor items, recorded as `#521` to `#525` (see open items), with #521 in `BriefBody.tsx`.
 
 - 2026-12-24: `#459`, `#460` and `#463` are fixed ahead of PR-B4, whose plan now starts from the result (design, "Built ahead of PR-B4").
   - Two rules conflicted: a named message must not reach another session, and the main spec's Start fresh scenarios give the fresh session the pending items. The coordinator chose to move unread messages only on an explicit Start fresh, from the approved specs. Mitch hasn't been asked separately.
@@ -845,3 +845,86 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - The server only adds fields every client already decodes, so the client level stays as it is.
   - Suppressing the activity note of a cancelled, superseded or cancelling attempt was already done (`sessionJobs` in `activity.service.ts`) and tested, so nothing is left of that item.
   - Impact check: searched every caller of `readSessionHistory` and every use of the two fields. Adversarial pass: a session with no rows; an empty page below the last; a page of exactly 200 rows with nothing older; a late row below a page's end; equal times across both streams; one session's pages and a whole job's.
+  - Round 1 (`fcf92b98b`): nothing. Merged as #1940 (`2ccfb8287`).
+- PR-B5f2 decisions:
+  - The plan tracked freshness per older page, with fences, re-anchored boundaries and a cursor handed from the drawer. One read of the whole range replaces all of it (design.md, "As built (PR-B5f2)"). `appendOlderPage` and the read registry's `merge`, which only Load older used, are gone.
+  - The range never follows a hint directly: each would restart a read of every page. It sets `liveReconcile: false` and paces itself.
+  - Sends settle by the newest page alone, as before; the range is left out of `settledReads`, or its slow read would hold them back.
+  - Check older history stays offered after it finds nothing, since a row can still be saved late below a full page.
+  - An open brief is a tracked read, so it says when a media change has overtaken it, and when it couldn't be read again, with a way to retry (Fixes #521). `ready` and reset already reread open briefs (`scopeReads` in `LiveUpdates.tsx`), and media frames already did (`live-relevance.ts`).
+  - State: nothing is stored beyond the two queries. `further` (a ref) is set for one Load older read and cleared when it ends.
+  - Impact check: searched every reader of the history keys (`settledReads`, live relevance, the drawer, the composer's `history`), every use of `merge` and every `briefQueryKey`. Adversarial pass: rows added, saved late and removed between any two pages of one read; a hint during Load older; a failure of either read; a remount with both cached; more than a page of new rows since the range was read; one session's page and a whole job's; an empty session.
+  - Also fixed here: a test added in #1926 (`Batch.reload.test.tsx`) failed when a slow run let the title's autosave fire, as its client had no `edit`.
+  - Round 1 (`cae54b52d`): three blocking (two pre-existing, one introduced) and two minor, introduced, all fixed.
+    - The first two blocking ones were one cause, how a newest page joins what is held. `joinNewest` now joins it to what both reads showed and keeps the oldest entry ever shown, which the range is read down to however much has arrived since. A page with nothing held below it keeps its own cursor.
+    - A brief's openings were numbered from one on every visit, so a later visit could show an earlier one's read. They are numbered across the page.
+    - A retry that failed again took focus from its button, and older entries were dated by when their read ended rather than started.
+    - Adversarial pass: bursts larger than a page before and after a range read; a range landing before and after a newest page; a session that fits one page; late rows at either end; two briefs open at once. The randomised test now checks that no burst loses the oldest entry shown.
+    - The deep random run then found two gaps in the fix itself: a session that had fitted one page, and rows saved together, which share a time. A page that leads back to itself now fails the read rather than looping; the server can't send one, but a fixture did.
+  - Round 2 (`512190825`, round 1's fixes): one blocking, introduced, and one minor, pre-existing, both fixed.
+    - Check older history could find a late row while the newest page was failing, and that row was then never read again. `needsRange` now counts a range newer than the page. The randomised test checks the rule itself: an entry from below the newest page always has the range on.
+    - A brief's retry moved focus although another media change had kept its button.
+    - Adversarial pass: a range newer and older than a page with nothing older, and one landing after the next page; a retry overtaken, failing and succeeding.
+  - Round 3 (`4168dfa0f`, round 2's fixes alone): one minor, introduced. A brief's retry button could go later, with a follow-up read, and take focus with it. It was the third finding about when that button goes, so focus now moves as the button leaves the page, whichever read took it away, and the card no longer predicts it.
+  - Round 4 (`018f453a9`, round 3's fix alone): one nitpick, introduced. `RetryButton` should have its own file; PR-C2 moves it, as it opens that folder's checks anyway. Merged as #1945 (`4e21dbdf0`).
+
+## PR-C
+
+- PR-C is three pull requests: PR-C1 sends status lines, PR-C2 shows them, and PR-C3 adds the other transcript entries on both sides. Status lines are most of what an operator watches and need no change to how the agent tools record their events; the other entries do (task 8's outbox references).
+- PR-C1 decisions:
+  - The window's own `session_status` events name the rows, so progress needs no other record. Its payloads are read only for that kind (`selectEventWindow`).
+  - Two reads, one of each owner's tables, in place of one joined read: the lines by place, and which of the sessions are the batch's. A session of another batch, a missing row or an unreadable name leaves the window uncovered, and the other lines still go.
+  - A row was validated when written, so its frame needs no check of its own beyond the one every frame gets.
+  - A failed read fails the pass, as any other statement of it does, and the browser falls back to reading.
+  - Today's pages accept a `progress` frame and drop it, without moving their cursor, so the server can ship first and the client level stays.
+  - Cost on a local PostgreSQL: 2.4 ms for a pass with nothing new, and 31 ms for the largest window there can be, 128 status lines. The pass has 5 s.
+  - Impact check: searched every caller of `selectEventWindow`, `passFrames` and `liveProjection`, and every reader of `progress` frames. Adversarial pass: two sessions in one window; lines out of order and at one time; a line named twice over two passes; sequences past the safe integer range; a batch moved out of the subscription; more sessions than a window may name; a reset; an event from before lines were named.
+  - PR-C1 round 1 (`5b6ec5ff7`): one blocking, introduced. A damaged status event failed the pass, and each reconnect would have met it again. Bytes that don't parse, and a sequence past PostgreSQL's `bigint`, now leave the window uncovered like any other name that can't be used.
+    - Adversarial pass: truncated bytes, `null`, a list, a number, and the largest sequence there is and the one after it.
+  - PR-C1 round 2 (`a8f47a234`, round 1's fix alone): one minor, introduced. A skipped status event left no trace. A window that lacks an announced line is now logged, once for each batch until a window has them all (`live_status_left_out`).
+    - Adversarial pass: a window of damaged events alone; several sockets meeting the same event; more sessions than the cap, which is no damage and isn't logged.
+  - PR-C1 round 3 (`f280bbdb2`, round 2's fix alone): one minor, introduced, filed as #1958 (Low). A page reconnecting from an older position logs a missing line again.
+  - CI on `f280bbdb2` failed once in `session-worker-main.functional.test.ts`, which this change doesn't touch. Filed as #1959 (Low, pre-existing).
+  - Merged as #1955 (`0c31b2a56`).
+- PR-C2 decisions:
+  - **Departure: a pushed line stays while its read is being read again, marked as updating.** The plan hid it. With pushed lines no longer refetching, a read's own line can be many lines old, so hiding would show that old line, or nothing, each time an agent records anything. The line is never shown as current meanwhile, and a failed read or an ended session still removes it.
+  - **Departure: no sequence floor.** Every event that clears pushed lines also makes every read stale as a boundary, so an older line already shows as updating until a read started after it lands.
+  - **Departure: no 64 KiB limit on waiting frames.** At most 16 wait, and the contract bounds each one.
+  - Whether a read failed or paused is decided once for a window, before anything is stamped or cancelled. Such a read is read again as if the lines hadn't been pushed.
+  - Capture's status read is classed with the other reads that show status lines. What makes it stale is unchanged when lines aren't pushed.
+  - `min_sort` is not used yet: a transcript is still read again on every status window, and its older entries follow in PR-C3.
+  - Impact check: searched every reader of `latest_status` and every caller of `relevanceOf`, `LiveSignal`, `retainedJobsSource`, `subjectStatuses` and `mergedRows`. Recent activity's agent note still comes from its own read, which each status window refetches. No command reads a status line.
+  - Adversarial pass: a line before its window; a window with one frame missing, one too many, or another position; a status line and a session change in one window; a failed and a paused read; a new `ready`, a reset, a lost connection and an invalid frame; a finished, stopping, cancelled and replaced attempt; a session's first line; a line from a server that sends no sequence; sequences of different lengths and past the safe integer range; a row on a later page that can't be read.
+  - Event order is covered by a seeded test through the real `LiveUpdates` (`LiveUpdates.pushed-lines.test.tsx`), with lines, session changes, lost progress, slow and failed reads, resets and reconnects. It fails when a window is wrongly taken as complete, when an older pushed line beats a newer read, and when lines aren't published.
+  - PR-C2 round 1 (`a521c4f31`): two blocking, one introduced and one pre-existing, and one minor, introduced. All fixed.
+    - The overlay had its own rule for which sessions could show a pushed line, and it was stricter than the displays'. A lot awaiting a new photo's preparation reads as `superseded` while its session goes on, so its pushed line was refused although its window no longer caused a read. **Departure: the overlay has no such rule.** It gives the row a read made now would return.
+    - Pre-existing: Capture and Review went on showing a session's line on a lot cancelled out of a group that continued. `subjectStatuses` leaves cancelled jobs out.
+    - Capture kept a line when its refresh outlasted its deadline. It now follows the read's standing, as the other displays do.
+    - Impact check: searched every display of `latest_status` and how each leaves ended sessions out. The session lists and the drawer show an ended session's last line on purpose, as history. The header lists sessions that hold or wait for a slot.
+    - Adversarial pass: a cancelled lot with a running peer; a lot superseded by a new photo; a stopping session that posts once more; a finished session; a refresh that never lands.
+  - PR-C2 round 2 (`82f59e135`, round 1's fixes alone): one blocking and one minor, both gaps that were there before and that this change reached further into. Both fixed.
+    - A lot that Match takes out of a group reads as `superseded`, like one awaiting a photo, and showed the group's line. This is the same class as round 1's: which session lines a lot shows. The rule is now one test in `subjectStatuses`: the session must still work on the lot, which the read's `continuation.lot.standing` says. The job's state can't tell the two apart.
+    - That standing was missing while the session ran, which is the case that matters. The fix's first version (`6dfceb23c`) tested against a fixture the server never sends, and would have changed nothing. My check before its review found it. The server now reports a lot that left a running group (`besideRunningGroup`). Other readers of the standing gain by it: the inbox already refuses such a lot's messages, and the page now says why.
+    - A new capture revision brought back a line hidden by a deadline. `keepPrevious: 'unless-failed'` now counts a passed deadline as a failure.
+    - Impact check: searched every use of `standing`, `subjectStatuses` and `unless-failed`; Capture's status read is the only user of the last. The header and session lists have a row for each session, not each lot, so a departed lot can't borrow a line there.
+    - Adversarial pass: a cancelled, a skipped and a waiting lot in one group with a line pushed to all; a held lot, whose session goes on and will return to it; a batch-level lead, which has no lot standing; a stalled refresh, then a new revision.
+  - PR-C2 round 3 (`a489502db`, round 2's fixes alone): one blocking, pre-existing, fixed. After the last lot leaves a group, its attempt is superseded while the worker has yet to settle the turn. The read then calls the session history, with no standing, and the lot went on showing its line.
+    - Three rounds found one class: whose line a lot shows. The rule is now one function, `sessionWorksOn`, and its test walks every session state, continuation, standing and job state against the written rule, so a case can't be missed by not being thought of.
+    - Impact check: `sessionWorksOn` has one caller, `subjectStatuses`, used by Capture and Review. The header leaves superseded and cancelled attempts out by their own state. Session rows show an ended session's line as history.
+    - Adversarial pass: the walk above; a read from a server that sends no continuation, which keeps the earlier rule.
+  - PR-C2 round 4 (`4eb80f3c2`, round 3's fix alone): one blocking, pre-existing, fixed. Asked for every state still wrong, it found one: a session that only a fresh one can replace, as after its sign-in expires. `sessionWorksOn` leaves those out.
+    - Checked each continuation action against the server's table (`BY_STATE` and `decideContinuation`): `message`, `queued`, `running` and `none` are the same session going on, now or once something clears. `fresh`, `replaced` and `history` are not.
+  - PR-C2 round 5 (`292b1ca5a`, round 4's fix alone): no findings. Full CI passed. Merged as #1965 (`0a1cdd06d`).
+  - The limit from PR-B5f2 stays: a late status line doesn't mark older entries as updating. It needs 200 newer rows to commit first, so it is filed as #1978 (Low), not built.
+
+## Closing checks
+
+- Every scenario of the change and every clause of the shared test list was read against the tests (task 7.5), by one read-only audit at `0a1cdd06d`. Of 105 scenarios it found 69 covered, 18 covered in part, one with no test, four changed by a recorded departure, and 13 that wait wholly or partly on pushed transcript entries.
+  - Tests added for the gaps where a silent break would do harm: an unconfirmed settings save is never sent again on its own; a line whose window never came isn't shown; a failed session list or header read recovers; a waiting Pause gate keeps waiting; a read of no known kind is handled safely; reconnects back off to 30 s; and Check older history survives a failed refresh.
+  - The rest are parts of an outcome no test asserts, with no known defect. Filed together as #1979 (Testing, Low), beside #524 and #468.
+  - Two scenarios no longer matched the code and are reworded: no settings save resends itself, and an unlisted read family fails to compile rather than failing a test. The earlier note on #526 is out of date too: such a read now loses its proof.
+  - A paused read needs no live frame to recover, since the query library resumes it when the browser is online again.
+- Task 5.4's two-batch check is the automated one (`twoBatches` in `LiveUpdates.test.tsx`), not a manual run.
+- Review round 1 of these tests (`93b44932d`): five blocking and two minor, all introduced; all fixed but one. Four tests could pass with the behaviour broken, and two ticked tasks claimed more than was done. The settings save now meets a real restore in the app. The session page's fixture cursor stayed as it was until round 2.
+- Review round 2 (`be6c46997`): five blocking, in the tests and documents of this change, all fixed. The restore test now waits until the save is unconfirmed and checks that the page took the restored settings; the reconnect test varies its jitter; the failed-refresh fixture has a full page and a cursor as the server encodes it; and two scenarios and one note say exactly what the code does.
+- Review round 3 (`684bb61bb`): two blocking, both in this change's tests and documents, fixed. The restore test uses three different values, so it shows which settings the page took; and the scenario for an unlisted read family claims only what the types ensure.

@@ -81,7 +81,6 @@ describe('stage-briefs', () => {
           INTAKE_TEST_FAST_CLOCK_SPEED: WORKER_FAST_CLOCK_SPEED,
           INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
           INTAKE_AGENT_WRITER_DATABASE_URL: fixture.writer.url,
-          INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
           INTAKE_AGENT_STATE_ROOT: stateRoot,
           INTAKE_ACTOR_ID: fixture.config.actorId,
           INTAKE_TARGET_ID: fixture.config.targetId,

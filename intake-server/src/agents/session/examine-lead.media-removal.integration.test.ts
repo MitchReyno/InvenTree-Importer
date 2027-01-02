@@ -7,9 +7,8 @@ import { join } from 'node:path'
 import { grantMedia } from '#/media/grants.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
-import { recordingScheduler } from '#test/support/continuation.ts'
+import { sweptStarts } from '#test/support/continuation.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
@@ -102,9 +101,8 @@ describe('media-removal-session', () => {
     // Restored, it reaches the lead as new evidence, which the wake sweep examines.
     await media.applied({ kind: 'restore', evidence_ids: [removed.evidence] })
     await triggerExamine(fixture.writer.pool, fixture.config, {})
-    const { enqueued, scheduler } = recordingScheduler()
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-    assert.strictEqual(enqueued.length, 1)
+    const starts = await sweptStarts(fixture)
+    assert.strictEqual(starts.length, 1)
     assert.strictEqual(
       await runSessionTurn(deps, initial.attempt_id, new AbortController().signal),
       'finished',

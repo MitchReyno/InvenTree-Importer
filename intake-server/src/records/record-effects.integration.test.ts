@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
@@ -30,14 +31,14 @@ describe('record-effects', () => {
     assert.strictEqual(started.status, 200, JSON.stringify(started.value))
     const command = (
       await fixture.db.pool.query(
-        'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+        'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
         [runId],
       )
     ).rows[0]
     return executeManualDispatch(
       fixture.runner.pool,
       fixture.runnerConfig,
-      command.workflow_id,
+      command.id,
       JSON.parse(command.payload_bytes.toString('utf8')),
       undefined,
       inProcessDispatchApply(fixture),
@@ -53,40 +54,41 @@ describe('record-effects', () => {
       : null
     const locationDraft = randomUUID()
     const companyDraft = randomUUID()
-    await capture.edit({
-      kind: 'batch_settings',
-      title: batch.title,
-      default_location: { mode: 'draft', draft_id: locationDraft },
-      intent: {
-        supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
-        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-        shared_tags: { manual: [], auto: false },
-      },
-      notes: { batch: null, order: null },
-      drafts: [
-        {
-          draft_id: locationDraft,
-          kind: 'location',
-          value: {
-            name: 'Reel shelf',
-            description: 'Opened reels',
-            parent: parentObservation
-              ? {
-                  observation_id: parentObservation.id,
-                  target_context_id: parentObservation.target_context_id,
-                  model: 'location',
-                  pk: parentObservation.pk,
-                }
-              : null,
+    await capture.edit(
+      settingsSave(batch, {
+        title: batch.title,
+        default_location: { mode: 'draft', draft_id: locationDraft },
+        intent: {
+          supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
+          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+          shared_tags: { manual: [], auto: false },
+        },
+        notes: { batch: null, order: null },
+        drafts: [
+          {
+            draft_id: locationDraft,
+            kind: 'location',
+            value: {
+              name: 'Reel shelf',
+              description: 'Opened reels',
+              parent: parentObservation
+                ? {
+                    observation_id: parentObservation.id,
+                    target_context_id: parentObservation.target_context_id,
+                    model: 'location',
+                    pk: parentObservation.pk,
+                  }
+                : null,
+            },
           },
-        },
-        {
-          draft_id: companyDraft,
-          kind: 'company',
-          value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
-        },
-      ],
-    })
+          {
+            draft_id: companyDraft,
+            kind: 'company',
+            value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
+          },
+        ],
+      }),
+    )
     return { capture, locationDraft, companyDraft }
   }
 
@@ -265,14 +267,14 @@ describe('record-effects', () => {
     assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
     const command = (
       await fixture.db.pool.query(
-        'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+        'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
         [runId],
       )
     ).rows[0]
     return executeManualDispatch(
       fixture.runner.pool,
       fixture.runnerConfig,
-      command.workflow_id,
+      command.id,
       JSON.parse(command.payload_bytes.toString('utf8')),
       undefined,
       inProcessDispatchApply(fixture),
@@ -499,14 +501,14 @@ describe('record-effects', () => {
         // A restart re-dispatches the original run; it never sends the create again.
         const command = (
           await fixture.db.pool.query(
-            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+            'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
             [runId],
           )
         ).rows[0]
         await executeManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          command.workflow_id,
+          command.id,
           JSON.parse(command.payload_bytes.toString('utf8')),
           undefined,
           inProcessDispatchApply(fixture),
@@ -565,14 +567,14 @@ describe('record-effects', () => {
         assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
         const command = (
           await fixture.db.pool.query(
-            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+            'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
             [runId],
           )
         ).rows[0]
         await executeManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          command.workflow_id,
+          command.id,
           JSON.parse(command.payload_bytes.toString('utf8')),
           undefined,
           inProcessDispatchApply(fixture),
@@ -593,14 +595,14 @@ describe('record-effects', () => {
           assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
           const next = (
             await fixture.db.pool.query(
-              'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+              'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
               [runId],
             )
           ).rows[0]
           return executeManualDispatch(
             fixture.runner.pool,
             fixture.runnerConfig,
-            next.workflow_id,
+            next.id,
             JSON.parse(next.payload_bytes.toString('utf8')),
             undefined,
             inProcessDispatchApply(fixture),
@@ -648,14 +650,14 @@ describe('record-effects', () => {
           assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
           const command = (
             await fixture.db.pool.query(
-              'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+              'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
               [runId],
             )
           ).rows[0]
           return executeManualDispatch(
             fixture.runner.pool,
             fixture.runnerConfig,
-            command.workflow_id,
+            command.id,
             JSON.parse(command.payload_bytes.toString('utf8')),
             undefined,
             inProcessDispatchApply(fixture),

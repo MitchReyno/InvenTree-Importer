@@ -57,10 +57,12 @@ async function cancelledRound(fixture: ManualFixture) {
       await requestCancel(fixture, dispatch.runId)
     }
   }
-  await attemptDispatch(fixture, dispatch, writer('ok'), undefined, undefined, {
-    apply: (_config, { runId, recoveryIds }) =>
-      applyInProcess(fixture, runId, { recoveryIds, checkpoint }),
-    release: async () => undefined,
+  await attemptDispatch(fixture, dispatch, writer('ok'), undefined, {
+    work: {
+      apply: (_config, { runId, recoveryIds }) =>
+        applyInProcess(fixture, runId, { recoveryIds, checkpoint }),
+      release: async () => undefined,
+    },
   })
   return dispatch.runId
 }

@@ -58,7 +58,7 @@
     },
     {
       "file": "intake-server/src/review/runner/runner-main.ts",
-      "test": "intake-server/src/review/manual-runner.functional.test.ts"
+      "test": "intake-server/src/review/runner/runner-main.functional.test.ts"
     },
     {
       "file": "media-decoder/src/decoder-main.ts",
@@ -245,6 +245,11 @@
       "file": "intake-server/src/review/runs.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/review/prepare-selection.service.released.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/workers/process-lock.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/workers/process-lock.service.integration.test.ts"
     }
   ],
   "flows": [
@@ -357,7 +362,8 @@
         "intake-server/src/access/access.integration.test.ts",
         "intake-server/src/execution/apply.service.stock-notes.integration.test.ts",
         "intake-server/src/review/manual-runner.functional.test.ts",
-        "intake-server/src/review/manual.functional.test.ts"
+        "intake-server/src/review/manual.functional.test.ts",
+        "intake-server/src/review/runner/runner-main.functional.test.ts"
       ],
       "ui": []
     },

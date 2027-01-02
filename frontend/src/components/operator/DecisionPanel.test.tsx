@@ -117,7 +117,7 @@ describe('the inline answer', () => {
 
   /** The panel as Review shows it on a Processing read of these questions. */
   const panel = (
-    questions: object[],
+    questions: object[] | null,
     {
       answerQuestion = async () => {},
       onDirtyChange,
@@ -134,8 +134,10 @@ describe('the inline answer', () => {
         activeLotIds={['l']}
         disabled={false}
         inspect={() => {}}
-        processing={reading(questions)}
-        openQuestion={openQuestionsByLot(reading(questions), panelBatch).get('l') ?? null}
+        processing={questions ? reading(questions) : undefined}
+        openQuestion={
+          questions ? (openQuestionsByLot(reading(questions), panelBatch).get('l') ?? null) : null
+        }
         answerQuestion={answerQuestion}
         onDirtyChange={onDirtyChange}
       />
@@ -253,6 +255,47 @@ describe('the inline answer', () => {
     expect(screen.getByText(/superseded or its saved context changed/)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
     expect(answerQuestion).not.toHaveBeenCalled()
+  })
+
+  const answerForm = () => screen.queryByRole('form', { name: 'Pinned application question' })
+
+  it.each([
+    ['superseded', [{ ...question, state: 'superseded' }]],
+    ['answered elsewhere', [{ ...question, state: 'answered', revision: '2' }]],
+    ['no longer read', []],
+  ])(
+    'closes once a draft is discarded for a question %s, and keeps the focus on the lot',
+    async (_why, now) => {
+      const user = userEvent.setup()
+      const view = render(panel([question]))
+      await user.click(screen.getByRole('button', { name: 'Answer here' }))
+      await user.type(screen.getByLabelText('Quantity'), '9')
+      view.rerender(panel(now))
+      expect(answerForm()).toBeVisible()
+      await user.click(screen.getByRole('button', { name: 'Discard unsaved answer' }))
+      expect(answerForm()).toBeNull()
+      expect(screen.getByRole('heading', { name: 'Packet B' })).toHaveFocus()
+    },
+  )
+
+  it('closes with nothing typed once its question has closed', async () => {
+    const user = userEvent.setup()
+    const view = render(panel([question]))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    view.rerender(panel([{ ...question, state: 'superseded' }]))
+    expect(answerForm()).toBeNull()
+  })
+
+  it('stays open while Processing isn’t read, and for a question still open once discarded', async () => {
+    const user = userEvent.setup()
+    const view = render(panel([question]))
+    await user.click(screen.getByRole('button', { name: 'Answer here' }))
+    view.rerender(panel(null))
+    expect(answerForm()).toBeVisible()
+    view.rerender(panel([question]))
+    await user.type(screen.getByLabelText('Quantity'), '9')
+    await user.click(screen.getByRole('button', { name: 'Discard unsaved answer' }))
+    expect(answerForm()).toBeVisible()
   })
 
   it('settles after a value is changed on a lot with a flag', async () => {

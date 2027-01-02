@@ -56,7 +56,7 @@ test('Processing’s recent activity comes from the batch activity read, in the 
 
   const card = await screen.findByRole('region', { name: 'Recent activity' })
   expect(
-    await within(card).findByText('Research proposed an identity', { exact: false }),
+    await within(card).findByText('Research proposed Part details', { exact: false }),
   ).toBeVisible()
   expect(within(card).getByText('Agent: no public datasheet found')).toBeVisible()
   expect(batchActivity).toHaveBeenCalledWith(batchId)
@@ -92,7 +92,7 @@ test('recent activity whose refresh fails reads again on its own with routine po
     </ServerStateProvider>,
   )
   const card = await screen.findByRole('region', { name: 'Recent activity' })
-  await within(card).findByText('Research proposed an identity', { exact: false })
+  await within(card).findByText('Research proposed Part details', { exact: false })
 
   // A live hint's refresh fails once; then the socket is quiet.
   batchActivity.mockRejectedValueOnce(new Error('offline'))
@@ -114,7 +114,7 @@ test('the fixture profile shows its jobs and questions by step, and claims no li
   mountView(clientFixture(), 'overview')
   const steps = await screen.findByRole('list', { name: 'Steps' })
 
-  expect(within(steps).getByRole('link', { name: 'Examine · 0 of 1' })).toBeInTheDocument()
+  expect(within(steps).getByRole('link', { name: 'Examine 0 of 1' })).toBeInTheDocument()
   expect(
     within(screen.getByRole('region', { name: 'Needs you' })).getByRole('link', {
       name: 'Answer: How many are in Packet A?',
@@ -564,7 +564,7 @@ test('a lot split elsewhere leaves the step totals while a draft keeps the page�
   vi.mocked(client.read).mockResolvedValue({ ...snapshot, jobs: [research] })
   const { queryClient } = mountView(client, 'overview')
   const steps = within(await screen.findByRole('list', { name: 'Steps' }))
-  await waitFor(() => expect(steps.getByText(/^Research · \d of 1$/)).toBeVisible())
+  await waitFor(() => expect(steps.getByRole('link', { name: /^Research \d of 1$/ })).toBeVisible())
 
   // The retired lot's attempted job stays in Processing as history.
   vi.mocked(client.read).mockResolvedValue({

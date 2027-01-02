@@ -93,7 +93,6 @@ export async function recordFilesRound({
   })
   const config: ManualRunnerConfig = {
     runnerDatabaseUrl: 'postgresql://runner:x@127.0.0.1:1/intake',
-    schedulerDatabaseUrl: 'postgresql://scheduler:x@127.0.0.1:1/intake',
     applyDatabaseUrl: 'postgresql://apply:x@127.0.0.1:1/intake',
     gateRoot: '/nowhere/gate',
     deploymentId: files.plan.deploymentId,
@@ -141,7 +140,7 @@ export async function recordFilesRound({
       })
       const next = dispatchRow({ sequence, recoveryIds: [recoveryId] })
       run.dispatches().push(next)
-      run.tables.outbox!.push({ ...run.tables.outbox![0], command_id: next.command_id })
+      run.tables.command!.push({ ...run.tables.command![0], id: next.command_id })
       return next
     },
   }

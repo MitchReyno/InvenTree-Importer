@@ -61,7 +61,6 @@ intake-server/src/agents/shared-vm/credentials/api-key.ts functional-test
 intake-server/src/agents/shared-vm/tool-worker.ts unit-test
 intake-server/src/agents/tools/evidence-reads.repository.ts integration-test
 intake-server/src/agents/tools/handlers.service.ts unit-test
-intake-server/src/agents/tools/outbox.repository.ts integration-test
 intake-server/src/agents/tools/photo-release.service.ts integration-test
 intake-server/src/agents/tools/session-spans.repository.ts integration-test
 intake-server/src/api/server.ts unit-test
@@ -80,7 +79,6 @@ intake-server/src/capture/subjects.repository.ts integration-test
 intake-server/src/db/command.repository.ts integration-test
 intake-server/src/db/grant-plan.ts integration-test
 intake-server/src/db/idempotency.repository.ts integration-test
-intake-server/src/db/outbox.repository.ts integration-test
 intake-server/src/db/stream.repository.ts integration-test
 intake-server/src/dev/local-writer.ts unit-test
 intake-server/src/dev/locks.repository.ts integration-test
@@ -96,7 +94,6 @@ intake-server/src/header/active-sessions.repository.ts integration-test
 intake-server/src/inventory/credential-routes.ts integration-test
 intake-server/src/live/projection-gate.service.ts integration-test
 intake-server/src/live/projection.repository.ts integration-test
-intake-server/src/live/projection.service.ts integration-test
 intake-server/src/media/backfill.service.ts integration-test
 intake-server/src/media/batches.repository.ts integration-test
 intake-server/src/media/blobs/blobs.repository.ts integration-test
@@ -107,8 +104,6 @@ intake-server/src/media/docker-decoder.ts functional-test
 intake-server/src/media/encoding.service.ts integration-test
 intake-server/src/media/evidence.repository.ts integration-test
 intake-server/src/media/grants.ts integration-test
-intake-server/src/media/groups.repository.ts integration-test
-intake-server/src/media/image-selections/image-selections.repository.ts integration-test
 intake-server/src/media/local-launcher.ts functional-test
 intake-server/src/media/locks.repository.ts integration-test
 intake-server/src/media/pins.repository.ts integration-test
@@ -129,7 +124,6 @@ intake-server/src/operations/migrate-main.ts unit-test
 intake-server/src/operations/migrations.repository.ts integration-test
 intake-server/src/operations/readiness.ts unit-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
-intake-server/src/processing/delivery.service.ts integration-test
 intake-server/src/processing/examine-trigger.service.ts integration-test
 intake-server/src/processing/images-review.service.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts integration-test

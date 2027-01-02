@@ -33,14 +33,14 @@ describe('supported-effects', () => {
   type Fixture = Awaited<ReturnType<typeof manualFixture>>
   async function dispatch(fixture: Fixture, runId: string) {
     const result = await fixture.db.pool.query(
-      `SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1`,
+      `SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1`,
       [runId],
     )
     const row = result.rows[0]
     return executeManualDispatch(
       fixture.runner.pool,
       fixture.runnerConfig,
-      row.workflow_id,
+      row.id,
       JSON.parse(row.payload_bytes.toString('utf8')),
       undefined,
       inProcessDispatchApply(fixture),
@@ -48,16 +48,16 @@ describe('supported-effects', () => {
   }
   async function attemptNewest(fixture: Fixture, runId: string, checkWriter: () => Promise<void>) {
     const result = await fixture.db.pool.query(
-      `SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1`,
+      `SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1`,
       [runId],
     )
     const row = result.rows[0]
     return attemptManualDispatch(
       fixture.runner.pool,
       fixture.runnerConfig,
-      row.workflow_id,
+      row.id,
       JSON.parse(row.payload_bytes.toString('utf8')),
-      checkWriter,
+      { checkWriter },
     )
   }
   async function createChoice(fixture: Fixture, description?: string) {

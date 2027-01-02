@@ -40,17 +40,22 @@ function line(
 }
 
 describe('activityHeadline', () => {
-  it('says what a step proposed, and for which lot', () => {
-    const proposal = (stage: string, links = [PACKET_A]) =>
-      line({ kind: 'proposal' }, { links, stage })
+  it.each([
+    ['examine-identity/2', 'Examine proposed an identity for [Packet A]'],
+    ['examine-facts/1', 'Examine checked details for [Packet A]'],
+    ['research-identity/1', 'Examine proposed an identity for [Packet A]'],
+    ['research/1', 'Examine proposed Part details for [Packet A]'],
+    ['images/1', 'Examine proposed images for [Packet A]'],
+  ])('says what a step proposed, and for which lot: %s', (schema_version, expected) => {
+    const details = { kind: 'proposal', proposal: { schema_version } }
 
-    expect(proposal('examine')).toBe('Examine proposed a proposal for [Packet A]')
-    expect(proposal('research')).toBe('Examine proposed an identity for [Packet A]')
-    expect(proposal('images')).toBe('Examine proposed images for [Packet A]')
+    expect(line(details, { links: [PACKET_A] })).toBe(expected)
   })
 
   it('names a lot that has gone since', () => {
-    expect(line({ kind: 'proposal' }, { links: [QUESTION, GONE_LOT], stage: 'images' })).toBe(
+    const details = { kind: 'proposal', proposal: { schema_version: 'images/1' } }
+
+    expect(line(details, { links: [QUESTION, GONE_LOT] })).toBe(
       'Examine proposed images for [Packet A]',
     )
   })

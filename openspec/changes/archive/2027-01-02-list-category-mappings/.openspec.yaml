@@ -1,0 +1,14 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Fix
+  priority: Medium
+  size: M
+  decision: Done
+  delivery:
+    mergedImplementation: "#1953"
+    acceptance: Every CI job but Test speed and Coveralls, including the PostgreSQL, functional and end-to-end tiers, passed on 438c0ba3a, the head that merged. Test speed failed on a file the change doesn't touch (#1971). The last review found nothing blocking.
+  prerequisites: []
+  conditions: None.
+  intent: A new parameter needs a mapping between its category and template, which has to be read by its ID first. List InvenTree's own instead.
+  evidence: "Known issues #1849 and #1954."

@@ -166,26 +166,14 @@ function byHand(effect: Effect): WayOn | null {
 
 type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
 
-/** The round's lots a step is for: its own, its Part's, or for a shared record any of them. */
-export function lotsOf(
-  effect: Effect,
-  { operations }: Pick<ManualRunDto, 'operations'>,
-  batch: Lots,
-) {
-  const inRound = batch.lots.filter((lot) => operations.some((line) => line.lot_id === lot.id))
-  const { part_subject_id: subject } = effect
-  const own = inRound.filter((lot) => lot.id === subject || lot.part_subject_id === subject)
-  return own.length ? own : inRound
+/** The lots that still want what a step was for, as the server says. None while it doesn't. */
+export function lotsOf({ wanted_by: wanted = [] }: Pick<Effect, 'wanted_by'>, batch: Lots) {
+  return batch.lots.filter((lot) => wanted.includes(lot.id))
 }
 
 /** The step's lots that no round added or still has, those the operator left out last. */
-export function openLots(
-  effect: Effect,
-  run: Pick<ManualRunDto, 'operations'>,
-  batch: Lots,
-  claimed: ReadonlySet<string>,
-) {
-  return lotsOf(effect, run, batch)
+export function openLots(effect: Effect, batch: Lots, claimed: ReadonlySet<string>) {
+  return lotsOf(effect, batch)
     .filter((lot) => !lot.retired && !claimed.has(lot.id))
     .sort((first, second) => Number(Boolean(first.excluded)) - Number(Boolean(second.excluded)))
 }
@@ -193,14 +181,18 @@ export function openLots(
 /**
  * `wayOn` for the batch as it is now. The server's fact counts a lot the operator left out, and an
  * archived batch, though neither can be prepared. `claimed` are the lots a round added or still has.
+ * Nothing is left to do about a step the operator has answered for.
  */
 export function wayOnNow(
   effect: Effect,
-  run: Pick<ManualRunDto, 'operations' | 'supported_effects'>,
+  run: Pick<ManualRunDto, 'supported_effects'>,
   batch: Lots,
   claimed: ReadonlySet<string>,
   roundOver: boolean,
 ): WayOn | null {
+  if (effect.hand_record) {
+    return null
+  }
   const way = wayOn(effect, run.supported_effects ?? [], roundOver)
   // Neither is done in this batch, so archiving it changes nothing.
   if (way?.round || way?.on) {
@@ -209,33 +201,25 @@ export function wayOnNow(
   if (batch.archived) {
     return null
   }
-  const open = openLots(effect, run, batch, claimed)
+  const open = openLots(effect, batch, claimed)
   if (keptAsFound(effect)) {
     return open.some((lot) => !lot.excluded) ? afterKeeping(effect) : null
   }
   if (!effect.may_prepare_again) {
     return way
   }
-  const lots = lotsOf(effect, run, batch)
   if (!open.length || open.some((lot) => !lot.excluded)) {
     return way
   }
   const [{ id, label }] = open
-  return { text: leftOutText(lots.length, open.length), place: 'Lots', lot: { id, label } }
+  return { text: leftOutText(open.length), place: 'Lots', lot: { id, label } }
 }
 
-/** What a step says when each lot that could still send it is excluded: `open` of its `all` lots. */
-function leftOutText(all: number, open: number) {
-  if (all === 1) {
-    return PROMISES.lot_included('Its lot is excluded', 'the lot again')
-  }
-  if (all === open) {
-    return PROMISES.lot_included('Every lot it was for is excluded', 'one again')
-  }
-  return open === 1
+/** What a step says when each lot that could still send it is excluded, however many there are. */
+const leftOutText = (lots: number) =>
+  lots === 1
     ? PROMISES.lot_included('The only lot that could still send it is excluded', 'that lot again')
     : PROMISES.lot_included('Every lot that could still send it is excluded', 'one again')
-}
 
 /** The browser's reading of `neverMade` (`intake-server/src/execution/effects/state-rules.ts`). */
 const neverMade = (effect: Effect) =>

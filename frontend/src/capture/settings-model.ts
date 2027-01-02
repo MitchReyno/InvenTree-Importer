@@ -3,9 +3,12 @@ import {
   STOCK_DEFAULT_FIELDS,
   effectiveSettingsIntent,
   sameSelection,
+  savedBatchSettings,
+  settingsEdit,
   stockDefaults,
   storedText,
   validate,
+  type BatchSettingsState,
   type CaptureBatchSettingsChangeDto,
   type CaptureStockDefaultsDto,
   type StockDefaultField,
@@ -331,19 +334,23 @@ export function withSavedOrder(
 }
 
 /**
- * The settings a save queues: the change without its stock defaults' base. The base is added as
- * it is sent, because a save acknowledged between queueing and sending moves it on, and a queued
+ * The settings a save queues: all of them as the form holds them. What each replaces is added as it
+ * is sent, because a save acknowledged between queueing and sending moves that on, and a queued
  * draft is compared with the saved one by its values alone.
  */
-export type SettingsPayload = Omit<CaptureBatchSettingsChangeDto, 'stock_defaults'> & {
-  stock_defaults: CaptureStockDefaultsDto
-}
+export type SettingsPayload = BatchSettingsState & { stock_defaults: CaptureStockDefaultsDto }
 
-export function withStockBase(
-  payload: SettingsPayload,
-  base: StockDefaultSelections,
+/** The save that takes the batch from what it stands on to these settings. */
+export function settingsSave(
+  { stock_defaults, ...next }: SettingsPayload,
+  saved: Snapshot,
+  stockBase: StockDefaultSelections,
 ): CaptureBatchSettingsChangeDto {
-  return { ...payload, stock_defaults: { ...payload.stock_defaults, base } }
+  const edit = settingsEdit(savedBatchSettings(saved), next)
+  return {
+    ...(edit ?? { kind: 'batch_settings', settings: {}, drafts: [] }),
+    stock_defaults: { ...stock_defaults, base: stockBase },
+  }
 }
 
 /** Blank text means no current note; a cleared note becomes a Remove tombstone. */
@@ -362,8 +369,8 @@ function activeDrafts(values: SettingsValues) {
 }
 
 /**
- * The complete-state autosave command, or null when local input is not valid yet. It is a deep
- * copy: form state is mutated in place, and a queued request must stay frozen.
+ * The settings to save, or null when local input is not valid yet. It is a deep copy: form state
+ * is mutated in place, and a queued request must stay frozen.
  */
 export function settingsChange(values: SettingsValues, batch: Snapshot): SettingsPayload | null {
   const stock = storedDefaults(values.stock)
@@ -371,19 +378,28 @@ export function settingsChange(values: SettingsValues, batch: Snapshot): Setting
   if ('problem' in stock || stockDefaultsProblem(values, batch) || order.number || order.date) {
     return null
   }
-  const change: CaptureBatchSettingsChangeDto = structuredClone({
-    kind: 'batch_settings',
-    title: values.title,
-    default_location: values.defaultLocation,
-    intent: values.intent,
-    notes: { batch: noteText(values.batchNote), order: noteText(values.orderNote) },
+  const { supplier, order: made, shared_tags: tags, purchase_order } = values.intent
+  const payload: SettingsPayload = structuredClone({
+    settings: {
+      title: values.title,
+      default_location: values.defaultLocation,
+      supplier,
+      order_number: made.reference,
+      purchase_date: made.purchase_date,
+      shared_tags: tags.manual,
+      auto_tags: tags.auto,
+      purchase_order: purchase_order ?? null,
+      batch_note: noteText(values.batchNote),
+      order_note: noteText(values.orderNote),
+    },
     drafts: activeDrafts(values),
-    stock_defaults: { ...stock.defaults, base: values.stockBase },
+    stock_defaults: stock.defaults,
   })
   try {
     // The queue supplies the real revision when it sends; validation only checks the change.
+    const change = settingsSave(payload, batch, values.stockBase)
     validate('CaptureEdit', { expected_revision: '1', change })
-    return { ...change, stock_defaults: stock.defaults }
+    return payload
   } catch {
     return null
   }

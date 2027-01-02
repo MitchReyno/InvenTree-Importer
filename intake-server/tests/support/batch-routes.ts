@@ -3,8 +3,10 @@
  * an `http` function, so the Processing and manual fixtures share them.
  */
 import { assert } from 'vitest'
+import { settingsSave, type SettingsOverrides } from '@invimport/contracts/testing'
 import { chosenOn } from './shown-regions.ts'
 import {
+  emptySettingsIntent,
   validate,
   type BatchMatchDto,
   type CaptureObservationDto,
@@ -12,6 +14,7 @@ import {
   type ManualIssueDto,
   type ManualPreviewDto,
   type MatchQuestionDto,
+  type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 
@@ -64,19 +67,18 @@ export async function edit(fixture: BatchHttp, batchId: string, change: Record<s
 
 /** Saves the batch's settings with only Auto tags chosen, as its checkbox does. */
 export async function setAutoTags(fixture: BatchHttp, batchId: string, auto: boolean) {
-  const { title } = await snapshotOf(fixture, batchId)
-  return edit(fixture, batchId, {
-    kind: 'batch_settings',
-    title,
-    default_location: { mode: 'unset' },
-    intent: {
-      supplier: { absent: false, selection: { mode: 'unset' } },
-      order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-      shared_tags: { manual: [], auto },
-    },
-    notes: { batch: null, order: null },
-    drafts: [],
-  })
+  return edit(
+    fixture,
+    batchId,
+    await settingsOf(fixture, batchId, {
+      intent: { ...emptySettingsIntent(), shared_tags: { manual: [], auto } },
+    }),
+  )
+}
+
+/** A save of these of the batch's settings, each over the value it has now. */
+export async function settingsOf(fixture: BatchHttp, batchId: string, changed: SettingsOverrides) {
+  return settingsSave(await snapshotOf(fixture, batchId), changed)
 }
 
 /** Observes an InvenTree record for the batch, as a choice that names it. */
@@ -157,4 +159,26 @@ export function approve<F extends BatchHttp>(fixture: F, preview: ManualPreviewD
   return fixture.http(`/preparations/${preview.id}/approvals`, approval(preview)) as ReturnType<
     F['http']
   >
+}
+
+/** As the operator answers that the batch's Parts for these lots are one Part, where a page asks. */
+export async function dismissDuplicateParts(fixture: BatchHttp, batchId: string, lots: string[]) {
+  for (const lotId of lots) {
+    const { value } = await fixture.http(`/batches/${batchId}/operator-review`)
+    const warning = (value as OperatorReviewDto).lots
+      .find((item) => item.lot_id === lotId)!
+      .issues.find((item) => item.code === 'possible_duplicate_part' && !item.disposition)
+    if (!warning) {
+      continue
+    }
+    const { revision } = await snapshotOf(fixture, batchId)
+    const dismissed = await fixture.http(`/batches/${batchId}/issue-dispositions`, {
+      expected_batch_revision: revision,
+      subject_id: warning.subject_id,
+      code: warning.code,
+      dependency_digest: warning.dependency_digest,
+      reason: 'These two Capture subjects intentionally select the same inventory Part.',
+    })
+    assert.strictEqual(dismissed.status, 200, JSON.stringify(dismissed.value))
+  }
 }

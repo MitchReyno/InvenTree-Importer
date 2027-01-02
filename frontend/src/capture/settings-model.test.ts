@@ -7,6 +7,7 @@ import {
   changesOrder,
   orderProblems,
   settingsChange,
+  settingsSave,
   settingsValues,
   supplierUnset,
   unsavableSettings,
@@ -58,6 +59,29 @@ describe('stock refusals from the server', () => {
   ])('%s is shown with its reason', (code, reason) => {
     const failure = classifyFailure(new IntakeRequestError(409, code))
     expect(failureMessage(failure)).toMatch(reason)
+  })
+})
+
+describe('what a save of the settings sends', () => {
+  const base = settingsValues(batch).stockBase
+
+  it('names only what differs from the batch it replaces, each with the value it replaces', () => {
+    const payload = settingsChange({ ...settingsValues(batch), title: 'Mine' }, batch)!
+    const save = settingsSave(payload, batch, base)
+    expect(save).toMatchObject({
+      kind: 'batch_settings',
+      settings: { title: { base: 'Two packets', value: 'Mine' } },
+      drafts: [],
+      stock_defaults: { base },
+    })
+    expect(Object.keys(save.settings)).toEqual(['title'])
+    const since = { ...batch, title: 'Theirs' }
+    expect(settingsSave(payload, since, base).settings.title?.base).toBe('Theirs')
+  })
+
+  it('names no setting when none differs, such as a note of spaces alone', () => {
+    const payload = settingsChange({ ...settingsValues(batch), batchNote: '  ' }, batch)!
+    expect(settingsSave(payload, batch, base)).toMatchObject({ settings: {}, drafts: [] })
   })
 })
 

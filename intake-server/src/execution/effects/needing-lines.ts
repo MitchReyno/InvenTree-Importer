@@ -22,6 +22,15 @@ function partOf(plan: EffectsPlan, effect: EffectOperation) {
   return file?.part ?? file?.partOperationKey ?? (effect.input.part || create?.operationKey)
 }
 
+/** Whether a step makes the batch's own supplier, which goes with every line, needed or not. */
+export function isBatchSupplier(
+  plan: Pick<EffectsPlan, 'companies'>,
+  { kind, partSubjectId }: { kind: string; partSubjectId: string },
+) {
+  const supplier = plan.companies?.find((item) => item.draftId === partSubjectId)
+  return kind === 'create_company' && !supplier?.onlyForParts
+}
+
 /**
  * The stock lines a step was planned for: its own, those it comes after, those that need the record
  * it makes, and those of the Part it, or a step that needs it, writes to. The batch's new supplier goes with every
@@ -32,8 +41,7 @@ export function linesNeeding(plan: EffectsPlan, operationKey: string) {
   if (step && (isStockStepKind(step.kind) || step.kind === 'complete_order')) {
     return plan.operations.filter((line) => step.dependencies.includes(line.operationKey))
   }
-  const supplier = step && plan.companies?.find((item) => item.draftId === step.partSubjectId)
-  if (step?.kind === 'create_company' && !supplier?.onlyForParts) {
+  if (step && isBatchSupplier(plan, step)) {
     return plan.operations
   }
   const reached = new Set([operationKey])

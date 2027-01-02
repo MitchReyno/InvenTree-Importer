@@ -9,6 +9,7 @@ import type {
   SessionHistoryBriefDto,
   SessionHistoryDto,
   SessionHistoryEntryDto,
+  SessionAskArgsV2Dto,
 } from '@invimport/contracts'
 import { imageSizes } from '@invimport/contracts/media'
 
@@ -210,7 +211,7 @@ function researchPages(ids: Ids) {
     2,
     3,
     14,
-    'Proposed LM358P dual op-amp, DIP-8 · provisional',
+    'Researched LM358P op-amp tube · provisional',
     {
       kind: 'proposal',
       proposal_id: ids.id(60),
@@ -510,6 +511,59 @@ function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHi
 }
 
 /**
+ * When the lead asked: storing the question and its history row is one transaction, so both reads
+ * give one time (`ask` in `intake-server/src/agents/tools/handlers.service.ts`).
+ */
+export const PACKET_ASKED_AT = at(15)
+
+/** What the lead asks about two packets, as both Processing and its history give it. */
+export const packetQuestion = {
+  fields: ['identity', 'quantity'],
+  title: 'About the 10 kΩ packets',
+  reason: 'Same MPN on both labels, but the date codes differ (2341 and 2407).',
+  steps: [
+    {
+      id: 'same_part',
+      prompt: 'Are packets A and B the same Part?',
+      assumption: 'Treating them as the same Part.',
+      answer: {
+        kind: 'choice',
+        options: [
+          { id: 'same', label: 'Yes, same Part', detail: 'RES-0144, two lots' },
+          { id: 'different', label: 'No, different Parts' },
+        ],
+        other: true,
+      },
+    },
+    {
+      id: 'left',
+      prompt: 'How many are left in packet B?',
+      assumption: 'An estimated 380, from the “~380 left” label.',
+      answer: {
+        kind: 'number',
+        suggestions: [
+          { value: '380', detail: '“~380 left”, as written on packet B' },
+          { value: '400', detail: 'The 500 ordered, less the 100 used' },
+        ],
+      },
+    },
+    {
+      id: 'place',
+      prompt: 'Where should packet B go?',
+      assumption: 'Drawer R3, with packet A.',
+      answer: {
+        kind: 'choice',
+        options: [
+          { id: 'r3', label: 'Drawer R3', detail: 'with packet A' },
+          { id: 'r4', label: 'Drawer R4' },
+        ],
+        other: true,
+      },
+    },
+  ],
+} satisfies Pick<SessionAskArgsV2Dto, 'title' | 'reason' | 'fields' | 'steps'>
+
+/**
  * The Examine lead session as the drawer shows it: actions with a message and its reply between
  * them, and the operator's answer once one is given.
  */
@@ -522,6 +576,21 @@ function examineHistory(ids: Ids, answer: Entry | undefined): SessionHistoryDto 
   const entries: Entry[] = [
     step(6, 16, 'Checking whether packet A’s two photos show one bag'),
     ...(answer ? [answer] : []),
+    agentEntry(attemptId, 1, 7, 15, 'Asked: About the 10 kΩ packets', {
+      kind: 'question',
+      question_id: ids.id(45),
+      state: answer ? 'answered' : 'open',
+      question: {
+        schema_version: 'bench-intake-question/2',
+        subject_id: ids.lot(1),
+        ...packetQuestion,
+      },
+    } as Entry['details'], [
+      { kind: 'question', question_id: ids.id(45), label: 'About the 10 kΩ packets' },
+      { kind: 'lot', lot_id: ids.lot(1), label: '10 kΩ resistor 0603 — packet A' },
+        // A live lot links to the map too (`lotLinks` in `history-entries.service.ts`).
+        { kind: 'map', lot_id: ids.lot(1) },
+    ]),
     step(5, 14, 'Formed 10 kΩ resistor 0603, packet B'),
     agentEntry(attemptId, 1, 4, 13, 'Replied: Thanks, I’ll keep them apart.', {
       kind: 'reply',

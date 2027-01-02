@@ -145,6 +145,13 @@ export const QuestionOption = object({
     Type.String({ minLength: 1, maxLength: QUESTION_OPTION_DETAIL_MAX_CHARACTERS }),
   ),
 })
+/** A count the evidence supports, offered beside typing one. */
+export const QuestionSuggestedQuantity = object({
+  value: Quantity,
+  /** Where the count comes from, such as "25 + 8, as written on the tape". */
+  detail: Type.Optional(shownText(QUESTION_OPTION_DETAIL_MAX_CHARACTERS)),
+})
+export const QUESTION_MAX_SUGGESTED_QUANTITIES = 5
 /** How a step is answered: one of 2–6 options, a lot's quantity, or text. */
 export const QuestionStepAnswer = Type.Union([
   object({
@@ -153,7 +160,16 @@ export const QuestionStepAnswer = Type.Union([
     /** Whether "Something else" may be answered in words. */
     other: Type.Boolean(),
   }),
-  object({ kind: Type.Literal('number') }),
+  object({
+    kind: Type.Literal('number'),
+    /** Most likely first. The operator may always give another number. */
+    suggestions: Type.Optional(
+      Type.Array(QuestionSuggestedQuantity, {
+        minItems: 1,
+        maxItems: QUESTION_MAX_SUGGESTED_QUANTITIES,
+      }),
+    ),
+  }),
   object({ kind: Type.Literal('text') }),
 ])
 export const QuestionStep = object({

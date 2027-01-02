@@ -54,8 +54,12 @@ export function notMade(run: Pick<Outcome, 'supported_effects'>) {
   )
 }
 
-/** Whether an unmade step still needs the operator: no later round has it, and it isn't settled. */
-const open = (effect: Effect) => !effect.prepared_again && !effect.needs_nobody
+/**
+ * Whether an unmade step still needs the operator: no later round has it, it isn't settled, and they
+ * haven't said it was done by hand or needs nothing done.
+ */
+const open = (effect: Effect) =>
+  !effect.prepared_again && !effect.needs_nobody && !effect.hand_record
 
 /** What a run didn't make that still needs the operator; a later round answers for what it took up. */
 export function unanswered(run: Pick<Outcome, 'supported_effects'>) {

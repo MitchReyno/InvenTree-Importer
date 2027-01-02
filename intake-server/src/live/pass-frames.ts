@@ -37,7 +37,7 @@ function needsReady(sent: SentState, pass: LiveProjection): boolean {
   return pass.truncated !== sent.truncated || streamAdded || streamRemoved || headRegressed
 }
 
-/** The frames a pass sends, in order. A socket's `initial` pass always answers with a `ready`. */
+/** The frames a pass sends, in order, each window's progress just before its `changed`. A socket's `initial` pass always answers with a `ready`. */
 export function passFrames(
   sent: SentState,
   pass: LiveProjection,
@@ -63,17 +63,22 @@ export function passFrames(
   const previous = lastSequences(sent)
   for (const head of pass.heads) {
     if (previous.get(head.stream_id) !== head.sequence) {
-      // This server sends no progress yet, so no window's status is covered.
-      frames.push({
-        type: 'changed',
+      const window = {
         protocol: LIVE_PROTOCOL,
         batch_id: head.batch_id,
         stream_id: head.stream_id,
         sequence: head.sequence,
+      }
+      for (const session of head.progress.sessions) {
+        frames.push({ type: 'progress', ...window, ...session })
+      }
+      frames.push({
+        type: 'changed',
+        ...window,
         reset: head.reset,
         topics: head.topics,
-        progress_count: 0,
-        status_covered: false,
+        progress_count: head.progress.sessions.length,
+        status_covered: head.progress.statusCovered,
       })
     }
   }

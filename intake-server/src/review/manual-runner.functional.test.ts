@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, afterAll, beforeAll, test, describe } from 'vitest'
-import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
@@ -326,11 +325,10 @@ describe('manual-runner', () => {
   )
 
   test(
-    'actual web and separately launched DBOS runner: approval-before-enqueue, restart/results/later round, original IDs and exact POST counts',
+    'actual web and separately launched runner: approval before start, restart/results/later round, original IDs and exact POST counts',
     { timeout: 60000 },
     async () => {
       const fixture = await manualProcess()
-      let scheduler: DBOSClient | undefined
       try {
         await fixture.startWeb()
         const capture = await fixture.seedCapture()
@@ -346,18 +344,10 @@ describe('manual-runner', () => {
         )
         assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
         assert.strictEqual(
-          (
-            await fixture.db.pool.query(
-              'SELECT count(*)::int AS n FROM outbox WHERE acked_at IS NULL',
-            )
-          ).rows[0].n,
-          1,
-        )
-        assert.strictEqual(
           (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
           0,
         )
-        // Actual web restart after approval, before either enqueue or physical apply.
+        // Actual web restart after approval, before the run starts.
         await fixture.stopWeb()
         await fixture.startWeb()
         assert.deepEqual(
@@ -378,33 +368,6 @@ describe('manual-runner', () => {
         )
         assert.deepEqual(run.confirmed_stock_ids, ['7101'])
         assert.strictEqual((await stockCreates(fixture)).length, 1)
-        scheduler = await DBOSClient.create({
-          systemDatabaseUrl: fixture.scheduler.url,
-          systemDatabasePoolSize: 1,
-        })
-        const command = (
-          await fixture.db.pool.query(
-            'SELECT c.* FROM executor_run r JOIN command c ON c.id=r.command_id WHERE r.id=$1',
-            [run.run_id],
-          )
-        ).rows[0]
-        const scheduled = await scheduler.getWorkflow(command.workflow_id)
-        assert.deepEqual(scheduled?.input, [
-          {
-            approvalId: accepted.value.approval_id,
-            planDigest: preview.plan_sha256,
-            runId: run.run_id,
-          },
-        ])
-        assert.strictEqual(
-          (
-            await fixture.db.pool.query('SELECT acked_at FROM outbox WHERE command_id=$1', [
-              command.id,
-            ])
-          ).rows[0].acked_at instanceof Date,
-          true,
-        )
-        // Result delivery is deliberately ignored; restart reads authoritative journal/cursor.
         await fixture.stopRunner()
         run = (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto
         await fixture.stopWeb()
@@ -450,7 +413,6 @@ describe('manual-runner', () => {
           { barcode: barcode(capture.b), stockitem: 7102 },
         ])
       } finally {
-        await scheduler?.destroy()
         await fixture.dispose()
       }
     },
@@ -524,14 +486,14 @@ describe('manual-runner', () => {
         assert.strictEqual(recovered.value.run_id, original.run_id)
         const command = (
           await fixture.db.pool.query(
-            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1',
+            'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1',
             [original.run_id],
           )
         ).rows[0]
         const result = await executeManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          command.workflow_id,
+          command.id,
           JSON.parse(command.payload_bytes.toString()),
         )
         // Its stock item is made; the item's barcode link is a recovery of its own.

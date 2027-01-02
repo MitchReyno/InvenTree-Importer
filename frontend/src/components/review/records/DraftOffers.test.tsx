@@ -360,9 +360,21 @@ describe('a proposed manufacturer the batch already drafts or holds as a supplie
     },
   } as unknown as BatchRecordDto
 
+  /** A Part with a maker has none proposed (contracts/src/records-projection.ts). */
+  const unmade = (patch?: Parameters<typeof batchWith>[0]) => {
+    const batch = batchWith(patch)
+    return {
+      ...batch,
+      parts: batch.parts.map((part) => ({
+        ...part,
+        choice: { mode: 'create', spec: { ...spec, manufacturer: null } },
+      })),
+    } as CaptureSnapshotDto
+  }
+
   it('uses the manufacturer draft the batch has', async () => {
     const user = userEvent.setup()
-    const batch = batchWith()
+    const batch = unmade()
     const save = show(
       {
         ...batch,
@@ -378,14 +390,14 @@ describe('a proposed manufacturer the batch already drafts or holds as a supplie
         op: 'set_mpn',
         company: draftRef(53, 'manufacturer'),
         mpn: 'R-10',
-        base: spec.manufacturer,
+        base: null,
       },
     })
   })
 
   it('offers no create when a supplier draft has the name, and says why', () => {
     show(
-      batchWith({
+      unmade({
         reference_drafts: [{ draft_id: id(70), kind: 'company', value: { name: 'GCT' } }],
       }),
       proposed,

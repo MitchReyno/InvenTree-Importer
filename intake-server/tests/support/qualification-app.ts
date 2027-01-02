@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { schemas, validate } from '@invimport/contracts'
+import {
+  savedBatchSettings,
+  schemas,
+  settingsAfter,
+  settingsIntent,
+  validate,
+  type CaptureBatchSettingsChangeDto,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { AppRefusal, type AppApi } from '#/dev/qualification/app-api.ts'
 import { sha256 } from '#/digest.ts'
 import { storedZip } from '#/execution/record-files/stored-zip.ts'
@@ -15,6 +23,11 @@ interface Batch {
   mediaRevision: number
   parts: { id: string }[]
   lots: { id: string; label: string; quantity?: string }[]
+  /** The settings as the batch's snapshot holds them. */
+  defaults: Fields
+  settings_intent: Fields | null
+  setting_notes: Fields[]
+  reference_drafts: Fields[]
   /** The settings that ask for a purchase order, once saved. */
   ordered?: Fields
   /** What the last preparation was of. */
@@ -155,6 +168,28 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     })),
   })
 
+  /** Keeps a save over the settings it replaces, as `settingsSaved` does (`capture.service.ts`). */
+  const saveSettings = (batch: Batch, change: Fields) => {
+    const next = settingsAfter(
+      savedBatchSettings(batch as unknown as CaptureSnapshotDto),
+      change as CaptureBatchSettingsChangeDto,
+    )
+    if ('changed' in next) {
+      throw new AppRefusal('/edits', 412, JSON.stringify({ code: 'setting_changed' }))
+    }
+    const { default_location: location, batch_note, order_note } = next.settings
+    const intent = settingsIntent(next.settings)
+    batch.defaults = { location }
+    batch.settings_intent = { value: intent, default_location_draft: null }
+    batch.setting_notes = [
+      { scope: 'batch', text: batch_note },
+      { scope: 'order', text: order_note },
+    ]
+    if (intent.purchase_order?.enabled) {
+      batch.ordered = { intent, notes: { order: order_note } }
+    }
+  }
+
   const edit = (batch: Batch, change: Fields) => {
     batch.revision += 1
     if (change.kind === 'add_part') {
@@ -163,8 +198,8 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       batch.lots.push({ id: randomUUID(), label: change.label })
     } else if (change.kind === 'lot' && change.quantity) {
       batch.lots.find(({ id }) => id === change.id)!.quantity = change.quantity.value
-    } else if (change.kind === 'batch_settings' && change.intent.purchase_order?.enabled) {
-      batch.ordered = change
+    } else if (change.kind === 'batch_settings') {
+      saveSettings(batch, change)
     } else if (change.kind === 'catalogue_draft') {
       batch.drafts = change.drafts
     } else if (change.kind === 'part') {
@@ -431,6 +466,10 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
         mediaRevision: 1,
         parts: [],
         lots: [],
+        defaults: { location: { mode: 'unset' } },
+        settings_intent: null,
+        setting_notes: [],
+        reference_drafts: [],
         scope: {},
       }
       const chosen = { stockImages: [] }

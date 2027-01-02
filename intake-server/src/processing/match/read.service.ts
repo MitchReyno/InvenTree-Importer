@@ -121,6 +121,13 @@ async function lotOf(
           (candidate) => candidate.kind === 'part' && candidate.part.pk === outcome.targetPartPk,
         )
       : undefined
+  const onPart = result?.capture_part
+  const targetName =
+    target?.kind === 'part'
+      ? (target.part.ipn ?? target.part.name)
+      : onPart && onPart.pk === outcome?.targetPartPk
+        ? (onPart.ipn ?? onPart.name)
+        : undefined
   const identity = decodeIdentity(row)
   const suggestion = identityCurrent
     ? await labelSuggestion(client, row, identity, snapshot)
@@ -144,7 +151,7 @@ async function lotOf(
       ? {
           target: {
             part_pk: outcome.targetPartPk,
-            name: target?.kind === 'part' ? target.part.name : `Part ${outcome.targetPartPk}`,
+            name: targetName ?? `Part ${outcome.targetPartPk}`,
           },
         }
       : {}),

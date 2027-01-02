@@ -69,7 +69,7 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
   Health is a fixed 200 body online too, so a handler there only times it unless it sends `raw(...)`; readiness is fixed only with no database.
   A request to an unrouted route fails the check. In every phase a bootstrap must name the history its server sends in the header and pass `bootstrapProblem`.
   A request keeps the route it reached when `fetch` was called.
-- `src/test/app-feature.tsx` runs the whole App against `fakeIntake`. `appServer()` serves the shared batch, built with the Capture step builders, with its reads and title saves, and refuses a save naming another history, as the server does.
+- `src/test/app-feature.tsx` runs the whole App against `fakeIntake`. `appServer()` serves the shared batch, built with the Capture step builders, with its reads and saves of its settings, and refuses a save naming another history, as the server does.
   It holds only that batch: a read or save of another batch's Capture is not found, and any other route for another batch fails the test rather than guess the server's reply; `setPhase` restarts it, and `legacy` makes it answer as a build from before database histories.
   `FakeSocket` is the browser socket: the test accepts it, sends it frames and closes it, and it records how many requests the server had received when the App opened it.
   With no database its upgrade is refused (`error`, then `close` with 1006), because the server registers its live route only with a database.
@@ -85,7 +85,7 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
 - `src/test/pan-zoom-library.tsx` stands in for `react-zoom-pan-pinch` (`vi.mock`), each behaviour citing the library's source; a test drives its frames and gestures.
   Tests of the order of events between `PanZoomStage` and the library use the real library instead, in `media/pan-zoom-controller.library.test.tsx`, with the layout sizes stubbed and fake timers, including `Date`, driving its frames.
 - The other modules in `src/test/` hold fixture data for one area each: agent settings, sessions, the model catalogue, capture history and so on.
-- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands, record edits, changes to an existing Part, picks made while the saved value changes, edits to every Part using a record, messages to agents, a picker's highlight and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
+- The seeded sequence tests (the write gate, the ChatGPT sign-in dialog, the credential check dialog, media upload, retained commands, record edits, changes to an existing Part, picks made while the saved value changes, edits to every Part using a record, unsaved edits a page holds, messages to agents, a picker's highlight and the Settings › Agents page) take their seed or step counts from [`@invimport/test-kit`](../test-kit/README.md)'s run profile. Outside CI the profile is `quick`: about a tenth of CI's counts, at least 5 but never more than CI's. Set `TEST_PROFILE=ci` to run CI's counts.
 
 ## Rules
 

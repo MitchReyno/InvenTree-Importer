@@ -19,16 +19,17 @@ import {
   choiceChanged,
   chosenPartPk,
   recordOperatorChoice,
+  requestNow,
   recordOwnParts,
 } from './choice.service.ts'
 import { recordIdentityCorrections } from './correction.service.ts'
 import { followCorrections, identityNow } from './identity-now.service.ts'
 import { answerRefusal } from './answers.service.ts'
-import { contributionReleased } from './local-reads.service.ts'
+import { contributionReleased, roundClaims } from './local-reads.service.ts'
 import { searchKeysOf } from './identity.service.ts'
-import { operatorLot } from './keys.ts'
+import { operatorLot, selectedPartPk } from './keys.ts'
 import { operatorIdentity, operatorKeysNow } from './operator-identity.service.ts'
-import type { MatchResult } from './outcome.ts'
+import { foundFor, restsOnClaim, type MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
 import { driftedLots } from './match.repository.ts'
 import { streamHeads } from '#/db/stream.repository.ts'
@@ -36,11 +37,11 @@ import { matchQuestion } from './questions.ts'
 import { openMatchQuestion, standingOf } from './settle.service.ts'
 import {
   currentBinding,
+  currentOutcome,
   decodeIdentity,
   decodeRequest,
   lockMatch,
   readMatch,
-  requestSearch,
   sameBinding,
   searchPending,
   type MatchRow,
@@ -121,7 +122,7 @@ export async function checkMatches(
           }
           fail('match_waiting', 409)
         }
-        const requested = await requestSearch(client, {
+        const requested = await requestNow(client, config, capture.snapshot, row, {
           batchId,
           lotId,
           identity: now.identity,
@@ -184,20 +185,24 @@ export async function reopenMatch(
         if (searchPending(row) || row.state === 'question') {
           fail('match_waiting', 409)
         }
-        const result = await settledResult(client, row)
-        if (!result || result.searched === 'unavailable') {
+        const settled = await settledResult(client, row)
+        if (!settled || settled.searched === 'unavailable') {
           return fail('match_waiting', 409)
         }
+        const onPart = selectedPartPk(capture.snapshot, lot, config.targetContextId)
+        const result = foundFor(settled, onPart)
         const standing = await standingOf(client, row)
         const basis = standing.outcome?.outcome.basis
         const kind = result.contribution
           ? 'contribution'
           : result.candidates.length
             ? 'candidates'
-            : basis?.kind === 'decision' &&
-                (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
+            : result.capture_part ||
+                (basis?.kind === 'decision' &&
+                  (basis.decision === 'add_stock' || basis.decision === 'fill_gaps'))
               ? 'target_lost'
               : 'unresolved'
+        // TODO(#1987): say that an import round has the lot, and tie the answer to that round.
         const question = matchQuestion(kind, lot.label, result)
         const opened = await openMatchQuestion(client, row, question, row.settledGeneration)
         await updateMatchReopened(
@@ -229,7 +234,8 @@ export type DriftScan = { searched: string[]; pageFilled: boolean }
  * longer the one Match last searched or decided for, whatever path changed it: a relink, a draft's
  * identifiers, a Review move. Its stages wait at the gate until that search settles. So is each lot
  * whose identity has a stale amendment, without it (`withoutStaleAmendments`), and each whose open
- * question was asked for one, or for a round that is over without adding the lot.
+ * question was asked for one, or for a round that is over without adding the lot. A lot the operator
+ * left out for such a round is too.
  *
  * With a memory, a lot already looked at is left out while its batch's stream head is unchanged,
  * and the page takes the lots that have waited longest since they were last looked at or written.
@@ -300,8 +306,10 @@ async function requestBatchSearches(
     const questionId = row.state === 'question' ? row.questionId : null
     const stale = await staleBehind(client, { identity: decodeIdentity(row), questionId })
     const [question] = questionId ? await selectBatchQuestion(client, questionId, row.batchId) : []
-    // TODO(#1764): a lot already answered as imported isn't searched again once its round is over.
-    const released = question && (await contributionReleased(client, config, question))
+    const decided = row.state === 'decided' ? await currentOutcome(client, row) : undefined
+    const released = question
+      ? await contributionReleased(client, config, question)
+      : decided && restsOnClaim(decided) && !(await roundClaims(client, config, lotId))
     if (!drifted && !stale.length && !released) {
       continue
     }
@@ -314,7 +322,7 @@ async function requestBatchSearches(
         (await tellStaleAmendments(client, { batchId, lotId, from: at, to: at }, stale)) || told
       continue
     }
-    await requestSearch(client, {
+    await requestNow(client, config, capture.snapshot, row, {
       batchId,
       lotId,
       identity: now.identity,
@@ -412,7 +420,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
         if (!next.changed) {
           continue
         }
-        await requestSearch(client, {
+        await requestNow(client, config, after, row, {
           batchId: after.id,
           lotId: lot.id,
           identity: next.identity,

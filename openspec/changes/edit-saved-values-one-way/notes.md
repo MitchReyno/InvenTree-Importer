@@ -1,0 +1,74 @@
+# Change notes
+
+- 2027-01-02T15:45:02+11:00 Review round 1 of the plan (Claude Opus 5.6, `87a0dea33`): eight blocking, nine not. All fixed in the plan.
+  - Three were in the rules for events: a pick still being read had no state, **Keep mine** could be undone by an earlier save's late answer, and typing could pass through an equal value and change the field.
+  - Three were holders or senders left out: answers and messages in Records, a file's note, and the two ways to save that don't go through `commit`.
+  - Batch defaults doesn't fit, because it isn't on a batch's page and its server can't answer a save twice. #1404 gets its own fix.
+  - \#1933 was wrong and is closed. A typed group name holds newer files back, so the save is refused.
+- 2027-01-02T15:54:48+11:00 Review round 2 of the plan (Claude Opus 5.6, `459ef7cf5`): five blocking, seven not. All fixed in the plan.
+  - Both rounds found holders the search had missed. A list kept by hand also stopped `forms-keep-their-revision`. So the contract's own kinds of change are now the list, in one table that must answer for each to compile.
+  - Files and instructions answer a repeated request with the state as it is by then. An answer is now taken as a read, and never as proof of what is saved.
+  - A save whose values have no base is no longer sent again by itself. An attachment would have been replaced unseen that way.
+- 2027-01-02T16:09:29+11:00 Review round 3 of the plan (Claude Opus 5.6, `027d9f6fa`): three blocking, eight not. All fixed in the plan.
+  - Two were again a form or a page left out: a group's instructions hold newer files back after PR-G, and the field questions are also on Examine.
+  - The plan had one table of forms and another of what stops waiting, and nothing compared them. There is now one table of every page, made by following its imports. It also moved `ObservationMove` to PR-E and `TellExamine` to PR-F, which the review hadn't found.
+  - The owner was told most forms already save again by themselves. Records, files and instructions don't.
+- 2027-01-02T16:27:12+11:00 Review round 4 of the plan (Claude Opus 5.6, `cb12ed775`): two blocking, eight not. All fixed in the plan. It found no missing form.
+  - Between PR-D and PR-E, **Save again to replace** would have been refused for ever, because the form would name what it began from and not what it was last told.
+  - "Newest by revision" missed changes that raise no revision, such as a deleted photo.
+  - \#1946 joined the fixes. A review of #1907 found it.
+- 2027-01-02T16:30:09+11:00 The owner approved PR-A to PR-C and the first answer to each choice. PR-D on waits for the measurements after PR-C.
+- 2027-01-02T16:35:59+11:00 Review round 5 of the plan (Claude Opus 5.6, `6bba58bdf`): one blocking, six not. All fixed in the plan. It found no missing form.
+  - Records disables every form once it is read at a newer revision than the page's batch. That would have hidden the main gain of PR-A to PR-C. Each form is now asked separately.
+  - The existing refusals answer 409 and not 412. `valueStanding` is in #1912 and not in #1942.
+- 2027-01-02T16:43:57+11:00 Review round 6 of the plan (Claude Opus 5.6, `0b5bc0f3a`): nothing blocking, seven not. All fixed in the plan, since taking `main` in needed another review anyway. CI had failed on `TODO`s that #1907 removes.
+  - A moved form takes nothing from the page's older batch, and every way to discard reads first. Only one does today.
+  - The page can forget an unanswered save when it reloads itself.
+  - PR-A also needed #1907, which has merged.
+- 2027-01-02T19:43:01+11:00 Baseline for the first stop point, taken on `438c0ba3a`, before PR-A.
+  - Size: 82 files, 13,739 lines, of which 11,885 are code. Counted without tests, over `components/review/records/`, `records/` and the notice. The store in `edits/` counts once it exists.
+  - Special cases, as uses of each name: `sent` 100, `setReading` 38, `useDirtySources` 15, `atPick` 15, `amend` 15, `useUnsaved` 10, `landed` 10, `useShownAtPick` 9, `useReadCount` 9, `useKeptForm` 8, `settleDraft` 7, `savedUnseen` 7, `tellEdited` 6, `sendNoted` 5, `acceptedOver` 5, `sentAfter` 4, `keepFieldDraft` 3, `editFieldDraft` 3.
+  - Test times at CI's counts, two runs: 92 files and 936 tests took 82.6 s and 84.1 s, which is 10.98 and 10.72 times the control, `Batch.review.test.tsx`.
+  - \#1977 then split `RecordsStage.editing.test.tsx` into four files without changing a test. Three more files start up, which adds about 2 s, or 0.27 of that ratio. It belongs to the split, so take it off before comparing.
+- 2027-01-02T19:43:01+11:00 PR-A. The random-order test found four faults in the store before any form used it, and the component tests a fifth. Those with an order of events have a test of their own in `edits.test.ts`.
+  - Another client saved the typed value while a pick was being read, and the failed pick brought the edit back.
+  - Sending again used the edit's base, so typing what someone had just saved gave leave to replace it. A save now keeps its own base.
+  - A save seen to land and then refused was asked about.
+  - A save ending dropped a pick still being read.
+  - Text stayed untrimmed in the field after its save.
+- 2027-01-02T19:43:01+11:00 Departures from the plan in PR-A:
+  - Input that replaces nothing joins the store in PR-B, because no form PR-A moves has any.
+  - The list of files still using an old hook is a policy test and not a lint rule. Two lint blocks already set `no-restricted-imports`, and the later one wins.
+  - Sending several values in one save comes with PR-C, the first form that needs it.
+- 2027-01-02T20:07:56+11:00 Review round 1 of PR-A (Claude Opus 5.6, `b85f12375`): nothing blocking, six not. All fixed.
+  - The offer to load current values after a refused save never went away, because the form kept it. The store now keeps it with the edit.
+  - A new record's `then` was a way for a form to send a value the store holds. The types now close it, which PR-B depends on.
+  - The two simulated servers took any fault for a refusal, or a refusal for a lost answer, and one didn't raise the Part's revision.
+  - The design said "unsaved" is never kept. It is, as `open`, and the table now says why.
+  - Impact: `refused` is read by `SavedField` alone. It is set when a save answers that nothing was saved, and cleared by the next save, a load and the end of the edit. `settle`, `landed`, `givenUp` and a failed pick were each checked for carrying it over.
+- 2027-01-02T20:28:09+11:00 Review round 2 of PR-A (Claude Opus 5.6, `6c5de489f`): nothing blocking, six not. All fixed.
+  - A save for a Part that is no longer new asked for a choice there is none of. It now says what happened, in the words the other forms use.
+  - `records.md` and the `review-records` spec named the old button. The spec is corrected by a delta of this change, which also says that only a change to the value itself refuses a save.
+  - `recordSaved` in the page tests didn't raise the Part, as round 1 found of `followed-batch`. All three simulated servers now go through `nextCapture`.
+  - `kinds.ts` had two answers wrong: a note replaces nothing, and starting a Part is checked by its form.
+  - Impact: the other callers of `replan` problems show them as they are, so the new words need nothing else. Searched for the old button's words and for `FieldChanged` outside the archive: none left.
+- 2027-01-02T20:28:09+11:00 Also in PR-A, asked for by the review of #1974 and not part of the plan: the `TODO(#1964)` moved to `mappingFor`, which is the line that causes it, and one sentence of `capture-reference-selection` now says a mapping that stops fitting can be settled by dropping the parameter only where the form allows it.
+- 2027-01-02T20:51:36+11:00 Review round 3 of PR-A (Claude Opus 5.6, `8cee38a83`): nothing blocking, three not. All fixed.
+  - An edit began from the value the form was given, though the field already showed a newer one, so the operator was asked about a value they had seen. It now begins from the value last drawn. The random-order test had always passed that one, so only the hook was wrong.
+  - The plan said Records keeps an older batch while something is unsaved. Only Lots and Processing do. Records and the Map follow, so what PR-C removes is the wait for Records to be read again. The approved choices don't change.
+  - The guide said only the store sends a held kind. Confirming a proposed value does too, with the value it replaces.
+  - Impact: `started` has two callers, `type` and `pick`. `pick` has no form yet, and PR-B must pass it what was drawn in the same way.
+- 2027-01-02T21:06:09+11:00 Review round 4 of PR-A (Claude Opus 5.6, `c1d7c6ead`): nothing blocking, two not. Both fixed.
+  - "An earlier save is unconfirmed" stayed after a read had settled that save. A read is a new way for a save to end, and only one of the three messages about it was cleared. `Batch` now remembers what it last said of an unanswered save, and that goes with the save.
+  - A form inside a closed one couldn't read how a save ended, because "offer no reload" and "nothing can be read" were one value. They are two now: `ClosedFormContext` and `ReloadContext`.
+  - Impact: every `setError` in `commit` was read, and those that leave a request waiting now go through `sayUnanswered`. The two forms that hid the reload (`KeptForm`, `BoughtAs`) and the two that offer it (`SavedField`, `useRecordSave`) all follow the new context.
+- 2027-01-02T21:23:06+11:00 Review round 5 of PR-A (Claude Opus 5.6, `d29979108`): nothing blocking, two not. Both fixed.
+  - Switching to another window counted as leaving the field, so a space just typed was dropped and the next word joined the last. `SavedField` now leaves only when the field is no longer the active element. PR-B's typed fields get this by using it.
+  - After **Keep mine** on a refused save, the offer to load current values appeared, though there was nothing left to load. The page's own notice still says to choose until the next save, and waits for PR-C.
+  - Impact: `leave` is also called when a field is turned off or goes, which needs no check. `DescriptionField` passes its event on, and its one editable user is `PartDescriptionField`.
+- 2027-01-02T21:42:14+11:00 Review round 6 of PR-A (Claude Opus 5.6, `d94bd905d`): nothing blocking, two not. Both fixed.
+  - A field put back to the saved value, and not left, kept showing it after another client changed it. The random-order test compared values and never the text on screen. It compares both now.
+  - With that, the random orders found a sixth fault: a field left while a pick was being read got its typed text back when the pick failed. No form picks yet. It has a test of its own.
+  - The frontend guidelines still sent new forms to the two hooks the new policy test refuses.
+  - Impact: `finished` has three callers, and each passes an edit that agrees with what is saved. An edit that ends this way starts again from what is drawn, as any other.
+- 2027-01-02T21:42:14+11:00 The settings form (#1957, rounds 4 and 5) held a chosen record and its details as one edit, though they are saved and checked apart, and a kept choice was lost. Every Records form was checked for that against the server. PR-A's three values are each compared alone. A category move had the same shape in this plan, which held it as one value. The design now has a table of what is one edit, and it changes PR-B.

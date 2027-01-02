@@ -1,5 +1,8 @@
+/** The one profile that runs in the paired VM. */
+export const VM_PROFILE_ID = 'shared-vm-agent/4'
+
 export function vmProfile(profileId: string | undefined) {
-  return profileId === 'shared-vm-agent/4'
+  return profileId === VM_PROFILE_ID
 }
 
 /**

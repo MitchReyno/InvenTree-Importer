@@ -1,9 +1,14 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+import {
+  SESSION_HISTORY_PAGE_SIZE,
+  type ProcessingJobDto,
+  type SessionHistoryDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { composerGate } from '#/test/composer'
@@ -41,6 +46,7 @@ function show(
       subjectLabel={(id) => (id === H.lot ? 'Packet A' : 'Packet B')}
       isLot={(id) => id === H.lot}
       answerForm={() => null}
+      openQuestions={() => []}
       isAnswerDirty={() => false}
       verified
       standing="current"
@@ -165,6 +171,33 @@ test('older entries are loaded on request, and a failure can be tried again', as
   expect(reads).toHaveBeenLastCalledWith(H.batch, H.job, '100')
 })
 
+test('a full history offers to look below it, and says when nothing is there', async () => {
+  show(async (_batch, _job, before) =>
+    before
+      ? history([], { bottom_cursor: before, page_full: false })
+      : history([reading], { bottom_cursor: '100', page_full: true }),
+  )
+  await loaded()
+  expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Check older history' }))
+  expect(await screen.findByText('Nothing older was found.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Check older history' })).toBeEnabled()
+})
+
+test('loaded older entries say when they wait to be read again', async () => {
+  const { cache } = show(async (_batch, _job, before) =>
+    before ? history([chat]) : history([reading], { before: '100' }),
+  )
+  await loaded()
+  await userEvent.click(screen.getByRole('button', { name: 'Load older' }))
+  expect(await screen.findByText('Use the reel')).toBeVisible()
+  // Live updates are off here, so the time shows though nothing has changed.
+  expect(screen.getByText(/Older entries:/)).toHaveTextContent(/Last checked at .*[^…]$/)
+
+  act(() => void freshReads(cache).noteHint())
+  expect(await screen.findByText(/Older entries:/)).toHaveTextContent(/Last checked at .*Updating…/)
+})
+
 test('a message goes to the session shown', async () => {
   const { send } = show()
   await loaded()
@@ -240,6 +273,29 @@ test('a refresh that fails keeps the last copy, and says so', async () => {
   expect(await screen.findByText(/could not be refreshed/, {}, { timeout: 5000 })).toBeVisible()
   expect(screen.getByText('Use the reel')).toBeVisible()
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('a full page still offers to look below it after a refresh fails', async () => {
+  let down = false
+  const rows = Array.from({ length: SESSION_HISTORY_PAGE_SIZE }, (_, index) =>
+    status(SESSION_HISTORY_PAGE_SIZE - index, 1, `Line ${SESSION_HISTORY_PAGE_SIZE - index}`),
+  )
+  // As `encodeHistoryCursor` in intake-server/src/agents/tools/history.service.ts writes the
+  // oldest row's place: its time, the outbox's stream, its attempt and its sequence.
+  const bottom = btoa(JSON.stringify([rows.at(-1)!.at, 1, H.attempt, '1'])).replaceAll('=', '')
+  const { cache } = show(async (_batch, _job, before) => {
+    if (down && !before) {
+      throw new Error('down')
+    }
+
+    return history(rows, { bottom_cursor: bottom, page_full: true })
+  })
+  await loaded()
+  down = true
+  await act(async () => cache.invalidateQueries())
+  await screen.findByText(/could not be refreshed/, {}, { timeout: 5000 })
+
+  expect(screen.getByRole('button', { name: 'Check older history' })).toBeEnabled()
 })
 
 test('the page has its session’s state by Processing before the history lands, and once it can’t be read', async () => {

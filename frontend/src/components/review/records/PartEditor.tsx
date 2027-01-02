@@ -3,27 +3,25 @@ import {
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
-  type RecordChangeDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
-import { Banner, Button, Link, Small } from '#/components/ui'
+import { useState, type RefObject } from 'react'
+import { Banner, Button, Link, Small, SavedElsewhere } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
-import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
+import { MappingPicker } from '#/components/capture/MappingPicker'
+import { useReadCount } from '#/capture/useReadCount'
+import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
+import type { FormRecordChange } from '#/edits/kinds'
+import { partName, partTags } from '#/edits/part-text'
 import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
-import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
-import { FieldChanged } from '#/components/capture/FieldChanged'
-import {
-  SaveRow,
-  sendNoted,
-  useDraft,
-  useFieldDraft,
-  useRecordSave,
-  useShownAtPick,
-  type Save,
-} from './draft'
-import { ParameterEditor, NewParameter } from './ParameterEditor'
+import { categoryChoices, existingPk, linkChoices } from '#/records/catalogue-drafts'
+import { useLastShown } from '#/records/useLastShown'
+import { SaveRow, sendNoted, useDraft, useRecordSave, useShownAtPick, type Save } from './draft'
+import { KeptForm } from './KeptForm'
+import { ParameterEditor, NewParameter, templateLabel } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
+import { SavedField } from './SavedField'
 import { SourcingEditor } from './SourcingEditor'
 
 type Props = {
@@ -32,6 +30,10 @@ type Props = {
   spec: CapturePartSpecDto
   save: Save
   disabled: boolean
+  /** Nothing can be saved at all, however the page's reads stand to each other. Else `disabled`. */
+  unsavable?: boolean
+  /** The batch has nothing here to edit any more. */
+  closed?: boolean
   reportFor: (source: string) => (dirty: boolean) => void
   /** Some draft on the page is unsaved, such as one of this Part's fields or a question. */
   dirty?: boolean
@@ -41,7 +43,15 @@ type Props = {
    */
   record?: Pick<BatchRecordDto, 'reuse' | 'category_reason'> &
     Partial<Pick<BatchRecordDto, 'fields'>>
+  /** The batch no longer has the Part's record. */
+  dropped: boolean
+  /** The record's title, which takes the focus when a parameter goes with it. */
+  recordTitle: RefObject<HTMLElement | null>
 }
+
+const partParameters = (spec: CapturePartSpecDto) => spec.parameters
+
+const parameterKey = ({ template }: Parameter) => referenceKey(template)
 
 /** One Part's own fields; each section saves on its own and says what it applies to. */
 export function PartEditor({
@@ -50,14 +60,20 @@ export function PartEditor({
   spec,
   save,
   disabled,
+  unsavable = disabled,
+  closed = false,
   reportFor,
   dirty = false,
   record,
+  dropped,
+  recordTitle,
 }: Props) {
-  const target = { kind: 'part' as const, part_subject_id: partId }
   const reuse = record?.reuse
   const reasoning = record?.category_reason
   const reusing = useRecordSave(batch, save)
+  // Each asks the newest read, so a newer one than the page's batch leaves them on.
+  const text = { of: spec.name, disabled: unsavable || closed }
+  const parameters = useLastShown(spec, partParameters, parameterKey)
   return (
     <>
       {reuse && (
@@ -87,47 +103,56 @@ export function PartEditor({
           )}
         </Banner>
       )}
-      <TextField
-        batch={batch}
-        label="Name"
-        saved={spec.name}
-        maxLength={256}
-        disabled={disabled}
+      <SavedField
+        {...text}
+        definition={partName(partId)}
+        shown={spec.name}
         report={reportFor('name')}
-        normalize={(value) => value.trim()}
-        onSave={(value, base, send) =>
-          send({ kind: 'record', target, operation: { op: 'set_name', value, base } })
-        }
-        save={save}
-        required
-      />
+        valid={(name) => name !== ''}
+      >
+        {({ text, disabled, onText, onLeave }) => (
+          <Label>
+            Name
+            <Input
+              value={text}
+              maxLength={256}
+              disabled={disabled}
+              onChange={(event) => onText(event.target.value)}
+              onBlur={onLeave}
+            />
+          </Label>
+        )}
+      </SavedField>
       <PartDescriptionField
+        {...text}
         batch={batch}
         partId={partId}
-        saved={spec.description ?? ''}
+        shown={spec.description ?? null}
         field={record?.fields?.find((item) => item.name === 'description')}
-        save={save}
-        disabled={disabled}
         report={reportFor('description')}
       />
-      <TextField
-        batch={batch}
-        label="Tags"
-        hint="Separate tags with commas."
-        saved={spec.tags.join(', ')}
-        maxLength={3300}
-        disabled={disabled}
+      <SavedField
+        {...text}
+        definition={partTags(partId)}
+        shown={spec.tags}
         report={reportFor('tags')}
-        normalize={(value) => tagList(value).join(', ')}
-        onSave={(value, _base, send) =>
-          send({
-            kind: 'record',
-            target,
-            operation: { op: 'set_tags', tags: tagList(value), base: spec.tags },
-          })
-        }
-        save={save}
-      />
+      >
+        {({ text, disabled, onText, onLeave }) => (
+          <>
+            <Label>
+              Tags
+              <Input
+                value={text}
+                maxLength={3300}
+                disabled={disabled}
+                onChange={(event) => onText(event.target.value)}
+                onBlur={onLeave}
+              />
+            </Label>
+            <Small>Separate tags with commas.</Small>
+          </>
+        )}
+      </SavedField>
       <CategoryField
         batch={batch}
         partId={partId}
@@ -150,17 +175,30 @@ export function PartEditor({
       <Fieldset>
         <legend>Parameters</legend>
         {spec.parameters.length === 0 && <Small>No parameters.</Small>}
-        {spec.parameters.map((parameter) => (
-          <ParameterEditor
-            key={referenceKey(parameter.template)}
-            batch={batch}
-            partId={partId}
-            parameter={parameter}
-            save={save}
-            disabled={disabled}
-            report={reportFor(`parameter:${referenceKey(parameter.template)}`)}
-          />
-        ))}
+        {parameters.map(({ row, current }) => {
+          const key = parameterKey(row)
+          return (
+            <KeptForm
+              key={key}
+              view={current ? { batch, parameter: row } : null}
+              why={(shown) => `${templateLabel(shown.batch, row)} was removed from this Part.`}
+              disabled={disabled}
+              report={reportFor(`parameter:${key}`)}
+              dropped={dropped}
+              recordTitle={recordTitle}
+            >
+              {(view, form) => (
+                <ParameterEditor
+                  {...view}
+                  partId={partId}
+                  save={save}
+                  disabled={form.disabled}
+                  report={form.reportFor('value')}
+                />
+              )}
+            </KeptForm>
+          )
+        })}
         <NewParameter
           batch={batch}
           partId={partId}
@@ -204,86 +242,6 @@ export function PartEditor({
   )
 }
 
-// TODO(#1421): a saved tag that contains a comma is split in two.
-const tagList = (value: string) => [
-  ...new Set(
-    value
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean),
-  ),
-]
-
-function TextField({
-  batch,
-  label,
-  hint,
-  saved,
-  maxLength,
-  required = false,
-  disabled,
-  report,
-  normalize = (value) => value,
-  onSave,
-  save,
-}: {
-  batch: CaptureSnapshotDto
-  label: string
-  hint?: string
-  saved: string
-  maxLength: number
-  required?: boolean
-  disabled: boolean
-  report: (dirty: boolean) => void
-  /** The form the server stores, which is sent. */
-  normalize?: (value: string) => string
-  /** Sends the value over `base`, the saved one it replaces. */
-  onSave: (
-    value: string,
-    base: string,
-    send: ReturnType<typeof useRecordSave>['send'],
-  ) => ReturnType<Save>
-  save: Save
-}) {
-  const draft = useFieldDraft(saved, report, { normalize })
-  const { value, changed } = draft
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
-  return (
-    <>
-      <Label>
-        {label}
-        <Input
-          value={value}
-          maxLength={maxLength}
-          disabled={disabled || busy}
-          onChange={(event) => draft.setValue(event.target.value)}
-        />
-      </Label>
-      {hint && <Small>{hint}</Small>}
-      {changed && (
-        <FieldChanged
-          label={label}
-          now={saved || 'empty'}
-          disabled={disabled || busy}
-          onKeep={draft.keep}
-          onTake={draft.reset}
-        />
-      )}
-      <SaveRow
-        label={`Save ${label.toLowerCase()}`}
-        disabled={disabled || !draft.dirty || changed || (required && !value.trim())}
-        busy={busy}
-        problem={problem}
-        retry={retry}
-        onSave={() => void draft.save((next, base) => onSave(next, base, send))}
-      />
-    </>
-  )
-}
-
-/** Parameters by `referenceKey` of their template: `pk:<pk>` or `draft:<id>`. */
-type Template = CapturePartSpecDto['parameters'][number]['template']
-
 /** The PKs or draft IDs among dropped parameter keys (`pk:<pk>` or `draft:<id>`). */
 function droppedKeys(drop: readonly string[], prefix: 'pk:' | 'draft:') {
   return drop.flatMap((key) => (key.startsWith(prefix) ? [key.slice(prefix.length)] : []))
@@ -293,6 +251,7 @@ type Parameter = CapturePartSpecDto['parameters'][number]
 
 type CategoryDraft = {
   category: string
+  /** Each parameter's mapping, by `referenceKey` of its template. */
   mappings: Record<string, string>
   /** Each dropped parameter as the operator saw it, so a value saved since is not dropped unseen. */
   drop: Record<string, Parameter>
@@ -344,7 +303,12 @@ function CategoryField({
     (item) => referenceKey(item.reference) !== current,
   )
   const category = categories.find((item) => item.value === draft.category)
-  const [shown, onReading] = useShownAtPick(spec.category, setReading)
+  const [readingCategory, setReadingCategory] = useState(false)
+  const onReading = useReadCount(setReading)
+  const [shown, onCategory] = useShownAtPick(spec.category, (now) => {
+    setReadingCategory(now)
+    onReading(now)
+  })
   const from = draft.from ?? shown
   const moved =
     !busy &&
@@ -360,20 +324,21 @@ function CategoryField({
         return read !== undefined && read.value !== parameter.value
       })
 
-  const templateLabel = (template: Template) =>
-    specReferenceLabel(batch, template) ?? 'A template no longer in this batch'
-
-  const linksFor = (template: Template) =>
-    category ? linkChoices(batch, category.reference, template) : []
+  const linked = spec.parameters.map((parameter) => {
+    const key = referenceKey(parameter.template)
+    const links = category ? linkChoices(batch, category.reference, parameter.template) : []
+    const value = draft.mappings[key] ?? ''
+    const link = links.find((item) => item.value === value)
+    return { parameter, key, links, value, link, dropped: key in draft.drop }
+  })
+  const outdated = linked.some(({ value, link, dropped }) => value && !link && !dropped)
 
   function submit() {
     if (!category) {
       return
     }
-    const mappings = spec.parameters.flatMap((parameter) => {
-      const key = referenceKey(parameter.template)
-      const link = linksFor(parameter.template).find((item) => item.value === draft.mappings[key])
-      if (!link || key in draft.drop) {
+    const mappings = linked.flatMap(({ parameter, link, dropped }) => {
+      if (!link || dropped) {
         return []
       }
       const template = parameter.template
@@ -388,7 +353,7 @@ function CategoryField({
     )
     const dropped = drops.map((parameter) => referenceKey(parameter.template))
     const droppedDrafts = droppedKeys(dropped, 'draft:')
-    const change: RecordChangeDto = {
+    const change: FormRecordChange = {
       kind: 'record',
       target: { kind: 'part', part_subject_id: partId },
       operation: {
@@ -421,7 +386,7 @@ function CategoryField({
         exclude={spec.category}
         value={draft.category}
         disabled={disabled || busy}
-        onReading={onReading}
+        onReading={onCategory}
         onChange={(value) =>
           setDraft(
             value ? { category: value, mappings: {}, drop: {}, from, sent: draft.sent } : NO_MOVE,
@@ -429,7 +394,7 @@ function CategoryField({
         }
       />
       {moved && (
-        <FieldChanged
+        <SavedElsewhere
           label="Category"
           now={specReferenceLabel(batch, spec.category) ?? 'a category no longer in this batch'}
           disabled={disabled || busy || reading}
@@ -438,25 +403,29 @@ function CategoryField({
         />
       )}
       {category &&
-        spec.parameters.map((parameter) => {
-          const name = templateLabel(parameter.template)
-          const key = referenceKey(parameter.template)
-          const dropped = key in draft.drop
+        linked.map(({ parameter, key, links, value, dropped }) => {
+          const name = templateLabel(batch, parameter)
           return (
             <div key={key}>
-              <ChoicePicker
+              <MappingPicker
+                key={`${existingPk(category.reference)}:${existingPk(parameter.template)}`}
+                batch={batch}
+                category={existingPk(category.reference)}
+                template={existingPk(parameter.template)}
                 label={`${name} in ${category.label}`}
                 clearable
-                noun="mappings"
                 placeholder="Choose a mapping…"
-                choices={linksFor(parameter.template).map(({ value, label }) => ({ value, label }))}
-                value={draft.mappings[key] ?? ''}
-                disabled={disabled || busy || reading || dropped}
-                onChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    mappings: { ...draft.mappings, [key]: value },
-                  })
+                choices={links.map((link) => ({ value: link.value, label: link.label }))}
+                value={value}
+                disabled={disabled || busy || readingCategory || dropped}
+                onReading={onReading}
+                onChange={(next) =>
+                  // A read can end after another category is chosen.
+                  amend((now) =>
+                    now.category === draft.category
+                      ? { ...now, mappings: { ...now.mappings, [key]: next } }
+                      : now,
+                  )
                 }
               />
               <CheckboxLabel>
@@ -476,7 +445,7 @@ function CategoryField({
                 Drop {name}
               </CheckboxLabel>
               {droppedChanged.includes(parameter) && (
-                <FieldChanged
+                <SavedElsewhere
                   label={name}
                   now={parameter.value}
                   disabled={disabled || busy || reading}
@@ -489,7 +458,9 @@ function CategoryField({
         })}
       <SaveRow
         label="Save category"
-        disabled={disabled || reading || !category || moved || droppedChanged.length > 0}
+        disabled={
+          disabled || reading || !category || moved || outdated || droppedChanged.length > 0
+        }
         busy={busy}
         problem={problem}
         retry={retry}

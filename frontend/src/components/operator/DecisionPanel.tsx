@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Banner,
   Heading,
@@ -61,6 +61,7 @@ import type { LotStatus } from '#/processing/source'
 import { problemActions } from '#/operator/problem-actions'
 import type { Provenance } from '#/operator/review-model'
 import { useApiClients, useBatchCommands } from '#/context'
+import { useFocusOnLeaving } from '#/navigation/focus-after'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -257,15 +258,15 @@ export function DecisionPanel({
     answering !== null && openQuestion !== null && openQuestion.id !== answering.id
   // With nothing typed there is nothing to lose, so the question offered now can be opened instead.
   const canOpenAnswer = !answering || (answeringAnother && !drafts.isDirty('answer'))
-  // A clean form follows a moved revision, so discarding a draft offers the current context.
-  // TODO(#1476): a clean form whose question has closed stays open, empty and without a warning.
-  if (
-    answeringNow?.question.state === 'open' &&
-    answeringNow.captureRevision !== answering?.captureRevision &&
-    !drafts.isDirty('answer')
-  ) {
-    setAnswering(answeringNow)
+  // A clean form follows its question: to a moved revision, or away once the question has closed.
+  if (answering && processing && !drafts.isDirty('answer')) {
+    const open = answeringNow?.question.state === 'open' ? answeringNow : null
+    if (open?.captureRevision !== answering.captureRevision) {
+      setAnswering(open)
+    }
   }
+  const heading = useRef<HTMLHeadingElement>(null)
+  const { ref: answerArea } = useFocusOnLeaving(heading)
   const [restructure, setRestructure] = useState<RestructureKind | null>(null)
   const sharing = batch.lots.filter(
     (other) =>
@@ -334,7 +335,9 @@ export function DecisionPanel({
   ]
   return (
     <>
-      <Heading>{lot.label}</Heading>
+      <Heading ref={heading} tabIndex={-1}>
+        {lot.label}
+      </Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
       <LotRoundNote batch={batch} lot={lot} round={operatorLot?.last_round} on="Lots" />
       <AgentLine batchId={batch.id} status={agent} current={agentCurrent} />
@@ -355,7 +358,7 @@ export function DecisionPanel({
         />
       ))}
       {answerQuestion && answering && (
-        <>
+        <AnswerArea ref={answerArea}>
           <QuestionAnswer
             key={`${answering.id}:${answering.captureRevision}`}
             batchId={batch.id}
@@ -380,7 +383,7 @@ export function DecisionPanel({
               Close the answer
             </Button>
           )}
-        </>
+        </AnswerArea>
       )}
       <Flags>
         <LotFlags
@@ -708,4 +711,9 @@ const Actions = styled.div`
   align-items: center;
   gap: ${space[4]};
   margin: ${space[4]} 0;
+`
+
+/** Only tells where the focus is, so the answer is laid out as part of the lot. */
+const AnswerArea = styled.div`
+  display: contents;
 `

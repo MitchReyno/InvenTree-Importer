@@ -19,7 +19,7 @@ import { useExistingPart, type ExistingPartState } from '#/records/useExistingPa
 import type { RecordsClient } from '#/records/useBatchRecords'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { LotPartChanges, type BlockedRows, type HeldRows } from './LotPartChanges'
-import { focusAfter, useFocusOnLeaving } from './focus-after'
+import { focusAfter, useFocusOnLeaving } from '#/navigation/focus-after'
 import type { Save } from './draft'
 
 type Props = {

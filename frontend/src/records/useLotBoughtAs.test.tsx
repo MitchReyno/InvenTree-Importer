@@ -11,7 +11,13 @@ import { useLotBoughtAs } from './useLotBoughtAs'
 type Read = (batchId: string, lotId: string) => Promise<LotBoughtAsDto>
 
 function Probe({ read, revision = '1' }: { read: Read; revision?: string }) {
-  const { boughtAs, closed, failed, ready } = useLotBoughtAs(read, partBatch.id, LOT_1, revision)
+  const { boughtAs, closed, failed, ready } = useLotBoughtAs(
+    read,
+    partBatch.id,
+    LOT_1,
+    revision,
+    true,
+  )
   const flags = Object.entries({ closed, failed, ready }).flatMap(([name, on]) => (on ? name : []))
   return <p>{`${boughtAs?.state ?? '-'} ${flags.join(' ')}`.trim()}</p>
 }

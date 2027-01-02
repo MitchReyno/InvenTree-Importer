@@ -9,16 +9,16 @@
 The repository is a root pnpm workspace containing a uv-managed Python importer in `backend/`, a React/TypeScript/Vite manual intake application in `frontend/`, and a Fastify/PostgreSQL application in `intake-server/` with runtime schemas in `contracts/`.
 The browser consumes same-origin capture, review and optional media APIs; Python remains disconnected. Root pnpm scripts expose separate application/check entry points; no web import or autoreload starts an inventory executor or durable worker.
 
-| Responsibility                                                                                       | Owner and current boundary                                                                                                                                                                        |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Import CLI, reusable domain workflows, vendor/InvenTree integrations and durable recovery            | [Backend architecture](backend/ARCHITECTURE.md)                                                                                                                                                   |
-| Retained manual batch/lot/Part capture and human evidence editing                                    | [Frontend architecture](frontend/ARCHITECTURE.md)                                                                                                                                                 |
-| Loopback development bootstrap, exact SQL/command infrastructure and bounded scheduler qualification | [Intake-server architecture](intake-server/ARCHITECTURE.md), [runtime contracts](contracts/README.md)                                                                                             |
-| Cross-language engineering and change review                                                         | [Shared code guidelines](CODE_GUIDELINES.md), specialized by [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) and [intake server](intake-server/CODE_GUIDELINES.md) |
-| Local development InvenTree stack and its shared `inventree-db` PostgreSQL                           | Root `tooling/inventree-dev/`, described in [local development](docs/development.md#local-development-inventree)                                                                                  |
-| Runtime paths, environments and root commands                                                        | [Repository layout](docs/repository-layout.md)                                                                                                                                                    |
-| Shared agent workflows, mirrors and required checks                                                  | [AGENTS.md](AGENTS.md), `.agents/`, `.claude/`, `.codex/`                                                                                                                                         |
-| Import design, contracts and operator procedures                                                     | Root `docs/`, indexed by the backend architecture                                                                                                                                                 |
+| Responsibility                                                                            | Owner and current boundary                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Import CLI, reusable domain workflows, vendor/InvenTree integrations and durable recovery | [Backend architecture](backend/ARCHITECTURE.md)                                                                                                                                                   |
+| Retained manual batch/lot/Part capture and human evidence editing                         | [Frontend architecture](frontend/ARCHITECTURE.md)                                                                                                                                                 |
+| Loopback development bootstrap, exact SQL/command infrastructure                          | [Intake-server architecture](intake-server/ARCHITECTURE.md), [runtime contracts](contracts/README.md)                                                                                             |
+| Cross-language engineering and change review                                              | [Shared code guidelines](CODE_GUIDELINES.md), specialized by [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) and [intake server](intake-server/CODE_GUIDELINES.md) |
+| Local development InvenTree stack and its shared `inventree-db` PostgreSQL                | Root `tooling/inventree-dev/`, described in [local development](docs/development.md#local-development-inventree)                                                                                  |
+| Runtime paths, environments and root commands                                             | [Repository layout](docs/repository-layout.md)                                                                                                                                                    |
+| Shared agent workflows, mirrors and required checks                                       | [AGENTS.md](AGENTS.md), `.agents/`, `.claude/`, `.codex/`                                                                                                                                         |
+| Import design, contracts and operator procedures                                          | Root `docs/`, indexed by the backend architecture                                                                                                                                                 |
 
 ## Application boundaries
 
@@ -43,7 +43,7 @@ Later consumers use reviewed public contracts. Within the intake server, a modul
 
 ## Supervised stock execution
 
-The [execution module](intake-server/src/execution/ARCHITECTURE.md) owns immutable approvals, run journals, physical exclusion, cancellation and external activation and restore witnesses. DBOS delivers work. It cannot confer writer ownership.
+The [execution module](intake-server/src/execution/ARCHITECTURE.md) owns immutable approvals, run journals, physical exclusion, cancellation and external activation and restore witnesses. The runner delivers work. That alone cannot confer writer ownership.
 The web process cannot apply a plan. Only a separately configured runner can dispatch against an explicitly designated target. Keep protected inventory read-only. See [local writer setup](docs/development.md#writing-to-the-local-development-inventree).
 
 Designated writes exist: a real InvenTree server an operator has designated, such as the writable local stack, runs approved `bench-effects-plan/5` plans under `inventree-effects/2`.
@@ -58,7 +58,7 @@ Processing owns provider-neutral retained jobs, exact input attempts, proposals 
 Session inputs bind exact media manifest text/digests and typed note/version provenance. The public media module owns scoped reads, retention handles and immutable command pins.
 Human answers reuse capture validation and commit the edit, the session's inbox item and events together.
 
-PostgreSQL owns logical attempts and session slots; DBOS provides bounded delivery. Logical cancellation or stale input does not prove a child stopped. A session's slot is released only once its turn is confirmed gone.
+PostgreSQL owns logical attempts and session slots, and the session worker starts turns from them. Logical cancellation or stale input does not prove a child stopped. A session's slot is released only once its turn is confirmed gone.
 
 Processing UI exposes the approved subviews, pinned React Hook Form questions, scoped retained reads and separate global activity.
 The default `synthetic-session/1` profile is fixture-only. A separately supervised native profile runs Codex or Claude Code sessions, which return validated suggestions or questions through the session tools.

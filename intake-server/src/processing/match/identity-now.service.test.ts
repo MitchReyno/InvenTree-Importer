@@ -260,10 +260,11 @@ describe('identity-now.service', () => {
       assert.deepEqual([none?.identity, none?.changed], [withdrawn, false])
       const back = await identityNow(client(PROPOSAL), drafted(), LOT, row)
       assert.deepEqual(back?.identity, examined)
-      // Its photos came back to an empty draft: Examine is still to read them.
+      // Its photos came back to a lot on no Part: it stays as it was until Examine reads them.
       const returned = { ...row, binding: { ...row.binding, operator: true } }
       const onEmpty = snapshotOf({ ...AGENT_LOT, part_subject_id: null })
-      assert.isUndefined(await identityNow(client(), onEmpty, LOT, returned))
+      const kept = await identityNow(client(), onEmpty, LOT, returned)
+      assert.deepEqual([kept?.identity, kept?.changed], [withdrawn, false])
     })
   })
 })

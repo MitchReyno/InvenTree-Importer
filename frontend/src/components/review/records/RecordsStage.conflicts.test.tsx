@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { ReadsBatch } from '#/test/live-batch'
 import { pickOption, pickerText } from '#/test/picker'
 import { render } from '#/test/render'
 import { batch, open, partA, partB, records, ref } from '#/test/records-stage'
@@ -87,8 +88,9 @@ function Stage({
       setRefused(edit)
       return false
     }
-    setCurrent(applied(current, edit))
-    return true
+    const saved = applied(current, edit)
+    setCurrent(saved)
+    return saved
   }
 
   return (
@@ -99,6 +101,7 @@ function Stage({
         observe: vi.fn(async () => null),
       })}
     >
+      <ReadsBatch batch={current} />
       <button onClick={() => setCurrent((value) => later.reduce(applied, value))}>
         Another tab saves
       </button>
@@ -264,7 +267,7 @@ describe('a value saved elsewhere while the operator had a draft over it', () =>
     await load(user)
     sent.mockClear()
     await user.click(
-      within(await changed('Tags')).getByRole('button', { name: 'Take the new value' }),
+      within(await changed('Tags')).getByRole('button', { name: 'Use the saved one' }),
     )
     expect(screen.getByLabelText('Tags')).toHaveValue('THT')
     expect(screen.getByRole('button', { name: 'Save tags' })).toBeDisabled()
@@ -274,37 +277,38 @@ describe('a value saved elsewhere while the operator had a draft over it', () =>
   it('asks nothing about the operator’s own save whose answer was lost', async () => {
     const user = userEvent.setup()
     const sent = stage({ lost: true })
-    await open(user, /^Parts/, 'Carbon film resistor')
-    await retype(user, 'Name', 'Mine')
-    await user.click(screen.getByRole('button', { name: 'Save name' }))
+    await open(user, /^Supplier parts/, 'S-47 · Carbon film resistor')
+    await retype(user, 'SKU', 'Mine')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByRole('button', { name: 'Load current values, keep this draft' })
-    await user.type(screen.getByLabelText('Name'), ' too')
+    await user.type(screen.getByLabelText('SKU'), ' too')
     await load(user)
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save name' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
     expect(screen.queryByText(/Changed since you started editing/)).not.toBeInTheDocument()
     sent.mockClear()
-    await user.click(screen.getByRole('button', { name: 'Save name' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(sent).toHaveBeenCalledExactlyOnceWith({
-      op: 'set_name',
-      value: 'Mine too',
-      base: 'Mine',
+      op: 'set_sku',
+      ...yageo,
+      sku: 'Mine too',
+      base: { ...yageo, sku: 'Mine' },
     })
   })
 
   it('asks about a value the server refused here, once someone else saves it', async () => {
     const user = userEvent.setup()
     stage({
-      elsewhere: [change(part, { op: 'set_name', value: 'Mine', base: 'Carbon film resistor' })],
+      elsewhere: [change(supplierPart, { op: 'set_sku', ...yageo, sku: 'Mine', base: yageo })],
     })
-    await open(user, /^Parts/, 'Carbon film resistor')
-    await retype(user, 'Name', 'Mine')
-    await user.click(screen.getByRole('button', { name: 'Save name' }))
+    await open(user, /^Supplier parts/, 'S-47 · Carbon film resistor')
+    await retype(user, 'SKU', 'Mine')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByRole('button', { name: 'Load current values, keep this draft' })
-    await user.type(screen.getByLabelText('Name'), ' too')
+    await user.type(screen.getByLabelText('SKU'), ' too')
     await load(user)
-    expect(await changed('Name')).toHaveTextContent('now Mine')
-    expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled()
+    expect(await changed('Supplier and SKU')).toHaveTextContent('now Yageo, Mine')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 })
 

@@ -1096,6 +1096,7 @@ function mappingFor<R extends Reference>(
   category: string,
   template: string,
 ): R | undefined {
+  // TODO(#1964): takes the read each mapping names, even if a later one shows another pair.
   return mappings.find((mapping) => {
     const value = observed(snapshot, mapping)
     return value.category_id === category && value.template_id === template

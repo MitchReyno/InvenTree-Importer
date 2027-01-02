@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 // A lot's estimate against the brief its lead last read, on PostgreSQL.
 import { randomUUID } from 'node:crypto'
@@ -121,19 +122,22 @@ async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: strin
       }
       return added
     },
-    noteBatch: (text: string) =>
-      edit(fixture, batchId, {
-        kind: 'batch_settings',
-        title: snapshot.title,
-        default_location: { mode: 'unset' },
-        intent: {
-          supplier: { absent: false, selection: { mode: 'unset' } },
-          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-          shared_tags: { manual: [], auto: false },
-        },
-        notes: { batch: text, order: null },
-        drafts: [],
-      }),
+    noteBatch: async (text: string) =>
+      edit(
+        fixture,
+        batchId,
+        settingsSave(await snapshotOf(fixture, batchId), {
+          title: snapshot.title,
+          default_location: { mode: 'unset' },
+          intent: {
+            supplier: { absent: false, selection: { mode: 'unset' } },
+            order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+            shared_tags: { manual: [], auto: false },
+          },
+          notes: { batch: text, order: null },
+          drafts: [],
+        }),
+      ),
   }
 
   function remove(evidence: string) {

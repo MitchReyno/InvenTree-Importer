@@ -21,6 +21,7 @@ import { deploymentBinding, currentReviews, type ManualConfig } from './authorit
 import { issue } from './model.ts'
 import { redactRuns } from './run-access.service.ts'
 import { batchMaterials } from './media/media-material.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
 import {
   accountsForPlan,
@@ -31,7 +32,7 @@ import {
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import { readLotBoughtAs } from './purchase-order/lot-bought-as.service.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
-import type { MatchGateDeps } from './match/match-gate.service.ts'
+import { inactiveTargets, type MatchGateDeps } from './match/match-gate.service.ts'
 import { markReviewed } from './mark-reviewed.service.ts'
 import { MAX_PREVIEW_BYTES, prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
@@ -43,6 +44,7 @@ import {
   stopRecordFiles,
   type RecordFilesCommand,
 } from './record-files.service.ts'
+import { recordByHand, type HandRecordRequest } from './record-by-hand.service.ts'
 import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparation/preparations.repository.ts'
 import {
@@ -155,8 +157,9 @@ export function manualService(
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         const rows = await selectActivityRuns(client, config, ACTIVITY_RUNS + 1)
         const runs = []
+        const claims = claimsReader(client)
         for (const row of rows.slice(0, ACTIVITY_RUNS)) {
-          const run = await manualRunSnapshot(client, config, row.id)
+          const run = await manualRunSnapshot(client, config, row.id, claims)
           if (run.state !== 'settled_complete') {
             runs.push({ batch_id: run.batch_id, run_id: run.run_id, state: run.state })
           }
@@ -186,9 +189,11 @@ export function manualService(
             reason: untickedReason(lot),
             part_subject_id: lot.part_subject_id,
           }))
+        const inactive = await inactiveTargets(client, row.batch_id, row.prepare_command_id)
         const names = {
           ...(await stageNames(client, row.batch_id, plan)),
           ...(await draftNames(client, config, row.batch_id, plan)),
+          inactive: (pk: string) => inactive.has(pk),
         }
         const nodes = preparationTree(plan, preview, (id) => labels.get(id), unticked, names)
         return {
@@ -218,6 +223,7 @@ export function manualService(
     attachRecordFiles: (command: RecordFilesCommand, requireFreshAccess?: () => Promise<void>) =>
       attachRecordFiles(pool, config, command, requireFreshAccess),
     stopRecordFiles: (command: RecordFilesCommand) => stopRecordFiles(pool, config, command),
+    recordByHand: (request: HandRecordRequest) => recordByHand(pool, config, request),
     async run(runId: string) {
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
@@ -302,8 +308,9 @@ export async function manualWorkspace(
   }
   const runsResult = await selectBatchRuns(client, batchId)
   const runs: ManualWorkspaceDto['runs'] = []
+  const claims = claimsReader(client)
   for (const row of runsResult) {
-    runs.push(await manualRunSnapshot(client, config, row.id))
+    runs.push(await manualRunSnapshot(client, config, row.id, claims))
   }
   const preparationsResult = await selectUnapprovedPreparationIds(
     client,

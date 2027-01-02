@@ -119,7 +119,7 @@ describe('NeedsYouPanel', () => {
       .closest('li')!
     expect(question).toHaveTextContent('Examine')
     const changed = within(panel).getByRole('link', { name: 'Check: Resistor bag' }).closest('li')!
-    expect(within(changed).getByText('Changed since review')).toBeInTheDocument()
+    expect(within(changed).getByText(/^!?\s*Changed$/)).toBeInTheDocument()
     expect(changed.querySelector('[data-tone="warn"]')).toHaveTextContent('!')
     const result = within(panel)
       .getByRole('link', { name: 'Open: A run needs recovery' })

@@ -60,7 +60,11 @@ test('the larger view names the picture and the question, why it is shown and it
   ).toEqual(['Box: the suffix in doubt', 'Label: “Worn: B or nothing?”'])
   expect(about).toHaveTextContent('Region 1840, 1210, 300 × 160 · ×3.4 · turned 90°')
   expect(about).toHaveTextContent('Lot 7')
-  const photo = batchHref(F.batch, { tab: 'capture', photoId: F.evidence(20) })
+  const photo = batchHref(F.batch, {
+    tab: 'capture',
+    photoId: F.evidence(20),
+    versionId: F.version(20),
+  })
   expect(within(about).getByRole('link', { name: 'IMG_3020' })).toHaveAttribute('href', photo)
   expect(within(dialog).getByRole('link', { name: 'Open in Capture' })).toHaveAttribute(
     'href',

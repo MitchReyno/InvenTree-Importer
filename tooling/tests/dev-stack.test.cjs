@@ -336,7 +336,6 @@ test('the agent worker launches with its databases and protected origins, never 
   const state = {
     version: 3,
     processingUrl: 'postgres://127.0.0.1/processing',
-    schedulerUrl: 'postgres://127.0.0.1/scheduler',
   }
   const settings = { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' }
   // The launcher's own values: its tailnet identity and target environment, as dev.cjs has them.
@@ -366,7 +365,6 @@ test('the agent worker launches with its databases and protected origins, never 
   assert.equal(tailnet.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/4')
   assert.equal(tailnet.INTAKE_AGENT_STATE_ROOT, '/state/root/agents')
   assert.equal(tailnet.INTAKE_AGENT_DATABASE_URL, state.processingUrl)
-  assert.equal(tailnet.INTAKE_AGENT_SCHEDULER_DATABASE_URL, state.schedulerUrl)
   assert.equal(tailnet.INTAKE_AGENT_WRITER_DATABASE_URL, 'postgres://127.0.0.1/writer')
   assert.equal(tailnet.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
 })
@@ -379,7 +377,7 @@ test('the session worker gets the pinned decoder image and no socket of its own'
     settings,
     profile: 'shared-vm-agent/4',
     root: '/state/root',
-    state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
+    state: { version: 3, processingUrl: 'p' },
     publicOrigin: 'http://127.0.0.1:4330',
     targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
     decoderImage: image,
@@ -391,7 +389,7 @@ test('the session worker gets the pinned decoder image and no socket of its own'
 })
 
 test('both children get the resolved profile and route, and no drain setting', () => {
-  const state = { version: 3, processingUrl: 'p', schedulerUrl: 's' }
+  const state = { version: 3, processingUrl: 'p' }
   const launch = (settings) => {
     const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
     const targetEnv = { INTAKE_READ_ORIGIN: 'https://inventory.example.com' }

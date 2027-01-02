@@ -137,7 +137,8 @@ export function FieldQuestion({
                 <QuestionOption
                   key={option.id}
                   option={option}
-                  disabled={off}
+                  // Choosing saves at once, which would drop what is typed.
+                  disabled={off || dirty}
                   onChoose={() =>
                     void send(
                       shown.lot_id,
@@ -167,6 +168,9 @@ export function FieldQuestion({
               </>
             )}
           </Choices>
+          {dirty && !busy && question && step.answer.kind === 'choice' && (
+            <Small>Save or clear what you typed to choose one of the others.</Small>
+          )}
           {changed && <QuestionChanged disabled={off} onCheck={() => setTypedFor(question)} />}
           {!question && !busy && <QuestionEnded disabled={off} onDiscard={clear} />}
           <Small>{step.assumption}</Small>

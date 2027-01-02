@@ -59,7 +59,7 @@ describe('client-operator-review', () => {
       dependency_digest: 'a'.repeat(64),
       reason: 'Checked by hand',
     }
-    const instruction = { expected_revision: '2', group_id: null, text: 'Two reels' }
+    const instruction = { expected_revision: '2', group_id: null, text: 'Two reels', base: '' }
     const edit = {
       expected_revision: '2',
       preview: true as const,

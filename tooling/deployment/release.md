@@ -141,6 +141,7 @@ Include `host-apply.compose.yaml` only for an installation with the existing own
 Set `INTAKE_APPLY_CONFIG` to an owner-only runner configuration readable as UID 1000 inside the container. Use `/var/lib/intake/apply` for its gate root and `/var/lib/intake/blobs/store` for its optional attachment source.
 The service keeps gate evidence in its own volume and mounts blobs read-only. Its fake target must be reachable on the deployment namespace's loopback address.
 The API and coordinator do not receive its credential. The Apply entrypoint validates the existing target, role and configuration restrictions at startup.
+The service ends when the database restarts, because its lock is in that database, and it never starts itself again: starting it is what allows writes. Start it by hand, and it settles what it left before taking queued runs.
 
 After applying migrations, refresh the grants of its runner and Apply roles the way they were provisioned, so they can use the tables a migration adds.
 A target's first apply records its gate's path, and every later writer must use that path. Keep the same `apply-gates` volume mounted at `/var/lib/intake/apply`, and never mount another volume or a copy of it there.

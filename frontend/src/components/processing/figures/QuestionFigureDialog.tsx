@@ -90,7 +90,11 @@ export function QuestionFigureDialog({
   const shown = Math.min(index, count - 1)
   const figure = figures[shown]
   const removed = figure.state === 'removed'
-  const photoHref = batchHref(batchId, { tab: 'capture', photoId: figure.source.evidence_id })
+  const photoHref = batchHref(batchId, {
+    tab: 'capture',
+    photoId: figure.source.evidence_id,
+    versionId: figure.source.version_id,
+  })
   const photoLabel = figure.evidence_label ?? 'The photo'
   const aspect = whole
     ? { width: figure.page_width, height: figure.page_height }

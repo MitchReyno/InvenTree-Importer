@@ -4,7 +4,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { useSystemClock } from '#test/support/clocks.ts'
 import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 import { fakeTables, type Row, type Tables } from '#test/support/fake-tables.ts'
-import type { SupervisorFence } from '#/agents/supervisor-fence.service.ts'
+import { agentSupervisor, type SupervisorFence } from '#/agents/supervisor-fence.service.ts'
 import {
   claimSessionSlot,
   MAX_SESSION_SLOTS,
@@ -24,7 +24,7 @@ const { actorId, targetContextId, targetId } = FAKE_BINDING
 const session = (n: number) => testId('a', n)
 const job = (n: number) => testId('2', n)
 const FENCE: SupervisorFence = {
-  actorId,
+  process: agentSupervisor(actorId),
   backendPid: 41_207,
   backendStartMicros: '1795592604243857',
 }
@@ -108,24 +108,18 @@ async function world(count = 3, limit?: number) {
                 .slice(0, 1)
                 .map((row) => [row.slot_index]),
       },
-      // `selectQueuedAhead`, for live lot work no gate holds: older than `mine`, and without a slot.
-      // An Examine lead session, which the query puts first, is not among this world's.
+      // `selectSessionsAwaitingSlot`, for sessions every rule lets start
       {
-        match: /^select "agent_session"\."attempt_id" from "agent_session" .*not exists/s,
-        reply: (values) => {
-          const mine = values.find((value) =>
-            tables.agent_session!.some((row) => row.attempt_id === value),
-          )
-          const since = find('agent_session', { attempt_id: mine })[0]?.queued_since ?? '9'
-          return tables
-            .agent_session!.filter(
+        match: /^select count\(\*\) from "agent_session"/,
+        reply: () => [
+          [
+            tables.agent_session!.filter(
               (row) =>
                 row.session_state === 'queued' &&
-                String(row.queued_since) < String(since) &&
                 !find('agent_slot', { attempt_id: row.attempt_id }).length,
-            )
-            .map((row) => [row.attempt_id])
-        },
+            ).length,
+          ],
+        ],
       },
       // `selectGroupedCurrentMember`
       {
@@ -205,12 +199,12 @@ describe('slots.service', () => {
       assert.isFalse(await claim(3, () => 8))
     })
 
-    test('a newer session waits while older ones could take every free slot', async () => {
+    test('whoever asks takes a free slot, as the worker asks in order', async () => {
       const { claim } = await world(3, 2)
 
-      assert.isFalse(await claim(3))
-      assert.isTrue(await claim(2), 'one is free beside the oldest’s')
+      assert.isTrue(await claim(3))
       assert.isTrue(await claim(1))
+      assert.isFalse(await claim(2))
     })
 
     test('a freed slot goes to the next session', async () => {

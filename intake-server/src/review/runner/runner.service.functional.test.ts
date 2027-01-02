@@ -270,7 +270,7 @@ describe('runner.service', () => {
       const dispatch = await startedDispatch(fixture)
       const lifecycle = runnerLifecycle()
       const attempt = lifecycle.track(() =>
-        attemptDispatch(fixture, dispatch, writer('ok'), fixture.runner.pool, lifecycle.stopping),
+        attemptDispatch(fixture, dispatch, writer('ok'), undefined, lifecycle),
       )
       await until(
         'the dispatch is claimed',
@@ -434,7 +434,7 @@ describe('runner.service', () => {
       const snapshot = await executeManualDispatch(
         fixture.runner.pool,
         fixture.runnerConfig,
-        dispatch.workflowId,
+        dispatch.commandId,
         dispatch.payload,
       )
       assert.strictEqual(snapshot.runId, dispatch.runId)
@@ -562,7 +562,7 @@ async function sequenceAttempt(
         run.dispatch,
         writer(step.check, during),
         runner.db.pool,
-        runner.lifecycle.stopping,
+        runner.lifecycle,
       ),
     )
     .finally(() => {

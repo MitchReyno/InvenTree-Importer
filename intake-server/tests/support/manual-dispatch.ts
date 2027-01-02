@@ -7,7 +7,7 @@ import type { Pool } from 'pg'
 import {
   attemptManualDispatch,
   settleRevokedDispatches,
-  type DispatchWork,
+  type AttemptOptions,
 } from '#/review/runner/runner.service.ts'
 import type { WriterWait } from '#/review/runner/dispatch-wait.ts'
 import { applyInProcess } from './in-process-apply.ts'
@@ -68,17 +68,18 @@ async function approvedRun(fixture: ManualFixture, { capture, lots = ['a'] }: Ap
   return { runId: approved.value.run_id as string, lotId: capture.a.id }
 }
 
-/** The run's newest dispatch, as its workflow receives it, and what the fake has served so far. */
+/** The run's newest dispatch, as the runner takes it, and what the fake has served so far. */
 export async function newestDispatch(fixture: ManualFixture, runId: string) {
   const command = (
     await fixture.db.pool.query(
-      'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+      'SELECT d.id,d.command_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
       [runId],
     )
   ).rows[0]
   return {
     runId,
-    workflowId: command.workflow_id as string,
+    dispatchId: command.id as string,
+    commandId: command.command_id as string,
     payload: JSON.parse(command.payload_bytes.toString('utf8')) as unknown,
     served: (await fixture.fake.records()).length,
   }
@@ -224,18 +225,12 @@ export function attemptDispatch(
   dispatch: StartedDispatch,
   checkWriter: () => Promise<void>,
   pool = fixture.runner.pool,
-  stopping = () => false,
-  work?: DispatchWork,
+  options: Omit<AttemptOptions, 'checkWriter'> = {},
 ) {
-  return attemptManualDispatch(
-    pool,
-    fixture.runnerConfig,
-    dispatch.workflowId,
-    dispatch.payload,
+  return attemptManualDispatch(pool, fixture.runnerConfig, dispatch.commandId, dispatch.payload, {
     checkWriter,
-    stopping,
-    work,
-  )
+    ...options,
+  })
 }
 
 /** The run's only dispatch. */

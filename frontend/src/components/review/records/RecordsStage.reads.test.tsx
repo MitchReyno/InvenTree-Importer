@@ -7,21 +7,31 @@ import type {
   CaptureSnapshotDto,
   ExistingPartHoldingsDto,
 } from '@invimport/contracts'
-import { applyRecordChange, type CaptureEditDto } from '@invimport/contracts'
+import {
+  applyRecordChange,
+  DEFAULT_DECISION_SETTINGS,
+  effectiveSettingsIntent,
+  projectRecords,
+  type CaptureEditDto,
+} from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
+import { splitLot } from '#/test/split-lot'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { CompanyDecision } from './CompanyDecision'
 import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
-import { batch, context, open, partA, records } from '#/test/records-stage'
+import { ReadsBatch } from '#/test/live-batch'
+import { pickOption } from '#/test/picker'
+import { batch, context, open, partA, partC, readBatch, records } from '#/test/records-stage'
 import {
   confirmedTolerance,
+  DIGIKEY,
   holdings,
   LOT_1,
   makerPart,
@@ -58,7 +68,7 @@ function LiveStage({
       return false
     }
     const { specs } = applyRecordChange(current, change)
-    setCurrent({
+    const saved = {
       ...current,
       revision: String(Number(current.revision) + 1),
       parts: current.parts.map((item) =>
@@ -66,12 +76,14 @@ function LiveStage({
           ? { ...item, choice: { mode: 'create', spec: specs.get(item.id)! } }
           : item,
       ),
-    } as CaptureSnapshotDto)
-    return true
+    } as CaptureSnapshotDto
+    setCurrent(saved)
+    return saved
   }
 
   return (
     <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+      <ReadsBatch batch={current} />
       <RecordsStage
         batch={current}
         client={{
@@ -248,10 +260,12 @@ describe('RecordsStage with saves that move the revision', () => {
     await user.type(name, 'Carbon resistor')
     await user.click(screen.getByRole('button', { name: 'Save name' }))
 
-    await waitFor(() => expect(screen.getByLabelText('Name')).toBeDisabled())
+    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeDisabled())
+    // Its edit compares the newest read itself, so it needn't wait for Records.
+    expect(screen.getByLabelText('Name')).toBeEnabled()
     expect(screen.queryByText(/Records may be out of date/)).not.toBeInTheDocument()
     arrive()
-    await waitFor(() => expect(screen.getByLabelText('Name')).toBeEnabled())
+    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeEnabled())
   })
 
   it('ignores an unknown record type in the route', async () => {
@@ -940,6 +954,124 @@ describe('an existing Part’s changes', () => {
     expect(screen.queryByLabelText('New value for Tolerance')).toBeNull()
     expect(screen.getByText(/^Choose a record/)).toBeVisible()
     expect(dirty).toHaveBeenLastCalledWith(false)
+    expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
+  })
+
+  it('keeps what a lot was bought as, unsaved, when the lot is retired and its record goes', async () => {
+    const dirty = vi.fn()
+    const option = { pack_size: '1', placeholder: false, from_other_lot: false }
+    // The server refuses a retired lot (`askedForLot`, review/purchase-order/lot-bought-as.service.ts).
+    const boughtAs = vi.fn(async () => ({
+      state: 'read' as const,
+      supplier_name: 'DigiKey',
+      basis: { part: { pk: '144' }, supplier: { pk: DIGIKEY.pk }, numbers: ['X-1'] },
+      options: [
+        { ...option, choice: { pk: '1' }, number: 'M-CT' },
+        { ...option, choice: { pk: '2' }, number: 'M-ND' },
+      ],
+      outcome: 'unclear' as const,
+      found: null,
+      chosen: null,
+    }))
+    const settings_intent = {
+      value: {
+        ...effectiveSettingsIntent(partBatch),
+        supplier: {
+          absent: false,
+          selection: { mode: 'existing' as const, reference: DIGIKEY },
+        },
+        purchase_order: {
+          enabled: true,
+          draft_id: context,
+          receiving: 'link' as const,
+          missing_sku: 'ask' as const,
+        },
+      },
+      default_location_draft: null,
+      version: '2',
+      actor_id: partBatch.actor_id,
+      created_at: '2026-12-20T10:00:00.000Z',
+    }
+
+    const page = (revision: string, retired: boolean) => {
+      const capture = {
+        ...partBatch,
+        settings_intent,
+        revision,
+        lots: retired ? splitLot(partBatch.lots, LOT_1) : partBatch.lots,
+      }
+
+      const read = async () => ({
+        ...records,
+        ...projectRecords({
+          capture,
+          processing: undefined,
+          lotGroups: null,
+          settings: DEFAULT_DECISION_SETTINGS,
+        }),
+      })
+
+      return (
+        <RecordsStage
+          batch={capture}
+          client={{ read, boughtAs }}
+          onDirtyChange={dirty}
+          initialType="stock_item"
+          initialRecord={LOT_1}
+        />
+      )
+    }
+
+    const view = render(page('9', false))
+    await screen.findByRole('combobox', { name: 'This lot was bought as' })
+    await pickOption(userEvent.setup(), 'This lot was bought as', /M-ND/)
+    view.rerender(page('10', true))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByText(/M-ND/)).toBeVisible()
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    expect(boughtAs).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['a field', () => screen.findByLabelText('New Part name')],
+    ['the way back', () => screen.findByRole('link', { name: 'Records' })],
+  ])('gives the list the focus %s had when a read has its record no more', async (_what, held) => {
+    const capture = (excluded: boolean) => ({
+      ...readBatch,
+      revision: excluded ? '10' : '9',
+      // A Part only excluded lots use isn't listed (contracts/src/records-projection.ts).
+      lots: readBatch.lots.map((lot) =>
+        excluded && lot.part_subject_id === partC
+          ? { ...lot, excluded: { reason: 'Counted twice', at: '2026-12-20T10:00:00.000Z' } }
+          : lot,
+      ),
+    })
+
+    const page = (now: CaptureSnapshotDto) => (
+      <RecordsStage
+        batch={now}
+        client={{
+          read: async () => ({
+            ...records,
+            ...projectRecords({
+              capture: now,
+              processing: undefined,
+              lotGroups: null,
+              settings: DEFAULT_DECISION_SETTINGS,
+            }),
+          }),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partC}
+      />
+    )
+
+    const view = render(page(capture(false)))
+    const focused = await held()
+    act(() => focused.focus())
+    view.rerender(page(capture(true)))
+    expect(await screen.findByText(/^Choose a record/)).toBeVisible()
     expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
   })
 

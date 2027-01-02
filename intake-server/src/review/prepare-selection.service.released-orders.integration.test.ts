@@ -1,5 +1,5 @@
 import { assert, describe, test, type TestContext } from 'vitest'
-import type { ManualRunDto } from '@invimport/contracts'
+import { roundNeed, type ManualRunDto } from '@invimport/contracts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { neverMade, resumable } from '#/execution/effects/state-rules.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
@@ -26,7 +26,7 @@ async function orderedRounds(t: TestContext) {
   const batch = await orderedBatch(t)
   const { fixture, fake } = batch
   await fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', false)
-  await batch.accepted({ ...batch.ordered(), notes: { batch: null, order: 'Two bags' } })
+  await batch.accepted(await batch.ordered({}, { notes: { batch: null, order: 'Two bags' } }))
   const rounds = importRounds(fixture, batch)
 
   const checked = new Set<string>()
@@ -46,10 +46,11 @@ async function orderedRounds(t: TestContext) {
     checked.add(unknown.operationKey)
     return { key: unknown.operationKey, choice: choice ?? offered! }
   }
-  /** Applies a round to its end, with every send of `kind` lost before InvenTree has it. */
-  const losing = (runId: string, kind: Kind) =>
+  /** Applies a round to its end, with every send of `kind`, or only `key`'s, lost on the way. */
+  const losing = (runId: string, kind: Kind, key?: string) =>
     onceWaited(async () => {
-      const lost = (state: SupportedState) => state.kind === kind
+      const lost = (state: SupportedState) =>
+        state.kind === kind && (!key || state.operationKey === key)
       await loseSend(fixture.db.pool, rounds, runId, lost)
       for (let tries = 0; tries < 24; tries += 1) {
         const states = await rounds.states(runId)
@@ -105,4 +106,29 @@ describe('what each step of an order does after its round is over', () => {
       assert.deepEqual(await again(runId, 'prepared_again'), goesAgain)
     })
   }
+
+  test('an order only an excluded lot could complete can be said to be complete', async (t) => {
+    const { a, b, accepted, approved, finishing, fixture, losing, prepared } =
+      await orderedRounds(t)
+    await prepared([a, b])
+    const runId = await approved(await finishing(true, [a, b]))
+    await losing(runId, 'create_stock', b)
+    const read = async () => {
+      const run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+      return { run, step: run.supported_effects!.find(({ kind }) => kind === 'complete_order')! }
+    }
+    assert.notProperty((await read()).step, 'hand_answers')
+
+    await accepted({ kind: 'lot_exclusion', lot_id: b, reason: 'Counted twice' })
+    const { run, step } = await read()
+    assert.strictEqual(step.goes_on?.model, 'purchaseorder')
+    assert.deepEqual(step.hand_answers, ['done', 'nothing_to_do'])
+    const { status } = await fixture.http(`/runs/${runId}/hand-record`, {
+      expected_run_revision: run.revision,
+      effect_key: step.operation_key,
+      answer: 'done',
+    })
+    assert.strictEqual(status, 200)
+    assert.isNull(roundNeed((await read()).run))
+  })
 })

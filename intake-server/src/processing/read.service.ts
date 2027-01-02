@@ -68,6 +68,7 @@ import {
   currentJobState,
   endedJobs,
   inputCurrency,
+  otherVersionAttempts,
   jobMedia,
   jobParked,
   lotSubjects,
@@ -489,11 +490,14 @@ export async function processingSnapshot(
     )
 
   const jobs: ProcessingJobDto[] = []
+  const otherVersion = sessions
+    ? await otherVersionAttempts(client, retainedJobs)
+    : new Set<string>()
   for (const job of retainedJobs) {
     const sessionState = sessionStates.get(job.attemptId)
     const continuation = continuations.get(viewKey({ attemptId: job.attemptId, jobId: job.id }))
     const latestStatus = statuses.get(job.attemptId)
-    const currency = inputCurrency(config, job, capture, jobMedia(media, job))
+    const currency = inputCurrency(config, job, capture, jobMedia(media, job), otherVersion)
     const state = currentJobState(job, currency)
     const proposals = await outputsOf(job)
     const questions = projectQuestionsForJob(
@@ -626,8 +630,9 @@ async function activeJobs(client: PoolClient, config: ProcessingConfig, batchId:
   const { snapshot } = await captureInTransaction(client, config, batchId)
   const retainedJobs = await selectedJobs(client, batchId)
   const media = await readProcessingMediaScopes(client, config, snapshot, lotSubjects(retainedJobs))
+  const otherVersion = await otherVersionAttempts(client, retainedJobs)
   return retainedJobs.flatMap((job) => {
-    const currency = inputCurrency(config, job, snapshot, jobMedia(media, job))
+    const currency = inputCurrency(config, job, snapshot, jobMedia(media, job), otherVersion)
     return activeStates.has(currentJobState(job, currency)) ? [activityJob(job, currency)] : []
   })
 }
@@ -716,8 +721,9 @@ export async function processingSummary(
     blockedCode?: ProcessingJobDto['blocked_code']
   }> = []
   const currentAttemptIds: string[] = []
+  const otherVersion = await otherVersionAttempts(client, retainedJobs)
   for (const job of retainedJobs) {
-    const currency = inputCurrency(config, job, capture, jobMedia(media, job))
+    const currency = inputCurrency(config, job, capture, jobMedia(media, job), otherVersion)
     const state = currentJobState(job, currency)
     evaluated.push({ job, state, blockedCode: currency.blockedCode })
     if (state !== 'superseded') {

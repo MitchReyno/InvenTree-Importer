@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { once } from 'node:events'
+import { setBatchPause } from '#/agents/pause.service.ts'
 
 import { ageNotices, publishFacts } from '#test/support/value-notices.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -58,7 +60,6 @@ describe('session-worker', () => {
           HOME: root,
           USER: process.env.USER,
           INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
-          INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
           INTAKE_AGENT_STATE_ROOT: stateRoot,
           INTAKE_ACTOR_ID: fixture.config.actorId,
           INTAKE_TARGET_ID: fixture.config.targetId,
@@ -83,7 +84,6 @@ describe('session-worker', () => {
           HOME: root,
           USER: process.env.USER,
           INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
-          INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
           INTAKE_AGENT_WRITER_DATABASE_URL: fixture.writer.url,
           INTAKE_AGENT_STATE_ROOT: stateRoot,
           INTAKE_CLAUDE_EXECUTABLE: executable,
@@ -243,6 +243,55 @@ describe('session-worker', () => {
   )
 
   test(
+    'a session still queued when its worker is killed is started by the next one',
+    { timeout: 120000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const { fixture, batchId, lot, successors } = await formedBatch(t)
+      const led = await lot('led 0603 red')
+      const attempts = (await successors(led.id)).map((row) => row.attempt_id)
+      const root = await mkdtemp(join(tmpdir(), 'session-worker-killed-'))
+      own(() => rm(root, { recursive: true, force: true }))
+      const stateRoot = join(root, 'state')
+      await mkdir(stateRoot, { mode: 0o700 })
+      const turns = async () =>
+        (
+          await fixture.db.pool.query<{ turns: number }>(
+            'SELECT sum(turn_count)::int AS turns FROM agent_session WHERE attempt_id=ANY($1)',
+            [attempts],
+          )
+        ).rows[0].turns
+      const start = async () => {
+        const worker = syntheticWorker(fixture, root, stateRoot)
+        own(stoppable(worker))
+        let output = ''
+        worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+        worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+        await until(
+          'the worker is ready',
+          async () => output,
+          (text) => text.includes('session supervisor ready') || worker.exitCode !== null,
+        )
+        assert.include(output, 'session supervisor ready')
+        return worker
+      }
+
+      // Paused, so the first worker leaves every session of the batch queued.
+      await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
+      const first = await start()
+      await delay(1_500)
+      const killed = once(first, 'exit')
+      first.kill('SIGKILL')
+      await killed
+      assert.strictEqual(await turns(), 0)
+
+      await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
+      await start()
+      await until('both sessions ran', turns, (count) => count === attempts.length)
+    },
+  )
+
+  test(
     'a cancelled pass is tried again, and a failure once started stops the worker with its own code',
     { timeout: 120000 },
     async (t) => {
@@ -295,6 +344,7 @@ describe('session-worker', () => {
       // A table gone from under the worker is no brief failure.
       await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
       // Its last output can arrive after it has exited.
+      // TODO(#1959): the worker sometimes goes on past this wait.
       await reached(
         'the worker stops',
         () => worker.exitCode !== null && records('session_agent_stopped').length > 0,

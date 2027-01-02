@@ -76,7 +76,6 @@
         "command",
         "idempotency_record",
         "operator",
-        "outbox",
         "target",
         "target_context",
         "ui_event",
@@ -86,7 +85,6 @@
         "command": "Shared infrastructure: db/authority.ts acts as its service.",
         "idempotency_record": "Shared infrastructure: db/authority.ts acts as its service.",
         "operator": "Shared infrastructure, created by the foundation migration.",
-        "outbox": "Shared infrastructure: db/authority.ts acts as its service.",
         "target": "Shared infrastructure; operations designate writes it through db.",
         "target_context": "Shared infrastructure, created by the foundation migration.",
         "ui_event": "Shared infrastructure: db/authority.ts acts as its service.",
@@ -235,6 +233,7 @@
       "tables": [
         "manual_approval",
         "manual_dispatch",
+        "manual_hand_record",
         "manual_list_read_intent",
         "manual_list_read_result",
         "manual_match_finding_page",
@@ -444,6 +443,29 @@
     {
       "producer": {
         "owner": "agents",
+        "file": "src/agents/session/session-starts.repository.ts",
+        "name": "startable",
+        "fingerprint": "541e13354082974a"
+      },
+      "constants": ["captureBatches", "commands", "processingAttempts"],
+      "consumers": [
+        {
+          "file": "src/agents/session/session-starts.repository.ts",
+          "function": "selectStartableSessions",
+          "fingerprint": "36599f8b24096e32",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/session-starts.repository.ts",
+          "function": "selectSessionsAwaitingSlot",
+          "fingerprint": "439ddf3c5dcc8124",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "agents",
         "file": "src/agents/session/slots.repository.ts",
         "name": "claimOrder",
         "fingerprint": "aa1ce4f15093c2d5"
@@ -451,9 +473,9 @@
       "constants": ["processingJobs"],
       "consumers": [
         {
-          "file": "src/agents/session/slots.repository.ts",
-          "function": "selectQueuedAhead",
-          "fingerprint": "9c6176abdeed30c0",
+          "file": "src/agents/session/session-starts.repository.ts",
+          "function": "selectStartableSessions",
+          "fingerprint": "36599f8b24096e32",
           "count": 1
         }
       ]
@@ -709,6 +731,12 @@
           "function": "selectPendingLineages",
           "fingerprint": "5634dfd9ae28773f",
           "count": 1
+        },
+        {
+          "file": "src/agents/session/session-starts.repository.ts",
+          "function": "startable",
+          "fingerprint": "b1ded07ff8ac0664",
+          "count": 1
         }
       ]
     },
@@ -730,7 +758,7 @@
         {
           "file": "src/execution/runs.repository.ts",
           "function": "selectRunAuthority",
-          "fingerprint": "a348370f97e3755e",
+          "fingerprint": "b19b4227470ea7b9",
           "count": 1
         }
       ]
@@ -1418,20 +1446,20 @@
       "consumers": [
         {
           "file": "src/agents/session/session-reads.repository.ts",
-          "function": "selectWakeCandidates",
-          "fingerprint": "1e09140a0b0b0a45",
-          "count": 1
-        },
-        {
-          "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectQueuedScanTakes",
           "fingerprint": "875b55bc407d3db0",
           "count": 1
         },
         {
-          "file": "src/agents/session/slots.repository.ts",
-          "function": "selectQueuedAhead",
-          "fingerprint": "9c6176abdeed30c0",
+          "file": "src/agents/session/session-starts.repository.ts",
+          "function": "selectStartableSessions",
+          "fingerprint": "36599f8b24096e32",
+          "count": 1
+        },
+        {
+          "file": "src/agents/session/session-starts.repository.ts",
+          "function": "selectSessionsAwaitingSlot",
+          "fingerprint": "439ddf3c5dcc8124",
           "count": 1
         }
       ]
@@ -1592,7 +1620,7 @@
         {
           "file": "src/processing/match/match.repository.ts",
           "function": "driftedLots",
-          "fingerprint": "6f38ea6507acc61b",
+          "fingerprint": "d9157bba76ab3d92",
           "count": 1
         }
       ]
@@ -1840,14 +1868,31 @@
       "consumers": [
         {
           "file": "src/review/dispatches.repository.ts",
-          "function": "selectWorkflowDispatch",
-          "fingerprint": "25dc6faee304726f",
+          "function": "selectAttemptedDispatch",
+          "fingerprint": "c1c327dae3278f27",
           "count": 1
         },
         {
           "file": "src/review/dispatches.repository.ts",
-          "function": "lockWorkflowDispatch",
-          "fingerprint": "331bd2629a88e83e",
+          "function": "lockAttemptedDispatch",
+          "fingerprint": "f13c2a062bf6798c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "review",
+        "file": "src/review/dispatches.repository.ts",
+        "name": "later",
+        "fingerprint": "5cd34ad7cee048f1"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/review/dispatches.repository.ts",
+          "function": "selectCancelledDispatches",
+          "fingerprint": "fc13abd7118c7a25",
           "count": 1
         }
       ]
@@ -2019,22 +2064,6 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "1e09140a0b0b0a45",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "agent_batch_pause": "agents",
-        "agent_session": "agents",
-        "capture_batch": "capture",
-        "command": "db",
-        "processing_attempt": "processing",
-        "processing_job": "processing"
-      },
-      "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"],
-      "reason": "Reads the queued sessions a wake sweep considers, scoped through the attempt's command and skipping archived, paused, cancelled and Match-held work, oldest first."
-    },
-    {
-      "file": "src/agents/session/session-reads.repository.ts",
       "fingerprint": "5634dfd9ae28773f",
       "count": 1,
       "access": "read",
@@ -2049,15 +2078,6 @@
       },
       "constants": ["captureBatches", "commands", "processingAttempts"],
       "reason": "Reads the idle sessions with inbox items past their cursor that may wake them now, scoped through the attempt's command and limited to each job's latest attempt on a live batch, so only a resumable lineage is re-queued."
-    },
-    {
-      "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "16489d38a8085359",
-      "count": 1,
-      "access": "read",
-      "tables": { "command": "db", "processing_attempt": "processing" },
-      "constants": ["commands", "processingAttempts"],
-      "reason": "Reads a session command with the attempt it created, so the worker verifies the command's scope and payload against the attempt it runs."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -2161,7 +2181,7 @@
         "processing_job": "processing"
       },
       "constants": ["processingAttempts", "processingJobs"],
-      "reason": "Reads whether the wake sweep's queued scan would take each attempt past Match, using Match's held-attempt predicate over its session, attempt and job."
+      "reason": "Reads whether the start pass's scan would take each attempt past Match, using Match's held-attempt predicate over its session, attempt and job."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
@@ -2257,25 +2277,35 @@
       "reason": "Reads a held slot's session with its attempt's job and batch, so a reaped turn is interrupted under the right job and published to its batch."
     },
     {
-      "file": "src/agents/session/slots.repository.ts",
-      "fingerprint": "0a04afdd73b31fd0",
+      "file": "src/agents/session/session-reads.repository.ts",
+      "fingerprint": "aa31254589d468f6",
+      "count": 1,
+      "access": "read",
+      "tables": { "command": "db", "processing_attempt": "processing" },
+      "constants": ["commands", "processingAttempts"],
+      "reason": "Reads the command an attempt was queued with, so the worker verifies its version, scope and payload before the first turn."
+    },
+    {
+      "file": "src/agents/session/session-starts.repository.ts",
+      "fingerprint": "36599f8b24096e32",
       "count": 1,
       "access": "read",
       "tables": {
         "agent_session": "agents",
+        "capture_batch": "capture",
+        "command": "db",
         "processing_attempt": "processing",
         "processing_job": "processing"
       },
-      "constants": ["processingAttempts", "processingJobs"],
-      "reason": "Reads a queued session's queue time and its job's lot, so the claim order compares it with the sessions ahead."
+      "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"],
+      "reason": "Reads the queued sessions a worker starts next, in the order they take slots, with Match-held work left out before the limit."
     },
     {
-      "file": "src/agents/session/slots.repository.ts",
-      "fingerprint": "9c6176abdeed30c0",
+      "file": "src/agents/session/session-starts.repository.ts",
+      "fingerprint": "439ddf3c5dcc8124",
       "count": 1,
       "access": "read",
       "tables": {
-        "agent_batch_pause": "agents",
         "agent_session": "agents",
         "agent_slot": "agents",
         "capture_batch": "capture",
@@ -2284,7 +2314,7 @@
         "processing_job": "processing"
       },
       "constants": ["captureBatches", "commands", "processingAttempts", "processingJobs"],
-      "reason": "Reads the queued sessions without a slot that order before a claim, scoped through the attempt's command and skipping archived, paused, cancelled and Match-held work, so a claim waits only for work that could run."
+      "reason": "Counts the queued sessions that could take a slot and hold none, by the same rules, so the lot claim seals only what can start."
     },
     {
       "file": "src/agents/session/slots.repository.ts",
@@ -2522,7 +2552,7 @@
     },
     {
       "file": "src/execution/runs.repository.ts",
-      "fingerprint": "a348370f97e3755e",
+      "fingerprint": "b19b4227470ea7b9",
       "count": 1,
       "access": "read",
       "tables": { "command": "db", "executor_approval": "execution", "executor_run": "execution" },
@@ -2895,17 +2925,12 @@
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "27b3e326be1a032c",
+      "fingerprint": "3c11cc68d0da4058",
       "count": 1,
       "access": "read",
-      "tables": {
-        "command": "db",
-        "outbox": "db",
-        "processing_attempt": "processing",
-        "processing_job": "processing"
-      },
-      "constants": ["commands", "outbox"],
-      "reason": "Reads the account's queued current attempts whose commands wait unacknowledged in the outbox, oldest first, so dispatch sends only commands that can run."
+      "tables": { "agent_session": "agents", "command": "db", "processing_attempt": "processing" },
+      "constants": ["agentSessions", "commands"],
+      "reason": "Reads which queued attempts wait for a first turn another handler version queued, so a job no worker here can start says so. Records never asks, as it reads no session table."
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
@@ -3203,7 +3228,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "6f38ea6507acc61b",
+      "fingerprint": "d9157bba76ab3d92",
       "count": 1,
       "access": "read",
       "tables": {
@@ -3213,10 +3238,11 @@
         "capture_lot_retirement": "capture",
         "capture_selection": "capture",
         "processing_match": "processing/match",
+        "processing_match_outcome": "processing/match",
         "processing_match_own_part": "processing/match",
         "processing_match_question": "processing/match"
       },
-      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval or a stale amendment, so the drift page is consistent."
+      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots asked about, or left out, because of an approval and those on a stale amendment, so the drift page is consistent."
     },
     {
       "file": "src/processing/match/match.repository.ts",
@@ -3425,26 +3451,26 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "331bd2629a88e83e",
+      "fingerprint": "f13c2a062bf6798c",
       "count": 1,
       "access": "lock",
       "tables": { "command": "db", "manual_dispatch": "review" },
       "constants": ["commands"],
       "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
-      "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
+      "reason": "Locks a command's dispatch and reads the command with it, so the attempt checks both under the lock."
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "25dc6faee304726f",
+      "fingerprint": "c1c327dae3278f27",
       "count": 1,
       "access": "read",
       "tables": { "command": "db", "manual_dispatch": "review" },
       "constants": ["commands"],
-      "reason": "Reads a workflow's dispatch and its command, found by the command's workflow ID, before the runner locks the dispatch row."
+      "reason": "Reads a command's dispatch with the command, before the runner locks the dispatch row."
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "6956d8defa22f5bf",
+      "fingerprint": "fc13abd7118c7a25",
       "count": 1,
       "access": "read",
       "tables": {
@@ -3456,39 +3482,23 @@
         "manual_run": "review"
       },
       "constants": ["executorCancels"],
-      "reason": "Pages the runner's queued dispatches whose run has a cancellation, so the runner can settle every revoked one whatever else is queued."
+      "reason": "Pages the runner's queued and interrupted dispatches whose run has a cancellation, so the runner can settle every revoked one whatever else is queued."
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "360edeb2df78ab17",
+      "fingerprint": "69a370e2c605fd51",
       "count": 1,
       "access": "read",
       "tables": {
+        "command": "db",
         "manual_approval": "review",
         "manual_dispatch": "review",
         "manual_preparation": "review",
         "manual_prepare_command": "review",
-        "manual_run": "review",
-        "outbox": "db"
+        "manual_run": "review"
       },
-      "constants": ["outbox"],
-      "reason": "Selects the dispatches still undelivered on the outbox for the configured deployment and context, in one bounded read."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "bbb117d8fbeae91c",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "manual_approval": "review",
-        "manual_dispatch": "review",
-        "manual_preparation": "review",
-        "manual_prepare_command": "review",
-        "manual_run": "review",
-        "outbox": "db"
-      },
-      "constants": ["outbox"],
-      "reason": "Asks in one read whether a deliverable dispatch of the runner's deployment waits, so files being sent give way to it."
+      "constants": ["commands"],
+      "reason": "Selects the runner's own queued or claimed dispatches, oldest first, each with the command an attempt checks."
     },
     {
       "file": "src/review/preparation/preparation-issues.repository.ts",
@@ -3513,6 +3523,20 @@
         "manual_run": "review"
       },
       "reason": "Picks the next settled round whose provenance files are due by its latest dispatch and its newest request for them. Asked twice a second, so it can't read every round to compare the two."
+    },
+    {
+      "file": "src/review/record-file-rounds.repository.ts",
+      "fingerprint": "1273a47aef3a7262",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_record_file_request": "execution",
+        "manual_approval": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review"
+      },
+      "reason": "Lists the file requests an earlier runner of this deployment left being sent, so a new one can end them."
     }
   ]
 }

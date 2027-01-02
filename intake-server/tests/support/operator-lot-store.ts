@@ -10,10 +10,10 @@ import type {
 import { validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
-  AGENT_LOT,
   captureLot,
   captureSnapshot,
   examineIdentity,
+  TEST_IDS,
   testId,
 } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -28,7 +28,7 @@ import {
   recordIdentityCorrections,
 } from '#/processing/match/correction.service.ts'
 import { followCorrections, identityNow } from '#/processing/match/identity-now.service.ts'
-import { searchable } from '#/processing/match/keys.ts'
+import { operatorLot, searchable } from '#/processing/match/keys.ts'
 import * as operatorIdentity from '#/processing/match/operator-identity.service.ts'
 import {
   decodeIdentity,
@@ -37,7 +37,9 @@ import {
   requestSearch,
   type MatchRequest,
   type MatchRow,
+  type SearchInput,
 } from '#/processing/match/state.service.ts'
+import { addsStockTo } from '#/processing/match/choice.service.ts'
 import { examinedLotMatch, type Finds } from './examined-lot-match.ts'
 import { LOT, matchRow, UNBOUND } from './match-results.ts'
 
@@ -82,17 +84,13 @@ const MARKING: CaptureSnapshotDto['evidence_observations'][number] = {
   status: 'active',
   supersedes_observation_id: null,
   origin: 'agent',
-  agent_session_id: AGENT_LOT.agent_session_id,
+  agent_session_id: TEST_IDS.session,
   operator_edited: false,
   revision: '1',
   lot_id: LOT,
   suggested_lot_ids: [],
 }
-const EXAMINED_LOT = {
-  ...AGENT_LOT,
-  evidence_observation_ids: [MARKING.id],
-  observation_set_version: '1',
-}
+const EXAMINED_LOT = { evidence_observation_ids: [MARKING.id] }
 const PART = { label: 'RES-0144', reference: observed(7, 'part', '144') }
 const [source] = examineIdentity().sources
 const examinedBy = examineIdentity().candidates[0]!.sources
@@ -131,10 +129,13 @@ export type Rules = Pick<
  */
 export function operatorLotStore(
   rules: Rules = { ...operatorIdentity, operatorKeysOf, requestSearch },
-  /** Whether Examine ever identified the lot, or the lot is one it identifies now. */
-  examined: boolean | 'now' = false,
+  /** Whether the lot has photos Examine identifies it from, until they leave. */
+  examined?: 'now',
 ) {
   const byExamine = examined === 'now'
+  let photos = byExamine
+  /** How often its photos left or came back, which each give its observations a new version. */
+  let moves = 0
   /** Examine's latest identity of the lot, by proposal. */
   let stable: string | undefined
   const requests: (MatchRequest & { core_keys?: MatchKeyDto[] })[] = []
@@ -181,10 +182,10 @@ export function operatorLotStore(
       lots: [
         captureLot({
           ...{ id: LOT, part_subject_id: part },
-          ...(byExamine ? EXAMINED_LOT : {}),
+          ...(photos ? { ...EXAMINED_LOT, observation_set_version: `${moves + 1}` } : {}),
         }),
       ],
-      evidence_observations: byExamine ? [MARKING] : [],
+      evidence_observations: photos ? [MARKING] : [],
       catalogue_drafts: [...makers].map(([name, draft_id]) => ({
         draft_id,
         kind: 'manufacturer',
@@ -205,7 +206,7 @@ export function operatorLotStore(
 
   /** Built once for each content: checking a snapshot is a large part of a step. */
   const snapshot = () => {
-    const content = JSON.stringify([parts, part, [...makers], byExamine])
+    const content = JSON.stringify([parts, part, [...makers], photos, moves])
     const shown = snapshots.get(content) ?? build()
     snapshots.set(content, shown)
     return shown
@@ -215,14 +216,14 @@ export function operatorLotStore(
   const binding = (): MatchBindingDto => {
     const choice = parts.find(({ id }) => id === part)?.choice
     const spec = choice?.mode === 'create' ? choice.spec : undefined
-    if (byExamine && part && spec && own.get(part) === identifiersOf(spec)) {
+    if (photos && part && spec && own.get(part) === identifiersOf(spec)) {
       return UNBOUND
     }
     return {
       part_subject_id: part,
       part_pk: choice?.mode === 'set' ? choice.value.pk : null,
-      operator: !byExamine,
-      draft: spec && !byExamine ? sha256(canonicalRecord(named(spec))).toString('hex') : null,
+      operator: !photos,
+      draft: spec && !photos ? sha256(canonicalRecord(named(spec))).toString('hex') : null,
     }
   }
 
@@ -246,6 +247,13 @@ export function operatorLotStore(
       match: 'SELECT public.processing_match_binding($1)',
       reply: () => [{ binding: binding() }],
     },
+    {
+      match: /^select .* from "processing_match_outcome"/,
+      reply: () => {
+        const outcome = byExamine ? match.outcomeRow() : undefined
+        return outcome ? [Object.values(outcome)] : []
+      },
+    },
     // `selectStableLotIdentity`
     {
       match: "AND j.stage='examine' AND j.batch_id=$1",
@@ -262,11 +270,6 @@ export function operatorLotStore(
           const { name, manufacturer, supplier } = choice.spec
           return [{ name, mpn: manufacturer?.mpn ?? null, sku: supplier?.sku ?? null }]
         }),
-    },
-    // `searchedForExamine`
-    {
-      match: 'SELECT 1 FROM public.processing_match_search',
-      reply: () => (examined ? [{}] : []),
     },
     // `selectProposalValueBytes`, and `tellStaleAmendments`' read of what was dropped
     {
@@ -390,10 +393,36 @@ export function operatorLotStore(
     if (said === 'started' && confirms && part && choice?.mode === 'create') {
       own.set(part, identifiersOf(choice.spec))
     }
+    if (operatorLot(lot)) {
+      const keys = await rules.operatorKeysNow(client, capture, lot, row)
+      const next = await rules.operatorIdentity(client, row, keys)
+      if (next.changed) {
+        const searched = await searchKeysOf(client, next.identity, keys)
+        await searchNow({ ...next, ...searched }, 'operator')
+      }
+    }
     await recordIdentityCorrections(client, capture)
     await followCorrections(client, capture)
     await sweep()
     return row!.searchGeneration !== before
+  }
+
+  /** As `requestNow` does: a lot whose photos left keeps an add stock decision in force. */
+  const searchNow = async (
+    { identity, keys, coreKeys, operatorKeys }: Omit<SearchInput, 'batchId' | 'lotId' | 'reason'>,
+    reason: SearchInput['reason'],
+  ) => {
+    const pk = photos ? null : binding().part_pk
+    const chosen =
+      pk !== null && decodeIdentity(row!).kind === 'examine' && addsStockTo(match.standing(), pk)
+    await rules.requestSearch(client, {
+      ...{ batchId: testId('c', 2), lotId: LOT, reason: chosen ? 'operator_choice' : reason },
+      ...{ identity, keys, coreKeys, operatorKeys },
+      ...(chosen ? { chosenPartPk: pk } : {}),
+    })
+    if (chosen) {
+      match.choose()
+    }
   }
 
   /** As `requestBatchSearches` does. Gives whether it searched. */
@@ -406,20 +435,16 @@ export function operatorLotStore(
     if (!drifted && !(identity.amendments ?? []).some((id) => stale.has(id))) {
       return false
     }
-    return searchAgain()
+    return searchAgain('operator')
   }
 
   /** Whether there is an identity to search with now, as `checkMatches` also asks. */
-  const searchAgain = async () => {
+  const searchAgain = async (reason: 'operator' | 'check_again') => {
     const now = await identityNow(client, snapshot(), LOT, row)
     if (!now || (now.identity.kind === 'examine' && stale.has(now.identity.proposal_id))) {
       return false
     }
-    await rules.requestSearch(client, {
-      ...{ batchId: testId('c', 2), lotId: LOT, reason: 'operator' },
-      ...{ identity: now.identity, keys: now.keys, coreKeys: now.coreKeys },
-      operatorKeys: now.operatorKeys,
-    })
+    await searchNow(now, reason)
     return true
   }
 
@@ -443,8 +468,18 @@ export function operatorLotStore(
     await (byExamine ? sweep() : follow())
   }
 
+  /** `bindTarget`: a lot already on that Part stays there, and the batch's Part for it is used again. */
+  const ontoExisting = () => {
+    const existing = parts.find(({ choice }) => choice.mode === 'set')
+    if (existing) {
+      part = existing.id
+      skipsResearch = false
+    } else {
+      addPart({ mode: 'set', value: PART.reference } as Part['choice'])
+    }
+  }
+
   /** The operator decides the lot is the Part InvenTree has. Gives whether Match refused it. */
-  // TODO(#1899): adds a Part each time, where the server uses the batch's Part for it again.
   const ontoPart = async (decision: 'add_stock' | 'fill_gaps') => {
     if (byExamine) {
       match.decideAgain()
@@ -452,10 +487,7 @@ export function operatorLotStore(
         return 'refused' as const
       }
     }
-    // `bindTarget`: a lot already on that Part stays there.
-    if (!byExamine || binding().part_pk === null) {
-      addPart({ mode: 'set', value: PART.reference } as Part['choice'])
-    }
+    ontoExisting()
     row = { ...row!, binding: binding(), ...(byExamine ? {} : { state: 'decided' }) }
     decidedFor = undefined
     if (byExamine) {
@@ -547,15 +579,56 @@ export function operatorLotStore(
       }
       await follow()
     },
+    /** Its photos leave for another lot, or come back: an edit (`moveRegion`, `lotRegrouped`). */
+    photos: async (here: boolean) => {
+      photos = here
+      moves += 1
+      if (stable) {
+        stale.add(stable)
+      }
+      await followExamine()
+    },
+    hasPhotos: () => photos,
+    /** Whether a question of Match's own search takes an answer, and offers the Part the lot is on. */
+    offersItsPart: () => match.asksOfAmendment() || !match.asks() || match.offers('add_stock'),
+    /** The decision in force once its search settles, if any, with its Part and Images' work. */
+    decision: () => {
+      const standing = match.standing()
+      const basis = standing?.outcome.basis
+      return basis?.kind === 'decision'
+        ? {
+            ...{ decision: basis.decision, partPk: standing!.targetPartPk },
+            images: standing!.outcome.images.mode,
+          }
+        : undefined
+    },
+    /** Whether a search yet to settle could find the lot's Part inactive without the operator knowing. */
+    mayLearnInactive: () => match.pending() && !match.tookInactive(),
     /** As `onLeadIdentity` does: Examine identifies the lot, unless a correction of it stands. */
-    examine: async (mpn: string, manufacturer = 'Yageo') => {
+    examine: async (mpn: string, manufacturer = 'Yageo', alias?: string) => {
       const read = examineIdentity({
         subject_id: LOT,
         relies_on: {
           fields: ['identity'],
-          sources: [source!, { kind: 'observation_set', lot_id: LOT, version: '1' }],
+          sources: [source!, { kind: 'observation_set', lot_id: LOT, version: `${moves + 1}` }],
         },
-        candidates: [{ mpn, manufacturer, confidence: 'high', sources: examinedBy }],
+        ...(alias
+          ? {
+              candidates: [],
+              maker: {
+                ...{ name: manufacturer, method: 'text' as const },
+                ...{ confidence: 'high' as const, sources: examinedBy },
+              },
+              match_notes: [
+                {
+                  ...{ kind: 'alias' as const, text: 'Printed beside the maker.' },
+                  key: { kind: 'mpn' as const, value: alias },
+                },
+              ],
+            }
+          : {
+              candidates: [{ mpn, manufacturer, confidence: 'high' as const, sources: examinedBy }],
+            }),
       })
       // `identicalIdentity`: the same words as the current identity's publish nothing.
       const current = stable && !stale.has(stable) ? proposals.get(stable) : undefined
@@ -574,8 +647,9 @@ export function operatorLotStore(
       const next = (await correctionStands(client, capture, lot, row))
         ? await correctedIdentity(client, capture, lot, row!)
         : await examineSearch(client, capture, lot, identity)
+      const reason = next.identity.kind === 'examine' ? 'examine' : 'operator'
       await rules.requestSearch(client, {
-        ...{ batchId: testId('c', 2), lotId: LOT, reason: 'examine' },
+        ...{ batchId: testId('c', 2), lotId: LOT, reason },
         ...{ identity: next.identity, keys: next.keys, coreKeys: next.coreKeys },
         operatorKeys: 'operatorKeys' in next ? next.operatorKeys : undefined,
       })
@@ -606,6 +680,17 @@ export function operatorLotStore(
       skipsResearch = true
       return taken
     },
+    /** The operator answers Already imported, which leaves the lot where it is. */
+    leaveOut: async () => {
+      match.decideAgain()
+      if (!match.offers('already_imported')) {
+        return 'refused' as const
+      }
+      match.decide('already_imported')
+      await after()
+      return undefined
+    },
+    leftOut: match.leftOut,
     /** InvenTree's Part lacks a datasheet, which Research then looks for. */
     fillGaps: () => ontoPart('fill_gaps'),
     /** As `applyAmendment` does: one that names another part is asked about, and never merged. */
@@ -677,7 +762,7 @@ export function operatorLotStore(
       if (byExamine && match.asksOfAmendment() && match.asks()) {
         return 'refused' as const
       }
-      return (await searchAgain()) ? ('searched' as const) : ('nothing' as const)
+      return (await searchAgain('check_again')) ? ('searched' as const) : ('nothing' as const)
     },
     /** Whether the lot has an open question that takes an answer now. */
     asks: match.asks,
@@ -687,7 +772,7 @@ export function operatorLotStore(
      */
     goesOn: () => {
       const identity = decodeIdentity(row!)
-      const examines = identity.kind === 'examine' && stale.has(identity.proposal_id)
+      const examines = photos && identity.kind === 'examine' && stale.has(identity.proposal_id)
       return pending() || examines || (match.asked() ? match.asks() : match.stands())
     },
     identity: () => decodeIdentity(row!),

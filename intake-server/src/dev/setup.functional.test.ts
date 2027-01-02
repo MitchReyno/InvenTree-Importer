@@ -91,7 +91,6 @@ describe('setup', () => {
         state.fakeUrl,
         state.runnerConfig.runnerDatabaseUrl,
         state.runnerConfig.applyDatabaseUrl,
-        state.runnerConfig.schedulerDatabaseUrl,
         writer.url,
       ]) {
         assert.include(roles, new URL(url).username, 'cleanup finds every namespace role')

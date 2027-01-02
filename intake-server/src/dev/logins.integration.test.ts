@@ -8,7 +8,7 @@ useSystemClock()
 
 describe('logins', () => {
   /** A table each process reads, and one it has no part in. */
-  const ACCESS: Record<Exclude<LoginPurpose, 'scheduler'>, { reads: string; refused: string }> = {
+  const ACCESS: Record<LoginPurpose, { reads: string; refused: string }> = {
     api: { reads: 'manual_review', refused: 'fake_login_probe' },
     processing: { reads: 'processing_attempt', refused: 'manual_approval' },
     media: { reads: 'media_batch', refused: 'manual_approval' },
@@ -36,18 +36,6 @@ describe('logins', () => {
         }
       }
 
-      const scheduler = await provisionLogin(db.pool, db.url, 'scheduler')
-      made.push(new URL(scheduler).username)
-      const own = database(scheduler, 1)
-      try {
-        await own.pool.query('CREATE SCHEMA scheduler_probe')
-        await expect(own.pool.query('SELECT 1 FROM manual_review')).rejects.toThrow(
-          /permission denied/,
-        )
-      } finally {
-        await own.close()
-      }
-
       const roles = await db.pool.query<{ restricted: boolean; limit: number }>(
         `SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole) AS restricted, rolconnlimit AS limit
          FROM unnest($1::text[]) WITH ORDINALITY AS made(name, position)
@@ -57,13 +45,10 @@ describe('logins', () => {
       assert.isTrue(roles.rows.every(({ restricted }) => restricted))
       assert.deepEqual(
         Object.fromEntries(
-          [...Object.keys(ACCESS), 'scheduler'].map((purpose, index) => [
-            purpose,
-            roles.rows[index]!.limit,
-          ]),
+          Object.keys(ACCESS).map((purpose, index) => [purpose, roles.rows[index]!.limit]),
         ),
         // Never below what the process holds open: check where it opens its pools before lowering one.
-        { api: 10, processing: 5, media: 6, runner: 6, apply: 6, fake: 4, scheduler: 12 },
+        { api: 10, processing: 5, media: 6, runner: 6, apply: 6, fake: 4 },
       )
     } finally {
       for (const name of made) {

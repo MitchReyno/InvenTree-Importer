@@ -91,12 +91,7 @@ describe('live-app', () => {
     }
     const prepared = await readDevState(state)
     assert.ok(prepared.version === 2)
-    const addresses = [
-      prepared.apiUrl,
-      prepared.processingUrl,
-      prepared.mediaUrl,
-      prepared.schedulerUrl,
-    ]
+    const addresses = [prepared.apiUrl, prepared.processingUrl, prepared.mediaUrl]
     const agentWriter = join(state, 'agent-writer.json')
     if (existsSync(agentWriter)) {
       addresses.push(JSON.parse(await readFile(agentWriter, 'utf8')).url)

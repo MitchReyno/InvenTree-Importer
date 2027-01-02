@@ -528,7 +528,7 @@ describe('manual', () => {
     }
   })
 
-  test('scheduler recovery of an already claimed manual dispatch never relaunches its physical writer', async () => {
+  test('recovery of an already claimed manual dispatch never relaunches its physical writer', async () => {
     const fixture = await manualFixture()
     try {
       const capture = await fixture.seedCapture()
@@ -554,14 +554,14 @@ describe('manual', () => {
       )
       const retained = (
         await fixture.db.pool.query(
-          'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1',
+          'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1',
           [run.run_id],
         )
       ).rows[0]
       await executeManualDispatch(
         fixture.runner.pool,
         fixture.runnerConfig,
-        retained.workflow_id,
+        retained.id,
         JSON.parse(retained.payload_bytes.toString()),
       )
       const inspected = (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto

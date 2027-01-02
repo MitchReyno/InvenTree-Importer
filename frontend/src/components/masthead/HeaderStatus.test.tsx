@@ -12,6 +12,7 @@ import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import { serverQueryKey } from '#/queries/scope'
 import { createServerQueryClient } from '#/queries/client'
+import { pushLine } from '#/test/pushed-line'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { eventTimeText } from '#/components/ui'
 import { IntakeConnectionProvider } from '#/context'
@@ -3003,3 +3004,40 @@ class LiveSocket {
     this.onmessage?.({ data: JSON.stringify(value) })
   }
 }
+
+test('a pushed status line shows in the open panel with its time, without another read', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  const cache = createServerQueryClient()
+  const session = {
+    batch_id: batchId,
+    job_id: id,
+    stage: 'research' as const,
+    selection: null,
+    actual_model: null,
+    progress: 'responding' as const,
+    occupies_lane: true,
+    attempt_id: id,
+    state: 'running' as const,
+    session_state: 'running' as const,
+    latest_status: { text: 'Comparing markings', at: '2026-11-06T01:02:03.000Z', seq: '40' },
+    current: true,
+  }
+  vi.mocked(api.work).mockResolvedValue({ ...work(), active_sessions: [session] })
+  render(
+    <RetainedPollIntervalContext.Provider value={false}>
+      <HeaderStatus client={api} batchId={batchId} />
+    </RetainedPollIntervalContext.Provider>,
+    { cache },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+  const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+  expect(panel).toHaveTextContent('Comparing markings')
+  const reads = vi.mocked(api.work).mock.calls.length
+
+  pushLine(cache, session.attempt_id, '41', 'Checking the pinout')
+  expect(panel).toHaveTextContent('Checking the pinout')
+  expect(panel).not.toHaveTextContent('Comparing markings')
+  expect(panel.querySelector('time[datetime="2026-11-06T01:04:00.000Z"]')).not.toBeNull()
+  expect(api.work).toHaveBeenCalledTimes(reads)
+})

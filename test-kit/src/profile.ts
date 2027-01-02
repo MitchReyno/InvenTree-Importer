@@ -42,6 +42,7 @@ export const CI_COUNTS = {
   'intake/brief-inbox-reads': 30,
   'intake/attempt-watch': 60,
   'intake/lot-claim': 4,
+  'intake/session-starts': 400,
   'intake/chat-handover': 6,
   'intake/examine-lead-evidence': 4,
   'intake/header-questions': 2,
@@ -50,6 +51,7 @@ export const CI_COUNTS = {
   'intake/last-found-deleted': 200,
   'intake/gone-with-its-part': 200,
   'intake/released-rounds': 2,
+  'intake/wanted-files': 2,
   'intake/stale-amendments': 4,
   'intake/answerable-questions': 6,
   'intake/operator-lot-questions': 6,
@@ -67,6 +69,8 @@ export const CI_COUNTS = {
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,
   'contracts/lot-fields-levels': 300,
+  'frontend/session-history': 60,
+  'frontend/pushed-lines': 40,
   'frontend/write-gate': 120,
   'frontend/credential-check': 200,
   'frontend/chatgpt-sign-in': 200,
@@ -88,6 +92,7 @@ export const CI_COUNTS = {
   'frontend/region-choice': 2000,
   'frontend/agent-messages': 100,
   'frontend/picker-highlight': 80,
+  'frontend/saved-value-edits': 150,
   'frontend/session-chat': 200,
 } as const satisfies Record<string, number>
 

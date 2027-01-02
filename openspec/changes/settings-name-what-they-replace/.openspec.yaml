@@ -1,0 +1,8 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Fix
+  priority: Medium
+  size: L
+  decision: In progress
+  prerequisites: []

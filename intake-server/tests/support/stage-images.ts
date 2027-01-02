@@ -63,15 +63,25 @@ export async function seedOriginal(
       "INSERT INTO media_decode_result(command_id,state,decoder_build) VALUES($1,'ready','stage-preparation/1')",
       [ids.decode],
     )
-    for (const lotId of linkedTo) {
-      await client.query(
-        `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
-         VALUES($1,$2,$3,$4,true,1,$5)`,
-        [randomUUID(), batchId, ids.evidence, lotId, fixture.identity.actor],
-      )
-    }
   })
+  for (const lotId of linkedTo) {
+    await linkOriginal(fixture, batchId, ids.evidence, lotId)
+  }
   return { evidence: ids.evidence, version: ids.version, digest: digest.toString('hex') }
+}
+
+/** Makes an original one of a lot's photos, as linking it for the first time leaves it. */
+export async function linkOriginal(
+  fixture: Fixture,
+  batchId: string,
+  evidenceId: string,
+  lotId: string,
+) {
+  await fixture.db.pool.query(
+    `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
+     VALUES($1,$2,$3,$4,true,1,$5)`,
+    [randomUUID(), batchId, evidenceId, lotId, fixture.identity.actor],
+  )
 }
 
 export type Original = Awaited<ReturnType<typeof seedOriginal>>
@@ -169,19 +179,20 @@ export async function seedDecodedCrop(
   return { derivation: await seedDerived(fixture, batchId, original, file, state), recipe }
 }
 
-/** Pages 3 and 4 of the original PDF, as the media worker leaves them once cut. */
+/** Two pages of the original PDF, as the media worker leaves them once cut. */
 export async function seedPages(
   fixture: Fixture,
   batchId: string,
   original: { evidence: string; version: string; digest: string },
+  firstPage = 3,
 ) {
   unique += 1
   const recipe: PdfExtractRecipeDto = {
     version: 'pdf-page-extract/1',
     source_version_id: original.version,
     source_digest: original.digest,
-    first_page: 3,
-    last_page: 4,
+    first_page: firstPage,
+    last_page: firstPage + 1,
   }
   const bytes = Buffer.from(`%PDF-1.7\n% pages ${unique}`)
   const file = { recipe, bytes, mediaType: 'application/pdf' as const }

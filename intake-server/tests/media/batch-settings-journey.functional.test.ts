@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { expect, assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -48,38 +49,38 @@ describe('batch-settings-journey', () => {
         )!
         const locationDraft = randomUUID()
         const companyDraft = randomUUID()
-        const settings = (current: CaptureSnapshotDto) => ({
-          kind: 'batch_settings',
-          title: current.title,
-          default_location: { mode: 'draft', draft_id: locationDraft },
-          intent: {
-            supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
-            order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-            shared_tags: { manual: [], auto: false },
-          },
-          notes: { batch: null, order: null },
-          drafts: [
-            {
-              draft_id: locationDraft,
-              kind: 'location',
-              value: {
-                name: 'Reel shelf',
-                description: 'Opened reels',
-                parent: {
-                  observation_id: parent.id,
-                  target_context_id: parent.target_context_id,
-                  model: 'location',
-                  pk: '43',
+        const settings = (current: CaptureSnapshotDto) =>
+          settingsSave(current, {
+            title: current.title,
+            default_location: { mode: 'draft', draft_id: locationDraft },
+            intent: {
+              supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
+              order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+              shared_tags: { manual: [], auto: false },
+            },
+            notes: { batch: null, order: null },
+            drafts: [
+              {
+                draft_id: locationDraft,
+                kind: 'location',
+                value: {
+                  name: 'Reel shelf',
+                  description: 'Opened reels',
+                  parent: {
+                    observation_id: parent.id,
+                    target_context_id: parent.target_context_id,
+                    model: 'location',
+                    pk: '43',
+                  },
                 },
               },
-            },
-            {
-              draft_id: companyDraft,
-              kind: 'company',
-              value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
-            },
-          ],
-        })
+              {
+                draft_id: companyDraft,
+                kind: 'company',
+                value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
+              },
+            ],
+          })
         const conflict = await fixture.http(`/batches/${batchId}/edits`, {
           expected_revision: stale,
           change: settings(capture.batch),
@@ -165,14 +166,14 @@ describe('batch-settings-journey', () => {
         await fixture.http(`/runs/${runId}/start`, { expected_run_revision: before.revision })
         const dispatch = (
           await fixture.db.pool.query(
-            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+            'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
             [runId],
           )
         ).rows[0]
         const outcome = await executeManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          dispatch.workflow_id,
+          dispatch.id,
           JSON.parse(dispatch.payload_bytes.toString('utf8')),
         )
         assert.strictEqual(outcome.state, 'settled_complete')

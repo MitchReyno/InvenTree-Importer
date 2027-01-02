@@ -1,8 +1,10 @@
 import { imageSizes } from '@invimport/contracts/media'
 import { same } from '#/capture/replan'
-import { act } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
+  applyRecordChange,
+  RecordEditError,
   validate,
   type BulkEditDto,
   type CaptureEditDto,
@@ -15,7 +17,7 @@ import {
   type RestructureDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { captureLot, nextCapture } from '@invimport/contracts/testing'
+import { batchRecords, captureLot, nextCapture } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { AttentionClient } from '#/attention/useBatchAttention'
 import type { Client } from '#/capture/client'
@@ -117,6 +119,12 @@ export const observedPhoto = photoEvidence(1, 'Packet photo', {
   ],
 })
 
+export const banner = () => screen.queryByText(/The batch has changed|can’t be read right now/)
+
+export const instructions = () => screen.findByLabelText('Instructions for the whole batch')
+
+export const lots = (count: number) => screen.findAllByText(new RegExp(`${count} lots`))
+
 /**
  * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
  * change raises the batch's revision and its event sequence, and the operator review names the
@@ -140,9 +148,12 @@ export function mountFollowed(
     next: (read: CaptureSnapshotDto) => CaptureSnapshotDto,
     ...edited: readonly string[]
   ) => {
+    const raised = (subjects: readonly { id: string }[]) =>
+      Object.fromEntries(subjects.filter(({ id }) => edited.includes(id)).map(({ id }) => [id, 1]))
+
     current = nextCapture(
       current,
-      { events: 1, batch: 1, lots: Object.fromEntries(edited.map((id) => [id, 1])) },
+      { events: 1, batch: 1, lots: raised(current.lots), parts: raised(current.parts) },
       next,
     )
     review = {
@@ -320,6 +331,7 @@ export function mountFollowed(
     const reply = change(
       (read) => applied(read, input.change),
       ...(input.change.kind === 'lot' ? [input.change.id] : []),
+      ...(input.change.kind === 'record' ? rewritten(current, input.change).keys() : []),
     )
     replies.set(key, { request: canonicalRecord(input), reply })
     return reply
@@ -445,6 +457,7 @@ export function mountFollowed(
     chat: vi.fn(),
   }
 
+  const records = { read: vi.fn(async () => batchRecords(current)) }
   const manual = manualClient()
   // Every lot of the batch, at its revision, reviewed only with nothing in the way
   // (`manualWorkspace` in `intake-server/src/review/manual.service.ts`).
@@ -476,7 +489,13 @@ export function mountFollowed(
 
   const view = render(page(tab), {
     cache,
-    clients: { operator, processing: processing as unknown as ProcessingClient, media, attention },
+    clients: {
+      operator,
+      processing: processing as unknown as ProcessingClient,
+      media,
+      attention,
+      records,
+    },
   })
 
   const readAgain = (resource: QueryFamily) =>
@@ -489,6 +508,7 @@ export function mountFollowed(
     manual,
     operator,
     processing,
+    records,
     readAgain,
     saved: () => current,
     review: () => review,
@@ -515,6 +535,25 @@ export function mountFollowed(
         await act(capture)
       }
     },
+  }
+}
+
+/**
+ * The Parts a record edit rewrites, with what each becomes. `applyRecordEdit` runs the same
+ * function, answers 409 for a value that changed and 422 for anything else, and raises each Part
+ * (`touchSubject`, `intake-server/src/capture/capture.service.ts`).
+ */
+function rewritten(
+  read: CaptureSnapshotDto,
+  change: Extract<CaptureEditDto['change'], { kind: 'record' }>,
+) {
+  try {
+    return applyRecordChange(read, change).specs
+  } catch (error) {
+    if (error instanceof RecordEditError) {
+      throw new IntakeRequestError(error.code === 'record_field_changed' ? 409 : 422, error.code)
+    }
+    throw error
   }
 }
 
@@ -549,6 +588,16 @@ export function applied(
     return {
       ...read,
       parts: read.parts.map((part) => (part.id === id ? { ...part, choice } : part)),
+    }
+  }
+  if (change.kind === 'record') {
+    const specs = rewritten(read, change)
+    return {
+      ...read,
+      parts: read.parts.map((part) => {
+        const spec = specs.get(part.id)
+        return spec ? { ...part, choice: { mode: 'create' as const, spec } } : part
+      }),
     }
   }
   if (change.kind === 'lot_exclusion') {

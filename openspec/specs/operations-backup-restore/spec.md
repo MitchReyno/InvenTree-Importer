@@ -60,40 +60,6 @@ Migrations SHALL run only through the explicit migrate command with a trusted mi
 - **WHEN** readiness is requested
 - **THEN** it returns 200 with `identity: inventree_login`, and no issuer address, client identifier or user.
 
-### Requirement: Operations explicit maintenance configuration
-
-Backup and restore SHALL run only through the explicit `operations backup` or `operations restore` command with injected database, scheduler, gate-root and archive settings, refusing defaults or discovery. Both database URLs MUST name the same local database, either the packaged deployment's `intake` or an `intake_*` one, and native tools MUST receive credentials only through a scrubbed private environment.
-
-#### Scenario: Separate scheduler database
-
-- **GIVEN** an application URL and a scheduler URL naming different databases
-- **WHEN** backup runs
-- **THEN** it fails with `coherent_scheduler_database_required`.
-
-#### Scenario: Connected to the wrong database
-
-- **GIVEN** a pool whose current database differs from the configured name
-- **WHEN** backup or restore runs
-- **THEN** it fails with `operational_database_mismatch`.
-
-#### Scenario: Maintenance failure output
-
-- **GIVEN** any refused or failed maintenance run
-- **WHEN** the command exits
-- **THEN** it prints only an `operations_refused` record with a fixed recovery hint, and native-tool stderr is bounded and redacted.
-
-#### Scenario: Packaged database name
-
-- **GIVEN** the packaged deployment's database, named `intake`, and apply externally disabled
-- **WHEN** backup runs against it
-- **THEN** the name is accepted and the archive is written.
-
-#### Scenario: Missing or non-local configuration
-
-- **GIVEN** a missing `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_SCHEDULER_DATABASE_URL`, `INTAKE_OP_GATE_ROOT` or `INTAKE_OP_ARCHIVE`, or a URL that is not loopback, lacks credentials, has a query or names a database other than `intake` or `intake_*`
-- **WHEN** the command runs
-- **THEN** it refuses before touching any database or archive.
-
 ### Requirement: Operations externally disabled apply for maintenance
 
 Backup and restore SHALL require a valid private external activation file that disables apply, no physical writer claim and a well-formed witness directory, with the activation binding unchanged throughout. The tools MUST NOT change activation, claims or witnesses.
@@ -118,7 +84,7 @@ Backup and restore SHALL require a valid private external activation file that d
 
 ### Requirement: Operations coherent archive
 
-Backup SHALL capture one consistent cut of the application and scheduler database, without the rows of `agent_session_raw_output`, `access_login` and `access_session`, and every retained blob, and write a canonical `bench-intake-archive/1` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
+Backup SHALL capture one consistent cut of the application database, without the rows of `agent_session_raw_output`, `access_login` and `access_session`, and every retained blob, and write a canonical `bench-intake-archive/2` manifest that binds them. Archive files SHALL be created exclusively in a new private directory, so an existing archive is never overwritten.
 
 #### Scenario: Successful backup
 
@@ -149,6 +115,12 @@ Backup SHALL capture one consistent cut of the application and scheduler databas
 - **GIVEN** stored raw agent output records
 - **WHEN** backup runs and the archive is later restored
 - **THEN** the dump keeps the `agent_session_raw_output` table and none of its rows, and the restored table is empty.
+
+#### Scenario: Archive of the earlier format
+
+- **GIVEN** an archive whose manifest is `bench-intake-archive/1`
+- **WHEN** restore runs
+- **THEN** it fails with `invalid_archive` before changing any database or blob store.
 
 ### Requirement: Operations quarantined restore
 
@@ -219,3 +191,31 @@ An archive SHALL keep the session and sign-in tables but none of their rows, and
 - **GIVEN** a backup taken while the owner was signed in, then restored
 - **WHEN** the browser uses its old cookie
 - **THEN** it is asked to sign in, and the restored batches are available after that.
+
+### Requirement: Operations injected maintenance configuration
+
+Backup and restore SHALL run only through the explicit `operations backup` or `operations restore` command with injected database, gate-root and archive settings, refusing defaults or discovery. The database URL MUST name a local database, either the packaged deployment's `intake` or an `intake_*` one, and native tools MUST receive credentials only through a scrubbed private environment.
+
+#### Scenario: Connected to the wrong database
+
+- **GIVEN** a pool whose current database differs from the configured name
+- **WHEN** backup or restore runs
+- **THEN** it fails with `operational_database_mismatch`.
+
+#### Scenario: Maintenance failure output
+
+- **GIVEN** any refused or failed maintenance run
+- **WHEN** the command exits
+- **THEN** it prints only an `operations_refused` record with a fixed recovery hint, and native-tool stderr is bounded and redacted.
+
+#### Scenario: Packaged database name
+
+- **GIVEN** the packaged deployment's database, named `intake`, and apply externally disabled
+- **WHEN** backup runs against it
+- **THEN** the name is accepted and the archive is written.
+
+#### Scenario: Missing or non-local configuration
+
+- **GIVEN** a missing `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_GATE_ROOT` or `INTAKE_OP_ARCHIVE`, or a URL that is not loopback, lacks credentials, has a query or names a database other than `intake` or `intake_*`
+- **WHEN** the command runs
+- **THEN** it refuses before touching any database or archive.

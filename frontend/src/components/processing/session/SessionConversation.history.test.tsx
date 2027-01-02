@@ -70,7 +70,7 @@ test('an observation expands to its crop, reading and count, linking to Capture 
   ).toBeInTheDocument()
   expect(
     within(details).getByRole('link', { name: 'Open Bench bag spill in Capture' }),
-  ).toHaveAttribute('href', `#${H.batch}/capture/${H.evidence}`)
+  ).toHaveAttribute('href', `#${H.batch}/capture/${H.evidence}/${H.version}`)
   expect(within(details).getByRole('link', { name: 'Show on the map' })).toHaveAttribute(
     'href',
     `#${H.batch}/review/map`,
@@ -212,7 +212,7 @@ test('a proposal expands to its sources, provisional questions and links', async
       currentness: { state: 'provisional', question_ids: [H.question] },
     }).slice(0, 1),
   )
-  const details = await expand('Proposed ATmega328P-AU · provisional')
+  const details = await expand('Researched ATmega328P-AU · provisional')
 
   expect(details).toHaveTextContent('Provisional until you answer')
   expect(
@@ -229,7 +229,7 @@ test('a proposal expands to its sources, provisional questions and links', async
   const page = within(details).getByRole('link', { name: /ww1\.microchip\.com/ })
   expect(page).toHaveAttribute('target', '_blank')
   expect(page.getAttribute('rel')).toContain('noreferrer')
-  expect(page).toHaveTextContent('agent-reported')
+  expect(page.parentElement).toHaveTextContent('agent-reported')
 })
 
 test('a named Part links to Records', async () => {
@@ -240,7 +240,7 @@ test('a named Part links to Records', async () => {
       links: [...entry.links, { kind: 'record', part_subject_id: H.part, label: 'ATmega328P-AU' }],
     },
   ])
-  const details = await expand('Proposed ATmega328P-AU')
+  const details = await expand('Researched ATmega328P-AU')
 
   expect(
     within(details).getByRole('link', { name: 'Open ATmega328P-AU in Records' }),
@@ -375,7 +375,7 @@ test('a retired lot or removed photo shows what happened instead of a link', asy
       links: [{ kind: 'gone', target: 'lot', label: 'Lot retired' }],
     },
   ])
-  const lot = await expand('Proposed ATmega328P-AU')
+  const lot = await expand('Researched ATmega328P-AU')
   expect(lot).toHaveTextContent('Lot retired')
   expect(within(lot).queryByRole('link', { name: /in Review/ })).toBeNull()
   // The details of what the agent did stay.
@@ -422,7 +422,7 @@ test('a proposal’s structured values show with chips listing their own sources
     },
   })
   show(history([entry]).entries)
-  const expanded = await expand('Proposed ATmega328P-AU')
+  const expanded = await expand('Researched ATmega328P-AU')
 
   expect(expanded).toHaveTextContent('Microchip (new)')
   expect(expanded).toHaveTextContent('ATmega328P-AU')

@@ -110,7 +110,7 @@ describe('lotResult', () => {
 
     expect(asks({ kind: 'contribution' })).toBe('Already imported?')
     expect(asks({ kind: 'unresolved' })).toBe('Not identified')
-    expect(asks({ kind: 'target_lost' })).toBe('Its Part no longer matches')
+    expect(asks({ kind: 'target_lost' })).toBe('Check its Part')
     expect(asks({ kind: 'conflict' })).toBe('Research found another part')
     expect(asks({ candidates: [] })).toBe('Possible: another batch')
     expect(asks({})).toBe('Exact: IC-1')

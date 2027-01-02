@@ -419,7 +419,7 @@ describe('stock record details', () => {
       name: 'Packaging changed since you started editing',
     })
     expect(changed.textContent).toMatch(/now Tube, sealed/)
-    await userEvent.click(within(changed).getByRole('button', { name: 'Take the new value' }))
+    await userEvent.click(within(changed).getByRole('button', { name: 'Use the saved one' }))
     expect(
       (within(editor).getByRole('textbox', { name: 'Packaging' }) as HTMLInputElement).value,
     ).toBe('Tube')

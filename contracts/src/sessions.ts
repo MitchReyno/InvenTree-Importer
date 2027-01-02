@@ -1218,6 +1218,8 @@ export const SessionHistoryEntry = Type.Union([
     who: Type.Union([Type.Literal('operator'), Type.Literal('app')]),
     /** False while the item is above the session's acknowledgement cursor. */
     read: Type.Boolean(),
+    /** An unread message its session was given and can still confirm; only messages record it. */
+    delivered: Type.Optional(Type.Literal(true)),
     /**
      * A message to one session that ended before confirming it: `not_delivered` was never given to
      * it, and `unconfirmed` was, so the session may have acted on it.

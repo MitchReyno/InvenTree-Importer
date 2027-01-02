@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import styled from 'styled-components'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
-import { ExpandIcon, PhotoBackdrop, ratioStyle } from '#/components/ui'
+import { ExpandIcon, PhotoBackdrop, media, ratioStyle } from '#/components/ui'
 import type { ImageAttributes } from '#/media/images'
 import { figureAspect, figureSourceLine, pageBadge } from '#/processing/question-figures'
 import { color, icon, radius, ring, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
@@ -9,6 +9,8 @@ import { FigurePicture } from './FigurePicture'
 
 /** The question picture's height cap, from the photo-framing design. */
 export const FIGURE_MAX_HEIGHT = 320
+/** Lower on a phone, so the answer shows with its picture. */
+export const FIGURE_NARROW_MAX_HEIGHT = 200
 
 type Props = {
   figure: ProcessingQuestionFigureDto
@@ -104,6 +106,9 @@ const Cap = styled.span`
   display: block;
   width: min(100%, calc(${FIGURE_MAX_HEIGHT}px * var(--figure-ratio)));
   margin-inline: auto;
+  ${media.narrow} {
+    width: min(100%, calc(${FIGURE_NARROW_MAX_HEIGHT}px * var(--figure-ratio)));
+  }
 `
 
 const Chip = styled.span`

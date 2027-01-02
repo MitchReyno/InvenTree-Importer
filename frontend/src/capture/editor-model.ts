@@ -1,20 +1,16 @@
 import {
   supplierDraft,
   type CaptureAssignedLocationChangeDto,
-  type CaptureEditDto,
   type CaptureLotContextDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
+import type { FormChange } from '#/edits/kinds'
 import type { Snapshot, Quantity, Reference } from './types'
 
+import { linkChoices, referenceChoice } from '#/records/catalogue-drafts'
 import { captureContext, normalizeContextTags } from './context'
 
 const empty = { mode: 'unset' } as const
-
-/** A picker value for a spec reference: its observation ID, or `draft:<id>` for a draft. */
-export function referenceChoice(reference: { observation_id: string } | { draft_id: string }) {
-  return 'draft_id' in reference ? `draft:${reference.draft_id}` : reference.observation_id
-}
 
 export type CaptureEditorValues = {
   captureContext: CaptureLotContextDto
@@ -125,7 +121,7 @@ export function captureEditorChange(
   selected: string,
   values: CaptureEditorValues,
   names: readonly string[],
-): CaptureEditDto['change'] {
+): FormChange {
   const lot = batch.lots.find((candidate) => candidate.id === selected)
   const part = batch.parts.find((candidate) => candidate.id === selected)
   const { label, quantity, location, choice, partId, text } = values
@@ -217,20 +213,28 @@ export function partSpecFromValues(
     }
   }
 
+  const category = draftChoice(values.categoryId)
+    ? drafted(values.categoryId, 'category')
+    : reference(values.categoryId, 'category')
+
+  function mapped({ templateId, mappingId, value }: CaptureEditorValues['parameters'][number]) {
+    const template = draftChoice(templateId)
+      ? drafted(templateId, 'parameter_template')
+      : reference(templateId, 'parameter_template')
+    const mapping = draftChoice(mappingId)
+      ? drafted(mappingId, 'category_parameter')
+      : reference(mappingId, 'category_parameter')
+    // The form checks this too, but a save can be planned again on a batch it hasn't shown.
+    if (!linkChoices(batch, category, template).some((link) => link.value === mappingId)) {
+      throw new Error(MAPPING_OUTDATED)
+    }
+    return { template, category_mapping: mapping, value }
+  }
+
   return {
     name: values.partName,
-    category: draftChoice(values.categoryId)
-      ? drafted(values.categoryId, 'category')
-      : reference(values.categoryId, 'category'),
-    parameters: values.parameters.map((parameter) => ({
-      template: draftChoice(parameter.templateId)
-        ? drafted(parameter.templateId, 'parameter_template')
-        : reference(parameter.templateId, 'parameter_template'),
-      category_mapping: draftChoice(parameter.mappingId)
-        ? drafted(parameter.mappingId, 'category_parameter')
-        : reference(parameter.mappingId, 'category_parameter'),
-      value: parameter.value,
-    })),
+    category,
+    parameters: values.parameters.map(mapped),
     manufacturer: values.manufacturerId
       ? {
           company: draftChoice(values.manufacturerId)
@@ -250,6 +254,9 @@ export function partSpecFromValues(
     tags: tagList(values.tags),
   }
 }
+
+const MAPPING_OUTDATED =
+  'A parameter’s mapping isn’t for its category and template now. Choose another before saving.'
 
 const DRAFT_RETIRED = 'A draft this Part used was retired. Choose another record before saving.'
 

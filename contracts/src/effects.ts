@@ -244,6 +244,10 @@ export const EffectAnswers = object({
   ]),
   check: Type.Union([Type.Null(), EffectRecordCheck]),
 })
+/** What the operator can say of a step no round can send. */
+export const HandAnswer = Type.Union([Type.Literal('done'), Type.Literal('nothing_to_do')])
+/** What they said of one. It says nothing of what this app sent. */
+export const HandRecord = object({ answer: HandAnswer, answered_at: IsoTime })
 /** A record in InvenTree that a step goes on. */
 export const StepRecord = object({
   /** InvenTree's own name for the kind of record. */
@@ -327,15 +331,27 @@ export const SupportedEffectResult = object({
   /** This round never made it, and a lot that needs it can be prepared and approved again. */
   may_prepare_again: Type.Optional(Type.Literal(true)),
   /**
-   * This round never made it, and nobody has anything left to do about it: it needed a record the
-   * operator kept, or every lot it could be for is excluded.
+   * This round never made it, and nobody has anything left to do about it: no lot wants it any
+   * more, it needed a record the operator kept, or each lot that wants it is excluded, or went into a
+   * later round without it or into one that asks for it itself.
    */
   needs_nobody: Type.Optional(Type.Literal(true)),
   /**
-   * The record in InvenTree this step goes on, once no round can send it. Left out while that isn't
-   * known, and for a step that makes a record of its own.
+   * The batch's lots that still want what this step was for. Always sent for one this round never
+   * made, or whose record the operator kept or left as it was, and empty when no lot is known to.
+   * With `may_prepare_again`, only those that could take it into another round, excluded ones too.
+   * An order's step, or a supplier part with a made-up number, lists every lot it could be for.
+   */
+  wanted_by: Type.Optional(Type.Array(Id, { maxItems: 100, uniqueItems: true })),
+  /**
+   * The record in InvenTree this step goes on, once no round can send it, or only one of a lot that
+   * is excluded. Left out while that isn't known, and for a step that makes a record of its own.
    */
   goes_on: Type.Optional(StepRecord),
+  /** What the operator can say of this step now: it was done in InvenTree, or needs nothing done. */
+  hand_answers: Type.Optional(Type.Array(HandAnswer, { minItems: 1, maxItems: 2 })),
+  /** What they said of it, while that counts. The step is still one this round never made. */
+  hand_record: Type.Optional(HandRecord),
   /** This round never made it, and this later one was approved to. */
   prepared_again: Type.Optional(RoundRef),
 })
@@ -350,6 +366,8 @@ export const effectsSchemas = {
   MatchingStock,
   EffectRecordCheck,
   EffectAnswers,
+  HandAnswer,
+  HandRecord,
   StepRecord,
   SupportedEffectResult,
 }
@@ -357,6 +375,8 @@ export type InventoryPartSpecDto = Static<typeof InventoryPartSpec>
 export type InventoryMappingDto = Static<typeof InventoryMapping>
 export type InventoryModelDto = Static<typeof InventoryModel>
 export type SupportedEffectPreviewDto = Static<typeof SupportedEffectPreview>
+export type HandAnswerDto = Static<typeof HandAnswer>
+export type HandRecordDto = Static<typeof HandRecord>
 export type StepRecordDto = Static<typeof StepRecord>
 export type SupportedEffectResultDto = Static<typeof SupportedEffectResult>
 export type PartOutputDto = Static<typeof PartOutput>

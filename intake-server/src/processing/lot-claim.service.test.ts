@@ -56,7 +56,7 @@ describe('lot-claim.service', () => {
     assert.deepEqual(states(), ['queued', 'queued', 'queued'])
     const attempt = tables.processing_job![0]!.current_attempt_id
     assert.lengthOf(find('agent_session', { attempt_id: attempt }), 1)
-    assert.lengthOf(tables.outbox!, 1)
+    assert.lengthOf(tables.command!, 1)
     assert.lengthOf(tables.ui_event!, 1)
     assert.strictEqual(await claim(), 0, 'nothing is left to claim')
   })

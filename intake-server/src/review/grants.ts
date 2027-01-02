@@ -66,6 +66,7 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
     ...both(['manual_preparation_record_basis'], 'manual_preparation_record_basis'),
     ...both(['manual_order_reading'], 'manual_order_reading'),
     ...both(['manual_preparation_archive'], 'manual_preparation_archive'),
+    ...both(['manual_hand_record'], 'manual_hand_record'),
   ]
   if (api) {
     plan.push(
@@ -103,7 +104,7 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
   return plan
 }
 
-/** Trusted provisioning only. API may approve, scheduler may dispatch, apply may only journal. */
+/** Trusted provisioning only. API may approve, the runner may dispatch, apply may only journal. */
 export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'runner' | 'apply') {
   await applyGrantPlan(pool, role, manualGrantPlan(purpose))
 }

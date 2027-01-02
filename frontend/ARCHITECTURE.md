@@ -47,7 +47,7 @@ Never overwrite an accepted draft on refetch. After a conflict retain input unti
 
 ## Live server updates
 
-A socket frame invalidates the reads [it affects](src/queries/README.md#which-reads-a-hint-affects). Only a verified HTTP response can restore freshness. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
+A socket frame invalidates the reads [it affects](src/queries/README.md#which-reads-a-hint-affects). Only a verified HTTP response can restore freshness. Agents' status lines are the one thing a frame carries to show. [`live-progress.ts`](src/processing/live-progress.ts) keeps them apart from every read, puts one over a read's older line, and lets no command use it. Show a session's line through `withPushedLine` or `usePushedSnapshot`. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
 A history boundary stops requests and late results. Preserve unsaved work for comparison and explicit discard. Never send it into restored history. Read [handoff rules](src/lifecycle/README.md) before changing bootstrap, transport, navigation or resend handling.
 
 ## Capture grouped workspace
@@ -58,11 +58,22 @@ A pinned evidence reference includes its source, version and page. Keep a missin
 
 [Application availability](src/capture/useApplicationAvailable.ts) requires an online browser and a fresh scoped connection or batch read since recovery. Neither read may be failing. Synchronously guard dirty edits across navigation, archive and unload. A clean panel may adopt newer values without sending. Never reset a dirty one.
 
-[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
+[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. What a save replaces is added when it is first sent, and a retry repeats it. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
 Acknowledge before advancing the revision. A logo is checked against the media revision, which its first send reads, and leaves the batch's as it is. After that read it is sent only if access held and the form is still there. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
 
 [CaptureWorkspace](src/components/capture/CaptureWorkspace.tsx) prevents settings, evidence media and evidence note commands from overlapping while unacknowledged. After evidence changes, only the newest refresh may release settings when it adopts the new revision.
 A failed read leaves settings paused and offers explicit refresh. Discarding unsent drafts offline cannot resolve a sent request.
+
+## Who owns an edit
+
+An edit to a saved value belongs to the page's store, [`createEdits`](src/edits/edits.ts), and not to the form that draws it. `useBatchStores` makes one for each batch, above every remount.
+An edit holds the value chosen and the saved value it replaces. Whether the saved value changed since is worked out from those and the newest read, and never kept. One rule in the store, `settle`, says when an edit is still unsaved. No form reports or keeps that itself.
+The store compares with the newest read and not with the batch the page shows, which can be behind: Lots and Processing keep an older one while something is unsaved.
+
+To move a form, describe its value in `src/edits/` ([`SavedValue`](src/edits/saved-value.ts)): where it is read, how typed text is parsed, and the change that saves it. Draw it with `useSavedValue`, or `SavedField` where it has its own button. Set its kind to `held` in [`kinds.ts`](src/edits/kinds.ts), which then stops a form sending its own edit of it, and take its file out of [the list of old ways](src/edits/old-ways.policy.test.ts).
+
+One save is on its way at a time. A save over a value that changed is refused and asked about. A save without an answer is only sent again as it was, or settled by a later read.
+Before dropping unsaved work, wait for `settled`, and drop nothing if it gives false. Part name, tags and description have moved. The rest follow in [`edit-saved-values-one-way`](../openspec/changes/edit-saved-values-one-way/design.md).
 
 ## Retained media and crop state
 
@@ -101,7 +112,8 @@ Before changing edits, check [Review](../openspec/specs/review-workspace/spec.md
 `operator/useRetainedCommand.ts` binds one payload to one idempotency key. An uncertain outcome, including a typed server 5xx, keeps the exact payload and key for retry; a definite refusal or a revision conflict releases them.
 A conflict keeps local form input and requires explicit reload. Operator forms report native changes synchronously and aggregate dirty state by source, so closing a clean sibling cannot release another form's guard.
 Dirty drafts block internal lot/view navigation, editor closing and sibling commands that would remount them; explicit discard is available.
-A record editor with an unsaved change stays shown, disabled, when a later read leaves out what it edits ([`useLastShown`](src/records/useLastShown.ts)).
+A record form whose subject goes stays shown, disabled, only while it holds unsaved work. Draw it in [`KeptForm`](src/components/review/records/KeptForm.tsx) and report through the `reportFor` it gives. A record the batch no longer has gives its forms nothing to edit.
+Rows of a list, such as a Part's parameters, stay the same way through [`useLastShown`](src/records/useLastShown.ts).
 A matching accepted operator projection keeps draft owners mounted if polling fails or discovers a different revision. New commands are fenced while it is unavailable, but pinned uncertain retries remain usable.
 Shared-Part comparison stays open after a resolved refusal and closes through the confirmed revision remount or explicit discard.
 What agents flagged on a lot has its own read under the batch's Processing key, so live updates reach it. [`LotFlags`](src/components/operator/LotFlags.tsx) shows it on the lot and on its stock item. Settling a flag sends no revision, so it waits for a read made after the last live hint, and moves no batch revision.

@@ -1,47 +1,32 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { partDescription } from '#/edits/part-text'
+import { drawLive } from '#/test/live-batch'
 import { batch, operatorOrigin, partA } from '#/test/records-stage'
 import { render } from '#/test/render'
-import type { Save } from './draft'
 import { PartDescriptionField } from './PartDescriptionField'
 
-/** The batch once Part A's description is `value`. */
-const holding = (value: string) =>
-  ({
-    ...batch,
-    parts: batch.parts.map((part) =>
-      part.id === partA && part.choice.mode === 'create'
-        ? {
-            ...part,
-            choice: {
-              ...part.choice,
-              spec: { ...part.choice.spec, description: value || undefined },
-            },
-          }
-        : part,
-    ),
-  }) as CaptureSnapshotDto
+const description = partDescription(partA)
 
-function show(saved = 'Through-hole') {
-  const save = vi.fn<Save>(async () => true)
+function show() {
   const report = vi.fn()
-
-  const field = (value: string) => (
+  const page = drawLive((batch) => (
     <PartDescriptionField
-      batch={holding(value)}
+      batch={batch}
       partId={partA}
-      saved={value}
-      save={save}
+      shown={description.read(batch)!}
+      of="Carbon film resistor"
       disabled={false}
       report={report}
     />
-  )
+  ))
 
-  const view = render(field(saved))
-
-  return { save, report, savedElsewhere: (value: string) => view.rerender(field(value)) }
+  return {
+    ...page,
+    report,
+    savedElsewhere: (next: string | null) => page.savedElsewhere(description, next),
+  }
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Description' })
@@ -55,24 +40,28 @@ const edit = (value: string | null, base: string | null) => ({
 })
 
 test('a description is saved on one line, over the one it replaces', async () => {
-  const { save, report } = show()
+  const { changes, report } = show()
   expect(button()).toBeDisabled()
   expect(screen.queryByRole('group', { name: /changed since/ })).toBeNull()
   await userEvent.clear(box())
   await userEvent.click(box())
   await userEvent.paste('  Carbon film,\n through-hole ')
-  expect(report).toHaveBeenLastCalledWith(true)
+  expect(report).toHaveBeenLastCalledWith(true, [
+    expect.objectContaining({ label: 'Carbon film resistor · description' }),
+  ])
   await userEvent.click(button())
 
-  expect(save.mock.calls).toEqual([[edit('Carbon film, through-hole', 'Through-hole')]])
+  expect(changes()).toEqual([edit('Carbon film, through-hole', 'Through-hole')])
+  expect(box()).toHaveValue('Carbon film, through-hole')
+  expect(report).toHaveBeenLastCalledWith(false)
 })
 
 test('an emptied description is saved as none', async () => {
-  const { save } = show()
+  const { changes } = show()
   await userEvent.clear(box())
   await userEvent.click(button())
 
-  expect(save.mock.calls).toEqual([[edit(null, 'Through-hole')]])
+  expect(changes()).toEqual([edit(null, 'Through-hole')])
 })
 
 test('one over InvenTree’s 250 characters waits for a shorter one', async () => {
@@ -86,9 +75,9 @@ test('one over InvenTree’s 250 characters waits for a shorter one', async () =
 })
 
 test('a description saved elsewhere meanwhile must be kept or taken first', async () => {
-  const { save, savedElsewhere } = show()
+  const { changes, savedElsewhere } = show()
   await userEvent.type(box(), ', 5%')
-  savedElsewhere('')
+  savedElsewhere(null)
   const changed = screen.getByRole('group', {
     name: 'Description changed since you started editing',
   })
@@ -97,14 +86,14 @@ test('a description saved elsewhere meanwhile must be kept or taken first', asyn
 
   await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
   await userEvent.click(button())
-  expect(save.mock.calls).toEqual([[edit('Through-hole, 5%', null)]])
+  expect(changes()).toEqual([edit('Through-hole, 5%', null)])
 })
 
-test('taking the new description drops the draft', async () => {
+test('using the saved description drops the one typed', async () => {
   const { report, savedElsewhere } = show()
   await userEvent.type(box(), ', 5%')
   savedElsewhere('Axial')
-  await userEvent.click(screen.getByRole('button', { name: 'Take the new value' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Use the saved one' }))
   expect(box()).toHaveValue('Axial')
   expect(report).toHaveBeenLastCalledWith(false)
 })
@@ -114,9 +103,9 @@ test('the saved description says where it came from', () => {
     <PartDescriptionField
       batch={batch}
       partId={partA}
-      saved="Through-hole"
+      shown="Through-hole"
+      of="Carbon film resistor"
       field={{ name: 'description', value: 'Through-hole', origin: operatorOrigin }}
-      save={vi.fn<Save>()}
       disabled={false}
       report={vi.fn()}
     />,

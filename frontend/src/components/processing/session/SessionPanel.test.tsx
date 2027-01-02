@@ -104,6 +104,12 @@ test('a session’s history shows a skeleton, not a loading line, until it is re
   expect(screen.getByRole('link', { name: 'Open full session' })).toBeInTheDocument()
 })
 
+test('a full history with no older page links to where it can be checked', async () => {
+  mount(() => Promise.resolve(history([chat(1, 1, 'Count them')], { page_full: true })))
+  expect(await screen.findByRole('link', { name: 'Check older history' })).toBeInTheDocument()
+  expect(screen.queryByText('Older entries are on the full session page.')).toBeNull()
+})
+
 test('the drawer reads only the newest page and folds photo views and web reads into one line', async () => {
   const client = mount(() =>
     Promise.resolve(
@@ -127,7 +133,7 @@ test('the drawer reads only the newest page and folds photo views and web reads 
 
   expect(client.history).toHaveBeenCalledTimes(1)
   expect(client.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt)
-  expect(list).toHaveTextContent('Read 3 web pages · viewed 2 photos · see full session')
+  expect(list).toHaveTextContent('Read 3 web pages · viewed 1 photo · see full session')
   // Messages sit in the history in their place; there is no separate message list.
   expect(within(list).getByText('Check the datasheet')).toBeInTheDocument()
   expect(within(list).getByText('On it.')).toBeInTheDocument()
@@ -427,7 +433,7 @@ test('a saved message whose refresh fails stays shown as saved until a read hold
   send('Is the date code readable?')
 
   const saved = await within(list).findByRole('listitem', { name: 'Your message, saved' })
-  expect(saved).toHaveTextContent('Saved')
+  expect(saved).toHaveTextContent('✓ Sent')
   page = () =>
     Promise.resolve(
       history([chat(9, 7, 'Is the date code readable?'), ...conversationPage().entries], {

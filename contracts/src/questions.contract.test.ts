@@ -541,3 +541,28 @@ test('the read model carries a /2 question’s figures with their state and page
       .length > 0,
   )
 })
+
+test('a number step may suggest up to five quantities, each exact and with a short reason', () => {
+  const suggesting = (suggestions: unknown) => ({
+    ...ask,
+    steps: [{ ...numberStep, answer: { kind: 'number', suggestions } }],
+  })
+  const counts = (n: number) => Array.from({ length: n }, (_, index) => ({ value: `${index + 1}` }))
+  validate('SessionAskArgsV2', suggesting([{ value: '33', detail: '25 + 8, as written' }]))
+  validate('SessionAskArgsV2', suggesting(counts(5)))
+  const refused = [
+    [],
+    counts(6),
+    [{ value: 'about 33' }],
+    [{ value: '33.0' }],
+    [{ value: '33', detail: ' ' }],
+    [{ value: '33', detail: 'x'.repeat(161) }],
+  ]
+  for (const suggestions of refused) {
+    const paths = issuePaths('SessionAskArgsV2', suggesting(suggestions))
+    assert.ok(
+      paths.some((path) => path.startsWith('/steps/0/answer')),
+      JSON.stringify(suggestions),
+    )
+  }
+})

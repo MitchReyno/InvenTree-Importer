@@ -13,7 +13,9 @@ type QuestionCardProps = {
   /** The assumption the agent is working with until the operator answers. */
   assumption?: string
   closeups?: Closeup[]
-  /** The agent's pictures, first in the card's body. */
+  /** What the question is about, across the card's width, such as Match's candidates. */
+  details?: ReactNode
+  /** The agent's pictures, beside the answer where the card is wide enough. */
   pictures?: ReactNode
   answer: ReactNode
   secondary?: ReactNode
@@ -25,6 +27,7 @@ export function QuestionCard({
   why,
   assumption,
   closeups = [],
+  details,
   pictures,
   answer,
   secondary,
@@ -38,26 +41,30 @@ export function QuestionCard({
       </Question>
       <Why>{why}</Why>
       <Body>
-        {pictures}
-        {closeups.length > 0 && (
-          <Closeups>
-            {closeups.map((closeup) => (
-              <figure key={closeup.label}>
-                <LoadingImage src={closeup.image} alt={closeup.label} />
-                <figcaption aria-hidden="true">{closeup.label}</figcaption>
-              </figure>
-            ))}
-          </Closeups>
-        )}
-        {assumption && <Assumption>{assumption}</Assumption>}
-        {answer}
-        {secondary}
+        {details && <Details>{details}</Details>}
+        {pictures && <Pictures data-pictures>{pictures}</Pictures>}
+        <Answer>
+          {closeups.length > 0 && (
+            <Closeups>
+              {closeups.map((closeup) => (
+                <figure key={closeup.label}>
+                  <LoadingImage src={closeup.image} alt={closeup.label} />
+                  <figcaption aria-hidden="true">{closeup.label}</figcaption>
+                </figure>
+              ))}
+            </Closeups>
+          )}
+          {assumption && <Assumption>{assumption}</Assumption>}
+          {answer}
+          {secondary}
+        </Answer>
       </Body>
     </Card>
   )
 }
 
 const Card = styled.fieldset`
+  container-type: inline-size;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -107,10 +114,39 @@ const Why = styled.p`
 `
 
 const Body = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: ${space[6]};
+  padding: ${space[6]} ${space[7]};
+  /* A wide card puts what is asked beside the picture it is asked about. */
+  @container (min-width: 44rem) {
+    &:has(> [data-pictures]:not(:empty)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+`
+
+const Details = styled.div`
+  grid-column: 1 / -1;
+  min-width: 0;
+  &:empty {
+    display: none;
+  }
+`
+
+const Pictures = styled.div`
+  min-width: 0;
+  &:empty {
+    display: none;
+  }
+`
+
+const Answer = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${space[6]};
-  padding: ${space[6]} ${space[7]};
+  min-width: 0;
 `
 
 const Closeups = styled.div`

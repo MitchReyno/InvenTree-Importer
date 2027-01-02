@@ -54,10 +54,6 @@ const KEPT_TABLES = [
   'public.media_store_identity',
   'public.schema_migration',
   'public.history_identity',
-  'dbos.application_versions',
-  'dbos.dbos_migrations',
-  'dbos.queues',
-  'dbos.workflow_schedules',
 ]
 
 // Batch residue with no foreign key, so the link walk would leave it behind.
@@ -143,11 +139,6 @@ function batchWipePlan(catalog) {
   const wipe = new Set(['public.capture_batch'])
   for (const name of RESIDUE_TABLES) {
     if (present.has(name)) {
-      wipe.add(name)
-    }
-  }
-  for (const name of present) {
-    if (name.startsWith('dbos.') && !kept.has(name)) {
       wipe.add(name)
     }
   }
@@ -529,7 +520,7 @@ const CATALOG_TABLES = `
   SELECT n.nspname AS schema, c.relname AS name
   FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind = 'r' AND n.nspname IN ('public', 'dbos')
+  WHERE c.relkind = 'r' AND n.nspname = 'public'
 `
 
 const CATALOG_KEYS = `
@@ -541,8 +532,8 @@ const CATALOG_KEYS = `
   JOIN pg_class cf ON cf.oid = con.confrelid
   JOIN pg_namespace cns ON cns.oid = cf.relnamespace
   WHERE con.contype = 'f'
-    AND ns.nspname IN ('public', 'dbos')
-    AND cns.nspname IN ('public', 'dbos')
+    AND ns.nspname = 'public'
+    AND cns.nspname = 'public'
 `
 
 async function loadCatalog(client) {

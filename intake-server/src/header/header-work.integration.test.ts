@@ -45,9 +45,9 @@ describe('header-work', () => {
         const commandId = randomUUID()
         const historicalId = randomUUID()
         await fixture.db.pool.query(
-          `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-        SELECT $1,actor_id,target_id,target_context_id,kind,handler_version,$2,queue_name,payload_bytes,payload_digest FROM command WHERE id=(SELECT command_id FROM processing_attempt WHERE id=$3)`,
-          [commandId, `header-history-${commandId}`, attemptId],
+          `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+        SELECT $1,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest FROM command WHERE id=(SELECT command_id FROM processing_attempt WHERE id=$2)`,
+          [commandId, attemptId],
         )
         await fixture.db.pool.query(
           `INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)

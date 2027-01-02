@@ -897,7 +897,7 @@ describe('session-history', () => {
         state: 'provisional',
         question_ids: [own.id!, leads.id!].sort(),
       })
-      assert.strictEqual(older.summary, 'Proposed ATmega328P-AU · provisional')
+      assert.strictEqual(older.summary, 'Researched Packet A · provisional')
       const questionLinks = older.links.filter((link) => link.kind === 'question')
       assert.deepEqual(questionLinks.map((link) => link.kind === 'question' && link.label).sort(), [
         'Is packet A one reel?',
@@ -1265,9 +1265,9 @@ describe('session-history', () => {
                 convert_to('{"fixture":"history-attempt","n":' || n || '}', 'UTF8') AS payload
            FROM generate_series(2, 1001) n
        ), commands AS (
-         INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-         SELECT command_id, $3, $4, $5, 'process', 'processing/5', 'processing:' || attempt_id,
-                'bench-sessions', payload, sha256(payload)
+         INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+         SELECT command_id, $3, $4, $5, 'process', 'processing/5',
+                payload, sha256(payload)
            FROM ids
        ), attempts AS (
          INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)
@@ -1691,9 +1691,11 @@ describe('session-history', () => {
 
       const history = await readHistory(fixture, capture.batch.id, session.job)
       const proposals = entriesOf(history, 'proposal')
-      const bySummary = new Map(proposals.map((entry) => [entry.summary, entry]))
-      const first = bySummary.get('Proposed Committed first')!
-      const second = bySummary.get('Proposed Started first')!
+      const bySummary = new Map(
+        proposals.map((entry) => [details(entry, 'proposal').proposal.summary, entry]),
+      )
+      const first = bySummary.get('Committed first')!
+      const second = bySummary.get('Started first')!
       assert.ok(Date.parse(second.at) < Date.parse(first.at), 'created earlier, sequenced later')
       const [read] = entriesOf(history, 'web_read')
       assert.strictEqual(entriesOf(history, 'web_read').length, 1)

@@ -30,7 +30,6 @@ import {
   settleRevokedDispatches,
 } from './runner.service.ts'
 import { lockRunDispatchDecision } from '#/review/dispatches.repository.ts'
-import { ExternalGate } from '#/execution/ownership.service.ts'
 import { settlesWithin } from '@invimport/test-kit/owned'
 
 useSystemClock()
@@ -52,21 +51,26 @@ async function untilLockWaits(fixture: { db: { pool: Pool } }, count: number) {
 /** The runner's pool, refusing every connection once a dispatch has been claimed. */
 function losingAfterClaim(fixture: ManualFixture) {
   const { pool } = fixture.runner
-  const connect = async () => {
+  const ready = async () => {
     const claimed = await fixture.db.pool.query(
       "SELECT 1 FROM manual_dispatch WHERE state='running'",
     )
     if (claimed.rowCount) {
       throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
     }
-    return pool.connect()
   }
+  const connect = () => ready().then(() => pool.connect())
+  const query = (...given: Parameters<Pool['query']>) => ready().then(() => pool.query(...given))
   return {
     pool: new Proxy(pool, {
-      get: (target, name) => (name === 'connect' ? connect : Reflect.get(target, name, target)),
+      get: (target, name) =>
+        name === 'connect' ? connect : name === 'query' ? query : Reflect.get(target, name, target),
     }),
   }
 }
+
+/** Ends a launch before its child is forked. */
+const CALLED_OFF = { halt: AbortSignal.abort() }
 
 const LINK_CHOICES = ['resend_link', 'settle_without_link'] as const
 
@@ -459,15 +463,10 @@ describe('runner.service', () => {
           state: 'queued',
           safe_code: 'writer_identity_changed',
         })
-        // Another writer's host claim refuses the launch, so the claim shows with no child started.
-        const held = await new ExternalGate(fixture.gateRoot).claim()
-        try {
-          await expect(attemptDispatch(fixture, dispatch, writer('ok'))).rejects.toThrow(
-            'apply_interrupted_inspect_original_run',
-          )
-        } finally {
-          await held.releaseAfterReap()
-        }
+        // Called off before the fork, so the claim shows with no child started.
+        await expect(
+          attemptDispatch(fixture, dispatch, writer('ok'), undefined, CALLED_OFF),
+        ).rejects.toThrow('apply_interrupted_inspect_original_run')
         assert.deepEqual(
           await newestRow(fixture, dispatch.runId),
           { state: 'interrupted', safe_code: 'original_run_inspection_required' },
@@ -562,7 +561,7 @@ describe('runner.service', () => {
     try {
       const dispatch = await startedDispatch(fixture)
       assert.deepEqual(
-        await attemptDispatch(fixture, dispatch, writer('ok'), fixture.runner.pool, () => true),
+        await attemptDispatch(fixture, dispatch, writer('ok'), undefined, { stopping: () => true }),
         { kind: 'waiting', reason: 'runner_stopping' },
       )
       assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
@@ -602,20 +601,14 @@ describe('runner.service', () => {
     const fixture = await manualFixture({ media: true })
     try {
       const dispatch = await startedDispatch(fixture)
-      // Another writer's host claim refuses the launch, so this apply ends with no child started.
-      const held = await new ExternalGate(fixture.gateRoot).claim()
       const lost = losingAfterClaim(fixture)
-      try {
-        assert.deepEqual(await attemptDispatch(fixture, dispatch, writer('ok'), lost.pool), {
-          kind: 'waiting',
-          reason: 'database_unavailable',
-        })
-      } finally {
-        await held.releaseAfterReap()
-      }
+      assert.deepEqual(
+        await attemptDispatch(fixture, dispatch, writer('ok'), lost.pool, CALLED_OFF),
+        { kind: 'waiting', reason: 'database_unavailable' },
+      )
       assert.strictEqual((await dispatchRow(fixture, dispatch.runId)).state, 'running')
 
-      // The host claim is free now, so an attempt that launched again would send.
+      // Nothing calls this one off, so an attempt that launched again would send.
       assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
       assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
         state: 'interrupted',
@@ -639,13 +632,8 @@ describe('runner.service', () => {
       const dispatch = await recoveryDispatch(fixture)
       const pass = await listedPass(fixture)
       let held = 0
-      const outcome = await attemptDispatch(
-        fixture,
-        dispatch,
-        writer('ok'),
-        undefined,
-        () => false,
-        {
+      const outcome = await attemptDispatch(fixture, dispatch, writer('ok'), undefined, {
+        work: {
           apply: async () => {
             assert.strictEqual(await pass.finish(), 0)
             held = await guardHolder(fixture, dispatch.runId)
@@ -655,7 +643,7 @@ describe('runner.service', () => {
           },
           release: async () => {},
         },
-      )
+      })
       assert.strictEqual(held, 1)
       assert.strictEqual(outcome.kind, 'decided')
       assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
@@ -748,9 +736,9 @@ describe('runner.service', () => {
         attemptManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          dispatch.workflowId,
+          dispatch.commandId,
           { changed: true },
-          writer('writer_identity_changed'),
+          { checkWriter: writer('writer_identity_changed') },
         ),
       ).rejects.toThrow('manual_dispatch_binding_mismatch')
       assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
@@ -772,12 +760,12 @@ describe('runner.service', () => {
       const snapshot = await executeManualDispatch(
         fixture.runner.pool,
         fixture.runnerConfig,
-        dispatch.workflowId,
+        dispatch.commandId,
         dispatch.payload,
         undefined,
-        (config, runId, recoveryIds) => {
+        (config, runId, recoveryIds, dispatchId) => {
           called = { config, runId, recoveryIds }
-          return inProcess(config, runId, recoveryIds)
+          return inProcess(config, runId, recoveryIds, dispatchId)
         },
       )
       assert.strictEqual(called?.config, fixture.runnerConfig)

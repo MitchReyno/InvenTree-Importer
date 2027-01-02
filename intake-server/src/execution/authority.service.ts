@@ -1,6 +1,5 @@
 import { sha256 } from '#/digest.ts'
 import { insertCommand } from '#/db/command.repository.ts'
-import { insertOutbox } from '#/db/outbox.repository.ts'
 import { lockTarget } from '#/db/targets.repository.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { claimsReader } from './claims.service.ts'
@@ -34,11 +33,6 @@ import { Refusal } from '#/errors/refusal.ts'
 import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 /** The command an approved run queues, as the worker checks it. */
 const APPLY_KIND = 'apply'
-const APPLY_QUEUE = 'bench-apply'
-
-function applyWorkflowId(runId: string) {
-  return `stock:${runId}`
-}
 
 export type { Reservation, RunAuthority } from './model.ts'
 
@@ -155,12 +149,9 @@ export async function reserveApprovedStock(
     targetContextId: plan.contextId,
     kind: APPLY_KIND,
     handlerVersion: plan.build,
-    workflowId: applyWorkflowId(input.runId),
-    queueName: APPLY_QUEUE,
     payloadBytes: payload,
     payloadDigest: sha256(payload),
   })
-  await insertOutbox(client, { commandId: input.commandId })
   await insertRun(client, input, plan)
   for (const operation of plan.operations) {
     const bytes = Buffer.from(canonical(operation))
@@ -195,8 +186,6 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
   if (
     !row.payload_bytes.equals(expected) ||
     row.kind !== APPLY_KIND ||
-    row.workflow_id !== applyWorkflowId(runId) ||
-    row.queue_name !== APPLY_QUEUE ||
     row.handler_version !== plan.build ||
     row.command_actor !== row.actor_id ||
     row.command_target !== plan.targetId ||

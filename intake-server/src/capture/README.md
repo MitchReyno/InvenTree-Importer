@@ -59,9 +59,11 @@ Deploy compatible generated clients with consumers, preserve drafts and do not r
 ## Batch settings intent
 
 Migration `0014_capture_settings_intent.sql` adds append-only `capture_settings_intent`, `capture_setting_note`, `capture_reference_draft_identity` and `capture_reference_draft` records, owned by `capture/settings-intent.service.ts`.
-The complete-state `batch_settings` edit writes title, the Default location selection, supplier/order/tag intent, batch and order notes and the active new-record draft set under one revision, using the existing batch lock, expected revision and payload-bound idempotency.
+The `batch_settings` edit changes any of the title, the Default location selection, supplier/order/tag intent, batch and order notes and the new-record drafts under one revision, using the existing batch lock, expected revision and payload-bound idempotency.
+It names each setting it changes with the saved value it replaces. Under the lock, `settingsAfter` in contracts applies it to what is saved, and a setting that is saved as neither value refuses the whole save as `setting_changed`, naming each one. The same holds for a draft the settings start, change or stop using.
+So a page that is wrong about what is newest is refused, and can't overwrite. Batch and group instructions follow the same rule (`instructions_changed`).
 Only facts that differ from retained state receive a new version.
-A draft left out of that set is retired, except a new supplier that a Part or a supplier part choice still names.
+A draft the settings no longer use is retired, except a new supplier that a Part or a supplier part choice still names.
 
 Intent is human request, not an effect. Supplier absence is separate from its selection so it can be restored. Order reference and purchase date are Auto, None or Manual; Manual keeps exact text and calendar strings.
 Shared tags keep manual values and an independent Auto flag, which lets Research [suggest tags](../agents/tools/README.md#suggested-tags). Batch and order notes are distinct scopes; Remove writes a `null` tombstone and earlier text stays in history.
@@ -71,7 +73,7 @@ The purchase order settings are part of the intent. Review owns when they may ch
 
 Drafts have a stable client-generated ID whose kind is fixed by an identity row. Location parents must be same-batch, same-target location observations.
 Company logos are proved same-batch media by a composite FK, and the media-owned `retainedImageVersion` seam admits only PNG/JPEG versions.
-A draft omitted from a complete save is retired, not deleted. A location draft chosen as Default location is recorded on the intent record through a kind-checked FK, and the existing location selection becomes `unset`.
+A retired draft is never deleted. A location draft chosen as Default location is recorded on the intent record through a kind-checked FK, and the existing location selection becomes `unset`.
 No draft reaches the inventory transport; supervised creation is separate work.
 
 Each intent change also writes the derived batch-level `capture_context` row, so Processing context notes, Review fingerprints and lot inheritance keep their existing inputs.

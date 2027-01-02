@@ -1153,6 +1153,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/categories/{category_pk}/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                category_pk: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    category_pk: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description CategoryMappings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CategoryMappings"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalogue/{model}": {
         parameters: {
             query?: never;
@@ -6205,6 +6255,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{id}/hand-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HandRecordCommand"];
+                };
+            };
+            responses: {
+                /** @description ManualAccepted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualAccepted"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}/attach-record-files": {
         parameters: {
             query?: never;
@@ -8591,14 +8738,181 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "batch_settings";
-                title: string;
-                default_location: components["schemas"]["CaptureDefaultLocationSetting"];
-                intent: components["schemas"]["CaptureSettingsIntent"];
-                notes: {
-                    batch: string | null;
-                    order: string | null;
+                settings: {
+                    title?: {
+                        base: string;
+                        value: string;
+                    };
+                    default_location?: {
+                        base: components["schemas"]["CaptureDefaultLocationSetting"];
+                        value: components["schemas"]["CaptureDefaultLocationSetting"];
+                    };
+                    supplier?: {
+                        base: {
+                            absent: boolean;
+                            selection: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "existing";
+                                reference: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    /** @constant */
+                                    model: "company";
+                                    /** Format: int64 */
+                                    pk: string;
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "draft";
+                                draft_id: string;
+                            };
+                        };
+                        value: {
+                            absent: boolean;
+                            selection: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "existing";
+                                reference: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    /** @constant */
+                                    model: "company";
+                                    /** Format: int64 */
+                                    pk: string;
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "draft";
+                                draft_id: string;
+                            };
+                        };
+                    };
+                    order_number?: {
+                        base: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                        value: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                    };
+                    purchase_date?: {
+                        base: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                        value: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                    };
+                    shared_tags?: {
+                        base: string[];
+                        value: string[];
+                    };
+                    auto_tags?: {
+                        base: boolean;
+                        value: boolean;
+                    };
+                    purchase_order?: {
+                        base: components["schemas"]["CapturePurchaseOrder"] | null;
+                        value: components["schemas"]["CapturePurchaseOrder"] | null;
+                    };
+                    batch_note?: {
+                        base: string | null;
+                        value: string | null;
+                    };
+                    order_note?: {
+                        base: string | null;
+                        value: string | null;
+                    };
                 };
-                drafts: components["schemas"]["CaptureReferenceDraft"][];
+                drafts: ({
+                    draft_id: string;
+                    /** @constant */
+                    kind: "location";
+                    value: {
+                        name: string;
+                        description: string;
+                        parent: null | {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "location";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                    } | null;
+                    base: {
+                        name: string;
+                        description: string;
+                        parent: null | {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "location";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                    } | null;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "company";
+                    value: {
+                        name: string;
+                        description: string;
+                        also_manufacturer: boolean;
+                        logo: null | {
+                            evidence_id: string;
+                            version_id: string;
+                        };
+                    } | null;
+                    base: {
+                        name: string;
+                        description: string;
+                        also_manufacturer: boolean;
+                        logo: null | {
+                            evidence_id: string;
+                            version_id: string;
+                        };
+                    } | null;
+                })[];
                 stock_defaults?: components["schemas"]["CaptureStockDefaultsEdit"];
             } | components["schemas"]["RecordChange"] | {
                 /** @constant */
@@ -10051,6 +10365,17 @@ export interface components {
             candidates: components["schemas"]["CatalogueRecord"][];
             coverage: components["schemas"]["CatalogueCoverage"];
         };
+        CategoryMappings: {
+            target_context_id: string;
+            /** Format: int64 */
+            category_pk: string;
+            mappings: {
+                /** Format: int64 */
+                pk: string;
+                /** Format: int64 */
+                template_pk: string;
+            }[];
+        };
         ConnectionStatus: {
             actor_id: string;
             target_id: string;
@@ -10394,6 +10719,11 @@ export interface components {
             };
             check: null | components["schemas"]["EffectRecordCheck"];
         };
+        HandAnswer: "done" | "nothing_to_do";
+        HandRecord: {
+            answer: components["schemas"]["HandAnswer"];
+            answered_at: string;
+        };
         StepRecord: {
             model: "part" | "stockitem" | "manufacturerpart" | "purchaseorder";
             /** Format: int64 */
@@ -10444,7 +10774,10 @@ export interface components {
             may_prepare_again?: true;
             /** @constant */
             needs_nobody?: true;
+            wanted_by?: string[];
             goes_on?: components["schemas"]["StepRecord"];
+            hand_answers?: components["schemas"]["HandAnswer"][];
+            hand_record?: components["schemas"]["HandRecord"];
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;
@@ -10694,6 +11027,12 @@ export interface components {
             expected_run_revision: string;
             effect_key: string;
             answer: components["schemas"]["EffectAnswer"];
+        };
+        HandRecordCommand: {
+            /** Format: int64 */
+            expected_run_revision: string;
+            effect_key: string;
+            answer: components["schemas"]["HandAnswer"] | null;
         };
         ManualRun: {
             run_id: string;
@@ -12790,6 +13129,10 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "number";
+                suggestions?: {
+                    value: string;
+                    detail?: string;
+                }[];
             } | {
                 /** @constant */
                 kind: "text";
@@ -13356,6 +13699,7 @@ export interface components {
             expected_revision: string;
             group_id: string | null;
             text: string;
+            base: string;
         };
         MediaRecipe: {
             /** @constant */
@@ -14645,6 +14989,8 @@ export interface components {
                     })[];
                     who: "operator" | "app";
                     read: boolean;
+                    /** @constant */
+                    delivered?: true;
                     undelivered?: "not_delivered" | "unconfirmed";
                     moved_from?: string;
                     moved_to?: string | null;
@@ -15234,6 +15580,8 @@ export interface components {
                 })[];
                 who: "operator" | "app";
                 read: boolean;
+                /** @constant */
+                delivered?: true;
                 undelivered?: "not_delivered" | "unconfirmed";
                 moved_from?: string;
                 moved_to?: string | null;
@@ -19895,6 +20243,7 @@ export type CatalogueRecord = components['schemas']['CatalogueRecord']
 export type CatalogueCoverage = components['schemas']['CatalogueCoverage']
 export type CatalogueSearch = components['schemas']['CatalogueSearch']
 export type CatalogueCandidates = components['schemas']['CatalogueCandidates']
+export type CategoryMappings = components['schemas']['CategoryMappings']
 export type ConnectionStatus = components['schemas']['ConnectionStatus']
 export type HeaderWorkQuery = components['schemas']['HeaderWorkQuery']
 export type HeaderWork = components['schemas']['HeaderWork']
@@ -19912,6 +20261,8 @@ export type PartOutput = components['schemas']['PartOutput']
 export type MatchingStock = components['schemas']['MatchingStock']
 export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
 export type EffectAnswers = components['schemas']['EffectAnswers']
+export type HandAnswer = components['schemas']['HandAnswer']
+export type HandRecord = components['schemas']['HandRecord']
 export type StepRecord = components['schemas']['StepRecord']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
@@ -19931,6 +20282,7 @@ export type ManualAccepted = components['schemas']['ManualAccepted']
 export type ManualRunCommand = components['schemas']['ManualRunCommand']
 export type EffectAnswer = components['schemas']['EffectAnswer']
 export type ManualRecoveryCommand = components['schemas']['ManualRecoveryCommand']
+export type HandRecordCommand = components['schemas']['HandRecordCommand']
 export type ManualRun = components['schemas']['ManualRun']
 export type ManualWorkspace = components['schemas']['ManualWorkspace']
 export type ManualActivity = components['schemas']['ManualActivity']

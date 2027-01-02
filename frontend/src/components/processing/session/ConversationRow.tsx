@@ -12,8 +12,14 @@ import { ChatBubble } from './ChatBubble'
 import { ChatDelivery } from './ChatDelivery'
 import { HistoryEntry } from '#/components/processing/history/HistoryEntry'
 import type { HistoryContext } from '#/components/processing/history/HistoryLink'
+import { HistoryLinks } from '#/components/processing/history/HistoryLinks'
 import { HistoryRow } from '#/components/processing/history/HistoryRow'
+import { HistoryTime } from '#/components/processing/history-row-styles'
+import { EventTime } from '#/components/ui'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
+
+/** What a question's entry shows beside its form: its row without one, and its links with one. */
+export type QuestionRow = { closed: ReactNode; asking: ReactNode }
 
 export type ConversationRowProps = {
   item: ConversationItem
@@ -22,7 +28,7 @@ export type ConversationRowProps = {
    * The form that answers a question in place, on the session page; it keeps an unsaved draft
    * after it closes. The drawer answers above its history, so it has none.
    */
-  answerForm?: (questionId: string) => ReactNode
+  answerForm?: (questionId: string, row: QuestionRow) => ReactNode
   loadFailure?: FailureLoader
   rawOutput?: RawOutputReader
   /** Start fresh beside the current attempt's failure, where one is offered. */
@@ -52,6 +58,7 @@ export function ConversationRow({
       <AttemptDivider
         attempt={item.attempt}
         jobId={context.jobId}
+        clockOnly={context.daysShown}
         loadFailure={loadFailure}
         rawOutput={rawOutput}
         startFresh={startFresh?.attemptId === item.attempt.id ? startFresh : undefined}
@@ -77,6 +84,7 @@ export function ConversationRow({
         author={mine ? 'You' : (STEP_LABEL[context.step] ?? 'Agent')}
         text={details.text}
         at={entry.at}
+        clockOnly={context.daysShown}
         delivery={entry.who !== 'agent' && <ChatDelivery entry={entry} context={context} />}
       />
     )
@@ -86,9 +94,22 @@ export function ConversationRow({
   }
   if (details.kind === 'question' && answerForm) {
     return (
-      <Card data-question-card={details.question_id}>
-        <HistoryEntry entry={entry} context={context} />
-        {answerForm(details.question_id)}
+      <Card data-question-card={details.question_id} data-entry={entry.id} tabIndex={-1}>
+        {answerForm(details.question_id, {
+          // The form asks the question itself, so its row would only say it twice.
+          closed: <HistoryEntry entry={entry} context={context} />,
+          asking: (
+            <Asked>
+              <HistoryLinks
+                links={entry.links.filter(({ kind }) => kind !== 'question')}
+                context={context}
+              />
+              <HistoryTime>
+                <EventTime at={entry.at} clockOnly={context.daysShown} />
+              </HistoryTime>
+            </Asked>
+          ),
+        })}
       </Card>
     )
   }
@@ -98,9 +119,24 @@ export function ConversationRow({
 const Card = styled.div`
   display: grid;
   gap: ${space[4]};
-  padding: ${space[4]};
-  border: 1px solid ${color.line};
-  border-radius: ${radius.card};
-  background: ${color.surface};
   min-width: 0;
+  /* A form is a card of its own. */
+  &:not(:has([data-question-form])) {
+    padding: ${space[4]};
+    border: 1px solid ${color.line};
+    border-radius: ${radius.card};
+    background: ${color.surface};
+  }
+`
+
+const Asked = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: ${space[1]} ${space[4]};
+  padding-right: ${space[3]};
+  /* The time stays on the right when there are no links beside it. */
+  > :last-child {
+    margin-left: auto;
+  }
 `

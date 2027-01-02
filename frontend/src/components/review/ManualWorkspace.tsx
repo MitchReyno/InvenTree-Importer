@@ -3,6 +3,7 @@ import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
+import { usePushedSnapshot } from '#/processing/live-progress'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { answerReadIn } from '#/changes/answer-due'
 import type { OrderChoices } from '#/changes/order-choices'
@@ -24,6 +25,7 @@ import {
   type ManualStage,
   type RunAction,
   type RunRecoverySelection,
+  type RunSelection,
 } from '#/manual/types'
 import {
   classifyFailure,
@@ -107,6 +109,10 @@ function commandMessage(error: unknown) {
       create_not_recoverable: 'This operation cannot safely resume. Inspect the original outcome.',
       effect_answer_not_offered:
         'This step can’t take that answer now, so nothing was recorded. Look at what it says now, then answer again.',
+      hand_answer_not_offered:
+        'This step can’t take that answer now, so nothing was recorded. Look at what it says now.',
+      hand_record_not_found:
+        'That answer no longer counts, so there was nothing to take back. Look at what the step says now.',
       matching_stock_changed:
         'The stock shown for this answer has changed, so nothing was recorded. Look at the items shown now, then answer again.',
       record_already_attributed:
@@ -174,6 +180,10 @@ export function ManualWorkspace({
     restored: restoredProcessing,
     current: (read) => read.capture_revision === batch.revision,
   })
+  const shownProcessing = usePushedSnapshot(
+    processingFresh.data,
+    processingFresh.standing !== 'unavailable',
+  )
   const fieldQuestions = useFieldQuestions(processing, batch.id, stage === 'review')
   const restoredWorkspace = useRestoredSnapshot('review-workspace', batch.id)
   const workspaceKey = serverQueryKey(scope, 'manual', batch.id)
@@ -464,19 +474,28 @@ export function ManualWorkspace({
     }
   }
 
-  function command(run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) {
+  function command(run: ManualRunDto, action: RunAction, selection?: RunSelection) {
     if (!readyToSend()) {
       return
     }
     void perform('Retaining original-run command…', async () => {
       const input = { expected_run_revision: run.revision }
       if (action === 'recover') {
-        if (!selection) {
+        if (!selection || selection.kind === 'by_hand') {
           throw new Error('recovery_without_selection')
         }
         await client.recover(
           run.run_id,
           { ...input, ...recoveryOf(selection) },
+          crypto.randomUUID(),
+        )
+      } else if (action === 'recordByHand') {
+        if (selection?.kind !== 'by_hand') {
+          throw new Error('hand_record_without_answer')
+        }
+        await client.recordByHand(
+          run.run_id,
+          { ...input, effect_key: selection.key, answer: selection.answer },
           crypto.randomUUID(),
         )
       } else if (action === 'stopRecordFiles') {
@@ -513,7 +532,7 @@ export function ManualWorkspace({
         media={mediaQuery.data}
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
-        processing={processingFresh.data}
+        processing={shownProcessing}
         agentLinesCurrent={processingFresh.displayCurrent}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}

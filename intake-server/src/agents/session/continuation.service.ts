@@ -221,6 +221,26 @@ function queuedGroup(
     : continuation
 }
 
+/**
+ * A running group as a lot that left it sees it: the session goes on without the lot and reads none
+ * of its messages. What parks a running group's lots isn't read, so a held lot isn't marked.
+ */
+function besideRunningGroup(
+  continuation: SessionContinuationDto,
+  { viewerJobId, members }: NonNullable<ContinuationFacts['group']>,
+): SessionContinuationDto {
+  const viewer = members.find((member) => member.jobId === viewerJobId)
+  if (!viewer || viewer.membership === 'active') {
+    return continuation
+  }
+  const peer = members.find((member) => member.membership === 'active' && !member.held)
+
+  return {
+    ...continuation,
+    lot: { standing: 'departed', via: peer ? { job_id: peer.jobId, lot_id: peer.lotId } : null },
+  }
+}
+
 function withWaits(
   continuation: SessionContinuationDto,
   waits: readonly SessionContinuationWait[],
@@ -267,6 +287,7 @@ export function readsIdleGate(
 }
 
 /** The one decision of how a session continues, from one job's view of it. */
+// TODO(#1941): a session of another version or profile, which never starts, still reads as queued.
 export function decideContinuation(facts: ContinuationFacts): SessionContinuationDto {
   if (facts.sessionState === null) {
     return { action: 'none', needs: [] }
@@ -288,6 +309,9 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     needs: prerequisites(action, state, facts),
     ...(action === 'fresh' && stopped ? { stopped } : {}),
     ...(action === 'fresh' && refusal ? { fresh_refusal: refusal } : {}),
+  }
+  if (action === 'running' && facts.group) {
+    return besideRunningGroup(continuation, facts.group)
   }
   if (action !== 'message' && action !== 'queued') {
     return continuation
@@ -566,7 +590,7 @@ async function resumeFacts(client: PoolClient, fact: ViewFacts) {
   return { ...row, attemptId: fact.view.attemptId, turnCount: fact.turnCount }
 }
 
-/** The attempts the wake sweep's queued scan takes past Match (`attemptNotHeld`). */
+/** The attempts the start pass's scan (`selectStartableSessions`) takes past Match (`attemptNotHeld`). */
 async function queuedScanTakes(client: PoolClient, attemptIds: readonly string[]) {
   if (!attemptIds.length) {
     return new Set<string>()

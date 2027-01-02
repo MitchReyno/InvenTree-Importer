@@ -3,6 +3,7 @@ import { Link } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import { answerEffectsText, answerPayloadText } from '#/processing/question-summary'
 import { ChatBubble } from './ChatBubble'
+import { DeliveryMark, deliveryOf } from './DeliveryMark'
 import type { HistoryContext } from '#/components/processing/history/HistoryLink'
 import { HistoryLinks } from '#/components/processing/history/HistoryLinks'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
@@ -44,7 +45,8 @@ export function AnswerBubble({
       author="You"
       text={answerPayloadText(entry.details.answer)}
       at={entry.at}
-      delivery={entry.who !== 'agent' && !entry.read && <span>Not read yet</span>}
+      clockOnly={context.daysShown}
+      delivery={entry.who !== 'agent' && <DeliveryMark state={deliveryOf(entry)} />}
       quote={{ asker, question }}
       note={answerEffectsText(entry.details.effects) || undefined}
       links={lotLinks.length > 0 && <HistoryLinks links={lotLinks} context={context} />}

@@ -8,13 +8,15 @@ import { serverQueryKey, type ServerScope } from '#/queries/scope'
  * history read. `after` is the newest inbox row the history showed when it was sent; a saved
  * send has its row's `seq` and `savedOrder`, its receipt's place in the history read order. Rows
  * are numbered per lot, so both count the rows of `jobId`, the lot it went through. A retry repeats
- * the send through that lot, whichever lot the session is open through.
+ * the send through that lot, whichever lot the session is open through. The store sets `sentAt` when
+ * a send or its retry starts, and keeps it however the send ends.
  */
 export type PendingSend = {
   text: string
   key: string
   jobId: string
   after: number
+  sentAt?: string
   status: 'sending' | 'unconfirmed' | 'saved'
   seq?: number
   savedOrder?: number
@@ -171,7 +173,7 @@ export function startPendingSend(session: PendingSendSession, send: PendingSend)
     ? known.after
     : Math.max(send.after, floors.get(lotKey(session.storeKey, send.jobId)) ?? 0)
   sessions.set(session.storeKey, { batchId: session.batchId, attemptId: session.attemptId })
-  const started = { ...send, after }
+  const started = { ...send, after, sentAt: new Date().toISOString() }
   publish(
     session.storeKey,
     known
@@ -191,7 +193,7 @@ export function settlePendingSend(storeKey: string, send: PendingSend) {
     return
   }
   // The floor set when the send started stays, so a retry still matches only newer rows.
-  const settled = { ...send, after: held.after }
+  const settled = { ...send, after: held.after, sentAt: held.sentAt }
   publish(
     storeKey,
     sends.map((candidate) => (candidate.key === send.key ? settled : candidate)),
@@ -328,7 +330,7 @@ function readCovers(read: HeldRead, send: PendingSend) {
 }
 
 /**
- * The messages to show at the end of a history, "Sending…" or "Saved", that the read doesn't hold
+ * The messages to show at the end of a history, "Sending…" or "Sent", that the read doesn't hold
  * yet. A saved send shows until the read covers it (`readCovers`), so a row that later leaves the
  * newest page never returns. Before its receipt, a send is matched to a newer chat row with its
  * text, each row to one send in the order sent.
@@ -385,8 +387,12 @@ function settledReads(
   const reads: HeldRead[] = []
   const prefix = serverQueryKey(scope, 'processing', batchId, 'history')
   for (const query of client.getQueryCache().findAll({ queryKey: prefix })) {
-    // `useSessionHistory`'s keys: the lot, `newest` or `page`, then the session or `all`.
-    const shown = query.queryKey[prefix.length + 2]
+    // `useSessionHistory`'s keys: the lot, `newest`, `page` or `range`, then the session or `all`.
+    const [view, shown] = query.queryKey.slice(prefix.length + 1)
+    // The range is older than the page read beside it, which is what shows the newest rows.
+    if (view === 'range') {
+      continue
+    }
     const pinned = shown !== undefined && shown !== 'all'
     if (pinned && shown !== attemptId) {
       continue

@@ -28,11 +28,14 @@ import {
 } from '#test/support/order-plan.ts'
 import type { Again } from './round-outcomes.service.ts'
 import { roundLooks } from './last-look.service.ts'
-import { goesOn, stepRecords } from './step-record.service.ts'
+import { goesOn, stepRecords, stuckSteps } from './step-record.service.ts'
 
 useSystemClock()
 
 type StepKind = SupportedEffectResultDto['kind']
+
+const stuck = (states: readonly SupportedState[], steps = new Map<string, Again>()) =>
+  stuckSteps(states, { steps, sendable: new Set() })
 
 const PART = '900'
 const ITEM = '7101'
@@ -186,6 +189,34 @@ describe('step-record.service', () => {
     }
   })
 
+  test('a step goes on the record another round made, where its own round made none', () => {
+    const lost = (kind: StepKind) => ({ [kind]: { certainty: 'none' as const, remotePks: [] } })
+    const on = (plan: EffectsPlan, kind: StepKind, create: StepKind, made: [string, string][]) => {
+      const states = statesOf(plan, { ...lost(create), [kind]: { rejected: true } })
+      const records = stepRecords(plan, states, stuck(states), new Map(made), deleted())
+      return records.get(firstOf(states, kind).operationKey)?.goes_on
+    }
+    const subject = catalogue.parts[0]!.subjectId
+    assert.deepEqual(on(catalogue, 'part_attachment', 'create_part', [[subject, '901']]), {
+      model: 'part',
+      pk: '901',
+    })
+    assert.isUndefined(on(catalogue, 'part_attachment', 'create_part', []))
+    const lot = stock.operations[0]!.operationKey
+    assert.deepEqual(on(stock, 'stock_note', 'create_stock', [[lot, '7102']]), {
+      model: 'stockitem',
+      pk: '7102',
+    })
+
+    // An outcome that isn't known may be another record than the one the other round made.
+    const unknown = statesOf(stock, {
+      create_stock: { certainty: 'unknown', remotePks: [] },
+      stock_note: { rejected: true },
+    })
+    const made = new Map([[lot, '7102']])
+    assert.isEmpty(stepRecords(stock, unknown, stuck(unknown), made, deleted()))
+  })
+
   test('an item and a manufacturer part go with their Part, which alone is found deleted', () => {
     const part: TargetRecord = { model: 'Part', pk: PART }
     for (const kind of ['link_stock_barcode', 'stock_note', 'manufacturer_datasheet'] as const) {
@@ -246,11 +277,13 @@ describe('step-record.service', () => {
     const link = firstOf(applied, 'link_stock_barcode')
     const item = firstOf(applied, 'create_stock').remotePks[0]!
 
-    const read = async (fields: Partial<SupportedState>, way?: Again) => {
+    const read = async (fields: Partial<SupportedState>, way?: Again, canGo = false) => {
       const states = applied.map((state) => (state === link ? { ...state, ...fields } : state))
       const again = new Map(way ? [[link.operationKey, way]] : [])
       const looks = await roundLooks(client, run.plan, states)
-      const records = stepRecords(run.plan, states, again, looks)
+      const sendable = new Set(canGo ? [link.operationKey] : [])
+      const unsent = stuckSteps(states, { steps: again, sendable })
+      const records = stepRecords(run.plan, states, unsent, new Map(), looks)
       return Object.fromEntries(records)
     }
     const on = (fields: Partial<StepRecordDto> = {}) => ({
@@ -261,7 +294,9 @@ describe('step-record.service', () => {
     assert.isEmpty(await read({}))
     assert.isEmpty(await read({ certainty: 'none' }))
     assert.isEmpty(await read({ certainty: 'unknown' }))
-    assert.isEmpty(await read(refused, { may_prepare_again: true }))
+    assert.isEmpty(await read(refused, { may_prepare_again: true }, true))
+    // Only an excluded lot could send it.
+    assert.deepEqual(await read(refused, { may_prepare_again: true }), on())
     const two = { round_number: '2', run_id: null }
     assert.isEmpty(await read(refused, { prepared_again: two }))
     assert.deepEqual(await read(refused), on())

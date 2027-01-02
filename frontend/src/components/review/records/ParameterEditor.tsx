@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   isDraftReference,
   referenceKey,
@@ -6,14 +7,15 @@ import {
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
-import { linkChoices, templateChoices } from '#/records/catalogue-drafts'
-import { Button } from '#/components/ui'
-import { ChoicePicker, Input, Label } from '#/forms'
+import { existingPk, linkChoices, templateChoices } from '#/records/catalogue-drafts'
+import { Button, SavedElsewhere } from '#/components/ui'
+import { Input, Label } from '#/forms'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
-import { FieldChanged } from '#/components/capture/FieldChanged'
+import { MappingPicker } from '#/components/capture/MappingPicker'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { SaveRow, sendNoted, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
+import { useReadCount } from '#/capture/useReadCount'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
 
@@ -28,7 +30,8 @@ type Props = {
 
 const trimmed = (value: string) => value.trim()
 
-const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
+/** What a parameter is called, by its template. */
+export const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
   specReferenceLabel(batch, parameter.template) ?? 'A template no longer in this batch'
 
 /** The record a parameter is, by its template's PK or draft identity. */
@@ -46,6 +49,15 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
   const { saving } = useRecordSaving()
   const name = templateLabel(batch, parameter)
   const target = parameterTarget(partId, parameter.template)
+
+  async function remove() {
+    const operation = { op: 'remove_parameter' as const, base: parameter }
+    // A removed parameter takes what was typed for it.
+    if (await send({ kind: 'record', target, operation })) {
+      draft.reset()
+    }
+  }
+
   return (
     <>
       <Label>
@@ -58,7 +70,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
         />
       </Label>
       {changed && (
-        <FieldChanged
+        <SavedElsewhere
           label={name}
           now={parameter.value}
           disabled={disabled || busy}
@@ -92,13 +104,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
           size="sm"
           variant="ghost"
           disabled={disabled || busy || saving}
-          onClick={() =>
-            void send({
-              kind: 'record',
-              target,
-              operation: { op: 'remove_parameter', base: parameter },
-            })
-          }
+          onClick={() => void remove()}
         >
           Remove {name}
         </Button>
@@ -150,6 +156,8 @@ export function NewParameter({
       return added !== undefined && wanted !== undefined && sameValue(added, wanted)
     },
   )
+  const [readingTemplate, setReadingTemplate] = useState(false)
+  const onReading = useReadCount(setReading)
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   const used = new Set(spec.parameters.map((item) => referenceKey(item.template)))
   const templates = templateChoices(batch).filter(
@@ -197,20 +205,30 @@ export function NewParameter({
         )}
         value={draft.template}
         disabled={disabled || busy}
-        onReading={setReading}
+        onReading={(now) => {
+          setReadingTemplate(now)
+          onReading(now)
+        }}
         onChange={(value) => setDraft({ template: value, mapping: '', value: draft.value })}
       />
       {template && (
         <>
-          <ChoicePicker
+          <MappingPicker
+            key={`${existingPk(spec.category)}:${existingPk(template.reference)}`}
+            batch={batch}
+            category={existingPk(spec.category)}
+            template={existingPk(template.reference)}
             label="Mapping in this category"
             clearable
-            noun="mappings"
             placeholder="Choose a mapping…"
             choices={mappings.map(({ value, label }) => ({ value, label }))}
             value={draft.mapping}
-            disabled={disabled || busy || reading}
-            onChange={(value) => setDraft({ ...draft, mapping: value })}
+            disabled={disabled || busy || readingTemplate}
+            onReading={onReading}
+            onChange={(value) =>
+              // A read can end after another template is chosen.
+              amend((now) => (now.template === draft.template ? { ...now, mapping: value } : now))
+            }
           />
           <Label>
             Value
@@ -218,13 +236,14 @@ export function NewParameter({
               value={draft.value}
               maxLength={256}
               disabled={disabled || busy}
+              // TODO(#1968): drops a mapping read since this was drawn.
               onChange={(event) => setDraft({ ...draft, value: event.target.value })}
             />
           </Label>
         </>
       )}
       {template && changed && (
-        <FieldChanged
+        <SavedElsewhere
           label={template.label}
           now={added.value}
           disabled={disabled || busy || reading}

@@ -384,7 +384,6 @@ describe('figure-renders', () => {
             apiUrl: api.url,
             processingUrl: runner.url,
             mediaUrl: mediaUser.url,
-            schedulerUrl: runner.url,
             blobRoot,
             channelSecret: randomBytes(32).toString('hex'),
             target: {

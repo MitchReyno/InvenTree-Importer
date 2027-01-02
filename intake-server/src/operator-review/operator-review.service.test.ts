@@ -380,11 +380,15 @@ describe('operator-review.service', () => {
         expected_revision: revision,
         group_id: null,
         text: 'Count the reels.',
+        base: '',
         ...change,
       })
 
     await instruct('one', '1', {})
-    const result: OperatorReviewDto = await instruct('two', '2', { text: 'Count the bags.' })
+    const result: OperatorReviewDto = await instruct('two', '2', {
+      text: 'Count the bags.',
+      base: 'Count the reels.',
+    })
 
     assert.lengthOf(result.instructions, 1)
     assert.deepInclude(result.instructions[0], {
@@ -409,7 +413,12 @@ describe('operator-review.service', () => {
       lots!.push({ ...lot, id, contribution_key: id })
       subjects!.push({ ...subject, id, label: `Lot ${n + 1}` })
     }
-    const instruction = { expected_revision: '1', group_id: null, text: 'Count the reels.' }
+    const instruction = {
+      expected_revision: '1',
+      group_id: null,
+      text: 'Count the reels.',
+      base: '',
+    }
 
     const opened = await world.read()
 

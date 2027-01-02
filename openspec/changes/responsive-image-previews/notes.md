@@ -40,6 +40,8 @@ PR-A delivers listed preview sizes, skeletons and the larger view. Only the sync
 
 - **Full CI, 2027-01-02, commit c51c85a43:** the policy tier failed because `selectFirstThumbnail` now also reads the preview's width and height, which changes its fingerprint in `table-ownership.json`. The tables, owner and removal filter are the same, so only the fingerprint was regenerated.
 
+- **Merge of `main`, 2027-01-03:** the client level became 32. `main` had added `PhotoTile`, the session page's small photos, and a lower height for question pictures on a phone. `PhotoTile` now offers its listed sizes, shows the skeleton and tries a failed picture again. It is a link to Capture, so it doesn't open larger. Question pictures ask for the smaller size on a phone.
+
 ## Open items
 
 - `Introduced`, a worse effect of [#615](https://github.com/MitchReyno/InvenTree-Importer/issues/615): when a resize moves the viewer's rail and the size then needed fails, the viewer says the preview couldn't be loaded instead of keeping the earlier size. It offers a retry. Fixing the remount in #615 removes it, and a second copy of the rule in the viewer would bring back the fault of round 2.

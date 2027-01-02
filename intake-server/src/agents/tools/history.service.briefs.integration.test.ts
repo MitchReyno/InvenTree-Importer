@@ -20,7 +20,7 @@ import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
-import { recordingScheduler, scriptedRunner } from '#test/support/continuation.ts'
+import { scriptedRunner } from '#test/support/continuation.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { ofKind, successorOf } from '#test/support/stage-briefs.ts'
@@ -504,7 +504,7 @@ describe('session-history-brief', () => {
     const alone = (await lotOf(first.job_id)).attempt_id!
     const runner = await scriptedRunner(deps)
     testCleanup(t).after(() => runner.dispose())
-    await wakePendingSessions(fixture.runner.pool, fixture.config, recordingScheduler().scheduler)
+    await wakePendingSessions(fixture.runner.pool, fixture.config)
     const settled = await runner.claim(alone, async () => {
       throw new NativeSessionError('agent_input_invalid')
     })
