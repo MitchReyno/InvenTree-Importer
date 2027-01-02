@@ -60,7 +60,10 @@ Implementation started on 2027-01-01.
 
 ## Open items
 
-None. #1782, the pre-existing `header-disclosure` fixture failure (from #194), is fixed on `main`.
+- Introduced: none.
+- Pre-existing: #1914, `Batch.follow.test.tsx` runs near its time budget, so Test speed can fail. It fails on `main` too.
+
+\#1782, the pre-existing `header-disclosure` fixture failure (from #194), is fixed on `main`.
 
 ## Pre-review adversarial pass
 
@@ -130,3 +133,5 @@ None. #1782, the pre-existing `header-disclosure` fixture failure (from #194), i
 - **2027-01-02T14:30+11:00, PR-C, Codex gpt-6.2-sol, on `eac8164f`:** 1 blocking, fixed: the same test passed with the batch client's halves in the wrong order. Three rounds found the same kind of gap, so the test no longer checks which clients exist. It sends one read through each and checks the address.
 - **2027-01-02T14:33+11:00, PR-C, Codex gpt-6.2-sol, on `dc3d367d`:** 1 blocking, fixed: the reads were sent only with media enabled. They are now sent with it on and off.
 - **2027-01-02T14:37+11:00, PR-C, Codex gpt-6.2-sol, on `26462ae3`:** 0 blocking, 1 non-blocking, declined: a wrong CSRF token given to the media client would pass the hook test. The browser test that uploads a photo would catch it. PR-B merged as #1794.
+- **2027-01-02T14:51+11:00, PR-C merged as #1797, which closed #1193.** Test speed was red on PR-B and PR-C for `Batch.follow.test.tsx` alone (#1914, pre-existing: it also fails on `main`).
+- **2027-01-02T14:53+11:00, PR-Z, Codex gpt-6.2-sol, on `2049e290`:** 2 blocking, both fixed: #1914 was missing from the open items, and BI-078's archived proposal still linked to BI-077's old directory.

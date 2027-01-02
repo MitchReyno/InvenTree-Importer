@@ -334,7 +334,8 @@ export function ManualWorkspace({
   function readyToSend() {
     const ready = !displayOnly && workspaceFresh.verifiedDataReadyNow()
     if (!ready) {
-      setError('Nothing was sent, as this page was just being updated. Check it, then try again.')
+      // A toast, as the press can be far down a long page, out of sight of the error above it.
+      confirm('Nothing was sent, as this page was just being updated. Check it, then try again.')
     }
 
     return ready
@@ -586,6 +587,7 @@ export function ManualWorkspace({
           <Banner tone="warn">{busy}</Banner>
         </div>
       )}
+      {/* TODO(#1932): out of sight of Ready to add's footer on a long page. */}
       {(connectionLost || error) && (
         <div role="alert">
           <Banner tone="bad">

@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-The [proposal](proposal.md) lists each file's parts. The rules the split keeps are in the [frontend architecture](../../../frontend/ARCHITECTURE.md): reads are observations and never command authority; drafts, pinned questions and payload-bound intents live outside the query cache; a refresh never resets a draft; the write gate fences writes at a history boundary or when the server requires an update. [Lifecycle handoff rules](../../../frontend/src/lifecycle/README.md) and [fresh reads](../../../frontend/src/queries/README.md) govern bootstrap, the restore boundary and command gates.
+The [proposal](proposal.md) lists each file's parts. The rules the split keeps are in the [frontend architecture](../../../../frontend/ARCHITECTURE.md): reads are observations and never command authority; drafts, pinned questions and payload-bound intents live outside the query cache; a refresh never resets a draft; the write gate fences writes at a history boundary or when the server requires an update. [Lifecycle handoff rules](../../../../frontend/src/lifecycle/README.md) and [fresh reads](../../../../frontend/src/queries/README.md) govern bootstrap, the restore boundary and command gates.
 
 Nontrivial: each file mixes state owners whose timing (render order, Effect order, synchronous dirty reports) tests can observe.
 
@@ -13,7 +13,7 @@ Nontrivial: each file mixes state owners whose timing (render order, Effect orde
   - the same requests at the same moments, focus moves and dirty-guard reports;
   - the same hooks in the same order, so the same Effects run in the same order with the same dependencies.
 - **A hook moves only as a contiguous run.** A run is an unbroken span of source, with the values derived between its hooks. It moves whole and in order, no hook in the span stays behind, and the custom hook is called where the span was. Anything else that is extracted is a plain function.
-- Every new file with logic ships a colocated test of the right project ([frontend testing](../../../frontend/TESTING.md#vitest-projects)): `unit` for plain functions, `unit-dom` for hooks.
+- Every new file with logic ships a colocated test of the right project ([frontend testing](../../../../frontend/TESTING.md#vitest-projects)): `unit` for plain functions, `unit-dom` for hooks.
 
 ## Decisions and alternatives
 

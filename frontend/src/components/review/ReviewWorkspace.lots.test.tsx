@@ -734,7 +734,8 @@ test('a press as a newer read lands sends nothing and says so', async () => {
     cache.refetchQueries({ queryKey: serverQueryKey(fixtureScope, 'manual', batch.id) }),
   )
   expect(manual.review).not.toHaveBeenCalled()
-  expect(screen.getByRole('alert')).toHaveTextContent('Nothing was sent')
+  // Said where it shows however far the page is scrolled.
+  expect(screen.getByText(/Nothing was sent/)).toHaveAttribute('role', 'status')
 
   await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
   expect(manual.review).toHaveBeenCalledOnce()

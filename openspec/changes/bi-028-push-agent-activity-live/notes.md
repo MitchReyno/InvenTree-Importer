@@ -834,3 +834,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A press in the moment a newer read lands sends nothing, as before, and now says so.
     - The session snapshot could store a read a hint overtook, as it took the query's data with the verified read's flag. Review, Processing and Records now store `verifiedData` with its own order, and `useFreshRead` no longer offers the field that let the two be mixed.
     - Impact check: searched every `useSnapshotWriter` and every command gate in `ManualWorkspace`. Adversarial pass: a press while the read is failed or paused; the message after the next press, and after a change of tab; a snapshot after an equal reread, which must renew its age.
+  - Round 3 (`43c8c6ffe`, round 2's fixes alone): one blocking. The new message showed only at the top of the page, out of sight of Ready to add's footer button on a long plan. It is now the app's toast, which stays in view above that footer.
+    - Impact check: the toast is the one confirmations use, so a later confirmation replaces it. The page's other command errors also show only at the top, which predates this: #1932, Low.
