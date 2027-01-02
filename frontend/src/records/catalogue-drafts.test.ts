@@ -36,6 +36,8 @@ import {
   type DraftEdits,
   type DraftField,
   type DraftText,
+  chosenRecord,
+  existingPk,
 } from './catalogue-drafts'
 
 const context = '00000000-0000-4000-8000-0000000000c0'
@@ -554,5 +556,21 @@ describe('a link to a draft', () => {
     expect(draftHref({ ...catalogueBatch, catalogue_drafts: [] }, DRAFTS.grade)).toBeUndefined()
     expect(recordForKey(records, 'category', null)).toBeNull()
     expect(recordForKey(records, 'category', 'category:999')).toBeNull()
+  })
+})
+
+describe('what a picker’s choice stands for', () => {
+  it('is the record read, or the batch’s draft, and nothing once neither is there', () => {
+    const batch = catalogueBatch
+    const read = batch.observations.find(({ mapping }) => mapping?.kind === 'parameter_template')!
+    const chosen = chosenRecord(batch, 'parameter_template', read.id)!
+    expect([existingPk(chosen), chosen]).toMatchObject([read.pk, { observation_id: read.id }])
+
+    const draft = batch.catalogue_drafts.find(({ kind }) => kind === 'parameter_template')!
+    const drafted = chosenRecord(batch, 'parameter_template', `draft:${draft.draft_id}`)!
+    expect([existingPk(drafted), drafted]).toMatchObject(['', { draft_id: draft.draft_id }])
+
+    expect(chosenRecord(batch, 'category', read.id)).toBeUndefined()
+    expect(chosenRecord(batch, 'parameter_template', '')).toBeUndefined()
   })
 })

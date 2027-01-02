@@ -129,14 +129,20 @@ export function companiesFor(batch: CaptureSnapshotDto, role: 'manufacturer' | '
   return observed(batch, 'company').filter((item) => isCompanyFor(item, role))
 }
 
-/** Category mappings for `category` and `template` among the batch's observations. */
+/**
+ * Category mappings for `category` and `template` among the batch's observations, but for one a
+ * later read shows mapping others.
+ */
 export function mappingsFor(batch: CaptureSnapshotDto, category: string, template: string) {
-  return observed(batch, 'category_parameter').filter(
-    (item) =>
-      item.mapping?.kind === 'category_parameter' &&
-      item.mapping.category_id === category &&
-      item.mapping.template_id === template,
-  )
+  const read = observed(batch, 'category_parameter')
+  const latest = new Map(read.map((item) => [item.pk, item]))
+
+  const maps = (item?: CaptureObservationDto) =>
+    item?.mapping?.kind === 'category_parameter' &&
+    item.mapping.category_id === category &&
+    item.mapping.template_id === template
+
+  return read.filter((item) => maps(item) && maps(latest.get(item.pk)))
 }
 
 export function referenceTo<
