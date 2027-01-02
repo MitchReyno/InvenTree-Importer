@@ -26,6 +26,8 @@ None.
 
 - **2027-01-02T18:55+11:00, PR-A, round 4 (GPT-6.2 Sol on bd6d79983):** No blocking findings. Two on wording that claimed more than the agent did: a low-confidence guess now reads Suggested, a group holding one reads Examined, and recent activity says an Examine facts record checked details.
 
+- **2027-01-02T21:05+11:00, PR-B, round 1 (GPT-6.2 Sol on a2650bd92):** Two blocking findings and one not, all from this change. The waiting line led to the step, not the question, and was missing when a filter hid the card. It now names the question from Processing, or shows the hidden card. A page of one retry lost why it started, since its list holds one attempt; only attempt 1 now goes without a divider. The rail stopped short at a day heading and now breaks there. Impact: the waiting rule is one function read only by the page; the drawer uses the same divider rule and names no days, so its rail is unchanged.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

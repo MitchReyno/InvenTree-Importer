@@ -399,9 +399,10 @@ export function shownUnder(item: ConversationItem, filter: ConversationFilter) {
 export function conversation(held: HeldHistory): ConversationItem[] {
   const briefOf = new Map((held.briefs ?? []).map((item) => [item.attempt_id, item]))
 
-  // A lone attempt is the whole conversation, and the header says how it stands; a failed one
-  // keeps its divider, which holds the failure.
-  const lone = held.session.attempts.length === 1 && !attemptFailed(held.session.attempts[0])
+  // A session's only attempt is the whole conversation, and the header says how it stands. A failed
+  // one keeps its divider, which holds the failure, and a later one its number and reason.
+  const [only, ...others] = held.session.attempts
+  const lone = others.length === 0 && only.number === 1 && !attemptFailed(only)
 
   const divider = (attempt: SessionHistoryAttemptDto) => {
     const brief = briefOf.get(attempt.id)

@@ -1323,6 +1323,41 @@ test.each([
     await waitFor(() => expect(header).toHaveTextContent('Waiting for you'))
 
     const link = screen.queryByRole('link', { name: 'Open its question' })
-    expect(link !== null).toBe(leads)
+    expect(link?.getAttribute('href') ?? null).toBe(
+      leads ? `#${H.batch}/processing/research/${H.question}` : null,
+    )
   },
 )
+
+test('the rail breaks where a new day is named', async () => {
+  const late = { ...status(1, 1, 'Before midnight'), at: new Date(2026, 10, 6, 23).toISOString() }
+  const early = { ...status(2, 2, 'After midnight'), at: new Date(2026, 10, 7, 1).toISOString() }
+  const last = { ...status(3, 3, 'Later'), at: new Date(2026, 10, 7, 2).toISOString() }
+  mount(client(history([last, early, late])))
+
+  const row = async (text: string) => (await screen.findByText(text)).closest('li')
+
+  expect(await row('Before midnight')).not.toHaveAttribute('data-line')
+  expect(await row('After midnight')).toHaveAttribute('data-line', 'solid')
+})
+
+test('a waiting session’s question hidden by a filter can be shown again', async () => {
+  const user = userEvent.setup()
+  const processing = client(history([asked, photoView(1, 1)]))
+  const waiting = structuredClone(snapshot)
+  waiting.jobs[0].state = 'waiting_for_user'
+  waiting.jobs[0].session_state = 'waiting_input'
+  processing.read.mockResolvedValue(waiting)
+  mount(processing)
+  const form = await screen.findByRole('form', { name: /Session question/ })
+  expect(screen.queryByRole('button', { name: 'Show its question' })).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: /^Photos/ }))
+  expect(form).not.toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Show its question' }))
+
+  expect(form).toBeVisible()
+  expect(form.closest('[data-question-card]')).toContainElement(
+    document.activeElement as HTMLElement,
+  )
+})

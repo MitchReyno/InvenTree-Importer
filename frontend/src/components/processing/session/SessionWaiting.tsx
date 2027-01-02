@@ -2,14 +2,22 @@ import styled from 'styled-components'
 import { Button } from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
 
-/** The way to a waiting session's question when none of the loaded entries holds it. */
-export function SessionWaiting({ href }: { href: string }) {
+type Props = { href: string; text: string } | { show: () => void }
+
+/** The way to a waiting session's question while its card isn't on screen. */
+export function SessionWaiting(props: Props) {
   return (
     <Waiting>
       <span>This session is waiting for your answer.</span>
-      <Button as="a" size="sm" variant="primary" href={href}>
-        Open its question
-      </Button>
+      {'show' in props ? (
+        <Button size="sm" variant="primary" onClick={props.show}>
+          Show its question
+        </Button>
+      ) : (
+        <Button as="a" size="sm" variant="primary" href={props.href}>
+          {props.text}
+        </Button>
+      )}
     </Waiting>
   )
 }

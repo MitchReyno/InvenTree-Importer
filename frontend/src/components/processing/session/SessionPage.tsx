@@ -20,6 +20,7 @@ import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
 import { emptySession, shownSession } from '#/processing/shown-session'
+import { waitingQuestion } from '#/processing/waiting-question'
 import { worstStanding, type Standing } from '#/queries/standing'
 import { color, radius, space } from '#/theme/generated/tokens'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
@@ -229,8 +230,11 @@ export function SessionPage(props: Props) {
   const ended = continuationEnded(current?.continuation)
   const items = conversation({ ...held, entries: questions.entries })
   const empty = entries.length + shownPending.length === 0 ? emptySession(state) : null
-  const asksHere = questions.entries.some(
-    ({ details }) => details.kind === 'question' && details.state === 'open',
+  const waitsOn = waitingQuestion(
+    state,
+    questions.entries,
+    filter,
+    props.verified ? props.job : undefined,
   )
   // A filter with nothing in it is left out, unless it is the one chosen.
   const filters = FILTERS.map((option) => ({
@@ -319,8 +323,19 @@ export function SessionPage(props: Props) {
           </Section>
         )}
         {empty && <SessionStart doing={empty} />}
-        {state.attempt.state === 'waiting_for_user' && !asksHere && (
-          <SessionWaiting href={batchHref(batchId, { tab: 'processing', step })} />
+        {waitsOn && (
+          <SessionWaiting
+            {...(waitsOn.kind === 'hidden'
+              ? { show: () => context.showEntry(waitsOn.entryId) }
+              : {
+                  href: batchHref(batchId, {
+                    tab: 'processing',
+                    step,
+                    ...(waitsOn.questionId ? { questionId: waitsOn.questionId } : {}),
+                  }),
+                  text: waitsOn.questionId ? 'Open its question' : `See questions in ${stepLabel}`,
+                })}
+          />
         )}
         {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
       </>

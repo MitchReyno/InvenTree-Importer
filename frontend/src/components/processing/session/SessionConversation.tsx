@@ -52,7 +52,10 @@ export function SessionConversation({
   const dayAt = new Map([...days].map(([position, at]) => [visible[position], at]))
   const marks = items.map(() => NO_MARK)
   visible.forEach((index, position) => {
-    marks[index] = visibleMarks[position]
+    // The rail breaks where a day's heading comes between two rows.
+    marks[index] = days.has(position + 1)
+      ? { ...visibleMarks[position], line: null }
+      : visibleMarks[position]
   })
 
   return (

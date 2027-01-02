@@ -633,6 +633,8 @@ describe('the dividers and days of a conversation', () => {
   it('gives a lone attempt no divider unless it failed', () => {
     expect(kinds([{}])).toEqual(['entry'])
     expect(kinds([{ state: 'failed', session_state: 'failed' }])).toEqual(['attempt', 'entry'])
+    // A page of one retry says which attempt it is, and why it started.
+    expect(kinds([{ number: 2, started_because: 'after_failure' }])[0]).toBe('attempt')
   })
 
   it('marks the first row of each local day', () => {

@@ -73,9 +73,9 @@ Each agent session SHALL have a page inside its batch's Processing that shows th
 - agent actions as compact expandable rows, grouped as in the drawer, with each photo view and web read;
 - chat messages from the operator and the agent;
 - questions as their cards, answered in place with the same form as the drawer;
-- the operator's inputs, and a divider for each attempt, with its reason where one is retained. A lone attempt that has not failed SHALL have no divider, and an attempt at work SHALL leave its state to the page's header.
+- the operator's inputs, and a divider for each attempt, with its reason where one is retained. A session's only attempt SHALL have no divider unless it failed, and an attempt at work SHALL leave its state to the page's header.
 
-A session that has recorded nothing SHALL say whether it is working, waiting to start or ended with nothing recorded. A session waiting for the operator whose open question is not among the loaded entries SHALL say so above the message box, with a link to the step that asks it.
+A session that has recorded nothing SHALL say whether it is working, waiting to start or ended with nothing recorded. While a session waits for the operator and no card of its open questions is on screen, the page SHALL say so above the message box, with a link to that question, or a way to show it when a filter hides its card.
 
 #### Scenario: One conversation
 
