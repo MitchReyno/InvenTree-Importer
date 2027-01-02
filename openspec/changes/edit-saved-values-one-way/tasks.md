@@ -7,7 +7,7 @@
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the [spec delta](specs/saved-value-edits/spec.md).
 - Reuse decision: the trial's `contracts/src/replaced-value.ts`. No package.
 
-No task starts before the owner approves the plan.
+Tasks 1 to 3 are approved. No task from 4 on starts before the owner's decision after task 3.
 
 ## Completion and commit ordering
 
@@ -17,7 +17,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Task | Type             | Outcome                                                                             | Prerequisites                                        |
 | ---- | ---------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| 1    | Feature          | Hold the edits of a Part's text in one store                                        | The trial's first PR merged                          |
+| 1    | Feature          | Hold the edits of a Part's text in one store                                        | The trial's first PR (#1942) merged                  |
 | 2    | Fix              | Move the other Records fields                                                       | PR-A                                                 |
 | 3    | Fix              | Finish Records, and take its unsaved work from the store                            | PR-B                                                 |
 | 4    | Fix              | The server compares lots, Parts and exclusions                                      | PR-C and the owner's answer at the first stop point  |
@@ -32,7 +32,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                          | Prerequisites and merge order                        | Base, branch and subject                                                                                                                                  | Verification and merge gates                                                                                                |
 | ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | Hold the edits of a Part's text in one store                                                                              | 1                       | The store, its rule and its test, with three forms simple enough to review beside them | The trial's first PR merged                          | Base `main`; branch `feat/edit-saved-values-one-way-store`; subject `feat(edit-saved-values-one-way): hold a Part's edits in one store`                   | Independent review of the exact head, CI green                                                                              |
+| PR-A   | Hold the edits of a Part's text in one store                                                                              | 1                       | The store, its rule and its test, with three forms simple enough to review beside them | The trial's first PR (#1942) merged                  | Base `main`; branch `feat/edit-saved-values-one-way-store`; subject `feat(edit-saved-values-one-way): hold a Part's edits in one store`                   | Independent review of the exact head, CI green                                                                              |
 | PR-B   | Move the other Records fields                                                                                             | 2                       | One page's fields, all compared by the server already                                  | PR-A                                                 | Base `main`; branch `fix/edit-saved-values-one-way-records-fields`; subject `fix(edit-saved-values-one-way): move the Records fields to the store`        | Independent review of the exact head, CI green                                                                              |
 | PR-C   | Finish Records, and take its unsaved work from the store                                                                  | 3                       | The first page that is wholly moved, so it can be judged                               | PR-B                                                 | Base `main`; branch `fix/edit-saved-values-one-way-records`; subject `fix(edit-saved-values-one-way): take Records' unsaved work from the store`          | Independent review of the exact head, CI green                                                                              |
 | PR-D   | The server compares lots, Parts and exclusions                                                                            | 4                       | The contract changes on both sides at once, and the page otherwise behaves as before   | PR-C and the owner's answer at the first stop point  | Base `main`; branch `fix/edit-saved-values-one-way-lots-server`; subject `fix(edit-saved-values-one-way): refuse a lot or Part saved over a newer one`    | Independent review of the exact head, CI green                                                                              |
@@ -51,7 +51,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: `frontend/src/edits/`, `useBatchStores`, `commit` in `Batch.tsx`, `PartEditor` and `PartDescriptionField`. See [the life of an edit](design.md#the-life-of-an-edit).
 
-- Prerequisites: The trial's first PR has merged.
+- Prerequisites: The trial's first PR (#1942) has merged.
 
 - Acceptance: Every requirement of the spec delta that a Part's text can show. "Values nobody edited stay current" waits for PR-E, because Review still holds a newer batch back.
 
@@ -61,19 +61,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: Two ways to hold an edit exist until PR-I. `commit` must carry both.
 
-- [ ] 1.1 Confirm the trial's rule as merged, and bring this design up to date with it.
+- [ ] 1.1 Take the baseline for the [first stop point](design.md#when-to-stop) and record it in `notes.md`: Records' lines without tests, its special cases and its test times.
 
-- [ ] 1.2 RED: the seeded sequence test, and with reads that change without a new revision, and one failing test each for #1426 and #1900.
+- [ ] 1.2 Confirm the trial's rule as merged, and bring this design up to date with it.
 
-- [ ] 1.3 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
+- [ ] 1.3 RED: the seeded sequence test, including reads that change without a new revision, and one failing test each for #1426 and #1900.
 
-- [ ] 1.4 Let input that replaces nothing join the store, and report the store's edits into each page's list as it is now.
+- [ ] 1.4 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
 
-- [ ] 1.5 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
+- [ ] 1.5 Let input that replaces nothing join the store, and report the store's edits into each page's list as it is now.
 
-- [ ] 1.6 Add the table that answers for every kind of change, the clients' types that follow it, and the lint list with every file that still uses an old hook.
+- [ ] 1.6 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
 
-- [ ] 1.7 Update `frontend/ARCHITECTURE.md` with who owns an edit.
+- [ ] 1.7 Add the table that answers for every kind of change, the clients' types that follow it, and the lint list with every file that still uses an old hook.
+
+- [ ] 1.8 Update `frontend/ARCHITECTURE.md` with who owns an edit.
 
 ## 2. The other Records fields
 
@@ -133,7 +135,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.5 Read every `useState` in Records, and record each one left and why.
 
-- [ ] 3.6 Measure the [first stop point](design.md#when-to-stop), record it in `notes.md`, and ask the owner whether to go on.
+- [ ] 3.6 Measure the [first stop point](design.md#when-to-stop), record it in `notes.md` beside the baseline, and stop for the owner's decision.
 
 ## 4. The server compares lots and Parts
 

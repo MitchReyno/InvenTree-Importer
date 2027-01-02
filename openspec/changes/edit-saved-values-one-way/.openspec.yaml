@@ -4,14 +4,14 @@ x-planning:
   type: Maintenance
   priority: High
   size: XL
-  decision: Proposed
+  decision: Planned
   # Becomes a prerequisite once it is on main: settings-name-what-they-replace.
   prerequisites: []
-  conditions: The owner approves the plan and its product choices. The first PR
-    of settings-name-what-they-replace (#1912) has merged, which adds the shared
-    rule.
+  conditions: The first PR of settings-name-what-they-replace (#1942) has
+    merged, which adds the shared rule. PR-A to PR-C are approved. PR-D on
+    needs the owner's decision after PR-C.
   intent: Every form that edits a saved value decides for itself what is
     unsaved, what changed since and whose value it holds. Put those decisions
     in one place on the page, and have the server refuse a save over a value
     that changed since.
-  evidence: "Known issues #1426, #1698, #1900, #1905, #1908 and #1931, and the trial in #1912."
+  evidence: "Known issues #1426, #1698, #1900, #1905, #1908, #1931 and #1946, and the trial in #1942 and #1912."

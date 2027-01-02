@@ -340,7 +340,7 @@ No stored shape changes. A PR that changes a request raises the client level, so
 
 Stopping leaves no form half moved. What has moved works, what hasn't works as it does now, and the lint list says which is which.
 
-**After PR-C**, with Records moved, go on only if all of these hold:
+**After PR-C**, with Records moved, the work stops for the owner's decision. Going on makes sense only if all of these hold, measured against a baseline taken before PR-A:
 
 - Records has less code than before, leaving out tests and counting the store.
 - At most two of its forms needed something the store had to learn for them alone.
@@ -349,7 +349,7 @@ Stopping leaves no form half moved. What has moved works, what hasn't works as i
 
 **After PR-E**, ask the same of Review's lots, and whether operators met anything new.
 
-If it fails at the first point, keep Records as it is then, and still do PR-D and the server half of PR-F and PR-G. That is the server-only option, and it ends the silent overwrites. The other issues stay open with their own fixes.
+If it fails at the first point, keep Records as it is then. The owner can still choose PR-D and the server half of PR-F and PR-G. That is the server-only option, and it ends the silent overwrites. The other issues stay open with their own fixes.
 
 Stop at once if a moved form loses an operator's edit in real use and the cause is the store.
 

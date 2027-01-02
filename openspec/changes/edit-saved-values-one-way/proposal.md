@@ -15,7 +15,7 @@ After this change:
 
 - Canonical change name: `edit-saved-values-one-way`.
 - Tech Debt: [#1937](https://github.com/MitchReyno/InvenTree-Importer/issues/1937), with the issues below related to it.
-- Trial: [#1912](https://github.com/MitchReyno/InvenTree-Importer/pull/1912), `settings-name-what-they-replace`, for the batch settings. This plan starts from its shared rule, and doesn't change it.
+- Trial: `settings-name-what-they-replace`, for the batch settings, in [#1942](https://github.com/MitchReyno/InvenTree-Importer/pull/1942) and then [#1912](https://github.com/MitchReyno/InvenTree-Importer/pull/1912). This plan starts from its shared rule, and doesn't change it.
 - Replaces the plan in [#1693](https://github.com/MitchReyno/InvenTree-Importer/pull/1693), `forms-keep-their-revision`, closed unmerged. [The design](design.md#why-the-last-plan-stopped-and-this-one-may-not) says what is different.
 - Planned fix for these, all `Pre-existing`:
 
@@ -94,14 +94,16 @@ None yet. Each PR checks the specs of the page it moves, and changes a requireme
 
 Frontend, contracts and intake-server. No stored shape changes and no migration. Each PR that changes an edit's request raises the client level.
 
-The trial's first PR must merge first, since it adds the shared rule. The moves of bi-081 (#1787, #1794 and #1797) have merged, and this builds on them.
+The trial's first PR, #1942, must merge first, since it adds the shared rule. The moves of bi-081 (#1787, #1794 and #1797) have merged, and this builds on them.
 
 ## Open decisions and assumptions
 
-The owner's choices, each with what the plan assumes:
+Mitch decided on 2027-01-02. **PR-A to PR-C, which is Records, are approved.** Nothing from PR-D on is. After PR-C the work stops, and the measurements for the [first stop point](design.md#when-to-stop) go to Mitch, who decides what follows.
 
-1. **When another tab changed the same value:** one notice on every form, "Saved as X since you began. **Keep mine** or **Use the saved one**". Assumed yes. Some forms now say "Save again to replace", without showing the newer value.
-2. **When another tab changed something else in the batch:** the save goes through by itself. Assumed yes. It is so now in Review's lots, on the Map and on Examine. Records, files and instructions refuse today, and would stop refusing. The batch settings ask, and would stop if their form moves in PR-I.
-3. **While something is unsaved:** the rest of the page shows the newest batch. Assumed yes. Now Processing and Review stay on the older one.
-4. **A form with several values, where one changed elsewhere:** nothing is saved until the operator answers for that one. Assumed yes. The other way saves the rest at once, and leaves the form half saved.
-5. **Leaving a lot or a record with something unsaved:** the page asks, as now. The store could keep the edit for later instead. Assumed no, because an edit nobody can see is easy to forget.
+The choices, each as decided:
+
+1. **When another tab changed the same value:** one notice on every form, "Saved as X since you began. **Keep mine** or **Use the saved one**". Some forms now say "Save again to replace", without showing the newer value.
+2. **When another tab changed something else in the batch:** the save goes through by itself. It is so now in Review's lots, on the Map and on Examine. Records, files and instructions refuse today, and stop refusing as they move. The batch settings ask, and would stop if their form moves in PR-I.
+3. **While something is unsaved:** the rest of the page shows the newest batch. Now Processing and Review stay on the older one. This starts in PR-E, so it waits for the next decision.
+4. **A form with several values, where one changed elsewhere:** nothing is saved until the operator answers for that one.
+5. **Leaving a lot or a record with something unsaved:** the page asks, as now. The edit isn't kept for later, because one nobody can see is easy to forget.

@@ -17,3 +17,4 @@
   - Between PR-D and PR-E, **Save again to replace** would have been refused for ever, because the form would name what it began from and not what it was last told.
   - "Newest by revision" missed changes that raise no revision, such as a deleted photo.
   - \#1946 joined the fixes. A review of #1907 found it.
+- 2027-01-02T16:30:09+11:00 The owner approved PR-A to PR-C and the first answer to each choice. PR-D on waits for the measurements after PR-C.
