@@ -328,7 +328,7 @@ function readCovers(read: HeldRead, send: PendingSend) {
 }
 
 /**
- * The messages to show at the end of a history, "Sending…" or "Saved", that the read doesn't hold
+ * The messages to show at the end of a history, "Sending…" or "Sent", that the read doesn't hold
  * yet. A saved send shows until the read covers it (`readCovers`), so a row that later leaves the
  * newest page never returns. Before its receipt, a send is matched to a newer chat row with its
  * text, each row to one send in the order sent.

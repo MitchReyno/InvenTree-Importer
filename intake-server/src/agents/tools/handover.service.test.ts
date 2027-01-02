@@ -24,7 +24,10 @@ describe('handover.service', () => {
 
   test('a message waits, unread, while its session reads the lot', () => {
     assert.deepEqual(namedDelivery(item(), readBy(FIRST), FIRST), { read: false })
-    assert.deepEqual(namedDelivery(item({ given: true }), readBy(FIRST), null), { read: false })
+    assert.deepEqual(namedDelivery(item({ given: true }), readBy(FIRST), null), {
+      read: false,
+      delivered: true,
+    })
   })
 
   test('only its own session’s acknowledgement reads it', () => {

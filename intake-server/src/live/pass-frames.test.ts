@@ -7,6 +7,7 @@ import {
   type LiveFrameDto,
 } from '@invimport/contracts'
 import { passFrames, sentAfter, type SentState } from './pass-frames.ts'
+import { NO_PROGRESS, type SessionProgress } from './progress.service.ts'
 import type { LiveHead, LiveProjection } from './projection.service.ts'
 import type { LiveTopic } from './topics.ts'
 
@@ -60,10 +61,17 @@ describe('pass-frames', () => {
         throw new Error('The model holds windows of one event')
       }
       if (distance < 0n) {
-        return { stream_id, batch_id, sequence, reset: true, topics: [...LIVE_TOPICS] }
+        return {
+          stream_id,
+          batch_id,
+          sequence,
+          reset: true,
+          topics: [...LIVE_TOPICS],
+          progress: NO_PROGRESS,
+        }
       }
       const topics = distance === 0n ? [] : stream.topics
-      return { stream_id, batch_id, sequence, reset: false, topics }
+      return { stream_id, batch_id, sequence, reset: false, topics, progress: NO_PROGRESS }
     })
     return { heads, truncated: streams.length > LIVE_MAX_STREAMS, settingsRevision }
   }
@@ -158,6 +166,37 @@ describe('pass-frames', () => {
     assert.deepStrictEqual(next(told, [movedA, streamB]), [changed])
     assert.deepStrictEqual(next(told, both, '5'), [settings])
     assert.deepStrictEqual(next(told, [movedA, streamB], '5'), [changed, settings])
+  })
+
+  test('each session’s progress goes just before its window’s hint, which counts it', () => {
+    const told = toldOf(both)
+    const pass = project(told, [movedA, streamB])
+    const session = (index: number): SessionProgress => ({
+      session_id: `60000000-0000-4000-8000-00000000000${index}`,
+      status: { seq: '4', text: 'Reading the label', at: '2026-12-01T10:00:00.000Z' },
+      min_sort: 'position',
+      entries: [],
+    })
+    const head: LiveHead = {
+      ...pass.heads[0]!,
+      topics: ['status'],
+      progress: { sessions: [session(1), session(2)], statusCovered: true },
+    }
+    const frames = passFrames(
+      told,
+      { ...pass, heads: [head, pass.heads[1]!], settingsRevision: '5' },
+      { initial: false, historyId: HISTORY },
+    )
+    for (const frame of frames) {
+      validate('LiveFrame', frame)
+    }
+    assert.deepStrictEqual(
+      frames.map(({ type }) => type),
+      ['progress', 'progress', 'changed', 'agent_settings'],
+    )
+    const window = { batch_id: BATCH_A, stream_id: STREAM_A, sequence: AFTER }
+    assert.deepInclude(frames[0], { ...window, ...session(1) })
+    assert.deepInclude(frames[2], { ...window, progress_count: 2, status_covered: true })
   })
 
   test('a window the server could not follow is announced as a reset naming every topic', () => {
