@@ -42,12 +42,21 @@ describe('a value saved over another', () => {
     const waiting = { base: 'Old', value: 'Old' }
     assert.equal(valueStanding(waiting, 'Theirs', { pending: true }), 'clash')
     assert.equal(valueStanding(waiting, 'Old', { pending: true }), 'agreed')
+    const edited = { base: 'Old', value: 'Mine' }
+    assert.equal(valueStanding(edited, 'Old', { pending: true }), 'edited')
+    assert.equal(valueStanding(edited, 'Mine', { pending: true }), 'agreed')
   })
 
   test('uses the caller’s own comparison', () => {
     const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
     assert.equal(valueStanding({ base: 'old', value: 'OLD' }, 'Theirs', { same }), 'untouched')
-    assert.isTrue(mayReplace('OLD', { base: 'old', value: 'mine' }, same))
+    const edited = { base: 'old', value: 'mine' }
+    assert.isTrue(mayReplace('OLD', edited, same))
+    assert.equal(valueStanding(edited, 'MINE', { same }), 'agreed')
+    assert.equal(valueStanding(edited, 'OLD', { same }), 'edited')
+    const permission = { draft: 'mine', before: 'old' }
+    assert.equal(permissionStanding('MINE', permission, { same }), 'lasts')
+    assert.equal(permissionStanding('OLD', permission, { same }), 'put back')
   })
 
   test('is allowed for one draft only', () => {
@@ -55,6 +64,7 @@ describe('a value saved over another', () => {
     assert.equal(permissionStanding('Mine', permission), 'lasts')
     assert.equal(permissionStanding('Old', permission), 'put back')
     assert.equal(permissionStanding('Mine!', permission), 'ended')
+    assert.equal(permissionStanding('Mine', permission, { pending: true }), 'lasts')
     assert.equal(permissionStanding('Old', permission, { pending: true }), 'ended')
   })
 })

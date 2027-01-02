@@ -27,7 +27,8 @@ export const mayReplace = <Value>(
 ) => same(saved, base) || same(saved, value)
 
 /**
- * How a form's value stands against what is saved now.
+ * How a form's value stands against what is saved now. A form whose own save isn't answered yet
+ * settles that first, because this can't tell it from somebody else's.
  * - `untouched`: not changed here, so it follows what is saved.
  * - `agreed`: saved as it is here, so that is now what it was taken from.
  * - `edited`: changed only here, so it stays and can be saved.
@@ -36,8 +37,12 @@ export const mayReplace = <Value>(
 export type ValueStanding = 'untouched' | 'agreed' | 'edited' | 'clash'
 
 type Comparison<Value> = {
+  /** No looser than the server's comparison, which would refuse what this calls `edited`. */
   same?: SameValue<Value>
-  /** A change the value doesn't show yet, such as a file still uploading for it. */
+  /**
+   * A change the value doesn't show yet, such as a file still uploading for it. It is never
+   * `untouched`, and it stays unsaved whatever this gives.
+   */
   pending?: boolean
 }
 
@@ -62,7 +67,10 @@ export type ReplacePermission<Value> = {
   before: Value
 }
 
-/** What a form's value now makes of a permission: it lasts for its own draft and no other. */
+/**
+ * What a form's value now makes of a permission: it lasts for its own draft and no other. A change
+ * still on its way doesn't end it.
+ */
 export function permissionStanding<Value>(
   value: Value,
   { draft, before }: ReplacePermission<Value>,

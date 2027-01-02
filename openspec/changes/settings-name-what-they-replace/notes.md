@@ -48,4 +48,9 @@
 - 2027-01-02T17:40+11:00, PR-A round 3, a fresh Claude Opus 5.6 on 491b63f4f: nothing blocking, 5 smaller.
   - `Pre-existing`, left for PR-B under #1676: instructions put back while the conflict waits, or while Keep reads, are still sent over the newer ones by Keep. The queue keeps any draft during a conflict. PR-B needs a regression for both moments.
   - `Introduced`, all fixed: two guides named the wrong scope or owner, the tests' stand-in for the server gave unchanged records a new version, and some panel tests showed a review at a revision the page would never pass.
-- 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are in a commit of their own, from `main`, so that `edit-saved-values-one-way` can take them before PR-B is ready.
+- 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are a pull request of their own, from `main`, because `edit-saved-values-one-way` needs `valueStanding` before PR-B is ready. `permissionStanding` goes with it, to keep the rule in one place.
+- 2027-01-02T18:06+11:00, round 1 on 52732cb5e, a fresh Claude Opus 5.6: both functions are right for every combination. All findings are `Introduced`.
+  - The tests missed six ways to break them, mostly a caller's own comparison being ignored. Covered now.
+  - The comments didn't say what a change still on its way, a looser comparison or an unanswered save means. They do now.
+  - For PR-B: a permission given while only an upload waits has a draft equal to its earlier value, so it lasts after that upload fails. Then the page could send a value nobody changed here.
+- 2027-01-02T18:06+11:00, impact check before round 2: only comments and tests changed. Nothing calls either function yet, and the server's comparison is as it was. Broke the functions in 13 ways, and a test failed each time.
