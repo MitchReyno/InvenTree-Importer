@@ -82,7 +82,7 @@ Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's comm
 
 - **GIVEN** a subscribed client and a stream whose committed head drops below the cursor last sent, for example after a restore
 - **WHEN** the server next reads the projection
-- **THEN** it sends a replacement `ready` with the new cursor set, each cursor naming its batch, rather than a lower `changed`. The client treats it as a scope-wide restored-history boundary: it clears pushed progress and status floors, stops counting earlier reads as proof for commands, adopts the restored snapshot in clean workspaces even at an equal or lower revision, keeps drafts visible so the operator can copy them before explicitly discarding and loading the restored state (old drafts cannot be resubmitted in place), and reconciles every reconcilable read in scope.
+- **THEN** it sends a replacement `ready` with the new cursor set, each cursor naming its batch, rather than a lower `changed`. The client treats it as a scope-wide restored-history boundary: it clears pushed progress, stops counting earlier reads as proof for commands, adopts the restored snapshot in clean workspaces even at an equal or lower revision, keeps drafts visible so the operator can copy them before explicitly discarding and loading the restored state (old drafts cannot be resubmitted in place), and reconciles every reconcilable read in scope.
 
 #### Scenario: Reset or unknown kind
 
@@ -159,7 +159,8 @@ Domain transactions that change retained batch state SHALL append their stream e
 - Capture edits;
 - manual dispatch, cancellation and run decisions;
 - agent session state changes and slot releases for an in-scope attempt;
-- session status lines and other history-visible outbox items, each with an event naming its outbox session and sequence, appended last in the transaction (outbox items that history excludes, such as photo releases, are exempt);
+- session status lines, each with an event that follows it and names its outbox session and sequence;
+- other history-visible outbox items, each with an event somewhere in the transaction (items that history excludes, such as photo releases, are exempt);
 - pause and resume, per affected batch;
 - inbox items.
 
@@ -179,9 +180,9 @@ Batch snapshots SHALL return their stream cursor from the same repeatable-read v
 
 #### Scenario: Agent write without a hint
 
-- **GIVEN** a code path that writes agent session, slot, history-visible outbox, pause or inbox state for an in-scope batch
+- **GIVEN** an audited code path that writes agent session, slot, history-visible outbox, pause or inbox state for an in-scope batch
 - **WHEN** the server test suite runs
-- **THEN** a test fails unless that path appends a stream event for the batch last in the same transaction, after every domain lock it takes.
+- **THEN** a test fails unless that path advances the batch's stream with the expected event.
 
 #### Scenario: Slot released for a finished session
 
@@ -305,10 +306,10 @@ The server SHALL report the database's history identity in bootstrap, in every `
 
 Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not current and refetch active or awaited ones, in order:
 
-1. Effectful queries: marked, not refetched.
+1. Effectful queries: left alone; each keeps its own screen's cadence.
 2. `ready`, reset: all reconcilable reads, open briefs too.
 3. Unclassified: marked; refetched only if read-only.
-4. Covered `status`-only: transcript, Recent activity, unusable status readers, older pages within `min_sort`. Uncovered: `sessions`.
+4. Covered `status`-only: transcript, Recent activity, unusable status readers. Uncovered: `sessions`.
 5. Otherwise: the batch's reads for its topics, plus scope summaries.
 
 #### Scenario: Frame names the wrong batch for its stream
@@ -327,19 +328,13 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 - **GIVEN** the same page, with the session drawer's transcript open and every mounted reader of that batch's sessions healthy
 - **WHEN** a frame for that batch names only `status`, with `status_covered: true`, a positive `progress_count` equal to the frames the browser published, and no frame for that stream rejected
-- **THEN** only the drawer's transcript and the batch's Recent activity read, if mounted, are refetched, with no loaded older page within the frame's `min_sort` reach.
+- **THEN** only the drawer's transcript and the batch's Recent activity read, if mounted, are refetched.
 
-#### Scenario: Complete status frame with a late row below the newest page
+#### Scenario: Mixed window with a status line
 
-- **GIVEN** a session page with an older history page loaded and a Load older request in flight
-- **WHEN** a complete `status`-only frame arrives whose `min_sort` falls below the newest page's boundary, because a status row committed late
-- **THEN** the older entries show as updating and are reread with every page above them, in one read; an in-flight Load older read still lands, and its entries show as updating until that reread.
-
-#### Scenario: Mixed window with a late status row
-
-- **GIVEN** a session page with an older history page loaded
-- **WHEN** a window names `review` and `status`, and its status row committed below the newest page's boundary
-- **THEN** the `status` part is judged as in a `status`-only frame (by `min_sort` if progress is complete, otherwise as `sessions`), so the older entries show as updating and are reread, alongside the `review` refetches.
+- **GIVEN** a page with one batch's reads mounted
+- **WHEN** a window names `review` and `status`
+- **THEN** the `status` part is judged as in a `status`-only frame (as `sessions` if progress isn't complete), alongside the `review` refetches.
 
 #### Scenario: Count matches but a session was left out
 
@@ -349,7 +344,7 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 #### Scenario: Status-only frame without usable progress
 
-- **GIVEN** a browser that can't show that the window's progress is complete: a PR-B3 to PR-B5 tab (PR-B1 and PR-B2 tabs still reconcile every read), a `progress_count` of zero or different from the frames it published, or progress for that stream discarded since its previous `changed` frame
+- **GIVEN** a browser that can't show that the window's progress is complete: a `progress_count` of zero or different from the frames it published, or progress for that stream discarded since its previous `changed` frame
 - **WHEN** that window's `status`-only frame arrives
 - **THEN** it is handled as a `sessions` frame for refetching and display freshness, so Capture's Processing status read, Processing and the session lists still update; because its kinds are all status, it doesn't move command cutoffs, so Pause all and Resume stay available.
 
@@ -387,7 +382,7 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 - **GIVEN** a new query-key family that is not in the client's classification
 - **WHEN** any `ready` or `changed` frame arrives
-- **THEN** that read loses its freshness and command proof, and is refetched automatically only if its fetcher is registered as read-only; passing a family that is missing from the client's typed list to `serverQueryKey` doesn't compile, so this is the fallback for a key of the page's scope built without it.
+- **THEN** that read loses its command proof, and its freshness too unless its own stream cursor already covers the frame, and is refetched automatically only if its fetcher is registered as read-only; passing a family that is missing from the client's typed list to `serverQueryKey` doesn't compile, so this is the fallback for a key of the page's scope built without it.
 
 #### Scenario: Revisionless command and an unrelated hint
 
@@ -419,7 +414,7 @@ A `status`-only frame SHALL also refetch any enabled, mounted status reader that
 
 ### Requirement: Live display-only agent progress
 
-Before a window's `changed` frame the server SHALL send one `progress` frame per session with new status lines or new transcript entries in a subscribed stream, except as "Progress not delivered" allows. It carries only IDs, the covering sequence, the newest status line (sequence, time), the lowest status sort position when status rows are covered, and up to eight entry summaries. Content SHALL come from the named outbox rows, read in the heads' transaction.
+Before a window's `changed` frame the server SHALL send one `progress` frame per session with new status lines in a subscribed stream, except as "Progress not delivered" allows. It names the batch, stream, session and covering sequence, and carries the session's newest status line with its outbox sequence and time. Content SHALL come from the named outbox rows, read in the heads' transaction. Other transcript entries are not pushed: their events are hints, and the history read supplies them.
 
 #### Scenario: Agent status line
 
@@ -427,15 +422,15 @@ Before a window's `changed` frame the server SHALL send one `progress` frame per
 - **WHEN** the session publishes one status line, delivered as progress, and no other event commits in that window
 - **THEN** the client receives a `progress` frame with that line and its outbox sequence, then a `changed` frame naming only `status` with `progress_count` 1, the number of `progress` frames sent for that window.
 
-#### Scenario: Transcript entries beyond the bound
+#### Scenario: Many status lines in one window
 
-- **GIVEN** agents in an already tracked subscribed stream, with no `ready` due, that record twelve non-status transcript entries between two server reads
+- **GIVEN** a session in an already tracked subscribed stream, with no `ready` due, that publishes twelve status lines between two server reads
 - **WHEN** the frames are sent
-- **THEN** the `progress` frames carry the newest eight summaries in total, and the window's committed non-status kinds already make the browser reread the transcript in full. A window of twelve status rows alone keeps `status_covered: true` when each session's newest line and full sort coverage are delivered, even though its status summaries are capped.
+- **THEN** one `progress` frame carries its newest line, and the `changed` frame has `status_covered: true`.
 
 #### Scenario: Progress not delivered
 
-- **GIVEN** a window on an already tracked subscribed stream with no `ready` due whose summaries cannot be produced, or where a session's newest status line (or the sort coverage of its other status rows) is not sent, on an open socket
+- **GIVEN** a window on an already tracked subscribed stream with no `ready` due where a status line the window announced can't be found, or a session's newest line is not sent, on an open socket
 - **WHEN** the frames are sent
 - **THEN** that content is left out, and the `changed` frame keeps its committed topics with `status_covered: false`. If a send fails at the transport instead, the server sends nothing more on that socket, and the client reconciles through its disconnect handling.
 
@@ -447,19 +442,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a healthy, untruncated channel, with Processing, the session list and the header showing a running, still-eligible attempt from healthy reads
 - **WHEN** the session publishes "Checking the datasheet pinout", the covering frame is `status`-only and the browser has its complete progress
-- **THEN** all three show that line and its time after the covering `changed` frame, and the hint triggers no Processing, session list or header read (independent verification timers are unaffected).
-
-#### Scenario: Transcript tail on the session page
-
-- **GIVEN** the session page for a job in an already tracked subscribed stream, showing its newest history page
-- **WHEN** the agent records a proposal that falls within the newest page's range and its summary is delivered in a `progress` frame before the covering `changed` frame (with no replacement `ready` due)
-- **THEN** its summary appears at the end of the transcript as a pending entry, and is replaced by the full entry with its links and details when the history read lands.
-
-#### Scenario: Transcript tail when a replacement ready takes precedence
-
-- **GIVEN** the session page for a job in a subscribed stream, showing its newest history page
-- **WHEN** the agent records a proposal within the newest page's range in the same projection pass as a stream-set change, so a replacement `ready` is sent instead of its `progress` and `changed` frames
-- **THEN** no pending entry appears for it, and the retained history read that the replacement `ready` triggers supplies the full entry.
+- **THEN** all three show that line, the header with its time, after the covering `changed` frame, and the hint triggers no Processing, session list or header read (independent verification timers are unaffected).
 
 #### Scenario: Older read lands after a pushed line
 
@@ -473,47 +456,23 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 - **WHEN** the Processing read fails or pauses offline, or the session stops running or is replaced
 - **THEN** the pushed line is no longer shown, matching what the read alone would show.
 
-#### Scenario: Transcript closed during a burst
-
-- **GIVEN** no transcript of a session is mounted
-- **WHEN** entries for it arrive and the transcript is opened later
-- **THEN** no pushed entries from before it opened are shown; the history read supplies them.
-
 #### Scenario: Status line then cancellation in one window
 
 - **GIVEN** a window with a status line and the session's cancellation
 - **WHEN** the frames arrive
 - **THEN** the line is not shown as current while the post-hint read is pending. It stays hidden as current activity when that read shows the lot cancelled, gone from its session's group or kept only as the session's history, even if that session still reports `running`, or when that read fails. A lot that reads as superseded only because its input changed, while its session goes on, keeps showing the session's line.
 
-#### Scenario: Late row with no pushed summary
-
-- **GIVEN** a session page holding exactly one full newest page and no older page, and a complete `status` frame whose `min_sort` falls below that page's boundary but whose summaries omit the late row
-- **WHEN** the newest-page read first fails, then succeeds
-- **THEN** a range recovery marker offers Load older on the full page, or the drawer link, for the range below the boundary, with no pending entry needed; on success, a newly returned `before` is adopted when no older range is held, and the late row is reachable.
-
 #### Scenario: Failed refresh of a full page without progress
 
 - **GIVEN** a session page holding exactly one full newest page and no older page
-- **WHEN** a relevant frame arrives with no usable progress for the transcript (for example a late reply whose summary was omitted), and the newest-page refresh fails
+- **WHEN** a relevant frame arrives with no usable progress for the transcript, and the newest-page refresh fails
 - **THEN** the page still offers Check older history, and the drawer links to the full page for it, with no entry ID or cursor needed.
 
-#### Scenario: Snapshot trails a steady stream of status
+#### Scenario: Transcript under a steady stream of status
 
-- **GIVEN** a transcript receiving a complete status window every second, with each successful history read taking its snapshot early and returning 1.2 s later
-- **WHEN** each response's stream cursor trails the newest hint
-- **THEN** the transcript shows as confirmed through its last check, with newer activity marked pending, distinct from a failed refresh; it isn't labelled fully current and verifies no command.
-
-#### Scenario: Snapshot between two commits of one window
-
-- **GIVEN** a window covering commits `n` and `n + 1`, whose summaries are pending, and a newest-page GET whose snapshot was taken between them
-- **WHEN** that GET returns after the frame, with cursor `n`
-- **THEN** the full entry from `n` replaces its pending summary by ID and is shown once, with the snapshot's label; the summary from `n + 1` stays pending, and no coverage fence is bypassed.
-
-#### Scenario: Pending transcript entries settle
-
-- **GIVEN** pending transcript entries from a frame
-- **WHEN** the owning transcript's first newest-page read that started after that frame, or whose same-history stream cursor covers it, succeeds or fails
-- **THEN** on success, the pending entries the page's range covers are removed, whether or not that page includes them; on failure, no range is confirmed. An entry sorting below the page's returned boundary isn't confirmed by it: it stays as a non-current entry, with a bounded Load older on the full page or a link to the full page from the drawer. Its pushed text expires after 60 seconds, but a history-scoped recovery marker keeps that action available until a qualifying older-page response replaces the entry by ID. A reread of an older page never clears an entry it doesn't contain.
+- **GIVEN** a transcript receiving a complete status window every second, with each successful history read taking 1.2 s
+- **WHEN** each response lands after the next window's hint
+- **THEN** its entries show as it lands, and status lines alone mark the session's state neither as updating nor as unavailable. A failed read still says so.
 
 #### Scenario: Progress never verifies a command
 
@@ -524,7 +483,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 #### Scenario: Oversized or invalid progress frame
 
 - **GIVEN** a live client
-- **WHEN** a `progress` frame has a status line over 120 characters, more than eight entries, or a sequence not ahead of the client's cursor for its stream
+- **WHEN** a `progress` frame has a status line over 120 characters, or a sequence not ahead of the client's cursor for its stream
 - **THEN** the client treats it as an invalid frame and reports that an application update is required.
 
 ### Requirement: Pushed progress lifetime
@@ -547,4 +506,4 @@ The browser SHALL publish a `progress` frame only when a non-reset `changed` fra
 
 - **GIVEN** pushed lines are shown
 - **WHEN** the socket closes and the client falls back to polling
-- **THEN** the overlay is cleared, and each view's status line comes from its own polled read again once that read reaches the newest sequence the overlay showed. Until then, that view shows its older line as updating, not as current.
+- **THEN** the overlay is cleared, and each view's status line comes from its own read, marked as updating until a read made after the loss lands.
