@@ -12,6 +12,7 @@ import {
 } from './capture-stock.ts'
 import { CatalogueDraftKindSchema, MAX_CATALOGUE_DRAFTS } from './capture-catalogue.ts'
 import {
+  HandAnswer,
   MAX_MATCHING_STOCK,
   MAX_PART_FILES,
   MAX_SUPPORTED_EFFECTS,
@@ -317,6 +318,12 @@ export const ManualRecoveryCommand = Type.Union([
   object({ expected_run_revision: Revision, assessment_keys: selected }),
   object({ expected_run_revision: Revision, effect_key: Id, answer: EffectAnswer }),
 ])
+/** What the operator says of a step no round can send, or null to take that back. */
+export const HandRecordCommand = object({
+  expected_run_revision: Revision,
+  effect_key: Id,
+  answer: Type.Union([HandAnswer, Type.Null()]),
+})
 export const ManualRun = object({
   run_id: Id,
   approval_id: Id,
@@ -417,6 +424,7 @@ export const manualSchemas = {
   ManualRunCommand,
   EffectAnswer,
   ManualRecoveryCommand,
+  HandRecordCommand,
   ManualRun,
   ManualWorkspace,
   ManualActivity,
@@ -425,6 +433,7 @@ export type ManualScopeDto = Static<typeof ManualScope>
 export type ManualPrepareScopeDto = Static<typeof ManualPrepareScope>
 export type ManualRunCommandDto = Static<typeof ManualRunCommand>
 export type ManualRecoveryCommandDto = Static<typeof ManualRecoveryCommand>
+export type HandRecordCommandDto = Static<typeof HandRecordCommand>
 export type EffectAnswerDto = Static<typeof EffectAnswer>
 export type ManualIssueDto = Static<typeof ManualIssue>
 export type ManualStockDetailsDto = Static<typeof ManualStockDetails>

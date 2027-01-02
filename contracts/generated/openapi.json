@@ -6588,6 +6588,107 @@
         }
       ]
     },
+    "/api/v1/runs/{id}/hand-record": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 45000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandRecordCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ManualAccepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ]
+    },
     "/api/v1/runs/{id}/attach-record-files": {
       "post": {
         "x-intake-client": {
@@ -25856,6 +25957,36 @@
           }
         }
       },
+      "HandAnswer": {
+        "anyOf": [
+          {
+            "const": "done",
+            "type": "string"
+          },
+          {
+            "const": "nothing_to_do",
+            "type": "string"
+          }
+        ]
+      },
+      "HandRecord": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer",
+          "answered_at"
+        ],
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/HandAnswer"
+          },
+          "answered_at": {
+            "maxLength": 40,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+            "type": "string"
+          }
+        }
+      },
       "StepRecord": {
         "additionalProperties": false,
         "type": "object",
@@ -26155,6 +26286,17 @@
           },
           "goes_on": {
             "$ref": "#/components/schemas/StepRecord"
+          },
+          "hand_answers": {
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandAnswer"
+            }
+          },
+          "hand_record": {
+            "$ref": "#/components/schemas/HandRecord"
           },
           "prepared_again": {
             "additionalProperties": false,
@@ -27662,6 +27804,36 @@
             }
           }
         ]
+      },
+      "HandRecordCommand": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_run_revision",
+          "effect_key",
+          "answer"
+        ],
+        "properties": {
+          "expected_run_revision": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "effect_key": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ManualRun": {
         "additionalProperties": false,

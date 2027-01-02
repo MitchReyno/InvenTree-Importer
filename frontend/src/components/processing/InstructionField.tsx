@@ -1,7 +1,7 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
-import { color, space, typeVar } from '#/theme/generated/tokens'
+import { color, size, space, typeVar } from '#/theme/generated/tokens'
 import { AiMark, Button, HelpButton, Small, VisuallyHidden } from '#/components/ui'
 import { TextArea } from '#/forms'
 import { deliveryMessage, type InstructionDelivery } from '#/processing/instruction-delivery'
@@ -52,6 +52,10 @@ export function InstructionField({
   const [base, setBase] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const field = useRef<HTMLTextAreaElement>(null)
+  // Save and Discard go once the field is clean, so the focus one held returns to the field.
+  // TODO(#2010): a save that reloads the batch remounts this field, which loses the request.
+  const returnFocus = useRef(false)
   const loaded = text !== undefined
   const sent = deliveryMessage(delivery)
 
@@ -67,8 +71,19 @@ export function InstructionField({
     onDirtyChange(dirty)
   }, [dirty, onDirtyChange])
   useReportDirty(dirty, onDirtyChange)
+  useEffect(() => {
+    if (!returnFocus.current || dirty || saving) {
+      return
+    }
+    returnFocus.current = false
+    // Focus moved elsewhere since stays there.
+    if (document.activeElement === document.body) {
+      field.current?.focus()
+    }
+  }, [dirty, saving])
 
   function discard() {
+    returnFocus.current = true
     setDraft(null)
     setError('')
     onDirtyChange(false)
@@ -83,6 +98,7 @@ export function InstructionField({
     try {
       // The caller resolves after reloading, so the saved text is already the new value.
       await instruct({ text: value, base }, revision, crypto.randomUUID())
+      returnFocus.current = true
       setDraft(null)
       onDirtyChange(false)
     } catch (caught) {
@@ -107,8 +123,11 @@ export function InstructionField({
           explanation="Instructions guide every agent working on this batch. They do not approve inventory values."
         />
       </LabelRow>
-      <TextArea
+      <Instructions
+        ref={field}
         id="batch-instructions"
+        rows={1}
+        placeholder="e.g. Prefer manufacturer datasheets"
         value={value}
         maxLength={MAX_CHARACTERS}
         disabled={!instruct || !loaded || saving || locked}
@@ -153,18 +172,22 @@ export function InstructionField({
       {/* The field waits in place, disabled, so nothing appears in the page while it is read. */}
       {!loaded && !unavailable && <VisuallyHidden role="status">Loading</VisuallyHidden>}
       {dirty && saveBlockedReason && <Small>{saveBlockedReason}</Small>}
-      {instruct ? (
+      {!instruct && (
+        <Small>{readOnlyReason ?? 'Instructions are not available in this setup.'}</Small>
+      )}
+      {/* Nothing to save until something is typed, so nothing is offered. */}
+      {instruct && dirty && (
         <>
           <Actions>
             <Button
               size="sm"
-              disabled={!dirty || !loaded || Boolean(saveBlockedReason)}
+              disabled={!loaded || Boolean(saveBlockedReason)}
               busy={saving}
               onClick={() => void save()}
             >
               Save instructions
             </Button>
-            <Button size="sm" variant="ghost" disabled={!dirty || saving} onClick={discard}>
+            <Button size="sm" variant="ghost" disabled={saving} onClick={discard}>
               Discard changes
             </Button>
           </Actions>
@@ -173,8 +196,6 @@ export function InstructionField({
             finished ones start again to apply them.
           </Small>
         </>
-      ) : (
-        <Small>{readOnlyReason ?? 'Instructions are not available in this setup.'}</Small>
       )}
     </Field>
   )
@@ -186,6 +207,13 @@ const Field = styled.div`
   label {
     font-weight: ${typeVar.bodyStrong.weight};
   }
+`
+
+/** One line while empty, as tall as its text up to a few lines, then it scrolls. */
+const Instructions = styled(TextArea)`
+  min-height: ${size.touch};
+  max-height: 12em;
+  field-sizing: content;
 `
 
 const LabelRow = styled.div`

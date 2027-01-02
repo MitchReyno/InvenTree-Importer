@@ -8,7 +8,7 @@
 - 2027-01-03T00:52:57+11:00 Checked by keyboard in a headless browser on an isolated server with the mock InvenTree: all five pickers, a failed read, and no connection for the search. The saved location and Part were read back from the server. The supplier's save was accepted, and only the component test checks what it sends.
 - 2027-01-03T00:52:57+11:00 A location that holds only other locations can be found here, and InvenTree refuses stock in it after approval. That is #1537, `Pre-existing`: its ID could be read before.
 - 2027-01-03T01:17:37+11:00 Round 1, by Claude Opus 5.6 on 85a60e065: one blocking finding and six others. All are fixed here. Each is `Introduced`, except the group's missing second plan and the mock's narrow Part search.
-  - Blocking: once the batch held a location or Part, its path, IPN and inactive mark were gone from the list. A location's observation now keeps its path, which needs migration 0136. A batch's default location does too. A Part's are shown from InvenTree's record of it.
+  - Blocking: once the batch held a location or Part, its path, IPN and inactive mark were gone from the list. A location's observation now keeps its path, which needs migration 0137. A batch's default location does too. A Part's are shown from InvenTree's record of it.
   - A near spelling InvenTree hadn't found was listed above what it had. What InvenTree found now comes first.
   - Locations and companies found by a short code, a tag or a website were dropped. They are listed, except for a typed number.
   - A group's location was refused when an agent wrote to the batch during its read. It is sent again on the newer batch unless that location changed.

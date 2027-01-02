@@ -28,7 +28,7 @@ import type {
   ManualWorkspaceDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
-import type { ListRead, RunAction, RunRecoverySelection } from '#/manual/types'
+import type { ListRead, RunAction, RunSelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
 import { waitingFor } from '#/changes/runner-waits'
@@ -43,7 +43,7 @@ interface Props {
   focusedRunId?: string
   busy: boolean
   listRead?: ListRead
-  command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
+  command: (run: ManualRunDto, action: RunAction, selection?: RunSelection) => void
   /** The InvenTree web address from the connection status, for links to added records. */
   targetUrl: string | null
   /** Where approvals write; undefined until the connection read has said. */

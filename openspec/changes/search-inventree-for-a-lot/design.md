@@ -53,7 +53,7 @@ Core flows touched: None. A location's observation stores its path, which is onl
 
 ## Migration, rollout and recovery
 
-Migration 0136 lets a location's observation hold a path. Locations read before it show none until they are read again.
+Migration 0137 lets a location's observation hold a path. Locations read before it show none until they are read again.
 
 ## Risks and open decisions
 

@@ -475,6 +475,9 @@ const manualClient = {
   stopRecordFiles: async () => {
     throw new Error('fixture files are disabled')
   },
+  recordByHand: async () => {
+    throw new Error('fixture answers are disabled')
+  },
 }
 
 const captureClient = {

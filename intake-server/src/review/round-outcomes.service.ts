@@ -315,6 +315,19 @@ export type Again = {
   wanted_by?: string[]
 }
 
+/** What became of the steps a round never made (`preparedAgain`). */
+export interface PreparedAgain {
+  steps: Map<string, Again>
+  /** The records other rounds made for these, which such a step can go on by hand. */
+  made: MadeDrafts
+  /** Whether a lot that wants the step confirmed its value or company part since. */
+  chosenSince: (operationKey: string, at: Date) => boolean
+  /** The steps a lot could send in another round now: `may_prepare_again` counts excluded lots too. */
+  sendable: ReadonlySet<string>
+  /** Whether a lot that wants the step, or one it went into since, is in no round and not excluded. */
+  isAwaited: (operationKey: string) => boolean
+}
+
 /**
  * The steps never sent on a stock line its round never made. A deleted record rules out the line
  * alone (`withDeletedTargets`).
@@ -612,6 +625,8 @@ interface OrderStep {
   /** The later rounds that planned it again. */
   others: string[]
   again: Again
+  /** A lot that isn't excluded can take it into another round. */
+  canGoNow: boolean
 }
 
 /** Each step of the round's order, by the lots it could be for. */
@@ -628,7 +643,7 @@ async function orderSteps(
     const wanted = { wanted_by: lotsOfOrderStep(plan, key, lots.choices.subjects) }
     if (!neverMade(state)) {
       // The operator kept the record or left the order as it was, which offers nothing more.
-      found.push({ state, others: [], again: wanted })
+      found.push({ state, others: [], again: wanted, canGoNow: false })
       continue
     }
     const own = await ownClaims(claims, plan, state)
@@ -643,7 +658,7 @@ async function orderSteps(
     })
     const chains = needing.map(({ chain }) => chain)
     const later = laterClaims(runId, own ? [own, ...chains] : chains)
-    const canGo = !own?.live && needing.some(({ retired, held }) => !retired && !held)
+    const free = own?.live ? [] : needing.filter(({ retired, held }) => !retired && !held)
     const isOver = nothingLeft({
       ruledOutBy,
       lots: standsOnOrder(needing, ruledOutBy),
@@ -656,9 +671,10 @@ async function orderSteps(
         .map((claim) => claim.runId),
       again: {
         ...wanted,
-        ...(canGo ? { may_prepare_again: true } : {}),
+        ...(free.length ? { may_prepare_again: true } : {}),
         ...(isOver ? { needs_nobody: true } : {}),
       },
+      canGoNow: free.some(({ excluded }) => !excluded),
     })
   }
   return found
@@ -678,22 +694,24 @@ function lastAfter(number: bigint, runIds: readonly string[], rounds: ReadonlyMa
  * still want it (`wantedBy`), and the later round approved to make the same change. Without one,
  * also whether a lot that wants it can be prepared again, and whether nobody has anything left to do
  * about it (`nothingLeft`). A step with neither has no way on in the app but to clear the choice.
- * `made` has the records other rounds made for these, which such a step can go on by hand. A step of
- * an order goes by every lot it could be for (`orderSteps`).
+ * A step of an order goes by every lot it could be for (`orderSteps`).
  */
 export async function preparedAgain(
   client: PoolClient,
   reader: Reader,
   run: OwnRound,
   claims: ClaimsReader = claimsReader(client),
-): Promise<{ steps: Map<string, Again>; made: MadeDrafts }> {
+): Promise<PreparedAgain> {
   const { runId, plan, states } = run
   const onLineNeverMade = onLinesNeverMade(plan, states)
   const steps = states.filter(
     (state) => neverMade(state) || onLineNeverMade(state) || isAnswered(state),
   )
   if (!steps.length) {
-    return { steps: new Map(), made: new Map() }
+    return {
+      ...{ steps: new Map(), made: new Map(), sendable: new Set() },
+      ...{ chosenSince: () => false, isAwaited: () => true },
+    }
   }
   const lots = await readLotsNow(client, claims, run)
   const drafts = await madeDrafts(claims, run, lots)
@@ -813,5 +831,31 @@ export async function preparedAgain(
       last ? { wanted_by: way.wanted_by, prepared_again: last.ref } : way,
     )
   }
-  return { steps: again, made: new Map([...made, ...stockAdded(plan, lots)]) }
+
+  const wantedOf = (key: string) => {
+    const step = found.find(({ state }) => state.operationKey === key)
+    return (
+      step?.wanting?.map(({ lotId }) => lotId) ??
+      (step ? everyLotOf(run, key, lots.successors) : (again.get(key)?.wanted_by ?? []))
+    )
+  }
+
+  const wantingOf = new Map(found.map(({ state, wanting }) => [state.operationKey, wanting ?? []]))
+  return {
+    steps: again,
+    made: new Map([...made, ...stockAdded(plan, lots)]),
+    sendable: new Set([
+      ...found
+        .filter((item) => item.sendable.some((lotId) => !lots.excluded.has(lotId)))
+        .map(({ state }) => state.operationKey),
+      ...ofOrder.filter(({ canGoNow }) => canGoNow).map(({ state }) => state.operationKey),
+    ]),
+    chosenSince: (key, at) =>
+      (wantingOf.get(key) ?? []).some((item) => saidSince(item, lots.choices, at)),
+    // `wanted_by` names only some of them once a lot could send the step again.
+    isAwaited: (key) =>
+      withSuccessors(wantedOf(key), lots.successors).some(
+        (id) => !lots.successors.has(id) && !lots.excluded.has(id) && !lots.chainOf(id)?.live,
+      ),
+  }
 }

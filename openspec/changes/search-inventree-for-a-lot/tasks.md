@@ -31,7 +31,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a lot's Part, location and supplier can be found by name in a batch that has read none.
 
-- Scope and approach: [the design](design.md). `contracts/src/catalogue.ts`, `intake-server/src/capture/catalogue.ts`, `intake-server/src/inventory/transport.ts`, `read.ts`, `capture.service.ts`, migration 0136, `RecordPicker.tsx`, `record-options.ts`, `useReferenceMatches.ts`, and the three fields that use the picker.
+- Scope and approach: [the design](design.md). `contracts/src/catalogue.ts`, `intake-server/src/capture/catalogue.ts`, `intake-server/src/inventory/transport.ts`, `read.ts`, `capture.service.ts`, migration 0137, `RecordPicker.tsx`, `record-options.ts`, `useReferenceMatches.ts`, and the three fields that use the picker.
 
 - Prerequisites: None.
 
