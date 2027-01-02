@@ -91,8 +91,7 @@ export function QuestionAnswer({
       questionId={question.id}
       view={questionView(question)}
       pictures={pictures}
-      assumptionText={(assumption) => `The agent keeps working on this assumption: ${assumption}`}
-      consequence="Your answer updates the saved lot or note, and the agent working on it reads it."
+      assumptionText={(assumption) => `Until you answer: ${assumption}`}
       debugRows={[
         { label: 'Attempt', value: question.attempt_id },
         { label: 'Question revision', value: question.revision },

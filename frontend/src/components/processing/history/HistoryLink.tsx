@@ -31,9 +31,14 @@ export function linkTarget(link: SessionHistoryLinkDto, context: HistoryContext)
     case 'map':
       return { text: 'Show on the map', href: batchHref(batchId, { tab: 'review', view: 'map' }) }
     case 'capture_evidence':
+      // TODO(#1999): the link's page is dropped, so a later page opens the document at its first.
       return {
         text: `Open ${link.label} in Capture`,
-        href: batchHref(batchId, { tab: 'capture', photoId: link.evidence_id }),
+        href: batchHref(batchId, {
+          tab: 'capture',
+          photoId: link.evidence_id,
+          versionId: link.version_id,
+        }),
       }
     case 'record':
       return {

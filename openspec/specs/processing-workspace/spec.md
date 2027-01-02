@@ -105,7 +105,7 @@ A session drawer SHALL answer a session question in place, one step at a time. A
 
 ### Requirement: Answer kinds in the drawer
 
-A choice step SHALL show each option as a card the operator picks, and picking SHALL NOT send; where the agent allows it, "Something else…" SHALL take text instead. A number step SHALL take the quantity and whether it was counted or estimated, check the value as it is typed with a plain fix, and offer "Answer in words". Where its question suggests quantities, a number step SHALL show each as a card with its reason, filled in by picking it, and "Another number", which takes a typed one. A text step SHALL take up to 2048 characters.
+A choice step SHALL show each option as a card the operator picks, and picking SHALL NOT send; where the agent allows it, "Something else…" SHALL take text instead. A number step SHALL take the quantity and whether it was counted or estimated, check the value as it is typed with a plain fix, and offer "Answer in words". Where its question suggests quantities, a number step SHALL show each as a card with its reason, filled in by picking it, and "Another number", which takes a typed one. A text step SHALL take up to 2048 characters. A step SHALL show the assumption its agent uses until it is answered.
 
 #### Scenario: Prose in a number step
 
@@ -136,6 +136,12 @@ A choice step SHALL show each option as a card the operator picks, and picking S
 - **GIVEN** the same step
 - **WHEN** the operator picks "Another number" and types 40
 - **THEN** 40 is checked and sent as a typed quantity is.
+
+#### Scenario: The assumption in use
+
+- **GIVEN** a step whose agent assumes "1, the chip in the photo"
+- **WHEN** the question is shown
+- **THEN** it reads "Until you answer: 1, the chip in the photo", and the card says nothing more about what sending does.
 
 ### Requirement: Expandable session history
 
@@ -254,7 +260,7 @@ A session with no history SHALL say only that there is nothing to show, leaving 
 
 ### Requirement: Session page header and panels
 
-The session page SHALL show a header with the step and subject, its state, the model, its time span from when it was first queued, and the ways to the lot and back to the step. Where it runs, whether web pages are allowed and its number of attempts SHALL show on request. Side panels SHALL list the photos it viewed and the other sources it cited in the entries loaded so far, each once and by name, saying so while older entries remain to load, with debug details in debug mode. A panel with nothing to list SHALL NOT show once every entry is loaded and no older history can be checked, and the conversation SHALL then use the full width.
+The session page SHALL show a header with the step and subject, its state, the model, its time span from when it was first queued, and the ways to the lot and back to the step. Where it runs, whether web pages are allowed and its number of attempts SHALL show on request. Side panels SHALL list the photos it viewed and the other sources it cited in the entries loaded so far, each once, saying so while older entries remain to load, with debug details in debug mode. A photo SHALL show as a small picture of what its link opens in Capture, at the version the session used, or by its name where there is no such picture. While the batch's files can't be read, the panel SHALL say so. A panel with nothing to list SHALL NOT show once every entry is loaded and no older history can be checked, and the conversation SHALL then use the full width.
 
 #### Scenario: Panels on a long session
 
@@ -267,6 +273,12 @@ The session page SHALL show a header with the step and subject, its state, the m
 - **GIVEN** a session fetched a region of a 6144 × 8160 photo
 - **WHEN** the operator expands that view on the session page
 - **THEN** it shows the region recut from the page as the agent was sent it, with the delivered size, digest and region, and links to the photo in Capture.
+
+#### Scenario: Photos as pictures
+
+- **GIVEN** a session that viewed two photos, one of which has since been removed from Capture
+- **WHEN** its page opens
+- **THEN** the panel pictures the first, linked to it in Capture, and names the other.
 
 ### Requirement: Reaching and reading the session page
 
@@ -454,7 +466,7 @@ An answer form SHALL lock while sending and fold only once the answer is confirm
 
 ### Requirement: Questions show the agent's pictures
 
-A question with pictures SHALL show them in the agent's order with each caption and its source: one across the card's width within a height cap, two side by side, or three to five as one large picture with a thumbnail strip the arrow keys move along. The agent's marks SHALL be drawn over each picture, never into it. On a card wide enough, the pictures SHALL sit beside the answer. Pictures SHALL show in the drawer, on the step page, on the session page and in an expanded Answered line.
+A question with pictures SHALL show them in the agent's order with each caption and its source: one across the card's width within a height cap that is lower on a phone, two side by side, or three to five as one large picture with a thumbnail strip the arrow keys move along. The agent's marks SHALL be drawn over each picture, never into it. On a card wide enough, the pictures SHALL sit beside the answer. Pictures SHALL show in the drawer, on the step page, on the session page and in an expanded Answered line.
 
 #### Scenario: Two pictures to compare
 

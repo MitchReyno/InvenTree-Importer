@@ -1,0 +1,14 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Improvement
+  priority: Medium
+  size: S
+  decision: Done
+  delivery:
+    mergedImplementation: "#1996"
+    acceptance: Every test job that ran passed on 19b8391bc, the head of #1996 that merged, including the end-to-end tier. The last review found nothing blocking.
+  conditions: None.
+  prerequisites: []
+  intent: Finish the session page and question card as designed, with photos shown as
+    pictures and less text around an answer.

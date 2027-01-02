@@ -36,7 +36,7 @@ import type { ConversationRowProps } from './ConversationRow'
 import { SessionConversation } from './SessionConversation'
 import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
-import { SessionPagePanels } from './SessionPagePanels'
+import { SessionPagePanels, type Evidence } from './SessionPagePanels'
 import { SessionWaiting } from './SessionWaiting'
 import { SessionSkeleton } from './SessionSkeleton'
 import { UnreadSessionState } from './UnreadSessionState'
@@ -79,7 +79,7 @@ type Props = {
   verified: boolean
   /** How that Processing read stands. */
   standing: Standing
-}
+} & Evidence
 
 const isNotFound = (error: unknown) =>
   error instanceof IntakeRequestError &&
@@ -364,6 +364,8 @@ export function SessionPage(props: Props) {
     side: (
       <SessionPagePanels
         entries={entries}
+        evidence={props.evidence}
+        evidenceUnavailable={props.evidenceUnavailable}
         older={held.before ? 'remain' : held.below ? 'possible' : undefined}
         context={context}
       />
