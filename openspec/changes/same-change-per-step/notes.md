@@ -186,6 +186,11 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - The design said a made Part gets no whole document beside its pages. That holds only for a lot that uses the Part as an existing one.
   - **Pass over the fixes:** searched `git grep -n "laceholder" -- intake-server/src` and read how each is planned. **Found and fixed:** a made-up number on a Part InvenTree has was offered only to lots without a manufacturer part, though preparation makes it whatever they chose. And the number made up for a new Part isn't the one made up once InvenTree has it, so the two weren't the same change. Then read the other order steps again with orders on: each is keyed by the order or the lot, and counts only the lots on the order. **Tried:** two lots of one Part with one on the order, for a new Part and an existing one, and a real number after a made-up one. In PostgreSQL, a made-up number that was never made, and then the next round. Putting the first defect back failed that test.
 
+- **2027-01-02T12:20+11:00, round 24 (`21e7d5d8f`, same reviewer), two blocking, both fixed.** My pass over the order steps in round 23 missed both.
+  - Introduced: issuing and completing an order were offered for a lot only linked to it, which no round of that lot alone does. Such a lot still keeps the round asking. So the one exception to "no new offers" from round 19 is gone.
+  - Pre-existing, and the wording promised more: an order made by a later round was missing from `goes_on`, so Added couldn't say which order to finish by hand. The order is now found like every other record a round makes.
+  - **Pass over the fixes:** searched `git grep -nE "madeDrafts|madeAnywhere|isReceivedLot|isOrderAction|lotsToSend" -- intake-server/src`. Every kind of record in `GOES_ON` (`step-record.service.ts`) can now come from another round. A line is its own lot's, and a linked lot can still bring the order itself. **Tried:** a round with a received and a linked lot whose order was never made, its note removed, then the received lot added alone. Putting back either defect failed that test.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

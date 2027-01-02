@@ -19,6 +19,7 @@ import {
   supplierRef,
   type CompanyPartAddition,
 } from '#/execution/effects/existing-part-changes.ts'
+import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import { placeholderKey } from '#/execution/effects/purchase-order-plan.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { datasheetStep } from '#/execution/effects/state-rules.ts'
@@ -230,7 +231,9 @@ export function madeAnywhere(
   made: MadeDrafts,
 ): SupportedState[] {
   const planned = { plan, states, made }
+  const order = plan.purchaseOrder
   const numbers = new Map([
+    ...(order ? [[orderCreateKey(plan), made.get(order.draftId)] as const] : []),
     ...plan.operations.map(({ operationKey: lot }) => [lot, made.get(lot)] as const),
     ...plan.parts.map(
       ({ subjectId }) => [logicalEffectKey(subjectId, 'create_part'), made.get(subjectId)] as const,

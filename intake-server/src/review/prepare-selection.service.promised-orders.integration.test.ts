@@ -9,7 +9,7 @@ import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { loseSends } from '#test/support/losing-rounds.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
 import { crash, Crash, once } from '#test/support/order-effects.ts'
-import { orderSetting } from '#test/support/order-settings.ts'
+import { orderedSettings, orderSetting } from '#test/support/order-settings.ts'
 import { orderedBatch } from '#test/support/ordered-batch.ts'
 import { importRounds } from '#test/support/rounds.ts'
 
@@ -220,6 +220,64 @@ async function placeholderRound(t: TestContext) {
     preview: await batch.prepared(lots),
   }
 }
+
+/** Lot A is received on the order, and lot B has no part number, so it is only linked to it. */
+async function linkedRound(t: TestContext) {
+  const batch = await catalogueBatch(t)
+  const { capture, edit, fixture } = batch
+  await fixture.fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', false)
+  const supplier = { ...PART_144.supplier, is_manufacturer: false, is_supplier: true }
+  await fixture.fake.seedCatalogue({ companies: [supplier] })
+  const company = await observe(fixture, capture.batch.id, 'company', String(supplier.pk))
+  const { choice } = capture.batch.parts.find((part) => part.id === capture.partId)!
+  assert(choice?.mode === 'create')
+  const spec = { ...choice.spec, supplier: { company, sku: 'M-256' } }
+  await edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
+  const drawer = await observe(fixture, capture.batch.id, 'location', '43')
+  const purchaseOrder = orderSetting()
+  const noted = (order: string | null) =>
+    edit({
+      ...orderedSettings(company, purchaseOrder),
+      default_location: { mode: 'set' as const, value: drawer },
+      notes: { batch: null, order },
+    })
+  await noted('Two bags')
+  const step = async (runId: string, kind: string) => {
+    const { value } = await fixture.http(`/runs/${runId}`)
+    return (value as ManualRunDto).supported_effects!.find((item) => item.kind === kind)!
+  }
+  return { ...batch, ...importRounds(fixture, batch), noted, step }
+}
+
+describe('a lot only linked to its order', () => {
+  test('can’t complete it, and is told which order to complete by hand', async (t) => {
+    const batch = await linkedRound(t)
+    const { capture, fixture, noted, step } = batch
+    const [a, b] = [capture.a.id, capture.b.id]
+    const runId = await batch.approved(await batch.prepared([a, b]))
+    await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'create_order')
+    for (const kind of ['issue_order', 'complete_order']) {
+      assert.deepInclude(await step(runId, kind), { may_prepare_again: true, wanted_by: [a] })
+    }
+
+    await noted(null)
+    const { states } = await batch.round([a])
+    assert.notInclude(
+      states.map(({ kind }) => kind),
+      'complete_order',
+    )
+    const made = states.find(({ kind }) => kind === 'create_order')!
+    const goes_on = { model: 'purchaseorder', pk: made.remotePks[0]! } as const
+    assert.strictEqual((await step(runId, 'issue_order')).prepared_again?.round_number, '2')
+    for (const kind of ['order_note', 'complete_order']) {
+      const left = await step(runId, kind)
+      assert.deepInclude(left, { goes_on }, kind)
+      assert.isTrue(left.wanted_by?.includes(b), kind)
+      assert.notProperty(left, 'may_prepare_again')
+      assert.notProperty(left, 'needs_nobody')
+    }
+  })
+})
 
 describe('new Parts on an order', () => {
   test('each is received as its made-up supplier part', async (t) => {

@@ -205,6 +205,13 @@ describe('step-record.service', () => {
       pk: '7102',
     })
 
+    const draft = order.purchaseOrder!.draftId
+    for (const kind of ['order_note', 'complete_order'] as const) {
+      const pk = '13'
+      assert.deepEqual(on(order, kind, 'create_order', [[draft, pk]]), { ...onOrder.on, pk })
+      assert.isUndefined(on(order, kind, 'create_order', []))
+    }
+
     // An outcome that isn't known may be another record than the one the other round made.
     const unknown = statesOf(stock, {
       create_stock: { certainty: 'unknown', remotePks: [] },

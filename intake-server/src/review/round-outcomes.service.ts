@@ -20,7 +20,7 @@ import { type EffectKind, type EffectsPlan } from '#/execution/effects/effects-p
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
-import { orderCreateKey } from '#/execution/effects/order-steps.ts'
+import { isOrderAction, isReceivedLot, orderCreateKey } from '#/execution/effects/order-steps.ts'
 import {
   datasheetStep,
   deletedNeed,
@@ -428,7 +428,10 @@ async function madeDrafts(
     choice && 'draft_id' in choice.company ? [choice.company.draft_id] : [],
   )
   const plans = [plan, ...rounds.map((round) => round.plan)]
-  const planned = plans.flatMap(planDrafts).map((item) => item.draftId)
+  const planned = plans.flatMap((item) => [
+    ...planDrafts(item).map(({ draftId }) => draftId),
+    ...(item.purchaseOrder ? [item.purchaseOrder.draftId] : []),
+  ])
   const chains = await claims.records(plan, [...new Set([...chosen, ...planned])])
   return new Map(
     [...chains].flatMap(([draft, { live }]) =>
@@ -490,7 +493,8 @@ function laterClaims(runId: string, chains: readonly ClaimChain[]) {
 
 /**
  * The round's own lots that could take a step into another round, those left out included. While
- * nothing says who asked for it, any of its lots can take it along.
+ * nothing says who asked for it, any of its lots can take it along. A round issues or completes an
+ * order only when it receives something, so a lot only linked to the order can't bring either.
  */
 function lotsToSend(
   run: OwnRound,
@@ -502,9 +506,16 @@ function lotsToSend(
   const askers =
     wanting?.map(({ lotId }) => lotId) ??
     everyLotOf(run, neededKey(run.plan, state), lots.successors)
+
   // TODO(#1874): a lot split from one of these, or on a new Part made since, may send it too.
+  const canBring = (lotId: string) => !isOrderAction(state.kind) || isReceivedLot(run.plan, lotId)
+
   return askers.filter(
-    (lotId) => own.has(lotId) && !lots.successors.has(lotId) && !lots.chainOf(lotId)?.live,
+    (lotId) =>
+      canBring(lotId) &&
+      own.has(lotId) &&
+      !lots.successors.has(lotId) &&
+      !lots.chainOf(lotId)?.live,
   )
 }
 
