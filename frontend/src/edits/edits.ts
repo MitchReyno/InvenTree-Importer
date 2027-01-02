@@ -117,7 +117,7 @@ export function createEdits() {
   }
 
   /** The one rule: an edit is open until its value is what is saved, and no save of it waits. */
-  function settle(key: string) {
+  function settle(key: string, typing = false) {
     const edit = edits.get(key)
     const saved = savedOf(key)
     if (!edit?.open || saved === undefined) {
@@ -127,7 +127,10 @@ export function createEdits() {
     // What this page sent is its own, before its answer too, so nobody is asked about it.
     const own = sent?.key === key && sameSaved(sent.value, saved)
     const base = own || agreed ? saved : edit.base
-    put(key, !agreed || inFlight(key) ? { ...edit, base } : finished(key, { ...edit, base }))
+    put(
+      key,
+      !agreed || inFlight(key) ? { ...edit, base } : finished(key, { ...edit, base }, typing),
+    )
   }
 
   /**
@@ -135,14 +138,19 @@ export function createEdits() {
    * text in a way of its own, such as with a space after it. One with a record still being read
    * stays too, and goes with that read unless it is changed again.
    */
-  function finished(key: string, edit: Edit): Edit | undefined {
+  function finished(key: string, edit: Edit, typing = false): Edit | undefined {
     if (edit.reads) {
       return { ...edit, unchanged: true }
     }
     const definition = definitions.get(key)
     const ownText = edit.text !== undefined && edit.text !== definition?.text(edit.value)
-    // A form that chooses what it is about is done with it, and starts again empty.
-    return ownText && !definition?.subject ? { ...edit, open: false, refused: false } : undefined
+    const closed = { ...edit, open: false, refused: false }
+    if (definition?.subject) {
+      // A form that chooses what it is about is done with it, and starts again empty. Not under
+      // the keys, as the next one can change the value again.
+      return typing ? { ...closed, text: ownText ? edit.text : undefined } : undefined
+    }
+    return ownText ? closed : undefined
   }
 
   /** The save is known to have landed, whatever was saved since. */
@@ -196,11 +204,11 @@ export function createEdits() {
     if (!edit) {
       return { value: shown, base: shown, open: false }
     }
-    if (edit.open || edit.text === undefined) {
+    if (edit.open) {
       return edit
     }
     // A field that still shows typed text shows the rest of its value as it is saved now.
-    const value = definition.parse(edit.text, shown)
+    const value = edit.text === undefined ? shown : definition.parse(edit.text, shown)
     return { ...edit, value, base: value }
   }
 
@@ -298,7 +306,7 @@ export function createEdits() {
       )
       const value = known === undefined ? parsed : known
       put(definition.key, { ...edit, value, text, open: true, unchanged: false })
-      settle(definition.key)
+      settle(definition.key, true)
       changed()
     },
 
@@ -332,7 +340,7 @@ export function createEdits() {
     /** The field was left, so it shows its value as it is saved. */
     leave(key: string) {
       const edit = edits.get(key)
-      if (edit?.text !== undefined) {
+      if (edit && (!edit.open || edit.text !== undefined)) {
         put(key, edit.open ? { ...edit, text: undefined } : undefined)
         changed()
       }

@@ -77,7 +77,8 @@ export function NewParameter({ batch, partId, spec, disabled, report }: Props) {
           'pk' in taken ? [taken.pk] : [],
         )}
         value={chosen}
-        disabled={off}
+        // What is being saved would otherwise stay as the next one's value.
+        disabled={off || held.sending !== undefined}
         onReading={held.reading('template')}
         onChange={(value, read) => {
           const next = templateChosen(templates, value, read)

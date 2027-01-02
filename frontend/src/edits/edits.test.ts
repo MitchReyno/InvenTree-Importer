@@ -387,3 +387,18 @@ test('a parameter another client added first is not replaced, though its form ha
   })
   expect(planned).toHaveProperty('problem')
 })
+
+test('typing through what is saved keeps the form of a new parameter until it is left', () => {
+  const { edits, server, view } = adding('4')
+  server.other(added as never, resistorType('47'))
+  edits.read(server.read())
+  edits.keepMine(added)
+  edits.type(added, '47', NO_PARAMETER)
+  expect(edits.unsaved(added.key)).toBe(false)
+  expect(view()).toMatchObject({ value: resistorType('47'), text: '47', standing: 'resting' })
+  edits.type(added, '470', view().saved)
+  expect(view()).toMatchObject({ value: resistorType('470'), standing: 'edited', canSave: true })
+  edits.type(added, '47', view().saved)
+  edits.leave(added.key)
+  expect(view()).toMatchObject({ value: NO_PARAMETER, text: '' })
+})

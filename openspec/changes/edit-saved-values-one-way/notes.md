@@ -94,4 +94,10 @@
   - The buttons of a proposed company stayed on while a picked one was being saved.
   - Nothing tested that a field stays on, and its removal and the proposal's buttons go off, while Records is read again. Two tests do.
   - The design said what a newly chosen template replaces the wrong way round, and a note above was out of date.
-  - Impact: `drop` is the only way an edit goes by the operator's choice, from **Use the saved one**, a form's discard and the page's. The pickers of all three forms follow it. Edits that end by being saved don't count, so a picker keeps its list then.
+  - Impact: `drop` is the only way an edit goes without being saved: **Use the saved one**, a form's discard, the page's, a removed parameter, and a button of a proposed company. The pickers of all three forms follow it. Edits that end by being saved don't count, so a picker keeps its list then.
+- 2027-01-02T23:30:03+11:00 Review round 3 of PR-B1 (Claude Opus 5.6, `477db672b`): nothing blocking, seven not. All are `Introduced`, and all are fixed.
+  - The form of a new parameter went while its value was typed through the saved one. The random orders had let it. They now check that a key never changes what a form is about.
+  - Another template chosen during a save took over the value being saved.
+  - A company saved elsewhere was drawn as picked for a proposed one, in the moment before that form closes, and a pick could then replace it unasked.
+  - One press of the offer to load current values could be needed for each of two refusals, a simulated button sent a newer revision than the page has, two definitions were missing from the table test, and the design's table left out some setters.
+  - Impact: a closed edit can now be one without text. Its readers are `look`, `started`, `leave` and `settle`. `look` draws the saved value of what it is about, `started` begins from that, `leave` ends it, and `settle` passes it by.

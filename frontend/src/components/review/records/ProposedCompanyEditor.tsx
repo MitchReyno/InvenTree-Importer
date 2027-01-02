@@ -1,4 +1,5 @@
 import {
+  sameSaved,
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
@@ -82,7 +83,9 @@ export function ProposedCompanyEditor({
   const { saving } = useRecordSaving()
   const blocked = disabled || busy || !number || !partId
   const reading = held.standing === 'reading'
-  const chosen = companyChoiceValue(held.value.company)
+  // A company saved elsewhere meanwhile wasn't picked here.
+  const picked = sameSaved(held.value, held.saved) ? null : held.value.company
+  const chosen = companyChoiceValue(picked)
   const clash = proposed.can_create ? manufacturerClash(batch, proposed.name) : undefined
   const reused = offerReuses(
     batch,
@@ -154,7 +157,11 @@ export function ProposedCompanyEditor({
         onReading={held.reading('company')}
         onChange={(next, read) => {
           const company = companyChosen(companies, next, read)
-          held.change(() => (company && number ? { company, code: number } : NO_SOURCING))
+          // Proposed only while the Part has none, so that is what it replaces.
+          held.change(
+            () => (company && number ? { company, code: number } : NO_SOURCING),
+            NO_SOURCING,
+          )
         }}
       />
       <SavedValueRow

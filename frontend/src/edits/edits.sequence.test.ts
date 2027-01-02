@@ -371,10 +371,10 @@ async function run(seed: number) {
           const parsed = value.parse(text, now.value)
           starts(value)
           edits.type(value, text, now.saved)
-          // A form that chose what it is about is empty again once that is saved as typed.
-          if (!value.subject || edits.unsaved(value.key)) {
-            expect(view(value).text).toBe(text)
-          }
+          expect(view(value).text).toBe(text)
+          expect(value.subject?.(view(value).value), 'a key changed what a form is about').toBe(
+            value.subject?.(now.value),
+          )
           noteText(value)
 
           // What is saved, or was, can hold what typed text can't say, and is then meant by it.

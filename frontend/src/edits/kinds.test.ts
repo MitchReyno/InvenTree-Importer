@@ -8,7 +8,7 @@ import {
   type HeldChange,
 } from './kinds'
 import { addedParameter, parameterValue } from './part-parameter'
-import { NO_SOURCING, partSourcing } from './part-sourcing'
+import { NO_SOURCING, partSourcing, proposedSourcing } from './part-sourcing'
 import { partDescription, partName, partTags } from './part-text'
 import type { SavedValue } from './saved-value'
 
@@ -23,6 +23,8 @@ const DEFINITIONS = [
   [partTags('a'), ['Film']],
   [partSourcing('a', 'manufacturer'), NO_SOURCING],
   [partSourcing('a', 'supplier'), NO_SOURCING],
+  [proposedSourcing('a', 'manufacturer'), NO_SOURCING],
+  [proposedSourcing('a', 'supplier'), NO_SOURCING],
   [parameterValue('a', parameter, 'Power'), '2'],
   [addedParameter('a'), { template: { reference: template, label: 'Power' }, mapping, value: '2' }],
 ] as [SavedValue<unknown>, unknown][]

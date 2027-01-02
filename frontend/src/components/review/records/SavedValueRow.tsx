@@ -82,7 +82,8 @@ export function SavedValueRow<Value>({
         disabled={disabled || !held.canSave || !valid}
         busy={held.sending === 'sending'}
         problem={problem}
-        retry={again ? async () => void (await reload()) : retry}
+        // The other button's own loads the saved values too, and ends its message.
+        retry={retry ?? (again ? async () => void (await reload()) : undefined)}
         onSave={() => {
           onSave?.()
           void held.save()

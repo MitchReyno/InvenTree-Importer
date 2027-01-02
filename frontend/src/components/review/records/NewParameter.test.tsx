@@ -151,6 +151,17 @@ test('one kept over another that is then removed says the Part has none', async 
   )
 })
 
+test('no other template is chosen until the answer, or it would take the value being saved', async () => {
+  const { hold, user } = show()
+  await fill(user, 'Film')
+  const answer = deferred<void>()
+  hold(answer.promise)
+  await user.click(button('Add parameter'))
+  expect(picker('Add a parameter')).toBeDisabled()
+  await act(async () => answer.resolve())
+  expect(picker('Add a parameter')).toBeEnabled()
+})
+
 test('and one added elsewhere just the same leaves nothing to save', async () => {
   const { report, savedElsewhere, user } = show()
   await fill(user, 'Film')

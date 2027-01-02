@@ -7,7 +7,7 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { deferred } from '#/test/deferred'
-import { listedOptions, picker, pickOption } from '#/test/picker'
+import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import {
   chooses,
   draftedRecord,
@@ -21,6 +21,7 @@ import {
 import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
 import { maker as inInvenTree, observationOf, unanswered } from '#/test/inventree-picks'
 import { drawLive } from '#/test/live-batch'
+import { partSourcing } from '#/edits/part-sourcing'
 import { specOf } from '#/records/model'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
 
@@ -321,4 +322,16 @@ test('nothing else can be used while a picked company is being saved', async () 
   expect(button('Use DigiKey (#602)')).toBeDisabled()
   await act(async () => answer.resolve())
   expect(server.read().revision).not.toBe(open.revision)
+})
+
+test('a company saved elsewhere isn’t shown as picked here, or replaced unasked', async () => {
+  const { savedElsewhere, user } = show(maker)
+  savedElsewhere(partSourcing(partA, 'manufacturer'), {
+    company: ref(909, 'company'),
+    code: 'THEIRS',
+  })
+  expect(pickerText('Use another manufacturer')).toBe('Choose a manufacturer…')
+  await pickOption(user, 'Use another manufacturer', 'Vishay (#601)')
+  expect(screen.getByRole('group', { name: /changed since/ })).toHaveTextContent('Yageo, THEIRS')
+  expect(button('Use this manufacturer')).toBeDisabled()
 })

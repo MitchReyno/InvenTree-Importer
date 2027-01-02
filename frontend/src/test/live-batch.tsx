@@ -79,9 +79,11 @@ export function drawLive(
     }
   }
 
+  let drawn = start
+
   /** The record's save, for a button that still sends its own (`RecordsStage`). */
   const save: RecordSave = async (change, basis, after, replan) =>
-    (await editOrUnknown(change, after ?? server.read().revision, basis, replan)) as Awaited<
+    (await editOrUnknown(change, after ?? drawn.revision, basis, replan)) as Awaited<
       ReturnType<RecordSave>
     >
 
@@ -89,6 +91,7 @@ export function drawLive(
     const [batch, setBatch] = useState(start)
     const [saving, setSaving] = useState(false)
     show = setBatch
+    drawn = batch
     return (
       <SavingContext.Provider value={{ saving, setSaving }}>
         <ReadsBatch batch={batch} />
