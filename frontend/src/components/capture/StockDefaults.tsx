@@ -1,12 +1,11 @@
 import styled from 'styled-components'
 import type { UseFormRegister } from 'react-hook-form'
 import { SEAL_STATES, type StockDefaultField } from '@invimport/contracts'
-import { Small } from '#/components/ui'
+import { Small, SavedElsewhere } from '#/components/ui'
 import { TextField } from '#/forms'
 import type { SettingsValues } from '#/capture/settings-model'
 import { STOCK_DETAILS_UNAPPLIED } from '#/capture/stock-details-note'
 import type { StockConflict } from '#/records/stock-details'
-import { FieldChanged } from './FieldChanged'
 import { space, type } from '#/theme/generated/tokens'
 
 type Props = {
@@ -42,7 +41,7 @@ export function StockDefaults({
     const conflict = conflicts.find((item) => item.field === field)
     return (
       conflict && (
-        <FieldChanged
+        <SavedElsewhere
           label={label}
           now={conflict.now}
           disabled={resolving}

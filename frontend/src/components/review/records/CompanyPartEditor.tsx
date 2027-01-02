@@ -9,8 +9,7 @@ import {
   type CaptureSnapshotDto,
   type LotRoundDto,
 } from '@invimport/contracts'
-import { Button, Small } from '#/components/ui'
-import { FieldChanged } from '#/components/capture/FieldChanged'
+import { Button, Small, SavedElsewhere } from '#/components/ui'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { PROMISES } from '#/changes/promises'
@@ -307,7 +306,7 @@ export function CompanyPartEditor({
       )}
       {note && <Small>{note.text}</Small>}
       {changed && (
-        <FieldChanged
+        <SavedElsewhere
           label={`${title} part`}
           now={
             chosen

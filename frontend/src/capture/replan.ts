@@ -6,7 +6,8 @@ import type { Replan, Snapshot } from './types'
 /** What an edit replaces, by the name the operator knows each part by. */
 export type Replaced = Record<string, unknown>
 
-const GONE = 'What you edited is no longer in the batch. Discard your changes to see what is.'
+export const GONE =
+  'What you edited is no longer in the batch. Discard your changes to see what is.'
 
 /** Whether two values are saved the same, whatever order their keys are in. */
 export const same = (left: unknown, right: unknown) =>

@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { Button, Small } from '#/components/ui'
+import { Button, Small, SavedElsewhere } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
-import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
   DRAFT_KIND_LABELS,
   NO_DRAFT_EDITS,
@@ -137,7 +136,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
     const conflict = conflicts.find((item) => item.field === field)
     return (
       conflict && (
-        <FieldChanged
+        <SavedElsewhere
           label={FIELD_NAMES[field]}
           now={conflict.now}
           disabled={off || reading}

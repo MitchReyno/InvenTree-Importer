@@ -17,7 +17,7 @@ After this change:
 - Tech Debt: [#1937](https://github.com/MitchReyno/InvenTree-Importer/issues/1937), with the issues below related to it.
 - Trial: `settings-name-what-they-replace`, for the batch settings, in [#1942](https://github.com/MitchReyno/InvenTree-Importer/pull/1942) and then [#1912](https://github.com/MitchReyno/InvenTree-Importer/pull/1912). This plan starts from its shared rule, and doesn't change it.
 - Replaces the plan in [#1693](https://github.com/MitchReyno/InvenTree-Importer/pull/1693), `forms-keep-their-revision`, closed unmerged. [The design](design.md#why-the-last-plan-stopped-and-this-one-may-not) says what is different.
-- Planned fix for these, all `Pre-existing`:
+- Planned fix for these, all `Pre-existing` but #1968, which #1953 introduced:
 
 | Issue                                                                 | What is wrong                                                        | Fixed by         |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------- |
@@ -27,6 +27,7 @@ After this change:
 | [#1931](https://github.com/MitchReyno/InvenTree-Importer/issues/1931) | Some picks are never counted as unsaved                              | PR-C, PR-E, PR-F |
 | [#1905](https://github.com/MitchReyno/InvenTree-Importer/issues/1905) | Unsaved work in a lot is lost when another tab retires the lot       | PR-E             |
 | [#1946](https://github.com/MitchReyno/InvenTree-Importer/issues/1946) | A choice whose save landed, but whose answer was lost, stays unsaved | PR-B             |
+| [#1968](https://github.com/MitchReyno/InvenTree-Importer/issues/1968) | A mapping read just before another edit in the form is dropped       | PR-B             |
 | [#1698](https://github.com/MitchReyno/InvenTree-Importer/issues/1698) | Saving one thing on Processing drops what is typed elsewhere there   | PR-H             |
 
 \#1676 and #1694 belong to the trial. #1531 and #1863 are fixed. #1427 and #1476 were fixed by #1907, and the rules of all four carry over.
@@ -88,7 +89,9 @@ Recommended: the store. The server-only option is the real alternative, and it i
 
 ### Modified capabilities
 
-None yet. Each PR checks the specs of the page it moves, and changes a requirement there when one says otherwise. `capture-batch-settings`, `review-records` and `processing-workspace` are the likely ones.
+- `review-records`: a record edit is refused when the value it replaces changed, and not when only the batch did. The button is **Use the saved one**.
+
+Each later PR checks the specs of the page it moves, and changes a requirement there when one says otherwise. `capture-batch-settings` and `processing-workspace` are the likely ones.
 
 ## Impact and dependencies
 
@@ -104,6 +107,6 @@ The choices, each as decided:
 
 1. **When another tab changed the same value:** one notice on every form, "Saved as X since you began. **Keep mine** or **Use the saved one**". Some forms now say "Save again to replace", without showing the newer value.
 2. **When another tab changed something else in the batch:** the save goes through by itself. It is so now in Review's lots, on the Map and on Examine. Records, files and instructions refuse today, and stop refusing as they move. The batch settings ask, and would stop if their form moves in PR-I.
-3. **While something is unsaved:** the rest of the page shows the newest batch. Now Processing and Review stay on the older one. This starts in PR-E, so it waits for the next decision.
+3. **While something is unsaved:** the rest of the page shows the newest batch. Now Processing and Review's lots stay on the older one. Records and the Map already follow. This starts in PR-E, so it waits for the next decision.
 4. **A form with several values, where one changed elsewhere:** nothing is saved until the operator answers for that one.
 5. **Leaving a lot or a record with something unsaved:** the page asks, as now. The edit isn't kept for later, because one nobody can see is easy to forget.
