@@ -58,3 +58,7 @@
   - The plan said Records keeps an older batch while something is unsaved. Only Lots and Processing do. Records and the Map follow, so what PR-C removes is the wait for Records to be read again. The approved choices don't change.
   - The guide said only the store sends a held kind. Confirming a proposed value does too, with the value it replaces.
   - Impact: `started` has two callers, `type` and `pick`. `pick` has no form yet, and PR-B must pass it what was drawn in the same way.
+- 2027-01-02T21:06:09+11:00 Review round 4 of PR-A (Claude Opus 5.6, `c1d7c6ead`): nothing blocking, two not. Both fixed.
+  - "An earlier save is unconfirmed" stayed after a read had settled that save. A read is a new way for a save to end, and only one of the three messages about it was cleared. `Batch` now remembers what it last said of an unanswered save, and that goes with the save.
+  - A form inside a closed one couldn't read how a save ended, because "offer no reload" and "nothing can be read" were one value. They are two now: `ClosedFormContext` and `ReloadContext`.
+  - Impact: every `setError` in `commit` was read, and those that leave a request waiting now go through `sayUnanswered`. The two forms that hid the reload (`KeptForm`, `BoughtAs`) and the two that offer it (`SavedField`, `useRecordSave`) all follow the new context.

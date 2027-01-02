@@ -1,11 +1,11 @@
-import type { ReactNode, RefObject } from 'react'
+import { useContext, type ReactNode, type RefObject } from 'react'
 import styled from 'styled-components'
-import { ReloadContext, useEdits, useRecordReload } from '#/context'
+import { ClosedFormContext, useEdits, useRecordReload } from '#/context'
 import { useFocusOnLeaving } from '#/navigation/focus-after'
 import { KeptNotice } from './KeptNotice'
 import { useKeptForm } from './useKeptForm'
 
-/** Where nothing can be read, nothing can show how a save ended. */
+/** Drawn without a page to load from, nothing can show how a save ended. */
 const noReload = async () => false
 
 type Parts = {
@@ -47,6 +47,7 @@ export function KeptForm<View extends object>({
   const { ref } = useFocusOnLeaving(recordTitle)
   const reload = useRecordReload()
   const edits = useEdits()
+  const insideClosed = useContext(ClosedFormContext)
   if (!shown) {
     return null
   }
@@ -66,9 +67,9 @@ export function KeptForm<View extends object>({
         />
       )}
       {/* No reload makes a closed form's work savable, so none is offered for a refused save. */}
-      <ReloadContext.Provider value={closed ? undefined : reload}>
+      <ClosedFormContext.Provider value={closed || insideClosed}>
         {children(shown, { disabled: disabled || closed, closed, reportFor })}
-      </ReloadContext.Provider>
+      </ClosedFormContext.Provider>
     </Whole>
   )
 }

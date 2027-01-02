@@ -2,7 +2,7 @@ import { useState, type RefObject } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { Banner, Button, Small } from '#/components/ui'
-import { ReloadContext, useRecordReload } from '#/context'
+import { ClosedFormContext } from '#/context'
 import { useFocusOnLeaving } from '#/navigation/focus-after'
 import {
   boughtAsText,
@@ -59,7 +59,6 @@ export function BoughtAs({
     ordered,
   )
   const { ref } = useFocusOnLeaving(recordTitle)
-  const reload = useRecordReload()
   // The section can outlast its form, to say what the lot is bought as.
   const { ref: formRef } = useFocusOnLeaving(recordTitle)
   // A failed read leaves the last one shown, unless the lot has left the order since.
@@ -106,7 +105,7 @@ export function BoughtAs({
               onDiscard={form.discard}
             />
           )}
-          <ReloadContext.Provider value={form.closed ? undefined : reload}>
+          <ClosedFormContext.Provider value={form.closed}>
             <BoughtAsEditor
               {...form.shown}
               lotId={lotId}
@@ -116,7 +115,7 @@ export function BoughtAs({
               disabled={disabled || form.closed}
               report={form.reportFor('choice')}
             />
-          </ReloadContext.Provider>
+          </ClosedFormContext.Provider>
         </Choice>
       )}
     </Section>

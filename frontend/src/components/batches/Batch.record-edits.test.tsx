@@ -179,3 +179,21 @@ test('a save refused for another reason offers the current values once', async (
   expect(field()).toHaveValue('Mine')
   expect(button('Save name')).toBeEnabled()
 })
+
+test('what was said of an unanswered save goes once a read shows it was saved', async () => {
+  const { page, user, save, reads } = await typing('Mine')
+  page.client.edit.mockImplementationOnce(async (...sent) => {
+    await page.edits(...sent)
+    throw lost()
+  })
+  await save()
+  await screen.findByText(/Not known whether/)
+  const composition = screen.getByLabelText('Composition')
+  await user.type(composition, ' film')
+  await user.click(button('Save Composition'))
+  expect(await screen.findByText(/An earlier save is unconfirmed/)).toBeVisible()
+  await reads()
+  await waitFor(() => expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull())
+  expect(screen.queryByText(/Not known whether/)).toBeNull()
+  expect((composition as HTMLInputElement).value).toMatch(/ film$/)
+})

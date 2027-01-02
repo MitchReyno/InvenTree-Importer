@@ -80,6 +80,9 @@ const REBASES = 3
 const SAVE_NOT_CONFIRMED =
   'Save not confirmed. Your input is preserved. Reload saved values before deciding whether to submit again.'
 
+const EARLIER_NOT_CONFIRMED =
+  'An earlier save is unconfirmed. Retry its unchanged input or reload saved values deliberately before submitting different changes.'
+
 const NO_CHANGES: readonly UnsavedChange[] = []
 
 /** The batch this tab accepted as edit authority, and when its values were read or saved. */
@@ -292,7 +295,9 @@ export function Batch({
       setError((shown) => (shown === draftRefusal.current ? '' : shown))
     }
   }, [draftDirty])
-  // The same, as handlers read it right after a discard.
+  // What was last said of a save without an answer goes once that save is known to have ended.
+  const unansweredError = useRef('')
+  // Whether anything is unsaved, as handlers read it right after a discard.
   const dirtyNow = useRef(false)
   const reportDirty = useCallback<DirtyReport>(
     (dirty, changes = NO_CHANGES) => {
@@ -397,9 +402,14 @@ export function Batch({
     )
   }
 
+  function sayUnanswered(message: string) {
+    unansweredError.current = message
+    setError(message)
+  }
+
   function forgetUnanswered() {
     editIntent.current = null
-    setError((shown) => (shown === SAVE_NOT_CONFIRMED ? '' : shown))
+    setError((shown) => (shown === unansweredError.current ? '' : shown))
   }
 
   /**
@@ -452,9 +462,7 @@ export function Batch({
       editIntent.current &&
       (editIntent.current.command !== command || editIntent.current.asked !== asked)
     ) {
-      setError(
-        'An earlier save is unconfirmed. Retry its unchanged input or reload saved values deliberately before submitting different changes.',
-      )
+      sayUnanswered(EARLIER_NOT_CONFIRMED)
       return false
     }
     let reread = false
@@ -549,9 +557,13 @@ export function Batch({
         if (!held) {
           editIntent.current = null
         }
-        setError(held && !refusedForAccess(error) ? SAVE_NOT_CONFIRMED : refusal.message)
+        if (held) {
+          sayUnanswered(refusedForAccess(error) ? refusal.message : SAVE_NOT_CONFIRMED)
+        } else {
+          setError(refusal.message)
+        }
       } else {
-        setError(SAVE_NOT_CONFIRMED)
+        sayUnanswered(SAVE_NOT_CONFIRMED)
       }
     } finally {
       editPending.current = false

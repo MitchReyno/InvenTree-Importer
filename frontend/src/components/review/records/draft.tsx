@@ -14,7 +14,7 @@ import {
 import { refusal } from '#/records/model'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from '#/components/ui'
-import { useRecordReload, useRecordSaving } from '#/context'
+import { useRetryReload, useRecordSaving } from '#/context'
 import { useUnsaved } from './useUnsaved'
 
 /**
@@ -191,7 +191,7 @@ export function useRecordSave<Change extends CaptureEditDto['change'] = FormChan
   const [problem, setProblem] = useState('')
   const [unsaved, setUnsaved] = useState(false)
   const [busy, setBusy] = useState(false)
-  const reload = useRecordReload()
+  const reload = useRetryReload()
   const { setSaving } = useRecordSaving()
 
   async function send(

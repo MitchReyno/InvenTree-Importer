@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Button, SavedElsewhere, Small } from '#/components/ui'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
-import { useRecordReload, useRecordSaving } from '#/context'
+import { useRetryReload, useRecordSaving } from '#/context'
 import type { SavedValue } from '#/edits/saved-value'
 import { useSavedValue } from '#/edits/useSavedValue'
 import { SaveRow } from './draft'
@@ -40,7 +40,7 @@ export function SavedField<Value>({
 }: Props<Value>) {
   const held = useSavedValue(definition, shown, { disabled, of, report })
   const { saving } = useRecordSaving()
-  const reload = useRecordReload()
+  const reload = useRetryReload()
   const { label } = definition
   const name = label.toLowerCase()
   const unknown = held.sending === 'unknown'

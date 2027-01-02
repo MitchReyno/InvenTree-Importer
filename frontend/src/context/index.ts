@@ -23,7 +23,14 @@ export {
   useRetainedPollInterval,
   useUpdateHealth,
 } from './LiveUpdatesContext'
-export { ReloadContext, SavingContext, useRecordReload, useRecordSaving } from './RecordSaveContext'
+export {
+  ClosedFormContext,
+  ReloadContext,
+  SavingContext,
+  useRecordReload,
+  useRecordSaving,
+  useRetryReload,
+} from './RecordSaveContext'
 export { ServerScopeContext, useServerScope } from './ServerScopeContext'
 export { RefreshReports, RefreshSignalContext, useReportRefreshing } from './RefreshSignalContext'
 export { AskReasonContext, useAskReason } from './AskReasonContext'
