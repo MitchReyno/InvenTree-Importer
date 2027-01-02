@@ -20,6 +20,7 @@ Work the operator can still save in the record's other forms SHALL NOT be affect
 - **GIVEN** unsaved work in one form of a record, and another form with none
 - **WHEN** the batch no longer has the record
 - **THEN** the first form stays, and the second goes
+- **AND** with no unsaved work at all the record goes, and the focus, if it was in it, goes to the list of records
 
 #### Scenario: The lot is retired
 

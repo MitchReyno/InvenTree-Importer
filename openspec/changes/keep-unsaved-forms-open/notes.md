@@ -32,3 +32,8 @@
   - Introduced, Low: the focus was lost when one datasheet replaced another.
   - Introduced: the batches in which only an agent's value uses a company or template had no new Part left for it to be on. Both tests now keep the Parts new, without the value.
 - 2027-01-02T12:58:21+11:00 Impact check before round 6. What can send from a record was searched for once more, by `submit`, `retry` and `send(` under the record forms and the flags. Each is behind the page's `disabled`, a form's `closed`, or the flags' own now. A message to an agent's session wasn't counted, since it saves nothing in the batch.
+- 2027-01-02T13:12:19+11:00 Review round 6 (Codex, `12ae77bc4`): five findings. None loses or wrongly saves work.
+  - Not taken: a Part whose only lot is excluded keeps its forms until Records is read. The Part is still in the batch, and the page saves nothing while the two reads differ. Design D2 now says so.
+  - Pre-existing, fixed: the focus was lost when a whole clean record went. It goes to the list of records.
+  - Fixed: four fixtures, of a lot's order, its supplier parts and two records' lots.
+- 2027-01-02T13:12:19+11:00 Impact check before round 7. The list takes the focus only when it was inside the record. The page's own notice and a draft that ends by itself keep the handling they had.

@@ -29,6 +29,7 @@ import { pickOption } from '#/test/picker'
 import { batch, context, open, partA, records } from '#/test/records-stage'
 import {
   confirmedTolerance,
+  DIGIKEY,
   holdings,
   LOT_1,
   makerPart,
@@ -953,8 +954,8 @@ describe('an existing Part’s changes', () => {
     // The server refuses a retired lot (`askedForLot`, review/purchase-order/lot-bought-as.service.ts).
     const boughtAs = vi.fn(async () => ({
       state: 'read' as const,
-      supplier_name: 'Mouser',
-      basis: { part: { pk: '144' }, supplier: { pk: '72' }, numbers: ['X-1'] },
+      supplier_name: 'DigiKey',
+      basis: { part: { pk: '144' }, supplier: { pk: DIGIKEY.pk }, numbers: ['X-1'] },
       options: [
         { ...option, choice: { pk: '1' }, number: 'M-CT' },
         { ...option, choice: { pk: '2' }, number: 'M-ND' },
@@ -966,6 +967,10 @@ describe('an existing Part’s changes', () => {
     const settings_intent = {
       value: {
         ...effectiveSettingsIntent(partBatch),
+        supplier: {
+          absent: false,
+          selection: { mode: 'existing' as const, reference: DIGIKEY },
+        },
         purchase_order: {
           enabled: true,
           draft_id: context,
@@ -1017,6 +1022,31 @@ describe('an existing Part’s changes', () => {
     expect(screen.getByText(/M-ND/)).toBeVisible()
     expect(dirty).toHaveBeenLastCalledWith(true)
     expect(boughtAs).toHaveBeenCalledOnce()
+  })
+
+  it('gives the list the focus a record had when a read has it no more', async () => {
+    let now = [partRecord([tolerance()])]
+
+    const page = (revision: string) => (
+      <RecordsStage
+        batch={{ ...partBatch, revision }}
+        client={{
+          read: async () => ({ ...records, revision, records: now }),
+          existingPart: async () => holdings(),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partA}
+      />
+    )
+
+    const view = render(page('9'))
+    const field = await screen.findByLabelText('New value for Tolerance')
+    act(() => field.focus())
+    now = []
+    view.rerender(page('10'))
+    expect(await screen.findByText(/^Choose a record/)).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
   })
 
   it('says no unsaved change stays when the record is gone and values are still to load', async () => {

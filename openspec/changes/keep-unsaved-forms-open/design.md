@@ -40,7 +40,7 @@ A flag's reason already stays when its flag goes, and the server leaves a retire
 
 It keeps the batch it was last drawn with. Drawn over the newer one, most forms would find nothing to show, and some would ask about values that no longer exist. It takes one thing from the newer batch, the records read from InvenTree. Those are only ever added, and a record picked just before the form closed arrives with them.
 
-The batch and Records are read apart, and either can come first. A form drawn over the batch therefore also needs its subject to be in that batch. Records still listing it isn't enough: the form would be drawn with nothing to show its work in, and then kept like that. So each form checks the batch for what Records lists it for: a Part that uses the company or template, the draft, or a Part or lot still without what was proposed or asked for. Only a datasheet to fetch isn't in the batch.
+The batch and Records are read apart, and either can come first. A form drawn over the batch therefore also needs its subject to be in that batch. Records still listing it isn't enough: the form would be drawn with nothing to show its work in, and then kept like that. So each form checks the batch for what Records lists it for: a Part that uses the company or template, the draft, or a Part or lot still without what was proposed or asked for. Only a datasheet to fetch isn't in the batch. A Part whose last lot is excluded is still in the batch, so its forms wait for Records to drop it. Nothing can be saved in the meantime.
 
 If the subject comes back, the form carries on over the new values and asks about any that changed, as it would have.
 

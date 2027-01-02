@@ -9,6 +9,9 @@ import { BoughtAs } from './BoughtAs'
 
 const basis = { part: { pk: '144' }, supplier: { pk: '72' }, numbers: ['X-1'] }
 
+/** A lot with no number of its own goes on as the only supplier part there is. */
+const unnumbered = { ...basis, numbers: [] }
+
 type Read = Extract<LotBoughtAsDto, { state: 'read' }>
 
 /** A Part Mouser sells as cut tape and as a reel, for a lot that is neither by its number. */
@@ -82,7 +85,9 @@ describe('BoughtAs', () => {
       placeholder: true,
       from_other_lot: false,
     }
-    view(async () => shown({ options: [made], outcome: 'found', found: made.choice }))
+    view(async () =>
+      shown({ options: [made], outcome: 'found', basis: unnumbered, found: made.choice }),
+    )
     expect(
       await screen.findByText(
         'It goes on the order as “NO-SKU-1A2B3C4D (Placeholder)” from Mouser.',
@@ -129,7 +134,12 @@ describe('BoughtAs', () => {
     ['goes on no order', { state: 'not_ordered' }],
     [
       'has one answer',
-      shown({ options: shown().options.slice(0, 1), outcome: 'found', found: { pk: '1' } }),
+      shown({
+        options: shown().options.slice(0, 1),
+        outcome: 'found',
+        basis: unnumbered,
+        found: { pk: '1' },
+      }),
     ],
   ])('an unsaved choice stays for a lot that now %s, until discarded', async (_now, then) => {
     const answers: LotBoughtAsDto[] = [shown(), then]
@@ -150,6 +160,7 @@ describe('BoughtAs', () => {
     const one = shown({
       options: shown().options.slice(0, 1),
       outcome: 'found',
+      basis: unnumbered,
       found: { pk: '1' },
     })
     const answers = [shown(), one]

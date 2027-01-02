@@ -141,7 +141,7 @@ const proposing: State = {
     target: null,
     fields: [],
     part_ids: [partA],
-    lot_ids: [LOT],
+    lot_ids: recordIn(unsourced, `part:${partA}`).lot_ids,
     decision: { code: 'company_proposed_new', detail: 'Digi Key is not in InvenTree.' },
     proposed: { role: 'supplier', name: 'Digi Key', reason: null, number: 'DK-1', likely: null },
   },
@@ -461,7 +461,10 @@ it('keeps only the forms with unsaved work in a record the batch no longer has',
   const { batch, record } = same(`part:${partC}`)
   const offering = {
     batch,
-    record: { ...record, datasheet_fetch: { lot_id: LOT, url: 'https://example.com/mcu.pdf' } },
+    record: {
+      ...record,
+      datasheet_fetch: { lot_id: record.lot_ids[0]!, url: 'https://example.com/mcu.pdf' },
+    },
   }
   const media = { fetchDatasheet: vi.fn() } as unknown as MediaClient
   const { show } = open({ before: offering, clients: { media } })
