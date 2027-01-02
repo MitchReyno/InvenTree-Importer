@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import type {
   MediaEvidenceDto,
@@ -9,11 +8,20 @@ import { Small } from '#/components/ui'
 import { citedSources, viewedPhotos } from '#/processing/session-history'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { HistoryLink, type HistoryContext } from '#/components/processing/history/HistoryLink'
-import { PhotoTile, photoPreview } from './PhotoTile'
+import { PhotoTile } from './PhotoTile'
 
 const NOT_LOADED = {
   remain: 'Older entries are not loaded yet, so earlier ones may be missing.',
   possible: 'Older history can still be checked, so earlier ones may be missing.',
+}
+
+const PICTURES_UNAVAILABLE = 'Photos can’t be checked right now, so pictures may be missing.'
+
+export type Evidence = {
+  /** The batch's files, which picture its photos; a photo not among them is named instead. */
+  evidence?: readonly MediaEvidenceDto[]
+  /** The read of those files failed or is paused. */
+  evidenceUnavailable?: boolean
 }
 
 /**
@@ -24,15 +32,15 @@ export function SessionPagePanels({
   entries,
   older,
   evidence,
+  evidenceUnavailable,
   context,
 }: {
   entries: readonly SessionHistoryEntryDto[]
   /** Older entries are known to remain, or a check could still find some. */
   older?: keyof typeof NOT_LOADED
-  /** The batch's files, which picture its photos; a photo not among them is named instead. */
-  evidence?: readonly MediaEvidenceDto[]
   context: HistoryContext
-}) {
+} & Evidence) {
+  const files = { evidence, evidenceUnavailable }
   const photos = viewedPhotos(entries)
   const viewed = new Set(photos.map(({ link }) => versionOf(link)))
   // A photo it both viewed and cited is listed once, as viewed, whichever page each link opens.
@@ -48,57 +56,53 @@ export function SessionPagePanels({
         <Panel aria-label="Photos it viewed">
           <h3>Photos it viewed</h3>
           {older && <Small>{NOT_LOADED[older]}</Small>}
-          <Listed items={photos} evidence={evidence} context={context} />
+          <Listed items={photos} {...files} context={context} />
         </Panel>
       )}
       {(sources.length > 0 || older) && (
         <Panel aria-label="Sources it cited">
           <h3>Sources it cited</h3>
           {older && <Small>{NOT_LOADED[older]}</Small>}
-          <Listed items={sources} evidence={evidence} context={context} />
+          <Listed items={sources} {...files} context={context} />
         </Panel>
       )}
     </Side>
   )
 }
 
-/** Photos as small pictures, then everything without one by name. */
+/** Photos as small pictures, and everything else by name across the panel. */
 function Listed({
   items,
   evidence,
+  evidenceUnavailable,
   context,
 }: {
   items: readonly { link: SessionHistoryLinkDto; views?: number }[]
-  evidence?: readonly MediaEvidenceDto[]
   context: HistoryContext
-}) {
-  const named: (typeof items)[number][] = []
-  const tiles: ReactNode[] = []
-  for (const item of items) {
-    const previewId = photoPreview(item.link, evidence)
-    if (item.link.kind === 'capture_evidence' && previewId) {
-      tiles.push(
-        <li key={JSON.stringify(item.link)}>
-          <PhotoTile link={item.link} previewId={previewId} views={item.views} context={context} />
-        </li>,
-      )
-    } else {
-      named.push(item)
-    }
-  }
+} & Evidence) {
   return (
     <>
-      {tiles.length > 0 && <Tiles>{tiles}</Tiles>}
-      {named.length > 0 && (
-        <ul>
-          {named.map(({ link, views = 1 }) => (
-            <li key={JSON.stringify(link)}>
+      {evidenceUnavailable && items.some(({ link }) => link.kind === 'capture_evidence') && (
+        <Small>{PICTURES_UNAVAILABLE}</Small>
+      )}
+      <ul>
+        {items.map(({ link, views = 1 }) =>
+          link.kind === 'capture_evidence' ? (
+            <PhotoTile
+              key={JSON.stringify(link)}
+              link={link}
+              evidence={evidence}
+              views={views}
+              context={context}
+            />
+          ) : (
+            <Named key={JSON.stringify(link)}>
               <HistoryLink link={link} context={context} labelOnly />
               {views > 1 && <Small> · {views} views</Small>}
-            </li>
-          ))}
-        </ul>
-      )}
+            </Named>
+          ),
+        )}
+      </ul>
     </>
   )
 }
@@ -131,12 +135,11 @@ const Panel = styled.section`
     padding: 0;
     list-style: none;
     display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: ${space[2]};
   }
 `
 
-const Tiles = styled.ul`
-  && {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+const Named = styled.li`
+  grid-column: 1 / -1;
 `

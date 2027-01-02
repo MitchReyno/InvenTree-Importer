@@ -1188,6 +1188,7 @@ export function ProcessingWorkspace({
       subjectLabel={subjectLabel}
       // A version's pages never change, so an older read still pictures them.
       evidence={mediaSnapshot.data?.evidence}
+      evidenceUnavailable={mediaSnapshot.isError || mediaSnapshot.fetchStatus === 'paused'}
       isLot={(id) => id !== null && activeLotIds.has(id)}
       paused={snapshot?.paused === true}
       answerForm={pageAnswerForm}

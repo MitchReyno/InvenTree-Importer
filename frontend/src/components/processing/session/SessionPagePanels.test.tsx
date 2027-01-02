@@ -95,8 +95,10 @@ test('a photo the batch still holds is pictured, and one it does not is named', 
     />,
   )
 
-  const tile = screen.getByRole('link', { name: 'MCU close-up 2 views' })
-  expect(tile).toHaveAttribute('href', expect.stringContaining(H.evidence))
+  const tile = screen.getByRole('link', { name: 'MCU close-up' })
+  // It opens the version it pictures, which may not be the one Capture shows by default.
+  expect(tile).toHaveAttribute('href', expect.stringContaining(`${H.evidence}/${H.version}`))
+  expect(screen.getByText('2 views')).toBeVisible()
   expect(within(tile).getByRole('img')).toHaveAttribute('src', expect.stringContaining(preview))
   expect(screen.getByRole('link', { name: 'Reel' })).toHaveTextContent('Reel')
 })
@@ -115,4 +117,30 @@ test('a picture that fails to load gives way to its name', () => {
 
   expect(screen.queryByRole('img')).toBeNull()
   expect(screen.getByRole('link', { name: 'MCU close-up' })).toHaveTextContent('MCU close-up')
+})
+
+test('a picture that arrives keeps the focus on its link', () => {
+  const panel = (evidence?: MediaEvidenceDto[], evidenceUnavailable = false) => (
+    <SessionPagePanels
+      entries={[photoView(1, 1)]}
+      evidence={evidence}
+      evidenceUnavailable={evidenceUnavailable}
+      context={context}
+    />
+  )
+
+  const view = render(panel(undefined, true))
+  const link = screen.getByRole('link', { name: 'MCU close-up' })
+  expect(screen.getByText(/Photos can’t be checked right now/)).toBeVisible()
+
+  link.focus()
+  view.rerender(
+    panel([
+      pictured(H.evidence, H.version, '70000000-0000-4000-8000-000000000001', 'MCU close-up'),
+    ]),
+  )
+
+  expect(within(link).getByRole('img')).toBeVisible()
+  expect(link).toHaveFocus()
+  expect(screen.queryByText(/Photos can’t be checked right now/)).toBeNull()
 })

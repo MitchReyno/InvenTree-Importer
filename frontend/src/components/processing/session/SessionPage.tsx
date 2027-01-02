@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import type { MediaEvidenceDto, ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import {
@@ -36,7 +36,7 @@ import type { ConversationRowProps } from './ConversationRow'
 import { SessionConversation } from './SessionConversation'
 import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
-import { SessionPagePanels } from './SessionPagePanels'
+import { SessionPagePanels, type Evidence } from './SessionPagePanels'
 import { SessionWaiting } from './SessionWaiting'
 import { SessionSkeleton } from './SessionSkeleton'
 import { UnreadSessionState } from './UnreadSessionState'
@@ -63,8 +63,6 @@ type Props = {
   /** The job as the batch's Processing read has it; absent until read or once it has left. */
   job: ProcessingJobDto | undefined
   subjectLabel: (id: string | null) => string
-  /** The batch's files, which picture the photos the session used. */
-  evidence?: readonly MediaEvidenceDto[]
   /** Whether the subject is a live lot, so the header can link it in Review. */
   isLot: (id: string | null) => boolean
   /** The batch's agents are paused, so a lot's queued work reads Paused. */
@@ -81,7 +79,7 @@ type Props = {
   verified: boolean
   /** How that Processing read stands. */
   standing: Standing
-}
+} & Evidence
 
 const isNotFound = (error: unknown) =>
   error instanceof IntakeRequestError &&
@@ -367,6 +365,7 @@ export function SessionPage(props: Props) {
       <SessionPagePanels
         entries={entries}
         evidence={props.evidence}
+        evidenceUnavailable={props.evidenceUnavailable}
         older={held.before ? 'remain' : held.below ? 'possible' : undefined}
         context={context}
       />

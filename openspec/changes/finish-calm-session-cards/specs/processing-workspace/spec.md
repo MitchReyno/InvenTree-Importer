@@ -2,7 +2,7 @@
 
 ### Requirement: Session page header and panels
 
-The session page SHALL show a header with the step and subject, its state, the model, its time span from when it was first queued, and the ways to the lot and back to the step. Where it runs, whether web pages are allowed and its number of attempts SHALL show on request. Side panels SHALL list the photos it viewed and the other sources it cited in the entries loaded so far, each once, saying so while older entries remain to load, with debug details in debug mode. A photo SHALL show as a small picture that opens it in Capture, or by its name where there is no picture of it. A panel with nothing to list SHALL NOT show once every entry is loaded and no older history can be checked, and the conversation SHALL then use the full width.
+The session page SHALL show a header with the step and subject, its state, the model, its time span from when it was first queued, and the ways to the lot and back to the step. Where it runs, whether web pages are allowed and its number of attempts SHALL show on request. Side panels SHALL list the photos it viewed and the other sources it cited in the entries loaded so far, each once, saying so while older entries remain to load, with debug details in debug mode. A photo SHALL show as a small picture of what its link opens in Capture, at the version the session used, or by its name where there is no such picture. While the batch's files can't be read, the panel SHALL say so. A panel with nothing to list SHALL NOT show once every entry is loaded and no older history can be checked, and the conversation SHALL then use the full width.
 
 #### Scenario: Panels on a long session
 
