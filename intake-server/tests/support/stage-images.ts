@@ -63,15 +63,25 @@ export async function seedOriginal(
       "INSERT INTO media_decode_result(command_id,state,decoder_build) VALUES($1,'ready','stage-preparation/1')",
       [ids.decode],
     )
-    for (const lotId of linkedTo) {
-      await client.query(
-        `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
-         VALUES($1,$2,$3,$4,true,1,$5)`,
-        [randomUUID(), batchId, ids.evidence, lotId, fixture.identity.actor],
-      )
-    }
   })
+  for (const lotId of linkedTo) {
+    await linkOriginal(fixture, batchId, ids.evidence, lotId)
+  }
   return { evidence: ids.evidence, version: ids.version, digest: digest.toString('hex') }
+}
+
+/** Makes an original one of a lot's photos, as linking it for the first time leaves it. */
+export async function linkOriginal(
+  fixture: Fixture,
+  batchId: string,
+  evidenceId: string,
+  lotId: string,
+) {
+  await fixture.db.pool.query(
+    `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
+     VALUES($1,$2,$3,$4,true,1,$5)`,
+    [randomUUID(), batchId, evidenceId, lotId, fixture.identity.actor],
+  )
 }
 
 export type Original = Awaited<ReturnType<typeof seedOriginal>>

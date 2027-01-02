@@ -19,13 +19,20 @@ import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { finishRound, loseSends } from '#test/support/losing-rounds.ts'
 import { MAKER, MPN } from '#test/support/known-parts.ts'
-import { splitLot } from '#test/support/lot-flags.ts'
+import { mergeLots, splitLot } from '#test/support/lot-flags.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { approveOf, importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
-import { confirmImages, crops, seedOriginal, seedPages } from '#test/support/stage-images.ts'
+import {
+  confirmImages,
+  crops,
+  linkOriginal,
+  seedCrop,
+  seedOriginal,
+  seedPages,
+} from '#test/support/stage-images.ts'
 import {
   answer,
   draftLots,
@@ -529,6 +536,83 @@ describe('when a round stops asking for somebody', () => {
     assert.deepEqual(again.wanted_by, [a])
     assert.deepEqual(again.goes_on, { model: 'stockitem', pk: item! })
     assert.strictEqual(roundNeed(await page.run(runId)), 'not_made')
+  })
+
+  test('a split lot’s photo asks until every half that wants it went into a round with it', async (t) => {
+    const batch = await releasedBatch(t)
+    const { fixture, batchId, a, price, round } = batch
+    const page = pages(fixture, batchId, a)
+    const original = await seedOriginal(fixture, batchId, 'image/png', [a])
+    const shared = await seedCrop(fixture, batchId, original)
+    await confirmImages(fixture, batchId, a, null, [shared])
+    await price(REFUSED_PRICE)
+    const { runId } = await round()
+    const photo = async () =>
+      (await page.effects(runId)).find(({ kind }) => kind === 'stock_attachment')!
+
+    await splitLot(batch, a)
+    const { lots } = await snapshotOf(fixture, batchId)
+    const halves = lots.filter(({ label }) => label.startsWith('Half')).map(({ id }) => id)
+    for (const half of halves) {
+      await linkOriginal(fixture, batchId, original.evidence, half)
+    }
+    const addWith = async (lot: string, image: string) => {
+      await confirmImages(fixture, batchId, lot, null, [image])
+      await price(TAKEN_PRICE, lot)
+      await batch.decide(lot)
+      return round([lot])
+    }
+    const [one, two] = halves as [string, string]
+    const { runId: later } = await addWith(one, shared)
+    assert.deepEqual((await photo()).wanted_by, [two])
+    assert.notProperty(await photo(), 'prepared_again')
+    assert.notProperty(await photo(), 'needs_nobody')
+
+    // Added with another photo, it has chosen not to have this one, until it chooses it again.
+    const [another] = await crops(fixture, batchId, two, 1)
+    await addWith(two, another!)
+    assert.deepEqual((await photo()).prepared_again, { round_number: '2', run_id: later })
+    assert.isNull(roundNeed(await page.run(runId)))
+    await confirmImages(fixture, batchId, two, null, [shared])
+    assert.deepEqual((await photo()).wanted_by, [two])
+    assert.notProperty(await photo(), 'prepared_again')
+    assert.strictEqual(roundNeed(await page.run(runId)), 'not_made')
+  })
+
+  test('a merged lot’s photo is taken up by the round that has it, also once that failed', async (t) => {
+    const batch = await releasedBatch(t)
+    const { fixture, batchId, a, b, price, round } = batch
+    const page = pages(fixture, batchId, a)
+    const original = await seedOriginal(fixture, batchId, 'image/png', [a])
+    const image = await seedCrop(fixture, batchId, original)
+    await confirmImages(fixture, batchId, a, null, [image])
+    await price(REFUSED_PRICE)
+    await price(REFUSED_PRICE, b)
+    const { runId: first } = await round([a, b])
+    const photo = async (runId: string) =>
+      (await page.effects(runId)).find(
+        ({ kind, wanted_by: lots }) => kind === 'stock_attachment' && lots!.length,
+      )!
+
+    const before = await snapshotOf(fixture, batchId)
+    await mergeLots(batch, [a, b], before.lots.find(({ id }) => id === a)!.part_subject_id!)
+    const merged = (await snapshotOf(fixture, batchId)).lots.find(
+      ({ label }) => label === 'Merged',
+    )!.id
+    await linkOriginal(fixture, batchId, original.evidence, merged)
+    await confirmImages(fixture, batchId, merged, null, [image])
+    assert.deepEqual((await photo(first)).wanted_by, [merged])
+    await price(REFUSED_PRICE, merged)
+    await batch.decide(merged)
+    const { runId: second } = await round([merged])
+
+    const taken = { round_number: '2', run_id: second }
+    assert.deepEqual((await photo(first)).prepared_again, taken)
+    assert.isTrue((await photo(second)).may_prepare_again)
+    await splitLot(batch, merged)
+    assert.deepEqual((await photo(first)).prepared_again, taken)
+    assert.lengthOf((await photo(second)).wanted_by!, 2)
+    assert.strictEqual(roundNeed(await page.run(second)), 'not_made')
   })
 
   test('a new Part’s file is asked for only while it is chosen, also once the Part is made', async (t) => {

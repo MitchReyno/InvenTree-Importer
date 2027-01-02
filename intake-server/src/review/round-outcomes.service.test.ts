@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { startDatasheets } from '#test/support/datasheet-run.ts'
@@ -23,6 +24,7 @@ import { orderRun } from '#test/support/order-run.ts'
 import {
   batchLotRounds,
   lotRounds,
+  lotsSentFile,
   plansSameStep,
   preparedAgain,
   type LotRounds,
@@ -177,6 +179,26 @@ describe('round-outcomes.service', () => {
     const input = { ...upload.input, blob_sha256: 'e'.repeat(64) }
     const replaced = { ...files, effects: [{ ...upload, operationKey: 'another place', input }] }
     assert.isFalse(plansSameStep(files, upload, replaced))
+  })
+
+  test('a stock file is taken up for each lot a later round sends it for, and what that became', () => {
+    const { plan } = newRecordsPlan({ makes: 'stock' })
+    const [file] = plan.attachments
+    const [half, other, merged] = [testId('a', 7), testId('a', 8), testId('a', 9)]
+    const successors = new Map([
+      [file!.stockOperationKey, [half, other]],
+      [half, [merged]],
+    ])
+    const sentFor = (lot: string, blobDigest = file!.blobDigest) => {
+      const attachments = [{ ...file!, stockOperationKey: lot, blobDigest }]
+      const later = [{ runId: LATER_RUN.runId, plan: { attachments } }]
+      const key = stockAttachmentKey(file!.artifactKey)
+      return [...lotsSentFile(plan, key, later, successors).keys()]
+    }
+    assert.sameMembers(sentFor(half), [half, merged])
+    assert.deepEqual(sentFor(other), [other])
+    assert.isEmpty(sentFor(half, 'e'.repeat(64)))
+    assert.isEmpty(sentFor(testId('a', 10)))
   })
 
   test('stock goes once any round finds its Part deleted, and its lot stays claimed', async () => {

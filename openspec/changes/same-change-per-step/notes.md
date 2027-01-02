@@ -226,6 +226,12 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - The claims guide said by-hand advice names a record from any round, and the design's state table gave its rules for every step. Neither holds for an order's step.
   - **Pass over the fix:** searched the guides, plan, spec, contract comments and Review's comments for `goes_on`, `wanted_by`, `prepared_again`, `may_prepare_again`, `needs_nobody`, `sameChange`, `wantedBy` and `plansSameStep`, and read each against `isOfOrder`. **Found and fixed:** DR-2 to DR-4 and the spec's general rules left the exception out too. The spec also said any step on an order left as it was goes on asking, but that holds only for the step that was left.
 
+- **2027-01-02T18:12+11:00, round 30 (`b95e826d1`, a new agent on Claude Opus 5.6), one blocking, fixed.** A lot's own photo or file, never made, asked for good once the lot was split or merged and a later round had added the new lot with the same file. The asking is Pre-existing, and part of #1505. The design's claim that such a round is noticed was Introduced and false.
+  - **Cause:** a stock file's place names its lot, so the new lot's file never matched. Files also never count as left out of a later round, so nothing else ended the step.
+  - **Fix:** `lotsSentFile` matches the file for each lot made from the first one. One half's file says nothing of the other's, so only the lots still without it are asked for.
+  - **Pass over the fix:** read each step in `same-change.ts` that goes by its lot. Stock, barcode, tags and note already end once a later round has the new lot, because they aren't files. Files on a Part have the Part as their place, so a new lot's round matches. Read every use of `prepared_again`. **Tried:** both halves with the photo, one with another, one choosing it again after it was added, two lots merged, and a later round that failed too and whose lot was then split. Taking the match out failed both new tests. Letting one half's round answer for the other failed the split one.
+  - Left: while a split or merged lot's later round has failed, both rounds ask for its stock, tags, note and barcode. There is still something to do, and adding the lot ends both. Pre-existing.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

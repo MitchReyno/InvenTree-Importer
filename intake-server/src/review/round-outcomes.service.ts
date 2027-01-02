@@ -19,7 +19,7 @@ import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { type EffectKind, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
-import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
+import { isStockStepKind, stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
 import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import {
@@ -490,6 +490,34 @@ function laterClaims(runId: string, chains: readonly ClaimChain[]) {
 }
 
 /**
+ * The lots made from a stock file's lot that a later round sends that file for, with the round. What
+ * such a lot is split or merged into since counts too: that round answers for it. Each item gets a
+ * file of its own, so one half's says nothing of the other's.
+ */
+export function lotsSentFile(
+  plan: Pick<EffectsPlan, 'attachments'>,
+  operationKey: string,
+  later: readonly { runId: string; plan: Pick<EffectsPlan, 'attachments'> }[],
+  successors: LotsNow['successors'],
+) {
+  const file = plan.attachments.find(
+    ({ artifactKey }) => stockAttachmentKey(artifactKey) === operationKey,
+  )
+  const sent = new Map<string, string>()
+  if (!file) {
+    return sent
+  }
+  const made = new Set(withSuccessors([file.stockOperationKey], successors))
+  for (const claim of later) {
+    const lots = claim.plan.attachments
+      .filter((item) => item.blobDigest === file.blobDigest && made.has(item.stockOperationKey))
+      .map((item) => item.stockOperationKey)
+    withSuccessors(lots, successors).forEach((lot) => sent.set(lot, claim.runId))
+  }
+  return sent
+}
+
+/**
  * The round's own lots that could take a step into another round, those left out included. While
  * nothing says who asked for it, any of its lots can take it along.
  */
@@ -653,12 +681,17 @@ export async function preparedAgain(
       besideMadePages(plan, states, state) ||
       later.some((claim) => plansSameStep(plan, state, claim.plan))
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
+    const sent = lotsSentFile(plan, state.operationKey, later, lots.successors)
+    const unsent = wanting?.filter(({ lotId }) => !sent.has(lotId))
     found.push({
       state,
-      wanting,
-      others: later
-        .filter((claim) => write && writesOf(claim).some((one) => sameChange(write, one)))
-        .map((claim) => claim.runId),
+      wanting: unsent?.length ? unsent : wanting,
+      others: [
+        ...later
+          .filter((claim) => write && writesOf(claim).some((one) => sameChange(write, one)))
+          .map((claim) => claim.runId),
+        ...(unsent && !unsent.length ? sent.values() : []),
+      ],
       sendable: lotsLeft.filter(
         (lotId) => (write && wouldSend(write, lotId, lots.choices, made)) ?? true,
       ),
