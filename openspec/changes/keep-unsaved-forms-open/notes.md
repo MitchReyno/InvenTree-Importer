@@ -11,3 +11,14 @@
   - Introduced: a fetch discarded while running reported unsaved work again when it failed. `useDirtySources` now ignores a form it has let go of, which also covers the whole record being discarded.
   - Introduced, Low: the focus was lost when what a lot was bought as could no longer be chosen but its section stayed.
 - 2027-01-02T11:48:01+11:00 Impact check before round 2. Each `view` in `RecordDetail` was read for what it takes from Records and what from the batch. A new Part, a company part, a parameter and stock details come from the batch. A datasheet and a proposed company come from Records, and the form shows its work without the batch. Starting a Part does too. Every caller of `useDirtySources` was searched for a report made after its form has gone: none relies on one.
+- 2027-01-02T12:06:15+11:00 Review round 2 (Codex, `ddfb13401`): three blocking, two not.
+  - Introduced, fixed: with the batch read before the flags, a retired lot's flag could still be settled. `LotFlags` now closes them from the batch.
+  - Not taken: untouched parameters stay in a Part's form kept for another field. It is one form. The design's table said otherwise and is corrected.
+  - Pre-existing, left: a choice whose draft is retired hides what was typed under it. It is a different rule, about a choice in an open form, and category moves have it too. Filed as #1908 (Low).
+  - Fixed: the tests of a clean form now look for its control, and check the focus.
+  - Fixed: the proposed company's fixture is a record Records can give. Such a record goes whole, so its form now also needs its Part to have no company in that role. Four older fixtures proposed a maker for a Part that had one, and were corrected.
+- 2027-01-02T12:06:15+11:00 Impact check before round 3. What saves in `RecordDetail` outside a `KeptForm` was searched for: `LocationProposal`, `RecordFields`, `ProposedValues`, `DraftOffers` and the two existing-Part forms all take the page's `disabled`, which holds while the batch and Records are at different revisions. `BoughtAs` does too. `LotFlags` was the only one that didn't.
+- 2027-01-02T12:20:41+11:00 Review round 3 (Codex) ran on `ddfb13401` again: the commit with round 2's fixes had failed on a reformatted file, unnoticed. It repeated round 2's points, already fixed, and found two more, both fixed.
+  - Pre-existing: starting a new Part still turned on Records alone, so the form stayed a while after the batch had its Part. It now needs the Part, or the lot, to be without one in the batch too.
+  - The fixture of a lot's purchase order had an incomplete setting.
+- 2027-01-02T12:20:41+11:00 Impact check before the next round. Every form's test now also checks the state between the two reads: the notice, or the clean form gone. A datasheet fetch is the one form nothing in the batch decides.

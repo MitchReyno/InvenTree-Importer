@@ -18,25 +18,29 @@
 
 `KeptForm` adds what every form needs around that: it is disabled, a notice says why, **Discard this change** drops it, and the focus goes to the record's title when the form goes. `BoughtAs` uses the hook itself, because its heading and its reads are not part of the form.
 
-| Form                                    | Goes when                                                    |
-| --------------------------------------- | ------------------------------------------------------------ |
-| A new Part's fields, and a company part | The Part is no longer a new one                              |
-| A parameter, on its own or in its Part  | It was removed, or the Part is no longer a new one           |
-| Another company or template             | No Part has it chosen                                        |
-| Stock details                           | The lot was retired                                          |
-| Bought as                               | The lot goes on no order, or has only one supplier part left |
-| Starting a new Part                     | A Part was chosen or started                                 |
-| A proposed company                      | It is no longer proposed                                     |
-| A catalogue draft                       | It is no longer a draft                                      |
-| A datasheet fetch not confirmed         | It is no longer offered                                      |
+| Form                                     | Goes when                                                    |
+| ---------------------------------------- | ------------------------------------------------------------ |
+| A new Part's fields, with its parameters | The Part is no longer a new one                              |
+| A company part                           | The Part is no longer a new one                              |
+| A parameter on its own                   | It was removed, or the Part is no longer a new one           |
+| A parameter in its Part's form           | It was removed                                               |
+| Another company or template              | No Part has it chosen                                        |
+| Stock details                            | The lot was retired                                          |
+| Bought as                                | The lot goes on no order, or has only one supplier part left |
+| Starting a new Part                      | A Part was chosen or started                                 |
+| A proposed company                       | Its Part has one in that role, or is no longer a new one     |
+| A catalogue draft                        | It is no longer a draft                                      |
+| A datasheet fetch not confirmed          | It is no longer offered                                      |
 
-A flag's reason already stays when its flag goes, and the server leaves a retired lot's flags out. So `LotFlags` only had to stay on the page for a retired lot.
+A Part's form is one form. Kept for one unsaved field, it stays whole, the untouched parameters included.
+
+A flag's reason already stays when its flag goes, and the server leaves a retired lot's flags out. So `LotFlags` only had to stay on the page for a retired lot, and to close its flags as soon as the batch says so.
 
 ### D2. A kept form is drawn as it last was
 
 It keeps the batch it was last drawn with. Drawn over the newer one, most forms would find nothing to show, and some would ask about values that no longer exist. It takes one thing from the newer batch, the records read from InvenTree. Those are only ever added, and a record picked just before the form closed arrives with them.
 
-The batch and Records are read apart, and either can come first. A form drawn over the batch therefore also needs its subject to be in that batch. Records still listing it isn't enough: the form would be drawn with nothing to show its work in, and then kept like that. So a company or template needs a Part that uses it in the batch, and a catalogue draft needs to be there.
+The batch and Records are read apart, and either can come first. A form drawn over the batch therefore also needs its subject to be in that batch. Records still listing it isn't enough: the form would be drawn with nothing to show its work in, and then kept like that. So each form checks the batch for what Records lists it for: a Part that uses the company or template, the draft, or a Part or lot still without what was proposed or asked for. Only a datasheet to fetch isn't in the batch.
 
 If the subject comes back, the form carries on over the new values and asks about any that changed, as it would have.
 
@@ -73,4 +77,5 @@ None needed.
 ## Risks and open decisions
 
 - **Review still closes a lot that another tab retires**, and the unsaved work in its panel with it. That is #1905, found here.
+- **A choice inside an open form can go too.** With a drafted template chosen and the draft retired elsewhere, what was typed under it is hidden. That is #1908, found in review. The form's own subject is still there, so this rule doesn't cover it.
 - Open decisions: none.

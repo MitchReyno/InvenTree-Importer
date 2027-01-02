@@ -24,10 +24,19 @@ function show(flags: LotFlagDto[], { archived = false } = {}) {
   const { client, held, processing } = flagsClient(batch.id, flags)
   const report = vi.fn<(dirty: boolean) => void>()
   const cache = createServerQueryClient()
-  const view = render(<LotFlags batch={{ ...batch, archived }} lotId={lotId} report={report} />, {
-    clients: { processing },
-    cache,
-  })
+
+  const at = (shown: typeof batch) => <LotFlags batch={shown} lotId={lotId} report={report} />
+
+  const view = render(at({ ...batch, archived }), { clients: { processing }, cache })
+
+  /** The batch once the lot is split or merged, read before the flags are. */
+  const retire = () =>
+    view.rerender(
+      at({
+        ...batch,
+        lots: batch.lots.map((lot) => (lot.id === lotId ? { ...lot, retired: true } : lot)),
+      }),
+    )
 
   // What a live update does to every retained read of the batch's Processing.
   const refresh = () =>
@@ -35,7 +44,7 @@ function show(flags: LotFlagDto[], { archived = false } = {}) {
       cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', batch.id) }),
     )
 
-  return { ...view, client, held, report, cache, refresh }
+  return { ...view, client, held, report, cache, refresh, retire }
 }
 
 const line = (name: RegExp) => screen.findByRole('group', { name })
@@ -220,6 +229,16 @@ describe('LotFlags', () => {
     await user.click(save())
     expect(await screen.findByRole('alert')).toHaveTextContent(words)
     expect(screen.getByRole('textbox')).toHaveValue('Checked')
+  })
+
+  it('settles nothing on a lot retired since the flags were read, and keeps the reason', async () => {
+    const user = userEvent.setup()
+    const { retire } = show([problem, suggestion])
+    await typeReason(user, 'Checked')
+    retire()
+    expect(screen.getByRole('textbox')).toHaveValue('Checked')
+    expect(save()).toBeDisabled()
+    expect(screen.queryByText(suggestion.text)).toBeNull()
   })
 
   it('reads the flags again after a refusal, since what is shown was out of date', async () => {

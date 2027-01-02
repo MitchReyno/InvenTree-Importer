@@ -42,7 +42,9 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
   // Why settling a flag was refused, said here once the flag's own line has gone.
   const [refusal, setRefusal] = useState<{ flagId: string; message: string } | null>(null)
 
-  const open = (read.data?.flags ?? []).filter(
+  // The server settles nothing on a retired lot, which the batch can say before this read does.
+  const retired = batch.lots.some((lot) => lot.id === lotId && lot.retired)
+  const open = (retired ? [] : (read.data?.flags ?? [])).filter(
     (flag) => flag.lot_id === lotId && !settled.has(flag.id),
   )
   const openIds = new Set(open.map((flag) => flag.id))

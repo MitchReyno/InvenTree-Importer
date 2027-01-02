@@ -72,6 +72,8 @@ type Form = {
   /** What another operator or session made of it, as the page then reads it. */
   after: State
   begin: (user: UserEvent) => Promise<unknown>
+  /** A control that only this form has. */
+  control: () => HTMLElement | null
   /** Something of the operator's that only the form holds. */
   work: () => HTMLElement | null
   why: RegExp
@@ -81,6 +83,13 @@ type Form = {
 const type = (label: string, text: string) => ({
   begin: async (user: UserEvent) => user.type(screen.getByLabelText(label), text),
   work: () => screen.queryByDisplayValue(new RegExp(`${text}$`)),
+  control: () => screen.queryByLabelText(label),
+})
+
+const pick = (label: string, option: string) => ({
+  begin: (user: UserEvent) => pickOption(user, label, option),
+  work: () => screen.queryByText(option),
+  control: () => screen.queryByRole('combobox', { name: label }),
 })
 
 const same = (key: string, batch = readBatch) => ({ batch, record: recordIn(batch, key) })
@@ -101,19 +110,28 @@ const without = ({ batch, record }: State, field: keyof BatchRecordDto): State =
   return { batch, record: rest as BatchRecordDto }
 }
 
+const { choice: chosenA } = readBatch.parts.find((item) => item.id === partA)!
+
+/** A new Part with no supplier yet, which an agent proposed a new one for. */
+const unsourced = chooses(readBatch, partA, {
+  mode: 'create',
+  spec: { ...(chosenA.mode === 'create' ? chosenA.spec : undefined!), supplier: null },
+})
+
 const proposing: State = {
-  ...part,
+  batch: unsourced,
+  // As the projection lists it for as long as the Part has no supplier (contracts/src/records-projection.ts).
   record: {
-    ...part.record,
+    key: `company:proposed:supplier:${partA}`,
     type: 'company',
+    label: 'Digi Key for Carbon film resistor',
+    state: 'choose',
     target: null,
-    proposed: {
-      role: 'supplier',
-      name: 'Digi Key',
-      reason: null,
-      number: 'DK-1',
-      likely: null,
-    },
+    fields: [],
+    part_ids: [partA],
+    lot_ids: [LOT],
+    decision: { code: 'company_proposed_new', detail: 'Digi Key is not in InvenTree.' },
+    proposed: { role: 'supplier', name: 'Digi Key', reason: null, number: 'DK-1', likely: null },
   },
 }
 
@@ -169,15 +187,13 @@ const forms: Record<string, Form> = {
   'another company for every Part': {
     before: company,
     after: agentsOnly(company, { model: 'company', pk: '12' }),
-    begin: (user) => pickOption(user, 'Use another supplier', 'DigiKey (#602)'),
-    work: () => screen.queryByText('DigiKey (#602)'),
+    ...pick('Use another supplier', 'DigiKey (#602)'),
     why: /No Part has this company chosen any more\./,
   },
   'another template for every Part': {
     before: template,
     after: agentsOnly(template, { model: 'parameter_template', pk: '201' }),
-    begin: (user) => pickOption(user, 'Use another template', 'Resistor type'),
-    work: () => screen.queryByText('Resistor type'),
+    ...pick('Use another template', 'Resistor type'),
     why: /No Part has this template chosen any more\./,
   },
   'stock details': {
@@ -194,9 +210,8 @@ const forms: Record<string, Form> = {
   },
   'a proposed company’s choice': {
     before: proposing,
-    after: without(proposing, 'proposed'),
-    begin: (user) => pickOption(user, /supplier/i, 'DigiKey (#602)'),
-    work: () => screen.queryByText('DigiKey (#602)'),
+    after: { batch: readBatch, record: proposing.record },
+    ...pick('Use another supplier', 'DigiKey (#602)'),
     why: /This company is no longer proposed\./,
   },
   'a catalogue draft': {
@@ -213,6 +228,7 @@ const forms: Record<string, Form> = {
       await screen.findByRole('button', { name: 'Stop trying' })
     },
     work: () => screen.queryByRole('button', { name: 'Try again' }),
+    control: () => screen.queryByRole('button', { name: 'Fetch PDF' }),
     why: /Records no longer offers this datasheet to fetch\./,
     clients: {
       media: {
@@ -269,10 +285,15 @@ const orders: [string, (form: Form) => State][] = [
 ]
 
 const cases = Object.entries(forms).flatMap(([name, form]) =>
-  orders.map(([first, between]) => ({ name, first, form, between: between(form) })),
+  orders.map(([first, order]) => {
+    const between = order(form)
+    // Some forms turn on one of the two reads, so the other changes nothing for them.
+    const changes = JSON.stringify(between) !== JSON.stringify(form.before)
+    return { name, first, form, between, changes }
+  }),
 )
 
-describe.each(cases)('$name, with $first read first', ({ form, between }) => {
+describe.each(cases)('$name, with $first read first', ({ form, between, changes }) => {
   it('stays with its unsaved work once it can’t be saved, until that is discarded', async () => {
     const user = userEvent.setup()
     const { told, save, show } = open(form)
@@ -280,6 +301,7 @@ describe.each(cases)('$name, with $first read first', ({ form, between }) => {
     expect(form.work()).not.toBeNull()
     expect(told).toHaveBeenLastCalledWith(true)
     show(between)
+    expect(notice(form.why)).toHaveLength(changes ? 1 : 0)
     expect(form.work()).not.toBeNull()
     expect(told).toHaveBeenLastCalledWith(true)
     show(form.after)
@@ -299,10 +321,16 @@ describe.each(cases)('$name, with $first read first', ({ form, between }) => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it('goes with nothing unsaved', () => {
+  it('goes with nothing unsaved, and gives the title the focus it had', () => {
     const { show, told } = open(form)
+    act(() => form.control()!.focus())
     show(between)
+    if (changes) {
+      expect(form.control()).toBeNull()
+    }
     show(form.after)
+    expect(form.control()).toBeNull()
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()
     expect(notice(form.why)).toHaveLength(0)
     expect(told).not.toHaveBeenCalledWith(true)
     expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
@@ -454,9 +482,12 @@ it('keeps the reason typed for a flag whose lot is retired', async () => {
   const { told, show } = open({ before: stock, clients: { processing } })
   await user.click(await screen.findByRole('button', { name: 'Resolve' }))
   await user.type(screen.getByLabelText('How did you settle it?'), 'It is 0805')
-  // The server leaves a retired lot's flags out (`processing/flags/lot-flags.service.ts`).
+  // The server leaves a retired lot's flags out (`processing/flags/lot-flags.service.ts`), which
+  // the page can read after the batch.
   held.flags = []
   show({ batch: retired, record: stock.record })
+  expect(screen.getByRole('button', { name: 'Resolve problem' })).toBeDisabled()
+  expect(screen.getByText(/so your reason can’t be sent/)).toBeVisible()
   expect(screen.getByLabelText('How did you settle it?')).toHaveValue('It is 0805')
   expect(told).toHaveBeenLastCalledWith(true)
 })

@@ -205,9 +205,21 @@ function ExistingValues({
 }
 
 /** Whether the operator still has to choose the record's Part, or start a new one. */
-const choosesPart = (record: BatchRecordDto) =>
-  record.decision?.code === 'part_choice_required' &&
-  (record.part_ids.length > 0 || (record.type === 'part' && record.lot_ids.length > 0))
+function choosesPart(batch: CaptureSnapshotDto, record: BatchRecordDto) {
+  if (record.decision?.code !== 'part_choice_required') {
+    return false
+  }
+  if (record.part_ids.length > 0) {
+    return batch.parts.some(
+      ({ id, choice }) =>
+        record.part_ids.includes(id) && choice.mode !== 'set' && choice.mode !== 'create',
+    )
+  }
+  return (
+    record.type === 'part' &&
+    batch.lots.some((lot) => record.lot_ids.includes(lot.id) && lot.part_subject_id === null)
+  )
+}
 
 /** The role a company part record is for, and what its Part has for it. */
 function sourcingOf(
@@ -279,6 +291,13 @@ export function RecordDetail({
     recordScope(batch, target).partIds.length > 0
       ? target
       : undefined
+  const { proposed } = record
+  const proposing =
+    proposed !== undefined &&
+    record.part_ids.some((partId) => {
+      const proposedFor = specOf(batch, partId)
+      return proposedFor !== null && !proposedFor[proposed.role]
+    })
   const draft = record.catalogue_draft && draftOf(batch, record.catalogue_draft.draft_id)
 
   const keeps = { disabled, dropped, recordTitle: title }
@@ -478,7 +497,7 @@ export function RecordDetail({
       )}
       <KeptForm
         {...keeps}
-        view={record.proposed ? { batch, record, proposed: record.proposed } : null}
+        view={proposing ? { batch, record, proposed } : null}
         why="This company is no longer proposed."
         report={reportFor(`${record.key}:proposed`)}
       >
@@ -631,7 +650,7 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={choosesPart(record) ? { batch, record } : null}
+        view={choosesPart(batch, record) ? { batch, record } : null}
         why="A Part has been chosen or started since."
         report={reportFor(`${record.key}:decision`)}
       >

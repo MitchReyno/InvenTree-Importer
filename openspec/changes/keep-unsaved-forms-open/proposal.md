@@ -32,6 +32,7 @@ Not in scope:
 - What any form saves, and when it asks about a value saved elsewhere.
 - Questions answered on a record's fields, and the changes and fills of an existing Part. They already stay.
 - Which lot Review keeps open. One retired in another tab still closes, with anything unsaved in its panel (#1905).
+- A choice made in a form that is still open, such as a drafted template retired elsewhere (#1908).
 - Keeping a draft over a page reload.
 
 ## Reuse and dependency assessment

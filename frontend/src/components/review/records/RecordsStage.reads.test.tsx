@@ -7,7 +7,11 @@ import type {
   CaptureSnapshotDto,
   ExistingPartHoldingsDto,
 } from '@invimport/contracts'
-import { applyRecordChange, type CaptureEditDto } from '@invimport/contracts'
+import {
+  applyRecordChange,
+  effectiveSettingsIntent,
+  type CaptureEditDto,
+} from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
@@ -967,18 +971,30 @@ describe('an existing Part’s changes', () => {
       found: null,
       chosen: null,
     }))
-    const settings_intent = { value: { purchase_order: { enabled: true } } }
+    const settings_intent = {
+      value: {
+        ...effectiveSettingsIntent(partBatch),
+        purchase_order: {
+          enabled: true,
+          draft_id: context,
+          receiving: 'link' as const,
+          missing_sku: 'ask' as const,
+        },
+      },
+      default_location_draft: null,
+      version: '2',
+      actor_id: partBatch.actor_id,
+      created_at: '2026-12-20T10:00:00.000Z',
+    }
 
     const page = (revision: string, retired: boolean) => (
       <RecordsStage
-        batch={
-          {
-            ...partBatch,
-            settings_intent,
-            revision,
-            lots: partBatch.lots.map((lot) => (lot.id === LOT_1 ? { ...lot, retired } : lot)),
-          } as unknown as CaptureSnapshotDto
-        }
+        batch={{
+          ...partBatch,
+          settings_intent,
+          revision,
+          lots: partBatch.lots.map((lot) => (lot.id === LOT_1 ? { ...lot, retired } : lot)),
+        }}
         client={{ read: async () => ({ ...records, revision, records: now }), boughtAs }}
         onDirtyChange={dirty}
         initialType="stock_item"
