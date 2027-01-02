@@ -570,6 +570,7 @@ export async function preparedAgain(
   client: PoolClient,
   reader: Reader,
   run: OwnRound,
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<{ steps: Map<string, Again>; made: MadeDrafts }> {
   const { runId, plan, states } = run
   const onLineNeverMade = onLinesNeverMade(plan, states)
@@ -579,7 +580,6 @@ export async function preparedAgain(
   if (!steps.length) {
     return { steps: new Map(), made: new Map() }
   }
-  const claims = claimsReader(client)
   const lots = await readLotsNow(client, claims, run, steps)
   const drafts = await madeDrafts(claims, run, lots)
   const made = madeBy([run, ...lots.rounds], drafts)
@@ -643,14 +643,14 @@ export async function preparedAgain(
 
   const again = new Map(
     found.map(({ state, others, sendable, wanting }): [string, Again] => {
-      // While nobody is known to want it, no lot is named, though one could take it along.
-      const named =
-        wanting && sendable.length ? sendable : (wanting ?? []).map((item) => item.lotId)
-      const wanted = { wanted_by: [...new Set(named)] }
       const last = others
         .flatMap((id) => rounds.get(id) ?? [])
         .filter((round) => round.number > number)
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
+      // While nobody is known to want it, no lot is named, though one could take it along.
+      const named =
+        wanting && !last && sendable.length ? sendable : (wanting ?? []).map((item) => item.lotId)
+      const wanted = { wanted_by: [...new Set(named)] }
       if (last) {
         return [state.operationKey, { ...wanted, prepared_again: last.ref }]
       }

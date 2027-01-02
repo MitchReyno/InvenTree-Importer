@@ -196,6 +196,12 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Found and fixed by that check:** a completion done by a later round of another lot wasn't noticed either, so a round whose completion failed could ask for ever.
   - **Tried:** each order step lost in turn, then the next round. Two rounds of different lots that both failed to complete the order: only the first says that a later one took it up. Without the check that the other round is later, five cases failed.
 
+- **2027-01-02T13:22+11:00, round 26 (`970c47f71`, same reviewer), two blocking and one not, all Introduced by round 25's fix, all fixed.**
+  - A step taken up by a later round of another lot named only the lots that could be offered it, though nothing is offered then. A lot linked to the order was left out. The list is now cut down only when there is an offer.
+  - The design's state table still had the old search.
+  - Not blocking: each round on the activity page read the batch's earlier rounds anew. The three reads that go through many rounds now share one `claimsReader`, as preparation does.
+  - **Pass over the fixes:** searched `git grep -n "manualRunSnapshot(\|preparedAgain(" -- intake-server/src` and every reader of `wanted_by`. Each loop is in one transaction, which the reader needs. **Tried:** a received, a linked and a later third lot on one order. Putting the first defect back failed that test.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

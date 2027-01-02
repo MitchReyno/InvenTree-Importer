@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { ORDER_PROMISES, type ManualRunDto, type OrderPromise } from '@invimport/contracts'
 import { observe } from '#test/support/batch-routes.ts'
-import { catalogueBatch } from '#test/support/catalogue-batch.ts'
+import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
@@ -229,10 +229,15 @@ async function linkedRound(t: TestContext) {
   const supplier = { ...PART_144.supplier, is_manufacturer: false, is_supplier: true }
   await fixture.fake.seedCatalogue({ companies: [supplier] })
   const company = await observe(fixture, capture.batch.id, 'company', String(supplier.pk))
-  const { choice } = capture.batch.parts.find((part) => part.id === capture.partId)!
-  assert(choice?.mode === 'create')
-  const spec = { ...choice.spec, supplier: { company, sku: 'M-256' } }
-  await edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
+  /** Gives a lot's new Part a number from the supplier, so the lot gets a line. */
+  const numbered = async (lotId: string, sku: string) => {
+    const { part_subject_id: id } = capture.batch.lots.find((lot) => lot.id === lotId)!
+    const { choice } = capture.batch.parts.find((part) => part.id === id)!
+    assert(choice?.mode === 'create')
+    const spec = { ...choice.spec, supplier: { company, sku } }
+    await edit({ kind: 'part', id: id!, choice: { mode: 'create', spec } })
+  }
+  await numbered(capture.a.id, 'M-256')
   const drawer = await observe(fixture, capture.batch.id, 'location', '43')
   const purchaseOrder = orderSetting()
   const noted = (order: string | null) =>
@@ -246,7 +251,7 @@ async function linkedRound(t: TestContext) {
     const { value } = await fixture.http(`/runs/${runId}`)
     return (value as ManualRunDto).supported_effects!.find((item) => item.kind === kind)!
   }
-  return { ...batch, ...importRounds(fixture, batch), noted, step }
+  return { ...batch, ...importRounds(fixture, batch), noted, numbered, step }
 }
 
 describe('a lot only linked to its order', () => {
@@ -276,6 +281,21 @@ describe('a lot only linked to its order', () => {
       assert.notProperty(left, 'may_prepare_again')
       assert.notProperty(left, 'needs_nobody')
     }
+  })
+
+  test('still wants it issued when a later round of another lot takes that up', async (t) => {
+    const batch = await linkedRound(t)
+    const { capture, fixture, numbered, step } = batch
+    const lots = [capture.a.id, capture.b.id]
+    const runId = await batch.approved(await batch.prepared(lots))
+    await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'create_order')
+    const third = await batch.addLotIn(String(COMPONENTS))
+    await numbered(third, 'M-6116')
+    await batch.round([third])
+
+    const issue = await step(runId, 'issue_order')
+    assert.strictEqual(issue.prepared_again?.round_number, '2')
+    assert.sameMembers(issue.wanted_by!, lots)
   })
 })
 

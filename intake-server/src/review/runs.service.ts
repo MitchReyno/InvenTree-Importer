@@ -1,3 +1,4 @@
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import {
   selectPreparation,
   selectPreparationLots,
@@ -474,6 +475,7 @@ export async function manualRunSnapshot(
   client: PoolClient,
   config: ManualConfig,
   runId: string,
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<ManualRunDto> {
   const { row, preparation } = await runIdentity(client, config, runId)
   const journal = await snapshot(client, runId)
@@ -543,12 +545,8 @@ export async function manualRunSnapshot(
     return { stock_item: line.remotePks[0] }
   }
 
-  const { steps: again, made } = await preparedAgain(client, config, {
-    runId,
-    batchId: row.batch_id,
-    plan: preparation.plan,
-    states: supported,
-  })
+  const round = { runId, batchId: row.batch_id, plan: preparation.plan, states: supported }
+  const { steps: again, made } = await preparedAgain(client, config, round, claims)
   const records = stepRecords(preparation.plan, supported, again, made, looks)
   const supportedEffects = shown.map((item) => {
     const effect = preparation.plan.effects.find(
