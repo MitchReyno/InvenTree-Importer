@@ -29,7 +29,6 @@ describe('logins', () => {
       media: /UPDATE\(revision\) ON media_batch/,
       runner: /SELECT.* ON .*manual_dispatch/,
       apply: /INSERT.* ON .*executor_/,
-      scheduler: /CREATE ON DATABASE "intake_dev_one"/,
       fake: /INSERT.* ON fake_part/,
     }
     for (const [purpose, expected] of Object.entries(own)) {

@@ -434,7 +434,7 @@ describe('runner.service', () => {
       const snapshot = await executeManualDispatch(
         fixture.runner.pool,
         fixture.runnerConfig,
-        dispatch.workflowId,
+        dispatch.commandId,
         dispatch.payload,
       )
       assert.strictEqual(snapshot.runId, dispatch.runId)

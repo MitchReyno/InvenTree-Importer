@@ -1264,9 +1264,9 @@ describe('session-history', () => {
                 convert_to('{"fixture":"history-attempt","n":' || n || '}', 'UTF8') AS payload
            FROM generate_series(2, 1001) n
        ), commands AS (
-         INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-         SELECT command_id, $3, $4, $5, 'process', 'processing/5', 'processing:' || attempt_id,
-                'bench-sessions', payload, sha256(payload)
+         INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+         SELECT command_id, $3, $4, $5, 'process', 'processing/5',
+                payload, sha256(payload)
            FROM ids
        ), attempts AS (
          INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)

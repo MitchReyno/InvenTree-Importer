@@ -10,9 +10,7 @@ x-planning:
     (`capture-agent-raw-output`) PR-B and BI-028 (`push-agent-activity-live`)
     PR-B2 and PR-B4, which add grants; whichever merges second adapts, as the
     design describes. BI-029 keeps its own role-settings step until this
-    change's PR-3 has merged. `remove-dbos` takes DBOS out, so the scheduler
-    login kind, its `dbos` owner check and the scheduler part of task 6 are
-    held. Build none of them.
+    change's PR-3 has merged.
   prerequisites: []
   intent: "Each runtime database login gets its privileges from per-area grant
     functions that development setup, deployment provisioning and the test

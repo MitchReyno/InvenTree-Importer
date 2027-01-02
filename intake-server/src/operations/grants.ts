@@ -15,7 +15,7 @@ export function projectionGrantPlan(): GrantStatement[] {
   ]
 }
 
-/** Retained projection publication without command, outbox or approval authority. */
+/** Retained projection publication without command or approval authority. */
 export async function grantProjection(pool: Pool, role: string): Promise<void> {
   await applyGrantPlan(pool, role, projectionGrantPlan())
 }
@@ -26,8 +26,7 @@ export async function grantFoundation(pool: Pool, role: string): Promise<void> {
     throw new Error('invalid_runtime_role')
   }
   await pool.query(`GRANT USAGE ON SCHEMA public TO ${role};
-    GRANT SELECT ON schema_migration,history_identity,operator,target,target_context,command,outbox,idempotency_record,ui_stream,ui_event TO ${role};
-    GRANT INSERT ON command,outbox,idempotency_record,ui_stream,ui_event TO ${role};
-    GRANT UPDATE ON outbox TO ${role};
+    GRANT SELECT ON schema_migration,history_identity,operator,target,target_context,command,idempotency_record,ui_stream,ui_event TO ${role};
+    GRANT INSERT ON command,idempotency_record,ui_stream,ui_event TO ${role};
     GRANT UPDATE(head) ON ui_stream TO ${role};`)
 }

@@ -41,6 +41,9 @@ export async function readRunnerConfig(path: string): Promise<ManualRunnerConfig
 
 const RUNNER_CONFIG_MAX_BYTES = 16384
 
+/** `schedulerDatabaseUrl` is in files written before the scheduler was removed, and is ignored. */
+const OPTIONAL_KEYS = new Set(['mediaBlobRoot', 'schedulerDatabaseUrl'])
+
 /** A manual runner's config from its file's text, with the reader's size limit and checks. */
 export function parseRunnerConfig(text: string): ManualRunnerConfig {
   if (Buffer.byteLength(text) > RUNNER_CONFIG_MAX_BYTES) {
@@ -52,19 +55,12 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
     throw new Error('invalid_manual_runner_configuration')
   }
   const value = parsed as Record<string, unknown>
-  const keys = [
-    'runnerDatabaseUrl',
-    'schedulerDatabaseUrl',
-    'applyDatabaseUrl',
-    'gateRoot',
-    'deploymentId',
-    'profile',
-  ]
-  const actualKeys = Object.keys(value).filter((key) => key !== 'mediaBlobRoot')
+  const keys = ['runnerDatabaseUrl', 'applyDatabaseUrl', 'gateRoot', 'deploymentId', 'profile']
+  const actualKeys = Object.keys(value).filter((key) => !OPTIONAL_KEYS.has(key))
   if (actualKeys.sort().join(',') !== keys.sort().join(',')) {
     throw new Error('invalid_manual_runner_configuration')
   }
-  for (const name of ['runnerDatabaseUrl', 'schedulerDatabaseUrl', 'applyDatabaseUrl'] as const) {
+  for (const name of ['runnerDatabaseUrl', 'applyDatabaseUrl'] as const) {
     if (typeof value[name] !== 'string') {
       throw new Error('invalid_manual_runner_configuration')
     }
@@ -122,7 +118,6 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
   // Each field is validated before crossing into the separately credentialed apply process.
   return {
     runnerDatabaseUrl: String(value.runnerDatabaseUrl),
-    schedulerDatabaseUrl: String(value.schedulerDatabaseUrl),
     applyDatabaseUrl: String(value.applyDatabaseUrl),
     deploymentId: String(value.deploymentId),
     gateRoot: value.gateRoot,

@@ -216,9 +216,7 @@ async function buildManualFixture(
   const gateRoot = join(root, 'gate')
   await activateOwnedDeployment(gateRoot, deployment)
   // The api role carries this fixture's pool and a `main.ts` web child at once.
-  async function role(
-    purpose: 'api' | 'runner' | 'apply' | 'scheduler' | 'processing' | 'agent_writer',
-  ) {
+  async function role(purpose: 'api' | 'runner' | 'apply' | 'processing' | 'agent_writer') {
     const { name, url } = await createLogin(
       db.pool,
       db.url,
@@ -239,14 +237,12 @@ async function buildManualFixture(
   const api = await role('api')
   const runner = await role('runner')
   const apply = await role('apply')
-  const scheduler = await role('scheduler')
   const processingRunner = options.match ? await role('processing') : undefined
   const writer = options.sessions ? await role('agent_writer') : undefined
   // The runner holds the writer token and the web the reader's, as the fake checks.
   const profile = ownedProfile(deployment)
   const runnerConfig: ManualRunnerConfig = {
     runnerDatabaseUrl: runner.url,
-    schedulerDatabaseUrl: scheduler.url,
     applyDatabaseUrl: apply.url,
     gateRoot,
     deploymentId,
@@ -417,7 +413,6 @@ async function buildManualFixture(
     api,
     runner,
     apply,
-    scheduler,
     runnerConfig,
     runnerConfigPath,
     processingRunner,

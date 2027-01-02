@@ -97,20 +97,9 @@ export function approvedRows(plan: EffectsPlan, ids = RUN): Tables {
         target_context_id: plan.contextId,
         kind: 'apply',
         handler_version: plan.build,
-        workflow_id: `stock:${ids.runId}`,
-        queue_name: 'bench-apply',
         payload_bytes: payload,
         payload_digest: sha256(payload),
         created_at: '2026-01-01T00:00:00.000Z',
-      },
-    ],
-    outbox: [
-      {
-        command_id: ids.commandId,
-        available_at: '2026-01-01T00:00:00.000Z',
-        delivery_attempts: 0,
-        acked_at: null,
-        conflict_code: null,
       },
     ],
     // The versions pinned for the plan's evidence, each with its own version's columns.
@@ -176,7 +165,6 @@ const PRIMARY_KEYS = {
   executor_guard: ['target_id', 'original_key'],
   executor_source: ['target_id', 'source_id'],
   executor_operation: ['run_id', 'operation_key'],
-  outbox: ['command_id'],
   executor_supported_operation: ['run_id', 'operation_key'],
   executor_supported_result: ['intent_id'],
   executor_supported_effect: ['intent_id'],
@@ -251,7 +239,7 @@ function approveAgain(tables: Tables, runId: string) {
     commandId: testId('5', 2000 + n),
     preparationId: testId('5', 3000 + n),
   })
-  for (const table of ['executor_approval', 'executor_run', 'command', 'outbox']) {
+  for (const table of ['executor_approval', 'executor_run', 'command']) {
     tables[table]!.push(...rows[table]!)
   }
 }
@@ -460,7 +448,6 @@ export function fakeExecutor({
       'executor_approval',
       'executor_run',
       'command',
-      'outbox',
       'media_approval_pin',
       'executor_operation',
       'executor_cancel',

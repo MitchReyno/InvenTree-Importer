@@ -76,7 +76,6 @@
         "command",
         "idempotency_record",
         "operator",
-        "outbox",
         "target",
         "target_context",
         "ui_event",
@@ -86,7 +85,6 @@
         "command": "Shared infrastructure: db/authority.ts acts as its service.",
         "idempotency_record": "Shared infrastructure: db/authority.ts acts as its service.",
         "operator": "Shared infrastructure, created by the foundation migration.",
-        "outbox": "Shared infrastructure: db/authority.ts acts as its service.",
         "target": "Shared infrastructure; operations designate writes it through db.",
         "target_context": "Shared infrastructure, created by the foundation migration.",
         "ui_event": "Shared infrastructure: db/authority.ts acts as its service.",
@@ -759,7 +757,7 @@
         {
           "file": "src/execution/runs.repository.ts",
           "function": "selectRunAuthority",
-          "fingerprint": "a348370f97e3755e",
+          "fingerprint": "b19b4227470ea7b9",
           "count": 1
         }
       ]
@@ -1869,14 +1867,14 @@
       "consumers": [
         {
           "file": "src/review/dispatches.repository.ts",
-          "function": "selectWorkflowDispatch",
-          "fingerprint": "25dc6faee304726f",
+          "function": "selectAttemptedDispatch",
+          "fingerprint": "c1c327dae3278f27",
           "count": 1
         },
         {
           "file": "src/review/dispatches.repository.ts",
-          "function": "lockWorkflowDispatch",
-          "fingerprint": "331bd2629a88e83e",
+          "function": "lockAttemptedDispatch",
+          "fingerprint": "f13c2a062bf6798c",
           "count": 1
         }
       ]
@@ -2553,7 +2551,7 @@
     },
     {
       "file": "src/execution/runs.repository.ts",
-      "fingerprint": "a348370f97e3755e",
+      "fingerprint": "b19b4227470ea7b9",
       "count": 1,
       "access": "read",
       "tables": { "command": "db", "executor_approval": "execution", "executor_run": "execution" },
@@ -3452,22 +3450,22 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "331bd2629a88e83e",
+      "fingerprint": "f13c2a062bf6798c",
       "count": 1,
       "access": "lock",
       "tables": { "command": "db", "manual_dispatch": "review" },
       "constants": ["commands"],
       "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
-      "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
+      "reason": "Locks a command's dispatch and reads the command with it, so the attempt checks both under the lock."
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "25dc6faee304726f",
+      "fingerprint": "c1c327dae3278f27",
       "count": 1,
       "access": "read",
       "tables": { "command": "db", "manual_dispatch": "review" },
       "constants": ["commands"],
-      "reason": "Reads a workflow's dispatch and its command, found by the command's workflow ID, before the runner locks the dispatch row."
+      "reason": "Reads a command's dispatch with the command, before the runner locks the dispatch row."
     },
     {
       "file": "src/review/dispatches.repository.ts",
@@ -3487,7 +3485,7 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "3a2da0f1db51b7d3",
+      "fingerprint": "69a370e2c605fd51",
       "count": 1,
       "access": "read",
       "tables": {
@@ -3500,15 +3498,6 @@
       },
       "constants": ["commands"],
       "reason": "Selects the runner's own queued or claimed dispatches, oldest first, each with the command an attempt checks."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "113c03a12c73728c",
-      "count": 1,
-      "access": "read",
-      "tables": { "command": "db", "manual_dispatch": "review" },
-      "constants": ["commands"],
-      "reason": "Reads the state of a command's dispatch, so only a queued one waits for the writer check."
     },
     {
       "file": "src/review/preparation/preparation-issues.repository.ts",

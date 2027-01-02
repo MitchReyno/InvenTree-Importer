@@ -98,7 +98,7 @@ Automatic reconciliation of an uncertain launch, larger evidence transfers, publ
 
 The personal Claude subscription relay advertises its route during the paired TLS handshake. The coordinator selects it only for sealed shared-VM Claude subscription turns.
 The guest reads the current credential on launch, injects it into the Claude process and uses a loopback proxy backed by the guest Anthropic-only egress socket.
-The Claude credential process owns the private token versions, which only paired credential commands change. The intake API passes a token being checked through to the guest, keeping only its SHA-256 in the command's receipt and never logging or echoing it; DBOS and application backup jobs never handle it.
+The Claude credential process owns the private token versions, which only paired credential commands change. The intake API passes a token being checked through to the guest, keeping only its SHA-256 in the command's receipt and never logging or echoing it; application backup jobs never handle it.
 See the [deployment guide](../../../tooling/deployment/credentials.md#personal-claude-subscription).
 
 The Codex management container drives the pinned app-server's account RPCs. Management API checks and catalogue reads have their own bounded DNS resolver, so a stalled key lookup cannot consume a subscription lookup slot.

@@ -36,7 +36,6 @@ export interface ReadOnlyDevState {
   apiUrl: string
   processingUrl: string
   mediaUrl: string
-  schedulerUrl: string
   blobRoot: string
   channelSecret: string
   target: Extract<DevelopmentTarget, { kind: 'read-only' }>
@@ -103,11 +102,7 @@ function readonlyState(
   if (local && (typeof value.instanceId !== 'string' || !/^[a-f0-9]{32}$/.test(value.instanceId))) {
     throw new Error('invalid_dev_state')
   }
-  if (
-    typeof value.schedulerUrl !== 'string' ||
-    value.schedulerUrl.length > 4096 ||
-    value.blobRoot !== join(root, 'retained/blobs')
-  ) {
+  if (value.blobRoot !== join(root, 'retained/blobs')) {
     throw new Error('invalid_readonly_dev_state')
   }
   const target = value.target
@@ -141,7 +136,7 @@ function readonlyState(
     throw new Error('invalid_readonly_dev_target')
   }
   const state = value as unknown as ReadOnlyDevState | LocalDevState
-  for (const url of [state.apiUrl, state.processingUrl, state.mediaUrl, state.schedulerUrl]) {
+  for (const url of [state.apiUrl, state.processingUrl, state.mediaUrl]) {
     developmentRuntimeUrl(url, state.databaseName)
   }
   const writable = local || live
@@ -186,7 +181,10 @@ function privateJson(text: string, code: string): unknown {
   }
 }
 
-/** A dev state from the text of `<root>/app.json`, with the reader's size limit and checks. */
+/**
+ * A dev state from the text of `<root>/app.json`, with the reader's size limit and checks. One
+ * written before the scheduler was removed still names its URL, which nothing reads.
+ */
 export async function parseDevState(root: string, text: string): Promise<DevState> {
   if (Buffer.byteLength(text) > DEV_STATE_MAX_BYTES) {
     throw new Error('private_dev_state_required')
@@ -247,7 +245,6 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
   const config = runner as Record<string, unknown>
   for (const key of [
     'runnerDatabaseUrl',
-    'schedulerDatabaseUrl',
     'applyDatabaseUrl',
     'gateRoot',
     'deploymentId',
@@ -315,7 +312,6 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     state.fakeUrl,
     state.runnerConfig.runnerDatabaseUrl,
     state.runnerConfig.applyDatabaseUrl,
-    state.runnerConfig.schedulerDatabaseUrl,
   ]) {
     developmentRuntimeUrl(address, state.databaseName)
   }

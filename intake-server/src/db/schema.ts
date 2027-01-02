@@ -1,13 +1,4 @@
-import {
-  pgTable,
-  uuid,
-  text,
-  bigint,
-  integer,
-  timestamp,
-  customType,
-  primaryKey,
-} from 'drizzle-orm/pg-core'
+import { pgTable, uuid, text, bigint, timestamp, customType, primaryKey } from 'drizzle-orm/pg-core'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
@@ -19,19 +10,9 @@ export const commands = pgTable('command', {
   targetContextId: uuid('target_context_id').notNull(),
   kind: text().notNull(),
   handlerVersion: text('handler_version').notNull(),
-  workflowId: text('workflow_id').notNull(),
-  queueName: text('queue_name').notNull(),
   payloadBytes: bytea('payload_bytes').notNull(),
   payloadDigest: bytea('payload_digest').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const outbox = pgTable('outbox', {
-  commandId: uuid('command_id').primaryKey(),
-  availableAt: timestamp('available_at', { withTimezone: true }).notNull().defaultNow(),
-  deliveryAttempts: integer('delivery_attempts').notNull().default(0),
-  ackedAt: timestamp('acked_at', { withTimezone: true }),
-  conflictCode: text('conflict_code'),
 })
 
 export const idempotencyRecords = pgTable(
@@ -64,8 +45,6 @@ export const events = pgTable(
   },
   (table) => [primaryKey({ columns: [table.streamId, table.sequence] })],
 )
-
-export type CommandRow = typeof commands.$inferSelect
 
 export const targets = pgTable('target', {
   id: uuid('id').primaryKey(),

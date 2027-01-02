@@ -37,7 +37,6 @@ describe('local-app', () => {
     apiUrl: url('intake_api'),
     processingUrl: url('intake_processing'),
     mediaUrl: url('intake_media'),
-    schedulerUrl: url('intake_scheduler'),
     blobRoot: join(root, 'retained/blobs'),
     channelSecret: 'f'.repeat(64),
   })
@@ -46,7 +45,6 @@ describe('local-app', () => {
 
   const runnerIn = (root: string, profile: Partial<RunnerProfile>): ManualRunnerConfig => ({
     runnerDatabaseUrl: url('intake_runner'),
-    schedulerDatabaseUrl: url('intake_scheduler'),
     applyDatabaseUrl: url('intake_apply'),
     gateRoot: join(root, 'retained/gate'),
     deploymentId: uuid(4),

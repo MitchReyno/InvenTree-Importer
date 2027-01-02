@@ -26,7 +26,7 @@ describe('namespace', () => {
 
       const made = await provisionNamespace(db, root, { profile: 'protected-read-only' })
 
-      const logins = [made.apiUrl, made.processingUrl, made.mediaUrl, made.schedulerUrl]
+      const logins = [made.apiUrl, made.processingUrl, made.mediaUrl]
       const names = logins.map((url) => new URL(url).username)
       assert.strictEqual(new Set(names).size, logins.length)
       assert.notInclude(names, 'postgres')

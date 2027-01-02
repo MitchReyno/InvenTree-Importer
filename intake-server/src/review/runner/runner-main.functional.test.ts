@@ -61,7 +61,13 @@ async function unansweredCreate(fixture: Process) {
     until(
       'a stock create is waiting for its answer',
       async () =>
-        (await fixture.db.pool.query('SELECT 1 FROM pg_locks WHERE NOT granted')).rowCount,
+        (
+          await fixture.db.pool.query(
+            // Other tests' databases are on the same server.
+            `SELECT 1 FROM pg_locks WHERE NOT granted AND relation='fake_stock'::regclass
+               AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`,
+          )
+        ).rowCount,
       (waiting) => Boolean(waiting),
     )
   return { answer, asked }
