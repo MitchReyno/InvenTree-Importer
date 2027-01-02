@@ -52,12 +52,9 @@ export function NeedsYouCard({
     // Only a current and whole list can say that nothing waits. Any other can be missing an item.
     const complete = standing === 'current' && !attention.items_truncated
     const listed = tabRows(attention, 'processing')
-    // Both reads hold every open agent question, so they differ only when one is a moment behind.
-    // Neither says which, and a question shown once too long is safer than one left out.
-    const early =
-      sourceStanding === 'current'
-        ? asked.filter(({ href }) => !listed.some((row) => row.href === href))
-        : []
+    // Both reads hold every open agent question, so they differ only when one is behind. Neither
+    // says which, and a question shown once too long is safer than one left out.
+    const early = asked.filter(({ href }) => !listed.some((row) => row.href === href))
     // Only questions name their step; they lead the list.
     const here = [
       ...listed.filter(({ step }) => step),
@@ -72,7 +69,9 @@ export function NeedsYouCard({
     return (
       <>
         <Heading count={attention.items_truncated ? 0 : here.length} />
-        <StandingNote standing={standing} />
+        <StandingNote
+          standing={early.length > 0 ? worstStanding([standing, sourceStanding]) : standing}
+        />
         <Inset>{here.length > 0 && <NeedsYou items={here} />}</Inset>
         {here.length === 0 && complete && (
           <Muted>{elsewhere.length > 0 ? 'Nothing here needs you.' : 'Nothing needs you.'}</Muted>

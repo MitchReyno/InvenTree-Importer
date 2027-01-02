@@ -59,4 +59,4 @@ It SHALL NOT list lots as an editing surface, and it SHALL NOT repeat the Review
 
 - **GIVEN** an Overview whose Needs you read holds no questions, whether or not it is being refreshed
 - **WHEN** an agent's new question reaches the Processing read first
-- **THEN** Needs you lists the question ahead of other items, and never says nothing here needs the operator while it does.
+- **THEN** Needs you lists the question after the questions it already has and ahead of other items, and never says nothing here needs the operator while it does. The question takes its usual place once the Needs you read has it.

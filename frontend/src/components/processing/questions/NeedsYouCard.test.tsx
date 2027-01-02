@@ -54,7 +54,7 @@ test('a failed read says what is missing, and never that nothing is', () => {
   expect(none).toHaveTextContent(/so Review and Changes items are not listed\.$/)
 })
 
-test('a current list outranks a Processing read that is behind', () => {
+test('a question only Processing knows is shown, with how its own read stands', () => {
   // The list reads only the items.
   const attention = { items: [] as unknown[] } as BatchAttentionDto
   const source = { questions: [question] } as unknown as ProcessingSource
@@ -68,7 +68,8 @@ test('a current list outranks a Processing read that is behind', () => {
     />,
   )
 
-  expect(container).toHaveTextContent(/^Needs youNothing needs you\.$/)
+  expect(container).toHaveTextContent(/^Needs you1Updating…/)
+  expect(container).toHaveTextContent('Which variant is this?')
 })
 
 test('a read under way says it is updating', () => {
@@ -144,13 +145,16 @@ test.each(mixes)(
 
     // Only a current and whole list says that nothing waits.
     expect(/Nothing (here )?needs you/.test(container.textContent)).toBe(complete && rows === 0)
-    // A question in either current read is shown, once, ahead of anything else.
+    // A question in either read is shown, once, ahead of anything else.
     const shown = screen.queryAllByRole('link', { name: /Which variant/ }).length
     const listed = items.includes(listedQuestion)
-    const early = asks && sourceStanding === 'current'
+    const early = asks && !listed
     expect(shown).toBe(listed || early ? 1 : 0)
     if (shown) {
       expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Which variant is this?')
+    }
+    if (early && [standing, sourceStanding].includes('unavailable')) {
+      expect(container).toHaveTextContent('Status unavailable')
     }
     // The count beside the title is the rows below it, or absent.
     const count = container.querySelector('h2')!.nextElementSibling?.textContent

@@ -16,6 +16,8 @@ None.
 
 - **2027-01-03T16:20+11:00, PR-A, round 4 (GPT-6.2 Sol on fa72e355b):** One blocking, pre-existing, one not, both fixed. Two current reads taken either side of a new question could hide it. `projectAttention` and `retainedJobsSource` both take every open question of the batch's jobs, so they can't differ for long, and the card now shows a question that either holds. Such a question also came after failed work; questions now lead.
 
+- **2027-01-03T17:10+11:00, PR-A, round 5 (GPT-6.2 Sol on 2526bc3ea):** One blocking, pre-existing, fixed. If Capture's refresh failed just after such a question arrived, the card dropped it again. It now lists every question the page knows, whatever its read's standing, and shows that standing. One not blocking: a new question can sit below others for a moment even if it holds approval. Kept, and written into the spec, because its place comes from the Needs you read.
+
 ## Open items
 
 None.

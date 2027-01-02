@@ -10,7 +10,7 @@ The Overview draws the Processing, attention and session reads. None of them cha
 
 The design lists only Processing's items. An earlier Overview did that and said there were no questions while the header said two things needed the operator. So each other tab with items gets a line with its count, and together they make the header's number. Listing every item was rejected, because it repeats the header's own list and pushes the page down.
 
-The attention read and the Processing read apply the same rule to the same questions, but arrive separately. The card shows a question that either current read holds. One just answered elsewhere can show for a moment too long, which was preferred to hiding one that waits.
+The attention read and the Processing read apply the same rule to the same questions, but arrive separately. The card shows a question that either read holds, and when only Processing has it, how that read stands. One just answered elsewhere can show for a moment too long, which was preferred to hiding one that waits.
 
 ### Keep the lot table
 
