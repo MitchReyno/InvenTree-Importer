@@ -944,6 +944,8 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - Review round 2 (`9d87a83bd`, round 1's fixes alone): one blocking, in the same requirement, fixed. Lot forming appends its event before its history row. The order makes no difference to a page, which sees the whole transaction or none of it. The scenario beside it also claimed a test for any new path; only the audited ones have one (#1979).
 
+- Review round 3 (`998de4c83`, round 2's fix alone): one blocking, in the same scenario's wording, fixed: the tests show that a path's event is appended, not that it shares the transaction, which the code does. The loop stopped here, with only wording left.
+
 ## Final open items
 
 - Introduced and open: #1958, #1978 (from #1945), #2018 and #2020.

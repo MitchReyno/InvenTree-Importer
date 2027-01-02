@@ -198,7 +198,7 @@ Batch snapshots SHALL return their stream cursor from the same repeatable-read v
 
 - **GIVEN** an audited code path that writes agent session, slot, history-visible outbox, pause or inbox state for an in-scope batch
 - **WHEN** the server test suite runs
-- **THEN** a test fails unless that path appends a stream event for the batch in the same transaction.
+- **THEN** a test fails unless that path advances the batch's stream with the expected event.
 
 #### Scenario: Slot released for a finished session
 
