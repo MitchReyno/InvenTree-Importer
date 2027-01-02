@@ -589,8 +589,12 @@ test('a settings save with no answer is never sent to the restored database, and
     const edited = (await tags()).checked
     expect(edited).not.toBe(before)
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    await waitFor(() => expect(saves()).toHaveLength(1))
+    expect(await screen.findByText('Couldn’t confirm the save.')).toBeVisible()
+    expect(saves()).toHaveLength(1)
 
+    // The backup was taken after another change.
+    const restoredSettings = { ...agentSettings('9', null), auto_tags_default: edited }
+    server.on('GET /api/v1/agent-settings', () => restoredSettings)
     server.setPhase('online', { history: restoredHistory })
     act(() => {
       window.dispatchEvent(new Event('focus'))
@@ -606,7 +610,19 @@ test('a settings save with no answer is never sent to the restored database, and
     await user.click(discard)
     await waitFor(() => expect(screen.queryByText(/database was restored/)).toBeNull())
     await elapse(30_000)
-    expect((await tags()).checked).toBe(before)
+    await waitFor(() =>
+      expect(
+        server.intake.requests.some(
+          (request) =>
+            request.method === 'GET' &&
+            request.path === '/api/v1/agent-settings' &&
+            request.headers.get(HISTORY_HEADER) === restoredHistory,
+        ),
+      ).toBe(true),
+    )
+    expect(screen.queryByText('Couldn’t confirm the save.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect((await tags()).checked).toBe(edited)
     expect(saves()).toHaveLength(1)
   } finally {
     view.unmount()

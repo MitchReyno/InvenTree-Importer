@@ -1936,7 +1936,7 @@ describe('pushed status lines', () => {
 test('a server that stays away is tried less and less often, up to 30 seconds apart and a little jitter', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('WebSocket', Socket)
-  vi.spyOn(Math, 'random').mockReturnValue(0.4)
+  const random = vi.spyOn(Math, 'random')
   const view = render(
     <ServerStateProvider scope={fixtureScope} client={createServerQueryClient()}>
       <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
@@ -1944,8 +1944,17 @@ test('a server that stays away is tried less and less often, up to 30 seconds ap
       </LiveUpdates>
     </ServerStateProvider>,
   )
-  for (const base of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
-    const wait = base + 100
+  for (const [base, chance] of [
+    [1000, 0.4],
+    [2000, 0],
+    [4000, 0.8],
+    [8000, 0.4],
+    [16_000, 0],
+    [30_000, 0.8],
+    [30_000, 0.4],
+  ]) {
+    random.mockReturnValue(chance)
+    const wait = base + chance * 250
     const tries = Socket.instances.length
     act(() => Socket.instances.at(-1)!.onclose?.({ code: 1006 }))
     await act(() => vi.advanceTimersByTimeAsync(wait - 1))

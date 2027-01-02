@@ -1,7 +1,11 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+import {
+  SESSION_HISTORY_PAGE_SIZE,
+  type ProcessingJobDto,
+  type SessionHistoryDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
@@ -272,12 +276,18 @@ test('a refresh that fails keeps the last copy, and says so', async () => {
 
 test('a full page still offers to look below it after a refresh fails', async () => {
   let down = false
+  const rows = Array.from({ length: SESSION_HISTORY_PAGE_SIZE }, (_, index) =>
+    status(SESSION_HISTORY_PAGE_SIZE - index, 1, `Line ${SESSION_HISTORY_PAGE_SIZE - index}`),
+  )
+  // As `encodeHistoryCursor` in intake-server/src/agents/tools/history.service.ts writes the
+  // oldest row's place: its time, the outbox's stream, its attempt and its sequence.
+  const bottom = btoa(JSON.stringify([rows.at(-1)!.at, 1, H.attempt, '1'])).replaceAll('=', '')
   const { cache } = show(async (_batch, _job, before) => {
     if (down && !before) {
       throw new Error('down')
     }
 
-    return history([chat], { bottom_cursor: '100', page_full: true })
+    return history(rows, { bottom_cursor: bottom, page_full: true })
   })
   await loaded()
   down = true
