@@ -10,7 +10,10 @@ export type LaneStatus = 'saved' | 'pending' | 'saving' | 'invalid' | 'rejected'
 export type QueueBlock = 'conflict' | 'unconfirmed' | 'no_access'
 
 export interface LaneSpec<P, R> {
-  /** One that reads before it writes asks `stillWanted` in between: the form may have gone. */
+  /**
+   * One that reads before it writes asks `stillWanted` in between: the form may have gone. What it
+   * adds to the payload has to be the same whenever the key is, because a retry repeats the request.
+   */
   send: (
     payload: P,
     expectedRevision: string,

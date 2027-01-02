@@ -58,7 +58,7 @@ A pinned evidence reference includes its source, version and page. Keep a missin
 
 [Application availability](src/capture/useApplicationAvailable.ts) requires an online browser and a fresh scoped connection or batch read since recovery. Neither read may be failing. Synchronously guard dirty edits across navigation, archive and unload. A clean panel may adopt newer values without sending. Never reset a dirty one.
 
-[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
+[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. What a save replaces is added when it is first sent, and a retry repeats it. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
 Acknowledge before advancing the revision. A logo is checked against the media revision, which its first send reads, and leaves the batch's as it is. After that read it is sent only if access held and the form is still there. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
 
 [CaptureWorkspace](src/components/capture/CaptureWorkspace.tsx) prevents settings, evidence media and evidence note commands from overlapping while unacknowledged. After evidence changes, only the newest refresh may release settings when it adopts the new revision.

@@ -1,4 +1,4 @@
-import { settingsSave } from '@invimport/contracts/testing'
+import { settingsSave, type SettingsOverrides } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID, createHash } from 'node:crypto'
@@ -11,6 +11,7 @@ import {
   effectiveSettingsIntent,
   validate,
   type CaptureEditDto,
+  type CaptureReferenceDraftDto,
   type CaptureSettingsIntentDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
@@ -18,8 +19,6 @@ import {
 useSystemClock()
 
 describe('capture-intent', () => {
-  type BatchSettingsChange = Extract<CaptureEditDto['change'], { kind: 'batch_settings' }>
-
   async function checked(value: Promise<unknown>): Promise<CaptureSnapshotDto> {
     const result = await value
     validate('CaptureSnapshot', result)
@@ -99,12 +98,10 @@ describe('capture-intent', () => {
     }
   }
 
-  function settings(
-    snapshot: CaptureSnapshotDto,
-    change: Omit<BatchSettingsChange, 'kind'>,
-  ): CaptureEditDto {
-    return { expected_revision: snapshot.revision, change: { kind: 'batch_settings', ...change } }
-  }
+  const settings = (snapshot: CaptureSnapshotDto, change: SettingsOverrides): CaptureEditDto => ({
+    expected_revision: snapshot.revision,
+    change: settingsSave(snapshot, change),
+  })
 
   const autoIntent: CaptureSettingsIntentDto = {
     supplier: { absent: false, selection: { mode: 'unset' } },
@@ -197,7 +194,7 @@ describe('capture-intent', () => {
       await expect(
         f.repo.edit(saved.id, key, {
           ...input,
-          change: { ...(input.change as BatchSettingsChange), title: 'Other' },
+          change: settingsSave(saved, { title: 'Other' }),
         }),
       ).rejects.toThrow()
 
@@ -269,7 +266,7 @@ describe('capture-intent', () => {
       saved = await checked(f.repo.read(saved.id))
       const company = randomUUID()
       const drawer = randomUUID()
-      const drafts: BatchSettingsChange['drafts'] = [
+      const drafts: CaptureReferenceDraftDto[] = [
         {
           draft_id: company,
           kind: 'company',
@@ -310,8 +307,7 @@ describe('capture-intent', () => {
       )
       assert.strictEqual(effectiveSettingsIntent(saved).supplier.selection.mode, 'draft')
 
-      const invalid: Array<[string, Omit<BatchSettingsChange, 'kind'>]> = [
-        ['kind change', { ...base, drafts: [{ ...drafts[1], draft_id: company }, drafts[1]] }],
+      const invalid: Array<[string, SettingsOverrides]> = [
         [
           'supplier references location draft',
           {
@@ -327,7 +323,6 @@ describe('capture-intent', () => {
           { ...base, default_location: { mode: 'draft', draft_id: company } },
         ],
         ['missing referenced draft', { ...base, drafts: [drafts[1]] }],
-        ['duplicate draft id', { ...base, drafts: [drafts[0], drafts[0], drafts[1]] }],
         [
           'foreign parent',
           {
@@ -340,7 +335,7 @@ describe('capture-intent', () => {
                   ...drafts[1].value,
                   parent: { ...ref(parent), observation_id: randomUUID() },
                 },
-              } as BatchSettingsChange['drafts'][number],
+              } as CaptureReferenceDraftDto,
             ],
           },
         ],
@@ -368,17 +363,27 @@ describe('capture-intent', () => {
                   ...drafts[0].value,
                   logo: { evidence_id: randomUUID(), version_id: randomUUID() },
                 },
-              } as BatchSettingsChange['drafts'][number],
+              } as CaptureReferenceDraftDto,
               drafts[1],
             ],
           },
         ],
       ]
-      for (const [label, change] of invalid) {
-        await expect(
-          f.repo.edit(saved.id, randomUUID(), settings(saved, change)),
-          label,
-        ).rejects.toThrow()
+      const [supplierDraft, locationDraft] = drafts
+      const repeated = { ...supplierDraft, base: supplierDraft!.value }
+      const named = (...changed: object[]): CaptureEditDto => ({
+        expected_revision: saved.revision,
+        change: { kind: 'batch_settings', settings: {}, drafts: changed as never },
+      })
+      const edits: Array<[string, CaptureEditDto]> = [
+        ['kind change', named({ ...locationDraft, draft_id: company, base: null })],
+        ['duplicate draft id', named(repeated, repeated)],
+        ...invalid.map(
+          ([label, change]) => [label, settings(saved, change)] as [string, CaptureEditDto],
+        ),
+      ]
+      for (const [label, input] of edits) {
+        await expect(f.repo.edit(saved.id, randomUUID(), input), label).rejects.toThrow()
         assert.deepEqual(await f.repo.read(saved.id), saved, `${label} rolls back`)
       }
 
@@ -409,7 +414,7 @@ describe('capture-intent', () => {
           {
             ...drafts[0],
             value: { ...drafts[0].value, logo },
-          } as BatchSettingsChange['drafts'][number],
+          } as CaptureReferenceDraftDto,
           drafts[1],
         ],
       })
@@ -422,7 +427,7 @@ describe('capture-intent', () => {
       const logoDraft = saved.reference_drafts.find((draft) => draft.draft_id === company)
       assert.deepEqual(logoDraft?.kind === 'company' ? logoDraft.value.logo : null, png)
 
-      // Omitting a draft from a complete save retires it; history stays.
+      // A draft the settings stop using is retired; history stays.
       saved = await checked(
         f.repo.edit(
           saved.id,
@@ -430,7 +435,6 @@ describe('capture-intent', () => {
           settings(saved, {
             ...base,
             intent: autoIntent,
-            default_location: { mode: 'unset' },
             drafts: [drafts[1]],
           }),
         ),

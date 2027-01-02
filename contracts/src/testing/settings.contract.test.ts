@@ -6,18 +6,15 @@ const UNSET = { mode: 'unset' }
 const shelf = testId('d', 1)
 const saved = { version: '2', actor_id: TEST_IDS.actor, created_at: '2026-11-02T00:00:00.000Z' }
 
-test('a save of an untouched batch sends its title and empty settings', () => {
+test('a save of an untouched batch sends no setting', () => {
   assert.deepEqual(settingsSave(captureSnapshot({ title: 'Reels' })), {
     kind: 'batch_settings',
-    title: 'Reels',
-    default_location: { mode: 'unset' },
-    intent: emptySettingsIntent(),
-    notes: { batch: null, order: null },
+    settings: {},
     drafts: [],
   })
 })
 
-test('a save sends what the batch holds, with the overrides in place', () => {
+test('a save sends the overrides alone, each over what the batch holds', () => {
   const draft = {
     draft_id: shelf,
     kind: 'location' as const,
@@ -32,14 +29,21 @@ test('a save sends what the batch holds, with the overrides in place', () => {
   })
 
   assert.deepEqual(
-    settingsSave(batch, { title: 'Moved', stock: { batch: { mode: 'set', value: 'B1' } } }),
+    settingsSave(batch, {
+      title: 'Moved',
+      notes: { batch: null, order: null },
+      intent: { ...intent, shared_tags: { manual: [], auto: true } },
+      drafts: [{ ...draft, value: { ...draft.value, name: 'Drawer' } }],
+      stock: { batch: { mode: 'set', value: 'B1' } },
+    }),
     {
       kind: 'batch_settings',
-      title: 'Moved',
-      default_location: { mode: 'draft', draft_id: shelf },
-      intent,
-      notes: { batch: null, order: 'Fragile' },
-      drafts: [draft],
+      settings: {
+        title: { base: 'Test batch', value: 'Moved' },
+        shared_tags: { base: ['reel'], value: [] },
+        order_note: { base: 'Fragile', value: null },
+      },
+      drafts: [{ ...draft, base: draft.value, value: { ...draft.value, name: 'Drawer' } }],
       stock_defaults: {
         batch: { mode: 'set', value: 'B1' },
         tags: UNSET,

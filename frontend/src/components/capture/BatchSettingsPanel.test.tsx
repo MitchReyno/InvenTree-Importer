@@ -14,8 +14,10 @@ import type { SettingsPorts } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
 import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
+import { changedValues, savedSettings } from '#/test/saved-settings'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
+import { BatchSettingsPanel } from './BatchSettingsPanel'
 import { CaptureWorkspace } from './CaptureWorkspace'
 import {
   ApiClientsProvider,
@@ -85,6 +87,7 @@ type Save = {
 let saves: Save[]
 let instructs: {
   text: string
+  base: string
   revision: string
   key: string
   /** Answers with the review as it is by then: right after this save unless `now` is given. */
@@ -92,8 +95,15 @@ let instructs: {
   reject: (error: unknown) => void
 }[]
 
+/** The batch as last saved by this page, over which its next save goes. */
+let latest: CaptureSnapshotDto | undefined
+
+const titleOf = ({ change }: Save) => change.settings.title?.value
+
 function nextSnapshot(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
-  return { ...base, title: save.change.title, revision: (BigInt(save.revision) + 1n).toString() }
+  const from = latest && BigInt(latest.revision) > BigInt(base.revision) ? latest : base
+  latest = savedSettings(from, save.change)
+  return latest
 }
 
 function Host({
@@ -104,6 +114,7 @@ function Host({
   catalogue,
   observe = async () => null,
   operatorReview = review,
+  savedReview,
   withoutReview = false,
   uploadLogo,
   mediaRevision = async () => '1',
@@ -116,6 +127,8 @@ function Host({
   catalogue?: CatalogueClient
   observe?: (model: string, pk: string) => Promise<CaptureObservationDto | null>
   operatorReview?: OperatorReviewDto
+  /** The instructions saved now, where the page hasn't read them yet. */
+  savedReview?: OperatorReviewDto
   withoutReview?: boolean
   uploadLogo?: SettingsPorts['uploadLogo']
   mediaRevision?: SettingsPorts['mediaRevision']
@@ -128,10 +141,11 @@ function Host({
       new Promise((resolve, reject) => saves.push({ change, revision, key, resolve, reject })),
     accept: (snapshot) => setCurrent(snapshot),
     read: read ?? (async () => current),
-    instruct: (text, revision, key) =>
+    instruct: ({ text, base }, revision, key) =>
       new Promise((resolve, reject) =>
         instructs.push({
           text,
+          base,
           revision,
           key,
           resolve: (now = (BigInt(revision) + 1n).toString()) =>
@@ -145,6 +159,7 @@ function Host({
           reject,
         }),
       ),
+    readReview: async () => savedReview ?? operatorReview,
     catalogue,
     uploadLogo,
     mediaRevision,
@@ -175,6 +190,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   saves = []
   instructs = []
+  latest = undefined
 })
 afterEach(() => vi.useRealTimers())
 
@@ -205,7 +221,7 @@ test('the panel has the simplified fields, no explicit save and the disabled PO 
   expect(within(panel).getByRole('textbox', { name: 'Custom instructions' })).toBeVisible()
 })
 
-test('typing waits for the idle debounce, then sends one complete batch_settings command', async () => {
+test('typing waits for the idle debounce, then sends only what changed in one command', async () => {
   const dirty = vi.fn()
   const { user, title } = setup({ onDirtyChange: dirty })
   await user.type(title, ' draft')
@@ -220,15 +236,9 @@ test('typing waits for the idle debounce, then sends one complete batch_settings
     revision: '1',
     change: {
       kind: 'batch_settings',
-      title: 'Two packets draft',
-      default_location: { mode: 'clear' },
-      notes: { batch: null, order: null },
+      settings: { title: { base: 'Two packets', value: 'Two packets draft' } },
       drafts: [],
     },
-  })
-  expect(saves[0].change.intent.order).toEqual({
-    reference: { mode: 'auto' },
-    purchase_date: { mode: 'auto' },
   })
   await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
   await settle()
@@ -261,7 +271,7 @@ test('a blank title is retained with feedback and never sent', async () => {
   )
   await user.type(title, 'Renamed')
   await idle()
-  expect(saves.map((item) => item.change.title)).toEqual(['Renamed'])
+  expect(saves.map(titleOf)).toEqual(['Renamed'])
 })
 
 test('newer input during an in-flight save is sent later against the acknowledged revision', async () => {
@@ -275,7 +285,10 @@ test('newer input during an in-flight save is sent later against the acknowledge
   await settle()
   expect(title).toHaveValue('Two packets AB')
   expect(savedRevision('Batch settings')).not.toBe('2')
-  expect(saves[1]).toMatchObject({ revision: '2', change: { title: 'Two packets AB' } })
+  expect(saves[1]).toMatchObject({
+    revision: '2',
+    change: { settings: { title: { value: 'Two packets AB' } } },
+  })
   expect(saves[1].key).not.toBe(saves[0].key)
 })
 
@@ -288,7 +301,7 @@ test('IME composition pauses autosave until the composed text is complete', asyn
   fireEvent.change(title, { target: { value: 'Two packets 電子' } })
   fireEvent.compositionEnd(title)
   await idle()
-  expect(saves.map((item) => item.change.title)).toEqual(['Two packets 電子'])
+  expect(saves.map(titleOf)).toEqual(['Two packets 電子'])
 })
 
 test('an uncertain acknowledgement freezes the exact request and offers exact retry only', async () => {
@@ -322,7 +335,293 @@ test('a conflict keeps local input and only an explicit choice sends it over the
     screen.getByRole('button', { name: 'Keep my edits and save them over the newer version' }),
   )
   await settle()
-  expect(saves[1]).toMatchObject({ revision: '5', change: { title: 'Two packets A' } })
+  expect(saves[1]).toMatchObject({
+    revision: '5',
+    change: { settings: { title: { base: 'Other operator', value: 'Two packets A' } } },
+  })
+})
+
+const KEEP = 'Keep my edits and save them over the newer version'
+
+const keepButton = () => screen.getByRole('button', { name: KEEP })
+
+const instructionsField = () => screen.getByRole('textbox', { name: 'Custom instructions' })
+
+/** The batch's review at `revision`, whose instructions were saved by the save that made it. */
+const reviewAt = (revision: string, text: string): OperatorReviewDto => ({
+  ...review,
+  revision,
+  instructions: [instruction(text, (BigInt(revision) - 1n).toString())],
+})
+
+/** The batch after another client's saves. */
+const newerBatch = { ...batch, revision: '5' }
+
+const refuse = async (send: { reject: (error: unknown) => void }, code = 'revision_conflict') => {
+  await act(async () => send.reject(new IntakeRequestError(412, code)))
+  await settle()
+}
+
+test('instructions typed over newer ones not read yet are refused, and sent over them only once kept', async () => {
+  const read = async () => latest ?? newerBatch
+
+  const savedReview = reviewAt('5', 'Theirs')
+  const { user, view } = setup({ read, savedReview })
+  await user.type(instructionsField(), 'Mine')
+  await idle()
+  expect(instructs[0]).toMatchObject({ text: 'Mine', base: '' })
+  await refuse(instructs[0])
+  expect(screen.getByRole('alert')).toHaveTextContent('another change was saved first')
+  // The page's batch waits for the edit, so the newer review isn't shown to the panel.
+  view.rerender(<Host read={read} savedReview={savedReview} withoutReview />)
+  await idle()
+  expect(instructionsField()).toHaveValue('Mine')
+  expect(instructs).toHaveLength(1)
+
+  await user.click(keepButton())
+  await settle()
+  // The settings go first, though nothing in them changed.
+  expect(saves[0].revision).toBe('5')
+  expect(changedValues(saves[0].change)).toEqual({})
+  await saveSettings()
+  expect(instructs[1]).toMatchObject({ text: 'Mine', base: 'Theirs', revision: '6' })
+})
+
+const saveSettings = async () => {
+  await act(async () => saves[0].resolve(nextSnapshot(newerBatch, saves[0])))
+  await settle()
+}
+
+/** An edit of "One" is refused and kept over "Two"; the settings that go before it are on their way. */
+async function keepInstructions() {
+  const read = async () => latest ?? newerBatch
+
+  const savedReview = reviewAt('5', 'Two')
+  const page = setup({ read, savedReview, operatorReview: reviewAt('1', 'One') })
+  await page.user.type(instructionsField(), '!')
+  await idle()
+  await refuse(instructs[0])
+  await page.user.click(keepButton())
+  await settle()
+
+  const show = (props: Parameters<typeof Host>[0]) =>
+    page.view.rerender(<Host read={read} savedReview={savedReview} {...props} />)
+
+  // The batch is now the one Keep read, and its review isn't read yet.
+  show({ withoutReview: true })
+  expect(instructs).toHaveLength(1)
+  return { ...page, show }
+}
+
+/** What the page reads after the settings are saved: the other client's instructions still stand. */
+const reviewAfterKeep = { ...reviewAt('5', 'Two'), revision: '6' }
+
+test('kept instructions put back before they are sent leave the newer ones saved', async () => {
+  const { user, show } = await keepInstructions()
+  await user.type(instructionsField(), '{Backspace}')
+  await saveSettings()
+  await idle()
+  expect(instructs).toHaveLength(1)
+
+  // What is typed next was typed over the text put back, not over what Keep read.
+  await user.type(instructionsField(), '?')
+  await idle()
+  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One', revision: '6' })
+  await refuse(instructs[1], 'instructions_changed')
+  show({ operatorReview: reviewAfterKeep })
+  expect(instructionsField()).toHaveValue('One?')
+})
+
+test('kept instructions put back show the newer ones', async () => {
+  const { user, show } = await keepInstructions()
+  await user.type(instructionsField(), '{Backspace}')
+  await saveSettings()
+  show({ operatorReview: reviewAfterKeep })
+  await settle()
+  expect(instructionsField()).toHaveValue('Two')
+})
+
+test('an edit after kept instructions are saved replaces those', async () => {
+  const { user } = await keepInstructions()
+  await saveSettings()
+  await act(async () => instructs[1].resolve())
+  await settle()
+  await user.type(instructionsField(), '?')
+  await idle()
+  expect(instructs[2]).toMatchObject({ text: 'One!?', base: 'One!' })
+})
+
+test('discarding kept instructions ends what they may replace', async () => {
+  const { user, show } = await keepInstructions()
+  show({ withoutReview: true, connected: false })
+  await saveSettings()
+  await user.click(screen.getByRole('button', { name: 'Discard unsent settings edits' }))
+  expect(instructionsField()).toHaveValue('One')
+  show({ withoutReview: true })
+  await settle()
+  await user.type(instructionsField(), '?')
+  await idle()
+  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One' })
+})
+
+test('a lost save of kept instructions is sent again as it was, though they were put back since', async () => {
+  const { user } = await keepInstructions()
+  await saveSettings()
+  expect(instructs[1]).toMatchObject({ text: 'One!', base: 'Two' })
+  await act(async () => instructs[1].reject(new TypeError('network')))
+  await user.type(instructionsField(), '{Backspace}')
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await settle()
+  const { text, base, revision, key } = instructs[1]
+  expect(instructs[2]).toMatchObject({ text, base, revision, key })
+})
+
+test('edits are kept once, however often it is asked', async () => {
+  const reads = [deferred<CaptureSnapshotDto>(), deferred<CaptureSnapshotDto>()]
+  const read = vi.fn(() => reads[read.mock.calls.length - 1].promise)
+  const { user, title } = setup({ read })
+  await user.type(title, ' A')
+  await idle()
+  await refuse(saves[0])
+  await user.click(keepButton())
+  expect(keepButton()).toBeDisabled()
+  await user.click(keepButton())
+  expect(read).toHaveBeenCalledTimes(1)
+
+  await act(async () => reads[0].reject(new TypeError('network')))
+  await settle()
+  expect(keepButton()).toBeEnabled()
+})
+
+/** The panel given each batch and review by the test, as the page reads them. */
+function panelShowing(instruct?: SettingsPorts['instruct']) {
+  const ports: SettingsPorts = {
+    connected: true,
+    save: vi.fn(),
+    accept: vi.fn(),
+    read: async () => batch,
+    instruct: instruct ?? vi.fn(),
+    readReview: vi.fn(),
+  }
+
+  return (revision: string, operatorReview?: OperatorReviewDto) => (
+    <BatchSettingsPanel
+      batch={{ ...batch, revision }}
+      ports={ports}
+      operatorReview={operatorReview}
+      observe={vi.fn()}
+      reload={async () => undefined}
+      onDirty={() => undefined}
+    />
+  )
+}
+
+/** The batch moved on, and the review read with it arrives only when the test shows it. */
+async function awaitingReview() {
+  const instruct = vi.fn<NonNullable<SettingsPorts['instruct']>>(() => new Promise(() => undefined))
+  const shown = panelShowing(instruct)
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const view = render(shown('1', reviewAt('1', 'One')))
+  view.rerender(shown('2'))
+  await settle()
+  return {
+    user,
+    sent: () => instruct.mock.calls.map(([edit]) => edit),
+    reviewArrives: () => view.rerender(shown('2', reviewAt('2', 'Two'))),
+  }
+}
+
+test('instructions read while the operator types are never what their edit claims to replace', async () => {
+  const { user, sent, reviewArrives } = await awaitingReview()
+  await user.type(instructionsField(), '!')
+  reviewArrives()
+  await idle()
+  expect(instructionsField()).toHaveValue('One!')
+  expect(sent()).toEqual([{ text: 'One!', base: 'One' }])
+})
+
+test('instructions composed while newer ones arrive are sent with the text they were typed over', async () => {
+  const { sent, reviewArrives } = await awaitingReview()
+  fireEvent.compositionStart(instructionsField())
+  fireEvent.change(instructionsField(), { target: { value: '電子' } })
+  reviewArrives()
+  await settle()
+  fireEvent.compositionEnd(instructionsField())
+  await idle()
+  expect(instructionsField()).toHaveValue('電子')
+  expect(sent()).toEqual([{ text: '電子', base: 'One' }])
+})
+
+test('instructions read while another field is composed are shown once that ends', async () => {
+  const { user, sent, reviewArrives } = await awaitingReview()
+  const title = screen.getByLabelText('Batch title')
+  fireEvent.compositionStart(title)
+  reviewArrives()
+  expect(instructionsField()).toHaveValue('One')
+  fireEvent.compositionEnd(title)
+  await settle()
+  expect(instructionsField()).toHaveValue('Two')
+  await user.type(instructionsField(), '!')
+  await idle()
+  expect(sent()).toEqual([{ text: 'Two!', base: 'Two' }])
+})
+
+test('instructions that arrived while they were typed over are followed once that is put back', async () => {
+  const { user, reviewArrives } = await awaitingReview()
+  await user.type(instructionsField(), '!')
+  reviewArrives()
+  expect(instructionsField()).toHaveValue('One!')
+  await user.type(instructionsField(), '{Backspace}')
+  expect(instructionsField()).toHaveValue('Two')
+})
+
+test('a review from before instructions were saved here never replaces them', async () => {
+  const instruct = vi.fn(async ({ text }: { text: string }) => reviewAt('3', text))
+  const shown = panelShowing(instruct)
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const view = render(shown('1', reviewAt('1', 'One')))
+  view.rerender(shown('2'))
+  await user.type(instructionsField(), '!')
+  await idle()
+  await settle()
+  expect(instruct).toHaveBeenCalledTimes(1)
+  view.rerender(shown('2', { ...reviewAt('1', 'One'), revision: '2' }))
+  await settle()
+  expect(instructionsField()).toHaveValue('One!')
+})
+
+test('a lost instructions save is sent again as it was, without another check', async () => {
+  const { user } = setup()
+  await user.type(instructionsField(), 'Mine')
+  await idle()
+  await act(async () => instructs[0].reject(new TypeError('network')))
+  await settle()
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await settle()
+  expect(instructs[1]).toMatchObject({
+    text: 'Mine',
+    base: '',
+    revision: '1',
+    key: instructs[0].key,
+  })
+})
+
+test('the operator’s own saves leave the instructions free to edit', async () => {
+  const { user, title } = setup()
+  await user.type(title, ' A')
+  await idle()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await user.type(instructionsField(), 'One')
+  await idle()
+  await act(async () => instructs[0].resolve())
+  await settle()
+  // The review holding them isn't read yet, and composing mustn't bring the old text back.
+  fireEvent.compositionStart(title)
+  fireEvent.compositionEnd(title)
+  await user.type(instructionsField(), ' two')
+  await idle()
+  expect(instructionsField()).toHaveValue('One two')
+  expect(instructs[1]).toMatchObject({ text: 'One two', base: 'One' })
 })
 
 test('custom instructions save separately in the same serialized revision queue', async () => {
@@ -360,7 +659,9 @@ test('a draft waiting behind retried instructions never takes in a change saved 
   expect(saves).toEqual([
     expect.objectContaining({
       revision: '2',
-      change: expect.objectContaining({ title: 'Two packets A' }),
+      change: expect.objectContaining({
+        settings: { title: { base: 'Two packets', value: 'Two packets A' } },
+      }),
     }),
   ])
 })
@@ -381,7 +682,7 @@ test('a disconnected API disables fields, keeps drafts and reads before resuming
   view.rerender(<Host read={read} connected />)
   await settle()
   expect(read).toHaveBeenCalledOnce()
-  expect(saves.map((item) => item.change.title)).toEqual(['Two packets A'])
+  expect(saves.map(titleOf)).toEqual(['Two packets A'])
 })
 
 test('a clean panel follows newer saved values but a dirty one keeps its draft', async () => {
@@ -425,6 +726,15 @@ test('a clean panel follows newer saved values but a dirty one keeps its draft',
   )
   await settle()
   expect(screen.getByLabelText('Batch title')).toHaveValue('Renamed elsewhere mine')
+  await idle()
+  // The edit was made from the value followed, not from the one read since.
+  expect(ports.save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      settings: { title: { base: 'Renamed elsewhere', value: 'Renamed elsewhere mine' } },
+    }),
+    '3',
+    expect.any(String),
+  )
 })
 
 test('batch notes are always shown, autosave, and clearing them sends a tombstone', async () => {
@@ -436,12 +746,12 @@ test('batch notes are always shown, autosave, and clearing them sends a tombston
   expect(screen.queryByText(/Plain language is fine/)).not.toBeInTheDocument()
   await user.type(notes, 'Two bags')
   await idle()
-  expect(saves[0].change.notes).toEqual({ batch: 'Two bags', order: null })
+  expect(saves[0].change.settings).toEqual({ batch_note: { base: null, value: 'Two bags' } })
   await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
   await settle()
   await user.clear(notes)
   await idle()
-  expect(saves[1].change.notes).toEqual({ batch: null, order: null })
+  expect(saves[1].change.settings).toEqual({ batch_note: { base: 'Two bags', value: null } })
 })
 
 test('a fuzzy supplier suggestion is observed before retention; No supplier keeps it recoverable', async () => {
@@ -482,7 +792,7 @@ test('a fuzzy supplier suggestion is observed before retention; No supplier keep
   await user.click(await screen.findByRole('option', { name: /Mouser Electronics · #7/ }))
   await settle()
   expect(observe).toHaveBeenCalledWith('company', '7', undefined, expect.any(Function))
-  expect(saves[0].change.intent.supplier).toEqual({
+  expect(saves[0].change.settings.supplier?.value).toEqual({
     absent: false,
     selection: {
       mode: 'existing',
@@ -498,7 +808,7 @@ test('a fuzzy supplier suggestion is observed before retention; No supplier keep
   await settle()
   await user.click(within(panel).getByRole('checkbox', { name: 'No supplier' }))
   await settle()
-  expect(saves[1].change.intent.supplier).toMatchObject({
+  expect(saves[1].change.settings.supplier?.value).toMatchObject({
     absent: true,
     selection: { mode: 'existing' },
   })
@@ -516,7 +826,7 @@ test('socket-only failure with HTTP fallback keeps settings editable and saving'
   expect(title).toBeEnabled()
   await user.type(title, ' A')
   await idle()
-  expect(saves.map((item) => item.change.title)).toEqual(['Two packets A'])
+  expect(saves.map(titleOf)).toEqual(['Two packets A'])
 })
 
 test('a target-only failure disables search but not title autosave or the current selection', async () => {
@@ -542,7 +852,7 @@ test('a target-only failure disables search but not title autosave or the curren
   expect(within(panel).queryByText(/No matches/)).not.toBeInTheDocument()
   await user.type(title, ' A')
   await idle()
-  expect(saves.map((item) => item.change.title)).toEqual(['Two packets A'])
+  expect(saves.map(titleOf)).toEqual(['Two packets A'])
 })
 
 test('lot overrides stay visible and link to the pinned Review subject', () => {
@@ -635,7 +945,7 @@ test('a rerender during reconnection cannot release writes before the read compl
   expect(read).toHaveBeenCalledOnce()
   await act(async () => finish())
   await settle()
-  expect(saves.map((item) => item.change.title)).toEqual(['Two packets A'])
+  expect(saves.map(titleOf)).toEqual(['Two packets A'])
 })
 
 test('a refused logo is reported and a replacement file can be chosen', async () => {
@@ -953,7 +1263,7 @@ test('a late supplier observation never overrides a newer No supplier or newer s
   await user.click(within(panel).getByRole('checkbox', { name: 'No supplier' }))
   await act(async () => pending.get('7')!(observation('7')))
   await idle()
-  expect(saves.map((item) => item.change.intent.supplier)).toEqual([
+  expect(saves.map((item) => item.change.settings.supplier?.value)).toEqual([
     { absent: true, selection: { mode: 'unset' } },
   ])
   await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
@@ -967,7 +1277,7 @@ test('a late supplier observation never overrides a newer No supplier or newer s
   await act(async () => pending.get('8')!(observation('8')))
   await act(async () => pending.get('7')!(observation('7')))
   await idle()
-  expect(saves.at(-1)!.change.intent.supplier).toMatchObject({
+  expect(saves.at(-1)!.change.settings.supplier?.value).toMatchObject({
     absent: false,
     selection: { mode: 'existing', reference: { pk: '8' } },
   })
@@ -1012,10 +1322,12 @@ test('a late location observation keeps a supplier draft created while it was pe
     await act(async () => saves[index].resolve(nextSnapshot(batch, saves[index])))
     await idle()
   }
-  const last = saves.at(-1)!.change
-  expect(last.default_location).toMatchObject({ mode: 'set', value: { pk: '41' } })
-  expect(last.intent.supplier.selection.mode).toBe('draft')
-  expect(last.drafts.map((item) => item.kind)).toEqual(['company'])
+  const sent = Object.assign({}, ...saves.map(({ change }) => changedValues(change)))
+  expect(sent).toMatchObject({
+    default_location: { mode: 'set', value: { pk: '41' } },
+    supplier: { selection: { mode: 'draft' } },
+  })
+  expect(latest!.reference_drafts.map((item) => item.kind)).toEqual(['company'])
 })
 
 test('typed tag text protects navigation before it is added', async () => {
@@ -1029,7 +1341,7 @@ test('typed tag text protects navigation before it is added', async () => {
   expect(dirty).toHaveBeenLastCalledWith(false)
   await user.type(tag, 'bench{Enter}')
   await settle()
-  expect(saves[0].change.intent.shared_tags.manual).toEqual(['bench'])
+  expect(changedValues(saves[0].change)).toEqual({ shared_tags: ['bench'] })
   await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
   await settle()
   expect(dirty).toHaveBeenLastCalledWith(false)
@@ -1186,7 +1498,7 @@ test('a read started before a second disconnect is dropped, and reconnection rea
   expect(saves).toHaveLength(0)
   await act(async () => finish[1]())
   await settle()
-  expect(saves.map((item) => item.change.title)).toEqual(['Two packets A'])
+  expect(saves.map(titleOf)).toEqual(['Two packets A'])
 })
 
 test('unmounting while a failed reconnection read waits to retry leaves no timer behind', async () => {
@@ -1523,7 +1835,10 @@ test('a default the operator left alone follows one saved since, with no conflic
   const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
   expect(within(stock).queryByRole('group', { name: /changed since/ })).toBeNull()
   expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')
-  expect(saves[1]).toMatchObject({ revision: '5', change: { title: 'Two packets A' } })
+  expect(saves[1]).toMatchObject({
+    revision: '5',
+    change: { settings: { title: { value: 'Two packets A' } } },
+  })
   expect(saves[1].change.stock_defaults).toMatchObject({
     currency: { mode: 'set', value: 'AUD' },
     base: { currency: { mode: 'set', value: 'AUD' } },
@@ -1569,6 +1884,32 @@ test('a default the operator changed that was saved since is shown, and they kee
     currency: { mode: 'set', value: 'NZD' },
     base: { currency: { mode: 'set', value: 'AUD' } },
   })
+})
+
+test('a lost save is sent again as it was, though the defaults it stood on were read since', async () => {
+  const reading = deferred<CaptureSnapshotDto>()
+  const { user, title } = setup({ read: () => reading.promise })
+  await user.type(title, ' A')
+  await idle()
+  await act(async () =>
+    saves[0].reject(new IntakeRequestError(409, 'stock_field_changed', undefined, ['currency'])),
+  )
+
+  // The refusal's read is still on its way when the next save goes and its reply is lost.
+  await user.type(title, ' B')
+  await idle()
+
+  const sent = ({ change, revision, key }: Save) => structuredClone({ change, revision, key })
+
+  const lost = sent(saves[1])
+  await act(async () => saves[1].reject(new TypeError('network')))
+  await act(async () => reading.resolve(withCurrency('AUD', '5')))
+  await settle()
+
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await settle()
+  expect(saves).toHaveLength(3)
+  expect(sent(saves[2])).toEqual(lost)
 })
 
 test('a default the operator changed that was saved since can be taken in place of theirs', async () => {
