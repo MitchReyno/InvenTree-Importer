@@ -7,7 +7,6 @@ import type { ProcessingSource } from '#/processing/source'
 import type { LotSteps } from '#/processing/lot-steps'
 import { InstructionField } from './InstructionField'
 import { ProcessingOverview } from './ProcessingOverview'
-import { eventTimeText } from '#/components/ui'
 
 const b = 'b0000000-0000-4000-8000-000000000001'
 
@@ -133,7 +132,6 @@ function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> =
       attention={attention}
       attentionStanding="current"
       lots={lots}
-      matchQuestions={0}
       standing="current"
       {...overrides}
     />,
@@ -145,11 +143,11 @@ describe('ProcessingOverview', () => {
     overview()
     const steps = screen.getByRole('list', { name: 'Steps' })
 
-    expect(within(steps).getByRole('link', { name: 'Examine · 2 of 3' })).toHaveAttribute(
+    expect(within(steps).getByRole('link', { name: 'Examine 2 of 3' })).toHaveAttribute(
       'href',
       `#${b}/processing/examine`,
     )
-    expect(within(steps).getByRole('link', { name: 'Research · 0 of 1' })).toHaveAttribute(
+    expect(within(steps).getByRole('link', { name: 'Research 0 of 1' })).toHaveAttribute(
       'href',
       `#${b}/processing/research`,
     )
@@ -159,16 +157,41 @@ describe('ProcessingOverview', () => {
     expect(screen.queryByText(/%/)).not.toBeInTheDocument()
   })
 
-  it('lists everything the header counts in Needs you, tagged with its tab', () => {
+  it('lists Processing’s own items and counts the rest by tab, so together they match the header', () => {
+    overview({
+      attention: {
+        ...attention,
+        items: [
+          ...attention.items,
+          {
+            key: 'failed:j3',
+            group: 'failed_job',
+            tab: 'processing',
+            title: 'Images failed for Packet C',
+            detail: null,
+            route: `${b}/processing/images`,
+          },
+        ],
+      },
+    })
+    const needs = screen.getByRole('region', { name: 'Needs you' })
+
+    expect(within(needs).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(needs).getByText('Failed')).toBeVisible()
+    expect(within(needs).getByText('1')).toBeVisible()
+    // The rest opens at its first item.
+    expect(within(needs).getByRole('link', { name: '2 more in Review' })).toHaveAttribute(
+      'href',
+      `#${b}/review/records/part/r1`,
+    )
+  })
+
+  it('never says nothing needs the operator while another tab has items', () => {
     overview()
     const needs = screen.getByRole('region', { name: 'Needs you' })
 
-    expect(within(needs).getByRole('region', { name: 'Records · Review' })).toBeInTheDocument()
-    expect(
-      within(needs).getByRole('link', { name: 'Decide: Choose the 1N4148 part' }),
-    ).toHaveAttribute('href', `#${b}/review/records/part/r1`)
-    expect(within(needs).getByRole('link', { name: 'Decide: Choose the BC547 part' })).toBeVisible()
-    expect(needs).not.toHaveTextContent('No open questions')
+    expect(needs).toHaveTextContent('Nothing here needs you.')
+    expect(within(needs).getByRole('link', { name: '2 in Review' })).toBeVisible()
   })
 
   it('puts agent questions first, with their step and the assumption in use', () => {
@@ -176,7 +199,14 @@ describe('ProcessingOverview', () => {
       attention: {
         ...attention,
         items: [
-          ...attention.items,
+          {
+            key: 'failed:j3',
+            group: 'failed_job',
+            tab: 'processing',
+            title: 'Images failed for Packet C',
+            detail: null,
+            route: `${b}/processing/images`,
+          },
           {
             key: 'question:q1',
             group: 'question',
@@ -190,14 +220,13 @@ describe('ProcessingOverview', () => {
       },
     })
     const needs = screen.getByRole('region', { name: 'Needs you' })
-    const sections = within(needs).getAllByRole('region')
+    const [first] = within(needs).getAllByRole('listitem')
 
-    expect(sections[0]).toHaveAccessibleName('Questions · Processing')
     expect(
-      within(sections[0]).getByRole('link', { name: 'Answer: Is the last letter a P?' }),
+      within(first).getByRole('link', { name: 'Answer: Is the last letter a P?' }),
     ).toHaveAttribute('href', `#${b}/processing/examine/q1`)
-    expect(within(sections[0]).getByText('Examine')).toBeInTheDocument()
-    expect(within(sections[0]).getByText('Assuming ATmega328P')).toBeInTheDocument()
+    expect(within(first).getByText('Examine')).toBeInTheDocument()
+    expect(within(first).getByText('Assuming ATmega328P')).toBeInTheDocument()
   })
 
   it('says when Needs you shows only the first items, as the header popover does', () => {
@@ -334,12 +363,12 @@ describe('ProcessingOverview', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
-  it('heads Needs you without a count, which the batch header already shows', () => {
-    overview()
+  it('leaves the count out when the list is only the first items', () => {
+    overview({ attention: { ...attention, items_truncated: true } })
     const needs = screen.getByRole('region', { name: 'Needs you' })
 
     expect(within(needs).getByRole('heading', { name: 'Needs you' })).toBeVisible()
-    expect(within(needs).queryByText('1')).toBeNull()
+    expect(within(needs).queryByText(/^\d+$/)).toBeNull()
   })
 
   it('says behind its help that closing the browser does not cancel saved work', async () => {
@@ -415,7 +444,7 @@ describe('InstructionField', () => {
     expect(screen.getByLabelText('Instructions for the whole batch')).toHaveValue(
       'Keep packets apart.',
     )
-    expect(screen.getByRole('button', { name: 'Save instructions' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save instructions' })).toBeNull()
   })
 
   it('discards a draft back to the saved instructions and releases the guard', async () => {
@@ -475,6 +504,10 @@ describe('InstructionField', () => {
   it('says beside Save that saving reaches running agents and wakes finished ones', async () => {
     const user = userEvent.setup()
     render(<InstructionField text="" revision="4" instruct={vi.fn()} onDirtyChange={vi.fn()} />)
+
+    // Until something is typed there is nothing to save, so the field stands alone.
+    expect(screen.queryByText(/^Saving sends them/)).toBeNull()
+    await user.type(screen.getByLabelText('Instructions for the whole batch'), 'Keep apart')
 
     expect(
       screen.getByText(
@@ -546,8 +579,9 @@ describe('InstructionField', () => {
       },
     })
     const aside = screen.getByRole('complementary')
-    expect(within(aside).getByRole('region', { name: 'Agent sessions' })).toHaveTextContent(
-      '1 working',
+    expect(within(aside).getByRole('region', { name: 'Agent sessions' })).toBeVisible()
+    expect(within(aside).getByRole('region', { name: 'Instructions' })).toHaveTextContent(
+      'Instructions slot',
     )
     expect(within(aside).getByRole('link', { name: 'All sessions, every batch' })).toHaveAttribute(
       'href',
@@ -562,10 +596,8 @@ describe('InstructionField', () => {
     )
   })
 
-  it('names when the session started and the slot limit', () => {
-    const startedAt = new Date().toISOString()
+  it('says how many agents work, and how many may', () => {
     overview({
-      startedAt,
       sessionLimit: 3,
       source: {
         ...source,
@@ -581,25 +613,11 @@ describe('InstructionField', () => {
         ],
       },
     })
-    expect(screen.getByRole('region', { name: 'Progress' })).toHaveTextContent(
-      `Started ${eventTimeText(startedAt, Date.now())}`,
-    )
-    expect(screen.getByRole('region', { name: 'Agent sessions' })).toHaveTextContent(
-      '1 working · limit 3',
-    )
+    expect(screen.getByRole('region', { name: 'Progress' })).toHaveTextContent('1 agent working')
+    expect(screen.getByRole('region', { name: 'Agent sessions' })).toHaveTextContent('limit 3')
   })
 
-  it('says how many lots were formed and by when, beside the start time', () => {
-    const startedAt = new Date().toISOString()
-    const formedAt = new Date().toISOString()
-    overview({ startedAt, lotsFormed: { count: 5, at: formedAt } })
-    const now = Date.now()
-    expect(screen.getByRole('region', { name: 'Progress' })).toHaveTextContent(
-      `Started ${eventTimeText(startedAt, now)} · 5 lots formed by ${eventTimeText(formedAt, now)}`,
-    )
-  })
-
-  it('pauses the batch sessions from the sessions card, and says while they are paused', async () => {
+  it('pauses the batch sessions from the progress card, and says while they are paused', async () => {
     const pause = vi.fn(async () => undefined)
     const withSession = {
       ...source,
@@ -608,13 +626,13 @@ describe('InstructionField', () => {
       ],
     } as typeof source
     const { unmount } = overview({ source: withSession, pause: { paused: false, change: pause } })
-    const card = screen.getByRole('region', { name: 'Agent sessions' })
+    const card = screen.getByRole('region', { name: 'Progress' })
     within(card).getByRole('button', { name: 'Pause all' }).click()
     await waitFor(() => expect(pause).toHaveBeenCalledWith(true))
     unmount()
 
     const held = overview({ source: withSession, pause: { paused: true, change: pause } })
-    const paused = screen.getByRole('region', { name: 'Agent sessions' })
+    const paused = screen.getByRole('region', { name: 'Progress' })
     expect(paused).toHaveTextContent('Paused: no session starts new work until you resume.')
     expect(within(paused).getByRole('button', { name: 'Resume' })).toBeVisible()
     held.unmount()
@@ -625,7 +643,7 @@ describe('InstructionField', () => {
       pause: { paused: true, change: pause },
       standing: 'unavailable',
     })
-    expect(screen.getByRole('region', { name: 'Agent sessions' })).not.toHaveTextContent(
+    expect(screen.getByRole('region', { name: 'Progress' })).not.toHaveTextContent(
       'no session starts new work',
     )
   })

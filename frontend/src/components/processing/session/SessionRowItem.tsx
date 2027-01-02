@@ -184,7 +184,7 @@ const Actions = styled.div`
 
 const PageLink = styled.a`
   display: inline-block;
-  margin: ${space[1]} 0 0 ${space[3]};
+  margin: 0 ${space[8]} ${space[4]};
   font-size: ${typeVar.small.size};
   color: ${color.accent};
   ${linkTouchArea}

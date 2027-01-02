@@ -97,7 +97,6 @@ import type { SharperAsk } from './SharperPhoto'
 import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
 import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
-import { lotsFormed } from '#/processing/lots-formed'
 import { lotSteps, stepSummary } from '#/processing/lot-steps'
 import {
   listedSessions,
@@ -333,11 +332,6 @@ export function ProcessingWorkspace({
   const settingsStanding = useSettingsStanding(settingsFresh)
   useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
 
-  // Counted by the server across every attempt of the batch, whatever page is loaded.
-  const started = liveRead(batchSessions.fresh.query)
-    ? (batchSessions.list?.batches.find((item) => item.batch_id === batch.id)?.first_started_at ??
-      undefined)
-    : undefined
   const sessionLimit =
     settingsStanding === 'unavailable' ? undefined : agentSettings.data?.session_concurrency
   const runsModel =
@@ -1278,7 +1272,7 @@ export function ProcessingWorkspace({
       : undefined
   const queue = snapshot && (
     <details>
-      <Summary>Queue work for selected saved subjects</Summary>
+      <Summary>Run a step on chosen lots</Summary>
       <Selection
         disabled={archived}
         aria-label="Select saved subjects for a new processing attempt"
@@ -1523,7 +1517,6 @@ export function ProcessingWorkspace({
                   <ProcessingOverview
                     batchId={batch.id}
                     source={source}
-                    matchQuestions={attention?.processing.match?.questions ?? 0}
                     onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionsStanding={agents ? batchSessions.standing : 'current'}
@@ -1562,8 +1555,6 @@ export function ProcessingWorkspace({
                     attention={attention}
                     attentionStanding={attentionStanding}
                     lots={lotRows}
-                    startedAt={started}
-                    lotsFormed={lotsFormed(shownBatch.lots)}
                     sessionLimit={sessionLimit}
                     limitStanding={settingsStanding}
                     pause={pause}

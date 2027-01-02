@@ -4,12 +4,18 @@ import { batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource } from '#/processing/source'
 import { worstStanding, type Standing } from '#/queries/standing'
 import { space } from '#/theme/generated/tokens'
-import { NeedsYou, StandingNote } from '#/components/ui'
-import { NeedsYouList } from '#/components/batches/NeedsYouList'
+import { Link, NeedsYou, StandingNote } from '#/components/ui'
+import { tabRows } from '#/components/batches/NeedsYouList'
 import { Muted, STEP_LABEL } from '#/components/processing/ProcessingParts'
 
+const OTHER_TABS = [
+  { tab: 'review', title: 'Review' },
+  { tab: 'changes', title: 'Changes' },
+] as const
+
 /**
- * Everything the batch header counts, from the same attention read and list. Without that read,
+ * What needs the operator in Processing, and how much more waits on the other tabs, so together
+ * they match the batch header's count from the same attention read. Without that read,
  * only the agent questions this read holds show, and nothing claims the list is empty; a failed
  * read says the list is partial.
  */
@@ -32,12 +38,29 @@ export function NeedsYouCard({
     if (attention.items.length === 0 && standing !== 'current') {
       return <StandingNote standing={standing} />
     }
+    const here = tabRows(attention, 'processing')
+    const elsewhere = OTHER_TABS.map((other) => ({
+      ...other,
+      rows: tabRows(attention, other.tab),
+    })).filter(({ rows }) => rows.length > 0)
+
     return (
       <>
         <StandingNote standing={standing} />
-        <Inset>
-          <NeedsYouList attention={attention} />
-        </Inset>
+        <Inset>{here.length > 0 && <NeedsYou items={here} />}</Inset>
+        {here.length === 0 && (
+          <Muted>{elsewhere.length > 0 ? 'Nothing here needs you.' : 'Nothing needs you.'}</Muted>
+        )}
+        {elsewhere.map(({ tab, title, rows }) => (
+          <More key={tab}>
+            <Link
+              href={rows[0].href}
+            >{`${rows.length} ${here.length > 0 ? 'more ' : ''}in ${title}`}</Link>
+          </More>
+        ))}
+        {attention.items_truncated && (
+          <Muted>{`Showing the first ${attention.items.length}. Each tab shows the rest.`}</Muted>
+        )}
       </>
     )
   }
@@ -77,8 +100,12 @@ export function NeedsYouCard({
   )
 }
 
-/** The shared list's sections carry the popover's inset; in a card they sit on its padding. */
+/** The list's rows carry the popover's inset; in a card they sit on its padding. */
 const Inset = styled.div`
   display: grid;
   margin: 0 calc(-1 * ${space[6]});
+`
+
+const More = styled.p`
+  margin: 0;
 `
