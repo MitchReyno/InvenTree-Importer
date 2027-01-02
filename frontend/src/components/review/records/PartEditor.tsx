@@ -6,12 +6,14 @@ import {
   type RecordChangeDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
+import type { RefObject } from 'react'
 import { Banner, Button, Link, Small } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
+import { useLastShown } from '#/records/useLastShown'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
   SaveRow,
@@ -22,7 +24,8 @@ import {
   useShownAtPick,
   type Save,
 } from './draft'
-import { ParameterEditor, NewParameter } from './ParameterEditor'
+import { KeptForm } from './KeptForm'
+import { ParameterEditor, NewParameter, templateLabel } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SourcingEditor } from './SourcingEditor'
 
@@ -41,7 +44,15 @@ type Props = {
    */
   record?: Pick<BatchRecordDto, 'reuse' | 'category_reason'> &
     Partial<Pick<BatchRecordDto, 'fields'>>
+  /** The batch no longer has the Part's record. */
+  dropped: boolean
+  /** The record's title, which takes the focus when a parameter goes with it. */
+  recordTitle: RefObject<HTMLElement | null>
 }
+
+const partParameters = (spec: CapturePartSpecDto) => spec.parameters
+
+const parameterKey = ({ template }: Parameter) => referenceKey(template)
 
 /** One Part's own fields; each section saves on its own and says what it applies to. */
 export function PartEditor({
@@ -53,11 +64,14 @@ export function PartEditor({
   reportFor,
   dirty = false,
   record,
+  dropped,
+  recordTitle,
 }: Props) {
   const target = { kind: 'part' as const, part_subject_id: partId }
   const reuse = record?.reuse
   const reasoning = record?.category_reason
   const reusing = useRecordSave(batch, save)
+  const parameters = useLastShown(spec, partParameters, parameterKey)
   return (
     <>
       {reuse && (
@@ -150,17 +164,30 @@ export function PartEditor({
       <Fieldset>
         <legend>Parameters</legend>
         {spec.parameters.length === 0 && <Small>No parameters.</Small>}
-        {spec.parameters.map((parameter) => (
-          <ParameterEditor
-            key={referenceKey(parameter.template)}
-            batch={batch}
-            partId={partId}
-            parameter={parameter}
-            save={save}
-            disabled={disabled}
-            report={reportFor(`parameter:${referenceKey(parameter.template)}`)}
-          />
-        ))}
+        {parameters.map(({ row, current }) => {
+          const key = parameterKey(row)
+          return (
+            <KeptForm
+              key={key}
+              view={current ? { batch, parameter: row } : null}
+              why={`${templateLabel(batch, row)} was removed from this Part.`}
+              disabled={disabled}
+              report={reportFor(`parameter:${key}`)}
+              dropped={dropped}
+              recordTitle={recordTitle}
+            >
+              {(view, form) => (
+                <ParameterEditor
+                  {...view}
+                  partId={partId}
+                  save={save}
+                  disabled={form.disabled}
+                  report={form.reportFor('value')}
+                />
+              )}
+            </KeptForm>
+          )
+        })}
         <NewParameter
           batch={batch}
           partId={partId}
@@ -360,9 +387,6 @@ function CategoryField({
         return read !== undefined && read.value !== parameter.value
       })
 
-  const templateLabel = (template: Template) =>
-    specReferenceLabel(batch, template) ?? 'A template no longer in this batch'
-
   const linksFor = (template: Template) =>
     category ? linkChoices(batch, category.reference, template) : []
 
@@ -439,7 +463,7 @@ function CategoryField({
       )}
       {category &&
         spec.parameters.map((parameter) => {
-          const name = templateLabel(parameter.template)
+          const name = templateLabel(batch, parameter)
           const key = referenceKey(parameter.template)
           const dropped = key in draft.drop
           return (

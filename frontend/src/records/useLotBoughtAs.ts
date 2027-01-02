@@ -13,13 +13,15 @@ export function useLotBoughtAs(
   batchId: string,
   lotId: string,
   revision: string,
+  /** False while the lot goes on no order, when there is nothing to read. */
+  ordered: boolean,
 ) {
   const scope = useServerScope()
   const closed = useWritesBlocked() === 'update_required'
   const read = useFreshRead<LotBoughtAsDto>({
     queryKey: serverQueryKey(scope, 'bought-as', batchId, lotId, revision),
     queryFn: () => readBoughtAs(batchId, lotId),
-    enabled: !closed,
+    enabled: ordered && !closed,
     keepPrevious: true,
   })
   return {

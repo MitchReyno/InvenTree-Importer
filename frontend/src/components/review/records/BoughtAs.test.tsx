@@ -43,19 +43,28 @@ function shown(fields: Partial<Read> = {}) {
 }
 
 function view(read: () => Promise<LotBoughtAsDto>) {
-  const at = (revision: string) => (
+  const report = vi.fn()
+
+  const at = (revision: string, { ordered = true, dropped = false } = {}) => (
     <BoughtAs
       batch={{ ...partBatch, revision }}
       lotId={LOT_1}
       readBoughtAs={read}
       save={vi.fn()}
       disabled={false}
-      report={vi.fn()}
+      report={report}
+      ordered={ordered}
+      dropped={dropped}
+      recordTitle={{ current: null }}
     />
   )
 
   const { container, rerender } = render(at('1'))
-  return { container, revise: () => rerender(at('2')) }
+  return {
+    container,
+    report,
+    revise: (now?: Parameters<typeof at>[1]) => rerender(at('2', now)),
+  }
 }
 
 describe('BoughtAs', () => {
@@ -103,5 +112,58 @@ describe('BoughtAs', () => {
     expect(save).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Read again' }))
     await waitFor(() => expect(save).toBeEnabled())
+  })
+
+  const choose = async () => {
+    await screen.findByText(/^This lot’s part number/)
+    await pickOption(userEvent.setup(), 'This lot was bought as', /M-ND/)
+  }
+
+  const gone = /^.?What this lot was bought as can’t be chosen now\./
+
+  test.each<[string, LotBoughtAsDto]>([
+    ['goes on no order', { state: 'not_ordered' }],
+    [
+      'has one answer',
+      shown({ options: shown().options.slice(0, 1), outcome: 'found', found: { pk: '1' } }),
+    ],
+  ])('an unsaved choice stays for a lot that now %s, until discarded', async (_now, then) => {
+    const answers: LotBoughtAsDto[] = [shown(), then]
+    const { revise, report } = view(async () => answers.shift()!)
+    await choose()
+    revise()
+    expect(await screen.findByRole('alert')).toHaveTextContent(gone)
+    expect(screen.getByText(/M-ND/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save what it was bought as' })).toBeDisabled()
+    expect(report).toHaveBeenLastCalledWith(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Discard this change' }))
+    expect(screen.queryByText(/M-ND/)).toBeNull()
+    expect(report).toHaveBeenLastCalledWith(false)
+  })
+
+  test('a lot taken off the order is read no more, and keeps an unsaved choice', async () => {
+    const read = vi.fn(async () => shown())
+    const { revise } = view(read)
+    await choose()
+    revise({ ordered: false })
+    expect(screen.getByRole('alert')).toHaveTextContent(gone)
+    expect(screen.getByText(/M-ND/)).toBeVisible()
+    expect(screen.queryByText(/^This lot’s part number/)).toBeNull()
+    expect(read).toHaveBeenCalledOnce()
+  })
+
+  test('a lot whose record is gone keeps the choice under its record’s own notice', async () => {
+    const { revise } = view(async () => shown())
+    await choose()
+    revise({ ordered: false, dropped: true })
+    expect(screen.getByText(/M-ND/)).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  test('a lot taken off the order with nothing chosen shows nothing', async () => {
+    const { container, revise } = view(async () => shown())
+    await screen.findByText(/^This lot’s part number/)
+    revise({ ordered: false })
+    expect(container).toBeEmptyDOMElement()
   })
 })

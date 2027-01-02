@@ -28,7 +28,8 @@ type Props = {
 
 const trimmed = (value: string) => value.trim()
 
-const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
+/** What a parameter is called, by its template. */
+export const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
   specReferenceLabel(batch, parameter.template) ?? 'A template no longer in this batch'
 
 /** The record a parameter is, by its template's PK or draft identity. */
@@ -42,7 +43,10 @@ export function parameterTarget(partId: string, template: Parameter['template'])
 export function ParameterEditor({ batch, partId, parameter, save, disabled, report }: Props) {
   const draft = useFieldDraft(parameter.value, report, { normalize: trimmed })
   const { value, changed } = draft
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
+  const { send, problem, busy: saveBusy, retry } = useRecordSave(batch, save)
+  // A removed parameter takes what was typed for it.
+  const removal = useRecordSave(batch, save, draft.reset)
+  const busy = saveBusy || removal.busy
   const { saving } = useRecordSaving()
   const name = templateLabel(batch, parameter)
   const target = parameterTarget(partId, parameter.template)
@@ -70,8 +74,8 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
         label={`Save ${name}`}
         disabled={disabled || !draft.dirty || changed || !value.trim()}
         busy={busy}
-        problem={problem}
-        retry={retry}
+        problem={problem || removal.problem}
+        retry={retry ?? removal.retry}
         onSave={() =>
           void draft.save((next, base) =>
             send({
@@ -93,7 +97,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
           variant="ghost"
           disabled={disabled || busy || saving}
           onClick={() =>
-            void send({
+            void removal.send({
               kind: 'record',
               target,
               operation: { op: 'remove_parameter', base: parameter },

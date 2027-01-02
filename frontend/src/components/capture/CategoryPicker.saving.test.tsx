@@ -18,6 +18,9 @@ import { pickOption } from '#/test/picker'
 import { batch as records, id, partA, partC, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 
+/** Nothing outside the form takes its focus here. */
+const NO_TITLE = { current: null }
+
 const batch = records as unknown as CaptureSnapshotDto
 const spec = (batch.parts[0].choice as { spec: CapturePartSpecDto }).spec
 const draftId = id(950)
@@ -62,6 +65,8 @@ const forms: Record<string, Form> = {
   'a Part’s move': {
     form: (save) => (
       <PartEditor
+        dropped={false}
+        recordTitle={NO_TITLE}
         batch={batch}
         partId={partA}
         spec={{ ...spec, parameters: [] }}

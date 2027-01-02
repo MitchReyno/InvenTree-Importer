@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { Banner, Button, Small } from '#/components/ui'
+import { useFocusOnLeaving } from '#/navigation/focus-after'
 import {
   boughtAsText,
   MADE_UP,
@@ -13,43 +14,70 @@ import type { RecordsClient } from '#/records/useBatchRecords'
 import { useLotBoughtAs } from '#/records/useLotBoughtAs'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { BoughtAsEditor } from './BoughtAsEditor'
+import { KeptNotice } from './KeptNotice'
 import type { Save } from './draft'
+import { useKeptForm } from './useKeptForm'
 
 type Props = {
   batch: CaptureSnapshotDto
   lotId: string
+  /** The lot goes on the batch's purchase order in a round still to come. */
+  ordered: boolean
   readBoughtAs: NonNullable<RecordsClient['boughtAs']>
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
+  /** The batch no longer has the lot's record, whose own notice says so. */
+  dropped: boolean
+  /** The record's title, which takes the focus when this section goes with it. */
+  recordTitle: RefObject<HTMLElement | null>
 }
 
-/** Which supplier part a lot goes on the batch's purchase order as, and the operator's say in it. */
-export function BoughtAs({ batch, lotId, readBoughtAs, save, disabled, report }: Props) {
+/**
+ * Which supplier part a lot goes on the batch's purchase order as, and the operator's say in it. An
+ * unsaved choice stays once there is none to make, so render this for every lot.
+ */
+export function BoughtAs({
+  batch,
+  lotId,
+  ordered,
+  readBoughtAs,
+  save,
+  disabled,
+  report,
+  dropped,
+  recordTitle,
+}: Props) {
   const { boughtAs, closed, failed, ready, fetching, readAgain } = useLotBoughtAs(
     readBoughtAs,
     batch.id,
     lotId,
     batch.revision,
+    ordered,
   )
-  // An unsaved choice lives in the editor, so a failed read leaves the last one shown.
+  const { ref } = useFocusOnLeaving(recordTitle)
+  // A failed read leaves the last one shown.
   const [last, setLast] = useState<BoughtAsRead>()
-  if (boughtAs?.state === 'not_ordered' || (closed && !boughtAs)) {
-    return null
-  }
   const read = boughtAs?.state === 'read' ? boughtAs : last
   if (read !== last) {
     setLast(read)
   }
+  const offered = ordered && boughtAs?.state !== 'not_ordered' && !(closed && !boughtAs)
+  const form = useKeptForm(offered && read && offersChoice(read) ? { batch, read } : null, report)
+  if (!offered && !form.shown) {
+    return null
+  }
   return (
-    <Section aria-label="Bought as">
+    <Section ref={ref} aria-label="Bought as">
       <Heading>Bought as</Heading>
       <div role="status">
-        {!read && !failed && <Small>Reading the Part’s supplier parts from InvenTree…</Small>}
-        {read && <Small>{boughtAsText(read)}</Small>}
+        {offered && !read && !failed && (
+          <Small>Reading the Part’s supplier parts from InvenTree…</Small>
+        )}
+        {offered && read && <Small>{boughtAsText(read)}</Small>}
       </div>
-      {read && usesPlaceholder(read) && <Small>{MADE_UP}</Small>}
-      {failed && (
+      {offered && read && usesPlaceholder(read) && <Small>{MADE_UP}</Small>}
+      {offered && failed && (
         <div role="alert">
           <Banner
             tone="warn"
@@ -63,15 +91,20 @@ export function BoughtAs({ batch, lotId, readBoughtAs, save, disabled, report }:
           </Banner>
         </div>
       )}
-      {read && offersChoice(read) && (
+      {form.shown && form.closed && !dropped && (
+        <KeptNotice
+          why="What this lot was bought as can’t be chosen now."
+          onDiscard={form.discard}
+        />
+      )}
+      {form.shown && (
         <BoughtAsEditor
-          batch={batch}
+          {...form.shown}
           lotId={lotId}
-          read={read}
           ready={ready && !failed}
           save={save}
-          disabled={disabled}
-          report={report}
+          disabled={disabled || form.closed}
+          report={form.reportFor('choice')}
         />
       )}
     </Section>

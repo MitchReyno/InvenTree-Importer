@@ -1,0 +1,40 @@
+# Capability delta
+
+## ADDED Requirements
+
+### Requirement: A form stays while it has unsaved work
+
+When the batch no longer has what a Records form edits, the form SHALL stay while it has unsaved work and SHALL go once it has none. A form that stays SHALL save nothing, SHALL say why, and SHALL let the operator discard its work. In a record the batch no longer has, the record's own notice does both.
+
+Work the operator can still save in the record's other forms SHALL NOT be affected.
+
+#### Scenario: Another tab chooses an existing Part
+
+- **GIVEN** an unsaved change to a new Part's name
+- **WHEN** an existing Part is chosen for it in another tab, and the page reads that
+- **THEN** the form stays with the change, disabled, and says the Part is no longer a new one to create
+- **AND** the page still warns of unsaved changes until the operator discards it
+
+#### Scenario: The lot is retired
+
+- **GIVEN** unsaved stock details of a lot
+- **WHEN** the lot is retired in another tab, and the page reads that
+- **THEN** the details typed are still shown, and can't be saved
+
+#### Scenario: Only an agent's value still uses a company
+
+- **GIVEN** a company chosen to replace another on every Part, and not saved
+- **WHEN** the last Part with the other chosen stops using it, and an agent's value still does
+- **THEN** the form stays with the choice, and says no Part has the company chosen any more
+
+#### Scenario: Nothing unsaved
+
+- **GIVEN** a form with nothing typed or chosen
+- **WHEN** what it edits goes
+- **THEN** the form goes too, and the focus, if it was in the form, goes to the record's title
+
+#### Scenario: It can be saved again
+
+- **GIVEN** a form kept for its unsaved work
+- **WHEN** the batch has what it edits again
+- **THEN** the form carries on with that work

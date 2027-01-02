@@ -4,6 +4,7 @@ import styled from 'styled-components'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type {
   BatchRecordDto,
+  CapturePartSpecDto,
   CaptureSnapshotDto,
   FieldQuestionDto,
   LotRoundDto,
@@ -48,6 +49,7 @@ import { KeptOutputs } from './KeptOutputs'
 import { RecordFields } from './RecordFields'
 import { RecordRoundNote } from './RecordRoundNote'
 import { RecordDescription } from './RecordDescription'
+import { KeptForm } from './KeptForm'
 import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
 import { ProposedValues } from './ProposedValues'
@@ -201,6 +203,27 @@ function ExistingValues({
   )
 }
 
+/** Whether the operator still has to choose the record's Part, or start a new one. */
+const choosesPart = (record: BatchRecordDto) =>
+  record.decision?.code === 'part_choice_required' &&
+  (record.part_ids.length > 0 || (record.type === 'part' && record.lot_ids.length > 0))
+
+/** The role a company part record is for, and what its Part has for it. */
+function sourcingOf(
+  kind: 'manufacturer_part' | 'supplier_part',
+  { manufacturer, supplier }: CapturePartSpecDto,
+) {
+  return kind === 'manufacturer_part'
+    ? {
+        role: 'manufacturer' as const,
+        current: manufacturer && { company: manufacturer.company, code: manufacturer.mpn },
+      }
+    : {
+        role: 'supplier' as const,
+        current: supplier && { company: supplier.company, code: supplier.sku },
+      }
+}
+
 /** One record: its values with who set them, what an edit reaches, and its editor. */
 export function RecordDetail({
   batch,
@@ -229,14 +252,26 @@ export function RecordDetail({
   const elsewhere = (record.unsupported ?? []).filter((item) => !listed.has(item.field))
   const target = record.target
   const spec = target && 'part_subject_id' in target ? specOf(batch, target.part_subject_id) : null
-  const report = reportFor(record.key)
+  const parameter =
+    target?.kind === 'parameter'
+      ? spec?.parameters.find(
+          (item) =>
+            referenceKey(item.template) ===
+            ('template_pk' in target
+              ? `pk:${target.template_pk}`
+              : `draft:${target.template_draft_id}`),
+        )
+      : undefined
   // Only an agent's value uses the record, so no edit of the operator's values reaches it.
   const agentOnly =
     (!target && record.mapped !== undefined && BULK_EDITED.has(record.type)) ||
-    (target?.kind === 'parameter' &&
-      'template_pk' in target &&
-      spec !== null &&
-      !spec.parameters.some((item) => referenceKey(item.template) === `pk:${target.template_pk}`))
+    (target?.kind === 'parameter' && 'template_pk' in target && spec !== null && !parameter)
+
+  // A record being read for a form can arrive once the form is kept as it was.
+  const withReads = (held: CaptureSnapshotDto) =>
+    held.observations === batch.observations ? held : { ...held, observations: batch.observations }
+
+  const keeps = { disabled, dropped, recordTitle: title }
   const stockLot =
     record.type === 'stock_item'
       ? batch.lots.find((lot) => lot.id === record.lot_ids[0] && !lot.retired)
@@ -308,15 +343,25 @@ export function RecordDetail({
         dropped={dropped}
         recordTitle={title}
       />
-      {record.datasheet_fetch && (
-        <DatasheetFetch
-          batchId={batch.id}
-          offer={record.datasheet_fetch}
-          hasPart={record.part_ids.length > 0}
-          disabled={disabled}
-          report={reportFor(`${record.key}:datasheet`)}
-        />
-      )}
+      <KeptForm
+        {...keeps}
+        view={
+          record.datasheet_fetch
+            ? { offer: record.datasheet_fetch, hasPart: record.part_ids.length > 0 }
+            : null
+        }
+        why="Records no longer offers this datasheet to fetch."
+        report={reportFor(`${record.key}:datasheet`)}
+      >
+        {(view, form) => (
+          <DatasheetFetch
+            {...view}
+            batchId={batch.id}
+            disabled={form.disabled}
+            report={form.reportFor('fetch')}
+          />
+        )}
+      </KeptForm>
       {record.type === 'part' && (
         <ExistingPartChanges
           batch={batch}
@@ -333,23 +378,32 @@ export function RecordDetail({
       {stockLot && (
         <LotRoundNote batch={batch} lot={stockLot} round={rounds?.get(stockLot.id)} on="Records" />
       )}
-      {stockLot && (
-        <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
+      {/* It keeps an unsent reason itself once its flag goes, as a retired lot's do. */}
+      {record.type === 'stock_item' && record.lot_ids[0] && (
+        <LotFlags
+          batch={batch}
+          lotId={record.lot_ids[0]}
+          report={reportFor(`${record.key}:flags`)}
+        />
       )}
-      {/* A lot a round has is on its order already, or on none. */}
-      {stockLot &&
-        readBoughtAs &&
-        batch.settings_intent?.value.purchase_order?.enabled &&
-        !rounds?.get(stockLot.id)?.live && (
-          <BoughtAs
-            batch={batch}
-            lotId={stockLot.id}
-            readBoughtAs={readBoughtAs}
-            save={save}
-            disabled={disabled}
-            report={reportFor(`${record.key}:bought-as`)}
-          />
-        )}
+      {record.type === 'stock_item' && record.lot_ids[0] && readBoughtAs && (
+        <BoughtAs
+          batch={batch}
+          lotId={record.lot_ids[0]}
+          // A lot a round has is on its order already, or on none.
+          ordered={
+            stockLot !== undefined &&
+            batch.settings_intent?.value.purchase_order?.enabled === true &&
+            !rounds?.get(stockLot.id)?.live
+          }
+          readBoughtAs={readBoughtAs}
+          save={save}
+          disabled={disabled}
+          dropped={dropped}
+          recordTitle={title}
+          report={reportFor(`${record.key}:bought-as`)}
+        />
+      )}
       <RecordFields
         batch={batch}
         record={record}
@@ -365,17 +419,29 @@ export function RecordDetail({
       />
       <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
       <KeptOutputs batchId={batch.id} lots={batch.lots} outputs={record.kept_outputs} />
-      {/* TODO(#1427): an unsaved edit is lost when its lot is retired. */}
-      {stockLot && (
-        <StockDetailsEditor
-          batch={batch}
-          lotId={stockLot.id}
-          save={save}
-          disabled={disabled}
-          unapplied={record.stock_details_unapplied === true}
-          report={reportFor(`${record.key}:stock`)}
-        />
-      )}
+      <KeptForm
+        {...keeps}
+        view={
+          stockLot
+            ? {
+                batch,
+                lotId: stockLot.id,
+                unapplied: record.stock_details_unapplied === true,
+              }
+            : null
+        }
+        why="This lot was retired."
+        report={reportFor(`${record.key}:stock`)}
+      >
+        {(view, form) => (
+          <StockDetailsEditor
+            {...view}
+            save={save}
+            disabled={form.disabled}
+            report={form.reportFor('stock')}
+          />
+        )}
+      </KeptForm>
       {elsewhere.length > 0 && (
         <Unsupported aria-label="Not supported yet">
           <strong>Not supported yet</strong>
@@ -400,79 +466,123 @@ export function RecordDetail({
           ))}
         </Unsupported>
       )}
-      {record.proposed && (
-        <ProposedCompanyEditor
-          batch={batch}
-          record={record}
-          proposed={record.proposed}
-          save={save}
-          disabled={disabled}
-          report={reportFor(`${record.key}:proposed`)}
-        />
-      )}
-      {/* TODO(#1427): an unsaved choice is lost when only accepted agent values still use the record. */}
-      {target?.kind === 'company' && (
-        <CompanyEditor
-          batch={batch}
-          role={target.role}
-          pk={target.pk}
-          save={save}
-          disabled={disabled}
-          report={report}
-        />
-      )}
-      {target?.kind === 'parameter_template' && (
-        <TemplateEditor
-          batch={batch}
-          pk={target.pk}
-          save={save}
-          disabled={disabled}
-          report={report}
-        />
-      )}
-      {/* TODO(#1427): an unsaved edit is lost when the Part stops being one to create. */}
+      <KeptForm
+        {...keeps}
+        view={record.proposed ? { batch, record, proposed: record.proposed } : null}
+        why="This company is no longer proposed."
+        report={reportFor(`${record.key}:proposed`)}
+      >
+        {(view, form) => (
+          <ProposedCompanyEditor
+            {...view}
+            batch={withReads(view.batch)}
+            save={save}
+            disabled={form.disabled}
+            report={form.reportFor('proposed')}
+          />
+        )}
+      </KeptForm>
+      <KeptForm
+        {...keeps}
+        view={target?.kind === 'company' ? { batch, role: target.role, pk: target.pk } : null}
+        why="No Part has this company chosen any more."
+        report={reportFor(`${record.key}:company`)}
+      >
+        {(view, form) => (
+          <CompanyEditor
+            {...view}
+            batch={withReads(view.batch)}
+            save={save}
+            disabled={form.disabled}
+            report={form.reportFor('company')}
+          />
+        )}
+      </KeptForm>
+      <KeptForm
+        {...keeps}
+        view={target?.kind === 'parameter_template' ? { batch, pk: target.pk } : null}
+        why="No Part has this template chosen any more."
+        report={reportFor(`${record.key}:template`)}
+      >
+        {(view, form) => (
+          <TemplateEditor
+            {...view}
+            batch={withReads(view.batch)}
+            save={save}
+            disabled={form.disabled}
+            report={form.reportFor('template')}
+          />
+        )}
+      </KeptForm>
       {/* TODO(#1503): a Part an earlier round made can still be edited here. */}
-      {target?.kind === 'part' && spec && (
-        <PartEditor
-          batch={batch}
-          partId={target.part_subject_id}
-          spec={spec}
-          save={save}
-          disabled={disabled}
-          reportFor={(source) => reportFor(`${record.key}:${source}`)}
-          dirty={dirty}
-          record={record}
-        />
-      )}
-      {(target?.kind === 'manufacturer_part' || target?.kind === 'supplier_part') && spec && (
-        <SourcingEditor
-          batch={batch}
-          partId={target.part_subject_id}
-          role={target.kind === 'manufacturer_part' ? 'manufacturer' : 'supplier'}
-          current={
-            target.kind === 'manufacturer_part'
-              ? spec.manufacturer && {
-                  company: spec.manufacturer.company,
-                  code: spec.manufacturer.mpn,
-                }
-              : spec.supplier && { company: spec.supplier.company, code: spec.supplier.sku }
-          }
-          save={save}
-          disabled={disabled}
-          report={report}
-        />
-      )}
-      {record.catalogue_draft && (
-        <CatalogueDraftEditor
-          key={record.catalogue_draft.draft_id}
-          batch={batch}
-          draftId={record.catalogue_draft.draft_id}
-          unapplied={record.catalogue_unapplied === true}
-          save={save}
-          disabled={disabled}
-          report={report}
-        />
-      )}
+      <KeptForm
+        {...keeps}
+        view={
+          target?.kind === 'part' && spec
+            ? { batch, partId: target.part_subject_id, spec, record }
+            : null
+        }
+        why="This Part is no longer a new one to create."
+        report={reportFor(`${record.key}:part`)}
+      >
+        {(view, form) => (
+          <PartEditor
+            {...view}
+            batch={withReads(view.batch)}
+            {...form}
+            save={save}
+            dirty={dirty}
+            dropped={dropped}
+            recordTitle={title}
+          />
+        )}
+      </KeptForm>
+      <KeptForm
+        {...keeps}
+        view={
+          (target?.kind === 'manufacturer_part' || target?.kind === 'supplier_part') && spec
+            ? { batch, target, spec }
+            : null
+        }
+        why="The Part this is for is no longer a new one to create."
+        report={reportFor(`${record.key}:sourcing`)}
+      >
+        {(view, form) => (
+          <SourcingEditor
+            batch={withReads(view.batch)}
+            partId={view.target.part_subject_id}
+            {...sourcingOf(view.target.kind, view.spec)}
+            save={save}
+            disabled={form.disabled}
+            report={form.reportFor('sourcing')}
+          />
+        )}
+      </KeptForm>
+      <KeptForm
+        {...keeps}
+        view={
+          record.catalogue_draft
+            ? {
+                batch,
+                draftId: record.catalogue_draft.draft_id,
+                unapplied: record.catalogue_unapplied === true,
+              }
+            : null
+        }
+        why="This record is no longer a draft."
+        report={reportFor(`${record.key}:draft`)}
+      >
+        {(view, form) => (
+          <CatalogueDraftEditor
+            key={view.draftId}
+            {...view}
+            batch={withReads(view.batch)}
+            save={save}
+            disabled={form.disabled}
+            report={form.reportFor('draft')}
+          />
+        )}
+      </KeptForm>
       {record.supplier_draft && (
         <SupplierDraftNote
           batch={batch}
@@ -490,39 +600,46 @@ export function RecordDetail({
           disabled={disabled}
         />
       )}
-      {target?.kind === 'parameter' &&
-        spec?.parameters
-          .filter(
-            (item) =>
-              referenceKey(item.template) ===
-              ('template_pk' in target
-                ? `pk:${target.template_pk}`
-                : `draft:${target.template_draft_id}`),
-          )
-          .map((parameter) => (
-            <ParameterEditor
-              key={referenceKey(parameter.template)}
-              batch={batch}
-              partId={target.part_subject_id}
-              parameter={parameter}
-              save={save}
-              disabled={disabled}
-              report={report}
-            />
-          ))}
-      {record.decision?.code === 'part_choice_required' &&
-        (record.part_ids[0] || (record.type === 'part' && record.lot_ids.length > 0)) && (
-          <PartDecision
-            batch={batch}
-            subject={
-              record.part_ids[0] ? { partId: record.part_ids[0] } : { lotIds: record.lot_ids }
-            }
-            {...(proposedStart(record) ? { proposed: proposedStart(record) } : {})}
+      <KeptForm
+        {...keeps}
+        view={
+          target?.kind === 'parameter' && parameter
+            ? { batch, partId: target.part_subject_id, parameter }
+            : null
+        }
+        why="The Part no longer has this parameter to change."
+        report={reportFor(`${record.key}:parameter`)}
+      >
+        {(view, form) => (
+          <ParameterEditor
+            {...view}
             save={save}
-            disabled={disabled}
-            report={report}
+            disabled={form.disabled}
+            report={form.reportFor('parameter')}
           />
         )}
+      </KeptForm>
+      <KeptForm
+        {...keeps}
+        view={choosesPart(record) ? { batch, record } : null}
+        why="A Part has been chosen or started since."
+        report={reportFor(`${record.key}:decision`)}
+      >
+        {(view, form) => {
+          const proposed = proposedStart(view.record)
+          const [partId] = view.record.part_ids
+          return (
+            <PartDecision
+              batch={withReads(view.batch)}
+              subject={partId ? { partId } : { lotIds: view.record.lot_ids }}
+              {...(proposed ? { proposed } : {})}
+              save={save}
+              disabled={form.disabled}
+              report={form.reportFor('decision')}
+            />
+          )
+        }}
+      </KeptForm>
       {!target && EDITED_ELSEWHERE[record.type] && <Small>{EDITED_ELSEWHERE[record.type]}</Small>}
       {agentOnly && (
         <Small>This comes from an agent’s value. Open its Part to confirm or replace it.</Small>

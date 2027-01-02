@@ -17,6 +17,9 @@ import { render } from '#/test/render'
 import type { Save } from './draft'
 import { PartEditor } from './PartEditor'
 
+/** Nothing outside the form takes its focus here. */
+const NO_TITLE = { current: null }
+
 type Parameter = CapturePartSpecDto['parameters'][number]
 
 const savedSpec = (batch.parts[0].choice as { spec: CapturePartSpecDto }).spec
@@ -55,6 +58,8 @@ function show(changes: Partial<CapturePartSpecDto> = {}, shown: Shown = {}) {
 
     return (
       <PartEditor
+        dropped={false}
+        recordTitle={NO_TITLE}
         batch={holding}
         partId={partA}
         spec={spec}
@@ -325,6 +330,8 @@ test('the rest of a move waits while another category is being read', async () =
   const { user } = renderGaining(
     (shown) => (
       <PartEditor
+        dropped={false}
+        recordTitle={NO_TITLE}
         batch={shown}
         partId={partA}
         spec={savedSpec}
@@ -357,6 +364,8 @@ async function movedDuringRead() {
   const { user, change: saved } = renderGaining(
     (shown) => (
       <PartEditor
+        dropped={false}
+        recordTitle={NO_TITLE}
         batch={shown}
         partId={partA}
         spec={specOf(shown, partA)!}
@@ -404,6 +413,8 @@ test('a move refused before it was sent is asked about once someone else makes i
   const { user, change: saved } = renderGaining(
     (shown) => (
       <PartEditor
+        dropped={false}
+        recordTitle={NO_TITLE}
         batch={shown}
         partId={partA}
         spec={specOf(shown, partA)!}

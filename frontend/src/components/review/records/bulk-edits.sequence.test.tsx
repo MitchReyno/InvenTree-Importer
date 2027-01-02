@@ -33,11 +33,13 @@ import type { Save } from './draft'
  * 2. Nothing can be saved, kept or taken while a pick is being read.
  * 3. With nothing chosen or left out, nothing is asked.
  * 4. The page is told of unsaved changes exactly while there is an edit or a read, so a record that
- *    Records drops stays open for one, even when it goes with the click.
+ *    Records drops stays open for one, even when it goes with the click. So does its form when
+ *    only an agent's value still uses the record, and nothing in it can then be saved.
  */
 
 const HARNESS = 'frontend/bulk-edits'
 const STEPS = 24
+const DISCARD = 'Discard this change'
 
 const generator = (seed: number) => {
   let state = seed >>> 0
@@ -55,11 +57,13 @@ const TEMPLATE: RecordRefDto = { kind: 'parameter_template', pk: '201' }
 const forms = {
   company: {
     target: COMPANY,
+    model: 'company' as const,
     label: 'Use another supplier',
     found: [supplier('700', 'Mouser'), supplier('701', 'Farnell')],
   },
   template: {
     target: TEMPLATE,
+    model: 'parameter_template' as const,
     label: 'Use another template',
     found: [template('700', 'Tolerance'), template('701', 'Material')],
   },
@@ -143,6 +147,12 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   let saved = 0
   let kept = 0
   const first = recordIn(server, form.target)!
+  /** Once no Part has it chosen, Records lists it with nothing to change for an agent's value. */
+  const agentUses = random() < 0.5
+  const { pk } = form.target as { pk: string }
+  const unchosen: BatchRecordDto | undefined = agentUses
+    ? { ...first, target: null, mapped: { model: form.model, pk } }
+    : undefined
 
   const save: Save = async (change) => {
     saved += 1
@@ -292,7 +302,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   }
 
   const showRecords = () =>
-    showRecord({ record: recordIn(server, form.target), revision: server.revision })
+    showRecord({ record: recordIn(server, form.target) ?? unchosen, revision: server.revision })
 
   const steps: Record<string, { when: () => boolean; do: () => Promise<void> | void }> = {
     pick: {
@@ -384,6 +394,13 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
         return act(async () => void fireEvent.click(button('Take the new value')!))
       },
     },
+    discard: {
+      when: () => button(DISCARD) !== null,
+      do: async () => {
+        await act(async () => void fireEvent.click(button(DISCARD)!))
+        expect(isOpen(), 'the form stayed once discarded').toBe(false)
+      },
+    },
     save: {
       when: () => ready('Save'),
       do: async () => {
@@ -411,9 +428,9 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       if (!edited()) {
         expect(question(), 'asked with nothing begun').toBeNull()
       }
-      if (reading()) {
+      if (reading() || button(DISCARD)) {
         for (const closed of ['Save', 'Keep mine', 'Take the new value']) {
-          expect(ready(closed), `${closed} during a read`).toBe(false)
+          expect(ready(closed), `${closed} during a read, or with nothing to change`).toBe(false)
         }
       }
     }
@@ -438,7 +455,7 @@ test.each(Object.entries(forms))(
       saves += saved
     }
     if (fullCorpus()) {
-      expect(taken.size).toBe(name === 'template' ? 11 : 9)
+      expect(taken.size).toBe(name === 'template' ? 12 : 10)
       expect(saves).toBeGreaterThan(0)
     }
     executed.report()

@@ -49,13 +49,20 @@ export function useDirtySources(onDirtyChange?: DirtyReport) {
     [],
   )
 
+  /** Lets go of every source. Their forms must close with it, since none is told. */
+  const clear = useCallback(() => {
+    sources.current.clear()
+    setVersion((version) => version + 1)
+    reportDirty(notify.current, false, [])
+  }, [])
+
   const hasOtherSources = useCallback(
     (...allowed: string[]) =>
       [...sources.current.keys()].some((source) => !allowed.includes(source)),
     [],
   )
 
-  return { dirty: sources.current.size > 0, isDirty, forSource, hasOtherSources }
+  return { dirty: sources.current.size > 0, isDirty, forSource, hasOtherSources, clear }
 }
 
 function namedChanges(sources: Map<string, readonly UnsavedChange[]>) {

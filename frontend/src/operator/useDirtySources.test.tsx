@@ -16,3 +16,16 @@ test('a replaced parent callback hears the current dirty state, not a false clea
   unmount()
   expect(second).toHaveBeenLastCalledWith(false)
 })
+
+test('every source can be let go of at once', () => {
+  const notify = vi.fn()
+  const { result } = renderHook(() => useDirtySources(notify))
+  act(() => {
+    result.current.forSource('name')(true)
+    result.current.forSource('tags')(true)
+  })
+  act(() => result.current.clear())
+  expect(result.current.dirty).toBe(false)
+  expect(result.current.isDirty('name')).toBe(false)
+  expect(notify).toHaveBeenLastCalledWith(false)
+})

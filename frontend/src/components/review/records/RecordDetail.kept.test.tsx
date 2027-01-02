@@ -1,0 +1,422 @@
+import { useState } from 'react'
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  DEFAULT_DECISION_SETTINGS,
+  projectRecords,
+  type BatchRecordDto,
+  type CaptureObservationDto,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { captureLot, nextCapture } from '@invimport/contracts/testing'
+import type { MediaClient } from '#/media/types'
+import type { CaptureObserve } from '#/capture/types'
+import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
+import { BatchCommandsProvider, type ApiClients } from '#/context'
+import { useDirtySources } from '#/operator/useDirtySources'
+import { batchCommands } from '#/test/batch-commands'
+import { deferred } from '#/test/deferred'
+import { observationOf, supplier } from '#/test/inventree-picks'
+import { flagsClient, problemFlag } from '#/test/lot-flags'
+import { picker, pickOption } from '#/test/picker'
+import { chooses, id, partA, partB, partC, readBatch } from '#/test/records-stage'
+import { render } from '#/test/render'
+import { RecordDetail } from './RecordDetail'
+import type { Save } from './draft'
+
+const LOT = id(101)
+
+const recordsOf = (capture: CaptureSnapshotDto) =>
+  projectRecords({
+    capture,
+    processing: undefined,
+    lotGroups: null,
+    settings: DEFAULT_DECISION_SETTINGS,
+  }).records
+
+/** The record as Records answers for the batch, which must have it. */
+function recordIn(capture: CaptureSnapshotDto, key: string) {
+  const record = recordsOf(capture).find((item) => item.key === key)
+  expect(record, `${key} of ${recordsOf(capture).map((item) => item.key)}`).toBeDefined()
+  return record!
+}
+
+/** Another operator takes the Part's new values away. */
+const cleared = chooses(readBatch, partA, { mode: 'unset' })
+
+const started = chooses(readBatch, partC, readBatch.parts.find((part) => part.id === partA)!.choice)
+
+/** The lot once merged with another (`recordLineage`, capture/operator-commands.service.ts). */
+const retired = nextCapture(readBatch, { events: 1, batch: 1 }, (read) => ({
+  ...read,
+  lots: [
+    ...read.lots.map((lot) =>
+      lot.id === LOT || lot.id === id(102) ? { ...lot, retired: true } : lot,
+    ),
+    captureLot({
+      id: id(109),
+      label: 'Lots 1 and 2',
+      contribution_key: id(209),
+      part_subject_id: partA,
+      quantity: { mode: 'set', value: '10' },
+    }),
+  ],
+}))
+
+type State = { batch: CaptureSnapshotDto; record: BatchRecordDto; dropped?: boolean }
+
+type Form = {
+  before: State
+  /** What another operator or session made of it, as the page then reads it. */
+  after: State
+  begin: (user: UserEvent) => Promise<unknown>
+  /** Something of the operator's that only the form holds. */
+  work: () => HTMLElement | null
+  why: RegExp
+  clients?: ApiClients
+}
+
+const type = (label: string, text: string) => ({
+  begin: async (user: UserEvent) => user.type(screen.getByLabelText(label), text),
+  work: () => screen.queryByDisplayValue(new RegExp(`${text}$`)),
+})
+
+const same = (key: string, batch = readBatch) => ({ batch, record: recordIn(batch, key) })
+
+const company = same('company:supplier:12')
+const template = same('parameter_template:201')
+const part = same(`part:${partA}`)
+const stock = same(`stock_item:${LOT}`)
+
+/** Only an agent's accepted value still uses it, so Records lists it with nothing to change. */
+const agentsOnly = ({ record }: State, mapped: NonNullable<BatchRecordDto['mapped']>): State => ({
+  batch: chooses(cleared, partB, { mode: 'unset' }),
+  record: { ...record, target: null, mapped },
+})
+
+const without = ({ batch, record }: State, field: keyof BatchRecordDto): State => {
+  const { [field]: _gone, ...rest } = record
+  return { batch, record: rest as BatchRecordDto }
+}
+
+const proposing: State = {
+  ...part,
+  record: {
+    ...part.record,
+    type: 'company',
+    target: null,
+    proposed: {
+      role: 'supplier',
+      name: 'Digi Key',
+      reason: null,
+      number: 'DK-1',
+      likely: null,
+    },
+  },
+}
+
+const fetching: State = {
+  ...part,
+  record: {
+    ...part.record,
+    datasheet_fetch: { lot_id: LOT, url: 'https://example.com/mcu.pdf' },
+  },
+}
+
+const drafted = nextCapture(readBatch, { events: 1, batch: 1 }, (read) => ({
+  ...read,
+  catalogue_drafts: [
+    {
+      draft_id: id(951),
+      kind: 'manufacturer' as const,
+      value: { name: 'Kemet' },
+      version: '1',
+      actor_id: read.actor_id,
+      created_at: '2026-12-11T00:00:00.000Z',
+    },
+  ],
+}))
+
+const drafting: State = {
+  batch: drafted,
+  record: {
+    ...part.record,
+    type: 'company',
+    target: null,
+    catalogue_draft: { draft_id: id(951), kind: 'manufacturer' },
+  },
+}
+
+const forms: Record<string, Form> = {
+  'a field of a new Part': {
+    before: part,
+    after: same(`part:${partA}`, cleared),
+    ...type('Name', ' 1%'),
+    why: /This Part is no longer a new one to create\./,
+  },
+  'a company part': {
+    before: same(`manufacturer_part:${partA}`),
+    after: { batch: cleared, record: recordIn(readBatch, `manufacturer_part:${partA}`) },
+    ...type('MPN', '-X'),
+    why: /The Part this is for is no longer a new one to create\./,
+  },
+  'a parameter': {
+    before: same(`parameter:${partA}:201`),
+    after: { batch: cleared, record: recordIn(readBatch, `parameter:${partA}:201`) },
+    ...type('Composition', ' film'),
+    why: /The Part no longer has this parameter to change\./,
+  },
+  'another company for every Part': {
+    before: company,
+    after: agentsOnly(company, { model: 'company', pk: '12' }),
+    begin: (user) => pickOption(user, 'Use another supplier', 'DigiKey (#602)'),
+    work: () => screen.queryByText('DigiKey (#602)'),
+    why: /No Part has this company chosen any more\./,
+  },
+  'another template for every Part': {
+    before: template,
+    after: agentsOnly(template, { model: 'parameter_template', pk: '201' }),
+    begin: (user) => pickOption(user, 'Use another template', 'Resistor type'),
+    work: () => screen.queryByText('Resistor type'),
+    why: /No Part has this template chosen any more\./,
+  },
+  'stock details': {
+    before: stock,
+    after: { batch: retired, record: stock.record },
+    ...type('Packaging', 'Tube'),
+    why: /This lot was retired\./,
+  },
+  'a new Part’s start': {
+    before: same(`part:${partC}`),
+    after: same(`part:${partC}`, started),
+    ...type('New Part name', 'Film 47R'),
+    why: /A Part has been chosen or started since\./,
+  },
+  'a proposed company’s choice': {
+    before: proposing,
+    after: without(proposing, 'proposed'),
+    begin: (user) => pickOption(user, /supplier/i, 'DigiKey (#602)'),
+    work: () => screen.queryByText('DigiKey (#602)'),
+    why: /This company is no longer proposed\./,
+  },
+  'a catalogue draft': {
+    before: drafting,
+    after: without(drafting, 'catalogue_draft'),
+    ...type('Name', ' Electronics'),
+    why: /This record is no longer a draft\./,
+  },
+  'a datasheet fetch not confirmed': {
+    before: fetching,
+    after: without(fetching, 'datasheet_fetch'),
+    begin: async (user) => {
+      await user.click(screen.getByRole('button', { name: 'Fetch PDF' }))
+      await screen.findByRole('button', { name: 'Stop trying' })
+    },
+    work: () => screen.queryByRole('button', { name: 'Try again' }),
+    why: /Records no longer offers this datasheet to fetch\./,
+    clients: {
+      media: {
+        fetchDatasheet: async () => {
+          throw new IntakeRequestError(503, 'unavailable')
+        },
+      } as unknown as MediaClient,
+    },
+  },
+}
+
+/** The record as `RecordsStage` shows it, with the page's own account of unsaved work. */
+function open({
+  before,
+  clients,
+  observe,
+}: Pick<Form, 'before' | 'clients'> & { observe?: CaptureObserve }) {
+  const save = vi.fn<Save>(async () => true)
+  const told = vi.fn()
+  const commands = batchCommands(observe ? { observe } : {})
+
+  let show: (state: State) => void = () => {}
+
+  function Stage() {
+    const [state, setState] = useState(before)
+    const drafts = useDirtySources(told)
+    show = setState
+    return (
+      <BatchCommandsProvider value={commands}>
+        <RecordDetail
+          {...state}
+          save={save}
+          disabled={state.dropped === true}
+          dirty={drafts.dirty}
+          reportFor={drafts.forSource}
+        />
+      </BatchCommandsProvider>
+    )
+  }
+
+  render(<Stage />, { clients })
+  return { save, told, show: (state: State) => act(() => show(state)) }
+}
+
+const notice = (why: RegExp) =>
+  screen.queryAllByRole('alert').filter((item) => why.test(item.textContent))
+
+const discard = () => screen.getByRole('button', { name: 'Discard this change' })
+
+describe.each(Object.entries(forms))('%s', (_name, form) => {
+  it('stays with its unsaved work once it can’t be saved, until that is discarded', async () => {
+    const user = userEvent.setup()
+    const { told, save, show } = open(form)
+    await form.begin(user)
+    expect(form.work()).not.toBeNull()
+    expect(told).toHaveBeenLastCalledWith(true)
+    show(form.after)
+    expect(notice(form.why)).toHaveLength(1)
+    expect(form.work()).not.toBeNull()
+    expect(told).toHaveBeenLastCalledWith(true)
+    for (const button of screen.queryAllByRole('button', {
+      name: /^(Save|Start|Use|Try|Retire)/,
+    })) {
+      expect(button, button.textContent).toBeDisabled()
+    }
+    await user.click(discard())
+    expect(form.work()).toBeNull()
+    expect(notice(form.why)).toHaveLength(0)
+    expect(told).toHaveBeenLastCalledWith(false)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('goes with nothing unsaved', () => {
+    const { show, told } = open(form)
+    show(form.after)
+    expect(notice(form.why)).toHaveLength(0)
+    expect(told).not.toHaveBeenCalledWith(true)
+    expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
+  })
+})
+
+it('carries on with the work once it can be saved again', async () => {
+  const user = userEvent.setup()
+  const { save, show } = open({ before: part })
+  await user.type(screen.getByLabelText('Name'), ' 1%')
+  show(same(`part:${partA}`, cleared))
+  expect(screen.getByLabelText('Name')).toBeDisabled()
+  const choice = readBatch.parts.find((item) => item.id === partA)!.choice
+  show(same(`part:${partA}`, chooses(cleared, partA, choice)))
+  expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Save name' }))
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      operation: { op: 'set_name', value: 'Carbon film resistor 1%', base: 'Carbon film resistor' },
+    }),
+  )
+})
+
+it('shows the record a pick was reading when the form closed, once it is read', async () => {
+  const user = userEvent.setup()
+  const mouser = supplier('700', 'Mouser')
+  const reading = deferred<CaptureObservationDto | null>()
+  const observed = observationOf(mouser, readBatch)
+  const { told, show } = open({
+    before: company,
+    clients: { catalogue: recordCatalogue([mouser], readBatch) },
+    observe: () => reading.promise,
+  })
+  await pickOption(user, 'Use another supplier', /Mouser/)
+  const gone = agentsOnly(company, { model: 'company', pk: '12' })
+  show(gone)
+  expect(screen.getByText(/^Reading /)).toBeVisible()
+  const observations = [...gone.batch.observations, observed]
+  show({ ...gone, batch: { ...gone.batch, observations } })
+  await act(async () => reading.resolve(observed))
+  expect(screen.queryByText(/^Reading /)).toBeNull()
+  expect(picker('Use another supplier').closest('[class*="control"]')).toHaveTextContent('Mouser')
+  expect(told).toHaveBeenLastCalledWith(true)
+})
+
+it('closes a form whose only work was a read that failed', async () => {
+  const reading = deferred<CaptureObservationDto | null>()
+  const { told, show } = open({
+    before: company,
+    clients: { catalogue: recordCatalogue([supplier('700', 'Mouser')], readBatch) },
+    observe: () => reading.promise,
+  })
+  await pickOption(userEvent.setup(), 'Use another supplier', /Mouser/)
+  show(agentsOnly(company, { model: 'company', pk: '12' }))
+  await act(async () => reading.resolve(null))
+  expect(screen.queryByLabelText('Use another supplier')).toBeNull()
+  expect(told).toHaveBeenLastCalledWith(false)
+})
+
+it('says it once for a record the batch no longer has', async () => {
+  const { show } = open({ before: stock })
+  await userEvent.type(screen.getByLabelText('Packaging'), 'Tube')
+  show({ batch: retired, record: stock.record, dropped: true })
+  expect(screen.getByLabelText('Packaging')).toHaveValue('Tube')
+  expect(screen.getByLabelText('Packaging')).toBeDisabled()
+  // Its page's own notice says why, and discards everything in it.
+  expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
+})
+
+describe('a parameter on its Part', () => {
+  const spec = (batch: CaptureSnapshotDto) => {
+    const { choice } = batch.parts.find((item) => item.id === partA)!
+    return choice.mode === 'create' ? choice.spec : undefined!
+  }
+
+  const removed = chooses(readBatch, partA, {
+    mode: 'create',
+    spec: { ...spec(readBatch), parameters: [] },
+  })
+
+  it('stays with an unsaved value once removed elsewhere, and says which it was', async () => {
+    const user = userEvent.setup()
+    const { told, show } = open({ before: part })
+    await user.type(screen.getByLabelText('Composition'), ' film')
+    show(same(`part:${partA}`, removed))
+    expect(notice(/Composition was removed from this Part\./)).toHaveLength(1)
+    expect(screen.getByLabelText('Composition')).toHaveValue('Carbon film')
+    expect(screen.getByLabelText('Name')).toBeEnabled()
+    await user.click(discard())
+    expect(screen.queryByLabelText('Composition')).toBeNull()
+    expect(told).toHaveBeenLastCalledWith(false)
+  })
+
+  it('goes with what was typed for it when the operator removes it here', async () => {
+    const user = userEvent.setup()
+    const { save, told, show } = open({ before: part })
+    save.mockImplementation(async () => {
+      show(same(`part:${partA}`, removed))
+      return true
+    })
+    await user.type(screen.getByLabelText('Composition'), ' film')
+    await user.click(screen.getByRole('button', { name: 'Remove Composition' }))
+    await waitFor(() => expect(screen.queryByLabelText('Composition')).toBeNull())
+    expect(told).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
+  })
+
+  it('keeps what was typed when its removal is refused', async () => {
+    const { save, told } = open({ before: part })
+    save.mockResolvedValue(false)
+    await userEvent.type(screen.getByLabelText('Composition'), ' film')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Composition' }))
+    expect(screen.getByLabelText('Composition')).toHaveValue('Carbon film')
+    expect(told).toHaveBeenLastCalledWith(true)
+  })
+})
+
+it('keeps the reason typed for a flag whose lot is retired', async () => {
+  const user = userEvent.setup()
+  const { processing, held } = flagsClient(readBatch.id, [problemFlag(LOT)])
+  const { told, show } = open({ before: stock, clients: { processing } })
+  await user.click(await screen.findByRole('button', { name: 'Resolve' }))
+  await user.type(screen.getByLabelText('How did you settle it?'), 'It is 0805')
+  // The server leaves a retired lot's flags out (`processing/flags/lot-flags.service.ts`).
+  held.flags = []
+  show({ batch: retired, record: stock.record })
+  expect(screen.getByLabelText('How did you settle it?')).toHaveValue('It is 0805')
+  expect(told).toHaveBeenLastCalledWith(true)
+})

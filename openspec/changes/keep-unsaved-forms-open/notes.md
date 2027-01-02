@@ -1,0 +1,8 @@
+# Implementation notes
+
+- 2027-01-02T11:23:18+11:00 `LotFlags` needed no wrapper. It already keeps an unsent reason, and the server leaves out a retired lot's flags (`lot-flags.service.ts`), so it only has to stay mounted.
+- 2027-01-02T11:23:18+11:00 A test of a form that closes while a picked record is being read showed a gap: the form kept its work but showed nothing chosen, because the record arrived after the form was frozen. A kept form now takes the records read since (design D2).
+- 2027-01-02T11:23:18+11:00 The focus helpers moved from the record forms to `frontend/src/navigation/`, since Review's lot panel uses them too.
+- 2027-01-02T11:23:18+11:00 Impact check before the first review. Every form that reports unsaved work in Records was found with a search for `report=` and `reportFor` in `RecordDetail` and below. Those not in the design's table were read: `RecordFields` (its questions keep their rows with `useKeptFields`), `ExistingPartChanges` and `ExistingPartFills` (both already stay), and `AskControl` (its text is stored by the page). `LocationProposal`, `ProposedValues` and `DraftOffers` hold no unsaved work.
+- 2027-01-02T11:24:15+11:00 The same check looked for forms outside Records that close on unsaved work. Review's lot panel does when its lot is retired in another tab. Pre-existing, filed as #1905, read from the code.
+- 2027-01-02T11:33:50+11:00 When a lot is retired, its form's own notice shows for a moment and then the record's replaces it, because the batch arrives before Records does. The work stays throughout. Left as it is, since hiding the first would leave a disabled form unexplained while Records is read.

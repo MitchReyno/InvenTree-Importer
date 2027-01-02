@@ -486,7 +486,7 @@ export function RecordsStage({
                   >
                     {dropped.label} isn’t one of this batch’s records any more. It is shown as it
                     was last read, and nothing in it can be saved. Copy any unsaved change you still
-                    need, since loading current values may drop it.
+                    need before you discard it.
                     {blocked && ' Discard its changes before opening another record.'}
                   </Banner>
                 </div>
