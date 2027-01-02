@@ -26,7 +26,7 @@ import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 import { pickOption } from '#/test/picker'
-import { batch, context, open, partA, records } from '#/test/records-stage'
+import { batch, context, open, partA, partC, readBatch, records } from '#/test/records-stage'
 import {
   confirmedTolerance,
   DIGIKEY,
@@ -1024,27 +1024,46 @@ describe('an existing Part’s changes', () => {
     expect(boughtAs).toHaveBeenCalledOnce()
   })
 
-  it('gives the list the focus a record had when a read has it no more', async () => {
-    let now = [partRecord([tolerance()])]
+  it.each([
+    ['a field', () => screen.findByLabelText('New Part name')],
+    ['the way back', () => screen.findByRole('link', { name: 'Records' })],
+  ])('gives the list the focus %s had when a read has its record no more', async (_what, held) => {
+    const capture = (excluded: boolean) => ({
+      ...readBatch,
+      revision: excluded ? '10' : '9',
+      // A Part only excluded lots use isn't listed (contracts/src/records-projection.ts).
+      lots: readBatch.lots.map((lot) =>
+        excluded && lot.part_subject_id === partC
+          ? { ...lot, excluded: { reason: 'Counted twice', at: '2026-12-20T10:00:00.000Z' } }
+          : lot,
+      ),
+    })
 
-    const page = (revision: string) => (
+    const page = (now: CaptureSnapshotDto) => (
       <RecordsStage
-        batch={{ ...partBatch, revision }}
+        batch={now}
         client={{
-          read: async () => ({ ...records, revision, records: now }),
-          existingPart: async () => holdings(),
+          read: async () => ({
+            ...records,
+            revision: now.revision,
+            records: projectRecords({
+              capture: now,
+              processing: undefined,
+              lotGroups: null,
+              settings: DEFAULT_DECISION_SETTINGS,
+            }).records,
+          }),
         }}
         onDirtyChange={vi.fn()}
         initialType="part"
-        initialRecord={partA}
+        initialRecord={partC}
       />
     )
 
-    const view = render(page('9'))
-    const field = await screen.findByLabelText('New value for Tolerance')
-    act(() => field.focus())
-    now = []
-    view.rerender(page('10'))
+    const view = render(page(capture(false)))
+    const focused = await held()
+    act(() => focused.focus())
+    view.rerender(page(capture(true)))
     expect(await screen.findByText(/^Choose a record/)).toBeVisible()
     expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
   })

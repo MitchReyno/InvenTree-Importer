@@ -70,7 +70,7 @@ function view(read: () => Promise<LotBoughtAsDto>) {
     container,
     report,
     focused,
-    revise: (now?: Parameters<typeof at>[1]) => rerender(at('2', now)),
+    revise: (now?: Parameters<typeof at>[1], revision = '2') => rerender(at(revision, now)),
   }
 }
 
@@ -170,6 +170,18 @@ describe('BoughtAs', () => {
     expect(await screen.findByText(/^It goes on the order as/)).toBeVisible()
     expect(screen.queryByRole('combobox')).toBeNull()
     expect(focused).toHaveBeenCalled()
+  })
+
+  test('a choice kept for a lot on no order stays kept when the next read fails', async () => {
+    const answers: LotBoughtAsDto[] = [shown(), { state: 'not_ordered' }, { state: 'unavailable' }]
+    const { revise } = view(async () => answers.shift()!)
+    await choose()
+    revise()
+    expect(await screen.findByText(gone)).toBeVisible()
+    revise(undefined, '3')
+    expect(await screen.findByRole('button', { name: 'Read again' })).toBeVisible()
+    expect(screen.getByText(/M-ND/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Discard this change' })).toBeVisible()
   })
 
   test('a lot taken off the order is read no more, and keeps an unsaved choice', async () => {

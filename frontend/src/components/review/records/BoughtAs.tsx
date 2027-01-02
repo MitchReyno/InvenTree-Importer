@@ -60,9 +60,10 @@ export function BoughtAs({
   const { ref } = useFocusOnLeaving(recordTitle)
   // The section can outlast its form, to say what the lot is bought as.
   const { ref: formRef } = useFocusOnLeaving(recordTitle)
-  // A failed read leaves the last one shown.
+  // A failed read leaves the last one shown, unless the lot has left the order since.
   const [last, setLast] = useState<BoughtAsRead>()
-  const read = boughtAs?.state === 'read' ? boughtAs : last
+  const earlier = boughtAs?.state === 'not_ordered' ? undefined : last
+  const read = boughtAs?.state === 'read' ? boughtAs : earlier
   if (read !== last) {
     setLast(read)
   }

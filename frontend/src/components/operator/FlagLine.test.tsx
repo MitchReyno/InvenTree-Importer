@@ -56,6 +56,7 @@ describe('FlagLine', () => {
     await screen.findByText(/may not have been saved/)
     again({ open: false, closed: true })
     expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(/can’t be sent again from here/)
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
     expect(onDiscarded).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledOnce()

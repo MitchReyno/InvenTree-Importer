@@ -141,9 +141,11 @@ export function FlagLine({
   const failure = command.failure && (
     <div role="alert">
       <Banner tone="bad">
-        {command.failure.kind === 'uncertain'
-          ? 'This may not have been saved. Try again: it can’t be applied twice.'
-          : command.message}
+        {command.failure.kind !== 'uncertain'
+          ? command.message
+          : closed
+            ? 'This may not have been saved, and it can’t be sent again from here.'
+            : 'This may not have been saved. Try again: it can’t be applied twice.'}
       </Banner>
     </div>
   )

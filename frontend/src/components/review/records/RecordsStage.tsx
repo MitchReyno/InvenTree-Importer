@@ -519,48 +519,46 @@ export function RecordsStage({
                   reportFor={drafts.forSource}
                 />
               )}
-              {selected && (
-                <RecordNav aria-label="Record">
-                  <Link href={batchHref(batch.id, { tab: 'review', view: 'records' })}>
-                    Records
-                  </Link>
-                  <span aria-hidden="true">›</span>
-                  <span>{TYPE_LABELS[type]}</span>
-                  <span aria-hidden="true">›</span>
-                  <strong>{selected.label}</strong>
-                  <Steps>
-                    {(() => {
-                      const index = shown.findIndex((record) => record.key === selected.key)
-                      const previous = index > 0 ? shown[index - 1] : undefined
-                      const next = index >= 0 ? shown[index + 1] : undefined
-                      return (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={!previous}
-                            aria-label={`Previous record${previous ? `: ${previous.label}` : ''}`}
-                            onClick={() => previous && choose(type, previous.key)}
-                          >
-                            ‹
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={!next}
-                            aria-label={`Next record${next ? `: ${next.label}` : ''}`}
-                            onClick={() => next && choose(type, next.key)}
-                          >
-                            ›
-                          </Button>
-                        </>
-                      )
-                    })()}
-                  </Steps>
-                </RecordNav>
-              )}
               {selected ? (
                 <Shown ref={detail}>
+                  <RecordNav aria-label="Record">
+                    <Link href={batchHref(batch.id, { tab: 'review', view: 'records' })}>
+                      Records
+                    </Link>
+                    <span aria-hidden="true">›</span>
+                    <span>{TYPE_LABELS[type]}</span>
+                    <span aria-hidden="true">›</span>
+                    <strong>{selected.label}</strong>
+                    <Steps>
+                      {(() => {
+                        const index = shown.findIndex((record) => record.key === selected.key)
+                        const previous = index > 0 ? shown[index - 1] : undefined
+                        const next = index >= 0 ? shown[index + 1] : undefined
+                        return (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={!previous}
+                              aria-label={`Previous record${previous ? `: ${previous.label}` : ''}`}
+                              onClick={() => previous && choose(type, previous.key)}
+                            >
+                              ‹
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={!next}
+                              aria-label={`Next record${next ? `: ${next.label}` : ''}`}
+                              onClick={() => next && choose(type, next.key)}
+                            >
+                              ›
+                            </Button>
+                          </>
+                        )
+                      })()}
+                    </Steps>
+                  </RecordNav>
                   <RecordDetail
                     key={`${selected.key}:${discards}:${discarded}`}
                     batch={batch}

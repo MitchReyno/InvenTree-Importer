@@ -37,3 +37,9 @@
   - Pre-existing, fixed: the focus was lost when a whole clean record went. It goes to the list of records.
   - Fixed: four fixtures, of a lot's order, its supplier parts and two records' lots.
 - 2027-01-02T13:12:19+11:00 Impact check before round 7. The list takes the focus only when it was inside the record. The page's own notice and a draft that ends by itself keep the handling they had.
+- 2027-01-02T13:23:11+11:00 Review round 7 (Codex, `57b151183`): nothing blocking, four Low. All fixed.
+  - Introduced: a choice of what a lot was bought as, kept because the lot left the order, was offered again when the next read failed. The read from before it left is now dropped.
+  - Introduced: an unconfirmed flag that can't be sent again still said to try again.
+  - Pre-existing: the focus was also lost from the links above a record that went.
+  - Introduced: that test's Records answer left out a Part its batch still used.
+- 2027-01-02T13:23:11+11:00 Impact check before round 8. `BoughtAs` is the only form that reads for itself, so the only one with an earlier read to fall back on. The record's links and its detail now go together.
