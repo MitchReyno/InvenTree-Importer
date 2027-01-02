@@ -143,6 +143,14 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/batches/{id}/categories/{category_pk}/mappings",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "CategoryMappings"
+    }
+  ],
+  [
     "GET /api/v1/catalogue/{model}",
     {
       "timeoutMs": 10000,

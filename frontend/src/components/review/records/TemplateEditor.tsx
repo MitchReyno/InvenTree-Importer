@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   isDraftReference,
   parameterNamesDraft,
@@ -13,9 +14,11 @@ import {
   referenceTo,
   specOf,
 } from '#/records/model'
+import { useReadCount } from '#/capture/useReadCount'
 import { Small } from '#/components/ui'
+import { MappingPicker } from '#/components/capture/MappingPicker'
 import { RecordPicker } from '#/components/capture/RecordPicker'
-import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
+import { CheckboxLabel, Fieldset } from '#/forms'
 import { PartsJoined } from './PartsJoined'
 import { SaveRow, useDraft, useRecordSave, useShownAtPick, type Save } from './draft'
 
@@ -37,7 +40,7 @@ type Draft = {
 
 /** Maps a template to another across every Part using it, with a mapping per category. */
 export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<Draft>(
+  const [draft, setDraft, , reset, { reading, setReading, amend }] = useDraft<Draft>(
     { template: '', mappings: {}, exclude: [] },
     report,
   )
@@ -60,7 +63,12 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   })
   const leftOut = [...inDraftCategory, ...onDraftLink]
   const reached = partIds.filter((id) => !leftOut.includes(id))
-  const [shown, onReading] = useShownAtPick(reached, setReading)
+  const [readingTemplate, setReadingTemplate] = useState(false)
+  const onReading = useReadCount(setReading)
+  const [shown, onTemplate] = useShownAtPick(reached, (now) => {
+    setReadingTemplate(now)
+    onReading(now)
+  })
   const seen = draft.parts ?? shown
 
   // An emptied choice is no draft; any other keeps the Parts it was shown as reaching.
@@ -120,15 +128,17 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         exclude={[pk]}
         value={draft.template}
         disabled={disabled || busy}
-        onReading={onReading}
+        onReading={onTemplate}
         onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
         categories.map(([category, label]) => (
-          <ChoicePicker
-            key={category}
+          <MappingPicker
+            key={`${category}:${template.pk}`}
+            batch={batch}
+            category={category}
+            template={template.pk}
             label={`Mapping in ${label}`}
-            noun="mappings"
             placeholder="Choose a mapping…"
             choices={[
               { value: '', label: `No mapping in ${label}` },
@@ -138,9 +148,10 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               })),
             ]}
             value={draft.mappings[category] ?? ''}
-            disabled={disabled || busy || reading}
+            disabled={disabled || busy || readingTemplate}
+            onReading={onReading}
             onChange={(value) =>
-              setDraft({ ...draft, mappings: { ...draft.mappings, [category]: value } })
+              amend((now) => ({ ...now, mappings: { ...now.mappings, [category]: value } }))
             }
           />
         ))}

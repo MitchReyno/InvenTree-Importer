@@ -1153,6 +1153,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/categories/{category_pk}/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                category_pk: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    category_pk: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description CategoryMappings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CategoryMappings"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalogue/{model}": {
         parameters: {
             query?: never;
@@ -10043,6 +10093,17 @@ export interface components {
             target_context_id: string;
             candidates: components["schemas"]["CatalogueRecord"][];
             coverage: components["schemas"]["CatalogueCoverage"];
+        };
+        CategoryMappings: {
+            target_context_id: string;
+            /** Format: int64 */
+            category_pk: string;
+            mappings: {
+                /** Format: int64 */
+                pk: string;
+                /** Format: int64 */
+                template_pk: string;
+            }[];
         };
         ConnectionStatus: {
             actor_id: string;
@@ -19848,6 +19909,7 @@ export type CatalogueRecord = components['schemas']['CatalogueRecord']
 export type CatalogueCoverage = components['schemas']['CatalogueCoverage']
 export type CatalogueSearch = components['schemas']['CatalogueSearch']
 export type CatalogueCandidates = components['schemas']['CatalogueCandidates']
+export type CategoryMappings = components['schemas']['CategoryMappings']
 export type ConnectionStatus = components['schemas']['ConnectionStatus']
 export type HeaderWorkQuery = components['schemas']['HeaderWorkQuery']
 export type HeaderWork = components['schemas']['HeaderWork']

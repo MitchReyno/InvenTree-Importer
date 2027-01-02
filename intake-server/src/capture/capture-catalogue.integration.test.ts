@@ -16,6 +16,8 @@ import { createServer } from '#/api/server.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { captureRead } from '#/capture/read.ts'
 import { catalogueReader } from '#/capture/catalogue.ts'
+import { categoryMappings } from '#/capture/category-mappings.ts'
+import { matchReader } from '#/inventory/match-reads.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 
@@ -155,6 +157,16 @@ describe('capture-catalogue', () => {
         json(response, category)
         return
       }
+      if (url.pathname === '/api/part/category/parameters/') {
+        // InvenTree adds the parents' mappings to the category's own
+        // (`category_parameter_list.json`).
+        const results = [
+          { pk: 311, category: 12, template: 165, default_value: '' },
+          { pk: 300, category: 5, template: 165, default_value: '' },
+        ]
+        json(response, { count: 2, next: null, previous: null, results })
+        return
+      }
       const listed: Record<string, { name: string }[]> = {
         '/api/company/': companies.filter((company) =>
           url.searchParams.has('is_manufacturer') ? company.is_manufacturer : company.is_supplier,
@@ -213,6 +225,14 @@ describe('capture-catalogue', () => {
         read: (operation) => transport.read(binding, operation),
         targetContextId: identity.context,
       }),
+      undefined,
+      categoryMappings(
+        matchReader({
+          matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
+          read: (operation) => transport.read(binding, operation),
+          targetContextId: identity.context,
+        }),
+      ),
     )
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const token = (await (await fetch(`${config.origin}/api/v1/bootstrap`)).json())
@@ -320,6 +340,13 @@ describe('capture-catalogue', () => {
         assert.include(target.hits, `${path}&limit=50&offset=0&ordering=name&search=${query}`)
         assert.include(target.hits, `${path}&limit=100&offset=0&ordering=name`)
       }
+      const mapped = await http(`/batches/${batch.id}/categories/12/mappings`)
+      assert.strictEqual(mapped.status, 200)
+      assert.deepEqual(mapped.value, {
+        target_context_id: identity.context,
+        category_pk: '12',
+        mappings: [{ pk: '311', template_pk: '165' }],
+      })
       const maker = await http(`/batches/${batch.id}/observations`, { model: 'company', pk: '8' })
       assert.deepEqual(maker.value.mapping, { kind: 'company', manufacturer: true, supplier: true })
       const template = await http(`/batches/${batch.id}/observations`, {
@@ -350,6 +377,8 @@ describe('capture-catalogue', () => {
         [`/batches/${batch.id}/catalogue/location?q=${'x'.repeat(101)}`, 400],
         [`/batches/${batch.id}/catalogue/location?q=a%0Ab`, 400],
         [`/batches/${batch.id}/catalogue/location`, 400],
+        [`/batches/${randomUUID()}/categories/12/mappings`, 404],
+        [`/batches/${batch.id}/categories/0/mappings`, 400],
       ]
       for (const [path, status] of refusedBeforeTraffic) {
         assert.strictEqual((await http(path)).status, status, path)
@@ -365,6 +394,8 @@ describe('capture-catalogue', () => {
         const refused = await http(`/batches/${batch.id}/catalogue/location?q=Drawer`)
         assert.strictEqual(refused.status, 503, failure)
         assert.strictEqual(refused.value.code, code)
+        const unmapped = await http(`/batches/${batch.id}/categories/12/mappings`)
+        assert.deepEqual([unmapped.status, unmapped.value.code], [503, code], failure)
       }
       assert.strictEqual(sink.hits.length, 0, 'the redirect sink was never reached')
 
@@ -454,6 +485,10 @@ describe('capture-catalogue', () => {
         `${config.origin}/api/v1/batches/${batch.id}/catalogue/supplier/candidates`,
       )
       assert.strictEqual(archived.status, 409)
+      const mappings = await fetch(
+        `${config.origin}/api/v1/batches/${batch.id}/categories/12/mappings`,
+      )
+      assert.strictEqual(mappings.status, 409)
       assert.strictEqual(target.hits.length, 0)
     } finally {
       await app.close()

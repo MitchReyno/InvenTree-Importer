@@ -142,7 +142,7 @@ test('a parameter is added with its template and mapping, or taken away', async 
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
   expect(screen.getByText(/^Choose a template\./)).toBeVisible()
-  expect(screen.getByText('Choose an observed mapping.')).toBeVisible()
+  expect(screen.getByText('Choose a mapping.')).toBeVisible()
 
   await pick('Parameter template', /^Composition/)
   await pick('Category parameter mapping', /^Category 81 \/ template 201/)
@@ -218,6 +218,33 @@ test('a new batch’s Part takes its manufacturer, supplier and template from In
     manufacturerId: readId('701'),
     supplierId: readId('700'),
   })
+})
+
+test('a parameter’s mapping is found in InvenTree once its category and template are chosen', async () => {
+  const { Form, submit } = partForm()
+  const { user } = renderGaining((shown) => <Form shown={shown} />, {
+    batch: {
+      ...batch,
+      parts: [],
+      lots: [],
+      observations: batch.observations.filter(({ model }) => model === 'category'),
+    },
+    inventree: [template('401', 'Tolerance', '%')],
+    mappings: [
+      { pk: '501', category: '81', template: '401' },
+      { pk: '502', category: '82', template: '401' },
+    ],
+  })
+  await user.type(screen.getByRole('textbox', { name: 'New Part name' }), 'R')
+  await press('Add mapped parameter')
+  await user.type(screen.getByRole('textbox', { name: 'Parameter value' }), '1')
+  await pickOption(user, 'Parameter template', 'Tolerance · % (#401)')
+  await pickOption(user, 'Existing category', /^Resistors/)
+  await pickOption(user, 'Category parameter mapping', 'Category 81 / template 401 (#501)')
+  await press('Save')
+  expect(submit.mock.lastCall![0].parameters).toEqual([
+    { templateId: readId('401'), mappingId: readId('501'), value: '1' },
+  ])
 })
 
 test('a template InvenTree has turned off isn’t offered', async () => {

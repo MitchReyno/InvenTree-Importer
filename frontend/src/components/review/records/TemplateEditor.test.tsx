@@ -7,7 +7,14 @@ import type {
   InventoryPartSpecDto,
 } from '@invimport/contracts'
 import { deferred } from '#/test/deferred'
-import { observationOf, readId, renderGaining, template, unanswered } from '#/test/inventree-picks'
+import {
+  mappingObservation,
+  observationOf,
+  readId,
+  renderGaining,
+  template,
+  unanswered,
+} from '#/test/inventree-picks'
 import { listedOptions, picker, pickerText, pickOption, searchAndPick } from '#/test/picker'
 import { nextCapture } from '@invimport/contracts/testing'
 import { batch, chooses, id, partA, partB, partC, readBatch, ref } from '#/test/records-stage'
@@ -238,4 +245,48 @@ test('leaving no Part out after all still counts as unsaved while a template is 
   await user.click(leaveOut('Ceramic capacitor'))
   await user.click(leaveOut('Ceramic capacitor'))
   expect(report).toHaveBeenLastCalledWith(true)
+})
+
+test('mappings found in InvenTree are kept when two reads land together', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const mappings = [
+    { pk: '501', category: '81', template: '700' },
+    { pk: '502', category: '82', template: '700' },
+  ]
+  const slow = {
+    '501': deferred<CaptureObservationDto>(),
+    '502': deferred<CaptureObservationDto>(),
+  }
+  const { user } = renderGaining(
+    (shown) => (
+      <TemplateEditor
+        batch={shown}
+        pk={COMPOSITION}
+        save={save}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: readBatch,
+      inventree: [template('700', 'Tolerance')],
+      mappings,
+      read: async (model, pk) =>
+        model === 'category_parameter'
+          ? slow[pk as keyof typeof slow].promise
+          : observationOf(template('700', 'Tolerance'), readBatch),
+    },
+  )
+  await searchAndPick(user, 'Use another template', 'toler', /Tolerance/)
+  await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 700 (#501)')
+  await pickOption(user, 'Mapping in Capacitors', 'Category 82 / template 700 (#502)')
+  expect(saveButton()).toBeDisabled()
+  await act(async () => {
+    slow['501'].resolve(mappingObservation(mappings[0], readBatch))
+    slow['502'].resolve(mappingObservation(mappings[1], readBatch))
+  })
+  await user.click(saveButton())
+
+  const sent = save.mock.calls[0][0] as { operation: { category_mappings: { pk: string }[] } }
+  expect(sent.operation.category_mappings.map(({ pk }) => pk)).toEqual(['501', '502'])
 })

@@ -110,6 +110,21 @@ export const CatalogueCandidates = object({
   coverage: CatalogueCoverage,
 })
 
+/** More mappings than this in one category, its parents' included, are unavailable. */
+export const CATEGORY_MAPPINGS_MAX = 100
+
+/**
+ * The parameter templates InvenTree maps to one category. A Part in it can't use a mapping of a
+ * parent category, so those are left out.
+ */
+export const CategoryMappings = object({
+  target_context_id: Id,
+  category_pk: PositivePk,
+  mappings: Type.Array(object({ pk: PositivePk, template_pk: PositivePk }), {
+    maxItems: CATEGORY_MAPPINGS_MAX,
+  }),
+})
+
 export const catalogueSchemas = {
   CatalogueModel,
   CatalogueQuery,
@@ -122,10 +137,12 @@ export const catalogueSchemas = {
   CatalogueCoverage,
   CatalogueSearch,
   CatalogueCandidates,
+  CategoryMappings,
 }
 
 export type CatalogueModelDto = Static<typeof CatalogueModel>
 export type CatalogueRecordDto = Static<typeof CatalogueRecord>
 export type CatalogueSearchDto = Static<typeof CatalogueSearch>
 export type CatalogueCandidatesDto = Static<typeof CatalogueCandidates>
+export type CategoryMappingsDto = Static<typeof CategoryMappings>
 export type CatalogueCoverageDto = Static<typeof CatalogueCoverage>

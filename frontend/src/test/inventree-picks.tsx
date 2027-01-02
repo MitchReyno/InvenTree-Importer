@@ -9,7 +9,10 @@ import type {
 } from '@invimport/contracts'
 import type { CaptureObserve } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
-import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
+import {
+  recordCatalogue,
+  type InventreeMapping,
+} from '#/components/capture/fixtures/record-catalogue'
 import { id } from './records-stage'
 import { render } from './render'
 
@@ -71,6 +74,20 @@ export function observationOf(
   return { ...read, model: 'company', mapping }
 }
 
+/** A mapping as the batch holds it once read (`decodeInventoryObservation`, capture/read.ts). */
+export const mappingObservation = (
+  { pk, category, template }: InventreeMapping,
+  batch: CaptureSnapshotDto,
+): CaptureObservationDto => ({
+  id: readId(pk),
+  model: 'category_parameter',
+  pk,
+  target_context_id: batch.target_context_id,
+  label: `Category ${category} / template ${template}`,
+  observed_at: '2026-12-01T00:00:00.000Z',
+  mapping: { kind: 'category_parameter', category_id: category, template_id: template },
+})
+
 /** A read that stays out, as on a slow connection. */
 export const unanswered: CaptureObserve = () => new Promise(() => {})
 
@@ -78,6 +95,7 @@ type Given = {
   batch: CaptureSnapshotDto
   /** What InvenTree has. */
   inventree?: readonly CatalogueRecordDto[]
+  mappings?: readonly InventreeMapping[]
   catalogue?: CatalogueClient
   /** Answers a read in place of InvenTree's record. */
   read?: CaptureObserve
@@ -86,13 +104,24 @@ type Given = {
 /** Renders a form over a batch that gains each record read into it, as `Batch` keeps them. */
 export function renderGaining(
   form: (batch: CaptureSnapshotDto) => ReactElement,
-  { batch: first, inventree = [], catalogue = recordCatalogue(inventree, first), read }: Given,
+  {
+    batch: first,
+    inventree = [],
+    mappings = [],
+    catalogue = recordCatalogue(inventree, first, mappings),
+    read,
+  }: Given,
 ) {
-  const held = async (_model: string, pk: string) =>
-    observationOf(
-      inventree.find((record) => record.pk === pk)!,
-      first,
-    )
+  const held: CaptureObserve = async (model, pk) =>
+    model === 'category_parameter'
+      ? mappingObservation(
+          mappings.find((mapping) => mapping.pk === pk)!,
+          first,
+        )
+      : observationOf(
+          inventree.find((record) => record.pk === pk)!,
+          first,
+        )
 
   let changed: (next: (batch: CaptureSnapshotDto) => CaptureSnapshotDto) => void = () => {}
 

@@ -21,6 +21,7 @@ export const QUERY_FAMILIES = [
   'bought-as',
   'capture',
   'catalogue-candidates',
+  'category-mappings',
   'existing-part',
   'header-connection',
   'header-connection-recovery',
@@ -70,6 +71,7 @@ const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
   'bought-as': 'target-catalogue',
   capture: 'batch',
   'catalogue-candidates': 'target-catalogue',
+  'category-mappings': 'target-catalogue',
   'existing-part': 'target-catalogue',
   'header-connection': 'scope-only',
   // The forced connection probe, which the server treats as a command.

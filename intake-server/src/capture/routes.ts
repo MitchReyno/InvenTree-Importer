@@ -22,10 +22,12 @@ import {
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import type { TemplateValues } from '#/inventory/parameter-values.ts'
+import { isPk } from '#/inventory/read-replies.ts'
 import type { ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
 import { CaptureFailed, fail } from './model.ts'
 import { isCatalogueModel, type CatalogueReader } from './catalogue.ts'
+import type { CategoryMappingsRead } from './category-mappings.ts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import { answerRefusals } from '#/api/errors.ts'
 
@@ -57,6 +59,14 @@ const REFUSALS: Record<string, string> = {
   proposed_values_unavailable: 'What is proposed can’t be read now. Nothing was saved.',
 }
 
+const categoryPk = (request: FastifyRequest): string => {
+  const { category_pk: pk } = request.params as { category_pk: string }
+  if (!isPk(pk)) {
+    fail('invalid_category', 400)
+  }
+  return pk
+}
+
 /** Explicit registration: no connections, discovery, identity provisioning or target writes. */
 export function registerCapture(
   app: FastifyInstance,
@@ -65,6 +75,7 @@ export function registerCapture(
   read?: CaptureRead,
   catalogue?: CatalogueReader,
   hooks?: CaptureHooks,
+  mappings?: CategoryMappingsRead,
 ) {
   const repo = captureService(pool, config, hooks)
   const configured = bootstrap(config).status === 'configured'
@@ -78,16 +89,19 @@ export function registerCapture(
   }
 
   /** Scope, archive and target-context checks all precede any catalogue traffic. */
-  async function authorizeCatalogue(id: string): Promise<CatalogueReader> {
+  async function authorizeCatalogue<Reader>(
+    id: string,
+    reader: Reader | undefined,
+  ): Promise<Reader> {
     const saved = await repo.read(id)
     if (saved.archived) {
       fail('batch_archived', 409)
     }
     await requireCurrentTargetContext(pool, config)
-    if (!catalogue) {
+    if (!reader) {
       fail('catalogue_unavailable', 503)
     }
-    return catalogue
+    return reader
   }
 
   app.register(async (scope) => {
@@ -180,7 +194,7 @@ export function registerCapture(
       },
       async (req) => {
         const model = catalogueModel(req)
-        const reader = await authorizeCatalogue(pathId(req))
+        const reader = await authorizeCatalogue(pathId(req), catalogue)
         const result = await reader.search(model, req.query.q)
         await requireCurrentTargetContext(pool, config)
         return result
@@ -191,8 +205,19 @@ export function registerCapture(
       { schema: { response: { 200: schemas.CatalogueCandidates } } },
       async (req) => {
         const model = catalogueModel(req)
-        const reader = await authorizeCatalogue(pathId(req))
+        const reader = await authorizeCatalogue(pathId(req), catalogue)
         const result = await reader.candidates(model)
+        await requireCurrentTargetContext(pool, config)
+        return result
+      },
+    )
+    scope.get(
+      '/api/v1/batches/:id/categories/:category_pk/mappings',
+      { schema: { response: { 200: schemas.CategoryMappings } } },
+      async (req) => {
+        const category = categoryPk(req)
+        const read = await authorizeCatalogue(pathId(req), mappings)
+        const result = await read(category)
         await requireCurrentTargetContext(pool, config)
         return result
       },

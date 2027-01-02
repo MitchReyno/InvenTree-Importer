@@ -1,6 +1,5 @@
-import { useRef } from 'react'
 import type { Control, UseFormRegister } from 'react-hook-form'
-import { Controller, useFieldArray } from 'react-hook-form'
+import { Controller, useFieldArray, useWatch } from 'react-hook-form'
 import {
   specReferenceLabel,
   supplierDrafts,
@@ -9,10 +8,13 @@ import {
 import type { CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
-import { ChoicePicker, Input, Label, Field, type PickerChoice } from '#/forms'
+import { Input, Label, Field, type PickerChoice } from '#/forms'
 import { CategoryPicker } from './CategoryPicker'
+import { MappingPicker } from './MappingPicker'
 import { MappingReader } from './MappingReader'
 import { RecordPicker } from './RecordPicker'
+import { useReadCount } from '#/capture/useReadCount'
+import { heldPk } from '#/records/catalogue-options'
 import { isCompanyFor, isPartTemplate } from '#/records/model'
 import type { CaptureObserve } from '#/capture/types'
 
@@ -59,13 +61,9 @@ export function PartCreationFields({
   onParameters,
 }: Props) {
   const parameters = useFieldArray({ control, name: 'parameters' })
-  const reads = useRef(0)
-
-  /** Two pickers can read at once, so the form is told only of the first start and last end. */
-  const onPickerReading = (reading: boolean) => {
-    reads.current += reading ? 1 : -1
-    onReading(reads.current > 0)
-  }
+  const onPickerReading = useReadCount(onReading)
+  const category = heldPk(batch, useWatch({ control, name: 'categoryId' })) ?? ''
+  const mapped = useWatch({ control, name: 'parameters' })
 
   return (
     <Field>
@@ -96,73 +94,80 @@ export function PartCreationFields({
           />
         )}
       />
-      {parameters.fields.map((parameter, index) => (
-        <Field key={parameter.id}>
-          <Controller
-            name={`parameters.${index}.templateId`}
-            control={control}
-            rules={{ required: 'Choose a template.' }}
-            render={({ field, fieldState }) => (
-              <RecordPicker
-                batch={batch}
-                kind="parameter_template"
-                label="Parameter template"
-                clearable
-                placeholder="Search templates by name or ID"
-                choices={[
-                  ...observed(batch, isPartTemplate),
-                  ...drafted(batch, 'parameter_template'),
-                ]}
-                value={field.value}
-                disabled={disabled}
-                status={fieldState.error?.message}
-                required
-                invalid={Boolean(fieldState.error)}
-                inputRef={field.ref}
-                onChange={(value) => field.onChange(value)}
-                onReading={onPickerReading}
-              />
-            )}
-          />
-          <Controller
-            name={`parameters.${index}.mappingId`}
-            control={control}
-            rules={{ required: 'Choose an observed mapping.' }}
-            render={({ field, fieldState }) => (
-              <ChoicePicker
-                label="Category parameter mapping"
-                clearable
-                noun="mappings"
-                placeholder="Select observed mapping"
-                choices={[
-                  ...observed(batch, (item) => item.model === 'category_parameter'),
-                  ...drafted(batch, 'category_parameter'),
-                ]}
-                value={field.value}
-                disabled={disabled}
-                status={fieldState.error?.message}
-                required
-                invalid={Boolean(fieldState.error)}
-                inputRef={field.ref}
-                onChange={field.onChange}
-              />
-            )}
-          />
-          <Label>
-            Parameter value
-            <Input required maxLength={256} {...register(`parameters.${index}.value`)} />
-          </Label>
-          <Button
-            type="button"
-            onClick={() => {
-              parameters.remove(index)
-              onParameters()
-            }}
-          >
-            Remove parameter
-          </Button>
-        </Field>
-      ))}
+      {parameters.fields.map((parameter, index) => {
+        const template = heldPk(batch, mapped[index]?.templateId ?? '') ?? ''
+        return (
+          <Field key={parameter.id}>
+            <Controller
+              name={`parameters.${index}.templateId`}
+              control={control}
+              rules={{ required: 'Choose a template.' }}
+              render={({ field, fieldState }) => (
+                <RecordPicker
+                  batch={batch}
+                  kind="parameter_template"
+                  label="Parameter template"
+                  clearable
+                  placeholder="Search templates by name or ID"
+                  choices={[
+                    ...observed(batch, isPartTemplate),
+                    ...drafted(batch, 'parameter_template'),
+                  ]}
+                  value={field.value}
+                  disabled={disabled}
+                  status={fieldState.error?.message}
+                  required
+                  invalid={Boolean(fieldState.error)}
+                  inputRef={field.ref}
+                  onChange={(value) => field.onChange(value)}
+                  onReading={onPickerReading}
+                />
+              )}
+            />
+            <Controller
+              name={`parameters.${index}.mappingId`}
+              control={control}
+              rules={{ required: 'Choose a mapping.' }}
+              render={({ field, fieldState }) => (
+                <MappingPicker
+                  key={`${category}:${template}`}
+                  batch={batch}
+                  category={category}
+                  template={template}
+                  label="Category parameter mapping"
+                  clearable
+                  placeholder="Choose a mapping…"
+                  choices={[
+                    ...observed(batch, (item) => item.model === 'category_parameter'),
+                    ...drafted(batch, 'category_parameter'),
+                  ]}
+                  value={field.value}
+                  disabled={disabled}
+                  status={fieldState.error?.message}
+                  required
+                  invalid={Boolean(fieldState.error)}
+                  inputRef={field.ref}
+                  onChange={(value) => field.onChange(value)}
+                  onReading={onPickerReading}
+                />
+              )}
+            />
+            <Label>
+              Parameter value
+              <Input required maxLength={256} {...register(`parameters.${index}.value`)} />
+            </Label>
+            <Button
+              type="button"
+              onClick={() => {
+                parameters.remove(index)
+                onParameters()
+              }}
+            >
+              Remove parameter
+            </Button>
+          </Field>
+        )
+      })}
       <Button
         type="button"
         onClick={() => {
