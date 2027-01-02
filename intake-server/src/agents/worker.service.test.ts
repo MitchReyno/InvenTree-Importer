@@ -21,9 +21,9 @@ function world() {
   }
   const waits: unknown[] = []
   const fake = fakeTables({}, [
-    // `tryLockSupervisor`
+    // `tryLockProcess`
     { match: 'SELECT pg_try_advisory_lock', reply: () => [{ acquired: !state.taken }] },
-    // `readSupervisorFence`
+    // `selectOwnBackend`
     { match: 'FROM pg_stat_activity activity', reply: () => [{ pid: 41_207, started: STARTED }] },
     {
       match: /^SELECT set_config\('lock_timeout'/,
@@ -33,7 +33,7 @@ function world() {
       },
     },
     { match: /^SELECT set_config/, reply: () => [] },
-    // `lockSupervisorFence`
+    // `lockFence`
     {
       match: 'SELECT pg_advisory_xact_lock',
       reply: () => {
@@ -65,11 +65,8 @@ describe('worker.service', () => {
 
     const { fence } = await lockAgentSupervisor(pool, CONFIG, { fenceWaitMs: 250 })
 
-    assert.deepEqual(fence, {
-      actorId: CONFIG.actorId,
-      backendPid: 41_207,
-      backendStartMicros: STARTED,
-    })
+    assert.include(fence, { backendPid: 41_207, backendStartMicros: STARTED })
+    assert.strictEqual(fence.process.lock.name, `agent-supervisor:${CONFIG.actorId}`)
     assert.deepEqual(discarded(), [])
     assert.deepEqual(waits, ['250ms'])
   })

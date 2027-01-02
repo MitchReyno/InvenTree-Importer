@@ -1,5 +1,8 @@
-import { assert, test, describe } from 'vitest'
-import { drainRunner, runnerLifecycle } from './runner-lifecycle.ts'
+import { assert, describe, expect, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { runnerLifecycle } from './runner-lifecycle.ts'
+
+useSystemClock()
 
 describe('runner-lifecycle', () => {
   test('a runner is not stopping until told to stop', () => {
@@ -63,36 +66,31 @@ describe('runner-lifecycle', () => {
     await runnerLifecycle().settled()
   })
 
-  test('a drain stops new claims, then waits for DBOS and for the attempt DBOS gave up on', async () => {
+  test('a pause ends early once the runner is told to stop', async () => {
     const lifecycle = runnerLifecycle()
-    const steps: string[] = []
-    let finish = () => {}
-    const attempt = lifecycle.track(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = () => {
-            steps.push('attempt ended')
-            resolve()
-          }
-        }),
-    )
-    const drained = drainRunner(
-      {
-        async shutdown(options) {
-          steps.push(
-            `stopping=${lifecycle.stopping()} shutdown ${options.workflowCompletionTimeoutMS}`,
-          )
-        },
-      },
-      lifecycle,
-      100,
-    ).then(() => steps.push('drained'))
-    await Promise.resolve()
-    await Promise.resolve()
-    assert.deepEqual(steps, ['stopping=true shutdown 100'])
-    finish()
-    await attempt
-    await drained
-    assert.deepEqual(steps, ['stopping=true shutdown 100', 'attempt ended', 'drained'])
+    const pause = lifecycle.pause(3_600_000)
+    lifecycle.stop()
+    await pause
+    await lifecycle.pause(3_600_000)
+  })
+
+  test('a stop lets the apply under way finish, and a failure tells it to end', async () => {
+    const stopped = runnerLifecycle()
+    stopped.stop()
+    assert.strictEqual(stopped.halt.aborted, false)
+
+    const failed = runnerLifecycle()
+    const order: string[] = []
+    void failed.track(async () => {
+      await new Promise((resolve) => failed.halt.addEventListener('abort', resolve))
+      order.push('apply ended')
+    })
+    const first = new Error('apply_runner_lock_lost')
+    failed.fail(first)
+    failed.fail(new Error('a later one'))
+
+    assert.strictEqual(failed.stopping(), true)
+    await expect(failed.settled()).rejects.toBe(first)
+    assert.deepEqual(order, ['apply ended'], 'the runner ends after its apply')
   })
 })

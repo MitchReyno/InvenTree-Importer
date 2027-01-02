@@ -117,14 +117,14 @@ New approval, executor reservation/run, command/outbox, semantic idempotency and
 Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and an approved contribution can be approved again only when its run is over and never made it ([claims](src/execution/claims.md)).
 
 Start, cancellation and selected safe recovery are durable original-run commands. Only the explicit `review/runner/runner-main.ts` process receives private runner configuration.
-Public DBOS registration/enqueue/inspection delivers commands; it grants no physical ownership. An already claimed dispatch is inspection-only on scheduler recovery.
+The runner takes queued dispatches from their own rows, one at a time and oldest first. Only one runner may run for a deployment. A dispatch it finds already claimed is only inspected.
 The runner's loop also sends each settled round's [provenance files](src/execution/record-files.md), giving way to any waiting dispatch.
 Only the supervisor/physical child may write, under the unchanged host/advisory/activation/witness protocol. Imports, web/autoreload and migrations start no runner.
 
 Journal changes and dispatch receipts append projection events and advance the retained run revision/owning stream in the same transaction.
 Repeatable-read snapshots pair complete original journal outcomes with a consistent cursor. An interrupted physical owner is recovery-required, never permission to relaunch.
 
-DBOS delivers work. Only the [executor](src/execution/ARCHITECTURE.md) owns physical exclusion, request certainty and external witnesses. Never replay an uncertain write to repair a read. Before changing dispatch, read the executor’s intent, cancellation and restore rules.
+The runner delivers work. Only the [executor](src/execution/ARCHITECTURE.md) owns physical exclusion, request certainty and external witnesses. Never replay an uncertain write to repair a read. Before changing dispatch, read the executor’s intent, cancellation and restore rules.
 
 ## Retained media and additive attachment execution
 

@@ -217,15 +217,10 @@ async function sequence(seed: number, reached: Set<string>) {
       const tooMany = `decided within ${ATTEMPTS} attempts`
       for (let attempt = 0; ; attempt += 1) {
         assert.ok(attempt < ATTEMPTS, tooMany)
-        // The runner's workflow ends when an attempt decides or throws, and retries a wait.
-        const ended = await attemptDispatch(
-          fixture,
-          dispatch,
-          writer('ok'),
-          runnerPool,
-          () => false,
-          work(fixture, dispatch, world, between, pass.finish),
-        ).then(
+        // The runner's loop ends when an attempt decides or throws, and retries a wait.
+        const ended = await attemptDispatch(fixture, dispatch, writer('ok'), runnerPool, {
+          work: work(fixture, dispatch, world, between, pass.finish),
+        }).then(
           ({ kind }) => kind,
           (error: Error) => {
             for (const thrown of [error, error.cause]) {

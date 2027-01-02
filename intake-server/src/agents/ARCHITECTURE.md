@@ -114,7 +114,7 @@ A slot it cannot confirm stays held, and unlike the startup check this pass does
 
 ### Fenced writes
 
-A worker's claims, records and settlements run on pooled connections, not on the supervisor lock's, so each checks the lock itself (`supervisor-fence.service.ts`).
+A worker's claims, records and settlements run on pooled connections, not on the supervisor lock's, so each checks the lock itself (`supervisor-fence.service.ts`, over `workers/process-lock.service.ts`, which the apply runner shares).
 Taking the lock reads the lock connection's backend PID and start time into the worker's fence (`lockAgentSupervisor` in `worker.service.ts`).
 The session claim transaction, `recordTurnChild`, the settlement transaction and each interruption of the start sweep (`interruptRunningSessions`) each start with `requireSupervisorFence`, which tries for a shared advisory lock on `agent-supervisor-fence:<actor>` without waiting (it is unavailable while a new supervisor's barrier is queued or held, which refuses the write) and reads the supervisor lock's holder from `pg_locks`:
 
