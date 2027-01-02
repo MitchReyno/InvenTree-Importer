@@ -4,7 +4,7 @@
 
 ### Requirement: A lot's pickers search InvenTree
 
-The pickers for a lot's own location and supplier, the existing Part its proposal reuses, and the location for a Part's lots or an evidence group SHALL search the configured InvenTree by name or exact ID, within the bounds of the other pickers. A location SHALL be shown with its path, also once the batch holds it. A Part SHALL be shown with its IPN and whether it is inactive or virtual, where InvenTree's record of it is loaded. A virtual Part found in InvenTree SHALL NOT be choosable, since InvenTree keeps no stock of one. The batch's own records SHALL stay on offer when InvenTree can't be searched.
+The pickers for a lot's own location and supplier, the existing Part its proposal reuses, and the location for a Part's lots or an evidence group SHALL search the configured InvenTree by name or exact ID, within the bounds of the other pickers. The batch's own records SHALL stay on offer when InvenTree can't be searched.
 
 #### Scenario: Location for a lot in a new batch
 
@@ -24,17 +24,27 @@ The pickers for a lot's own location and supplier, the existing Part its proposa
 - **WHEN** the operator types "1N4148"
 - **THEN** "Fast diode" is listed, after any whose name or IPN matches
 
+#### Scenario: InvenTree unavailable
+
+- **GIVEN** a batch that has read one location, and InvenTree unreachable
+- **WHEN** the operator opens the lot's location picker
+- **THEN** that location can still be chosen, and the picker says InvenTree can't be searched
+
+### Requirement: A lot's pickers tell records of one name apart
+
+A location SHALL be shown with its path, also once the batch holds it. A Part SHALL be shown with its IPN and whether it is inactive or virtual, where InvenTree's record of it is loaded. A virtual Part found in InvenTree SHALL NOT be choosable, since InvenTree keeps no stock of one.
+
 #### Scenario: Two locations of one name, both read
 
 - **GIVEN** a batch that holds "Drawer 1" from "Cabinet A" and "Drawer 1" from "Cabinet B"
 - **WHEN** the operator types "drawer 1", whether or not InvenTree can be searched
 - **THEN** both are listed with their paths
 
-#### Scenario: InvenTree unavailable
+#### Scenario: Virtual Part
 
-- **GIVEN** a batch that has read one location, and InvenTree unreachable
-- **WHEN** the operator opens the lot's location picker
-- **THEN** that location can still be chosen, and the picker says InvenTree can't be searched
+- **GIVEN** InvenTree has a virtual Part "Firmware"
+- **WHEN** the operator searches the existing Part picker for "firmware"
+- **THEN** it is listed, marked virtual, and can't be chosen
 
 ### Requirement: A record chosen for a lot is read into the batch
 
