@@ -701,6 +701,15 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/runs/{id}/hand-record",
+    {
+      "timeoutMs": 45000,
+      "errorMode": "typed",
+      "responseSchema": "ManualAccepted",
+      "requestSchema": "HandRecordCommand"
+    }
+  ],
+  [
     "POST /api/v1/runs/{id}/attach-record-files",
     {
       "timeoutMs": 45000,

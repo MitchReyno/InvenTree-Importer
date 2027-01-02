@@ -8,7 +8,7 @@ import { grantManual } from './grants.ts'
 useSystemClock()
 
 describe('grants', () => {
-  test('only the API keeps a preparation’s basis, and only the runner ends a request for files', async (t) => {
+  test('only the API keeps a preparation’s basis and answers given by hand, and only the runner ends a request for files', async (t) => {
     const db = await isolatedDatabase()
     const roles = new Map<string, string>()
     testCleanup(t).after(async () => {
@@ -42,11 +42,15 @@ describe('grants', () => {
     const basis = 'manual_preparation_record_basis'
     const archive = 'manual_preparation_archive'
     const request = 'executor_record_file_request'
+    const byHand = 'manual_hand_record'
 
     assert.deepEqual(await holders(basis, 'basis_bytes', 'INSERT'), ['api'])
     assert.deepEqual(await holders(basis, 'basis_bytes', 'SELECT'), ['api', 'runner', 'apply'])
     assert.deepEqual(await holders(archive, 'list_bytes', 'INSERT'), ['api'])
     assert.deepEqual(await holders(archive, 'list_bytes', 'SELECT'), ['api', 'runner', 'apply'])
+    assert.deepEqual(await holders(byHand, 'answer', 'INSERT'), ['api'])
+    assert.deepEqual(await holders(byHand, 'answer', 'SELECT'), ['api', 'runner', 'apply'])
+    assert.deepEqual(await holders(byHand, 'answer', 'UPDATE'), [])
     assert.deepEqual(await holders(request, 'run_id', 'INSERT'), ['api', 'runner'])
     assert.deepEqual(await holders(request, 'state', 'UPDATE'), ['runner'])
     assert.deepEqual(await holders(request, 'stop_requested', 'UPDATE'), ['api'])

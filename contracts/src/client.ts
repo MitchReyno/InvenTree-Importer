@@ -6,6 +6,7 @@ import type {
   ManualScope,
   Approval,
   ManualRunCommand,
+  HandRecordCommand,
   ManualRecoveryCommand,
   ManualWorkspace,
   ManualPreparationResult,
@@ -205,6 +206,16 @@ export function manualClient(baseUrl: string, csrfToken: string, transport: type
     recover: (id: string, input: ManualRecoveryCommand, key: string) =>
       successfulData(
         client.POST('/api/v1/runs/{id}/recover', {
+          params: { path: { id } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
+
+    /** Says a step no round can send was done by hand or needs nothing done, or takes that back. */
+    recordByHand: (id: string, input: HandRecordCommand, key: string) =>
+      successfulData(
+        client.POST('/api/v1/runs/{id}/hand-record', {
           params: { path: { id } },
           body: input,
           headers: commandHeaders(key),
