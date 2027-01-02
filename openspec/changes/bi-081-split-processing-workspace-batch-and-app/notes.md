@@ -1,6 +1,6 @@
 # Implementation notes
 
-Planning only; no PR has been delivered yet.
+Implementation started on 2027-01-01.
 
 ## Changes to the plan
 
@@ -16,18 +16,33 @@ Planning only; no PR has been delivered yet.
   - Replaced the latch regression with one matching today's behaviour (B8).
   - Named the hook's imports and the `HistoryChanged` propagation as invariants (B9).
   - Dependency lists follow `updateRequired`; `SAVED_VALUES_RETRY_MS` moves with its hook; the `blocked()` case comes before `updateRequired()`'s (N8).
+- **2027-01-01T18:46+11:00, before PR-A:** Refreshed the plan against `main` at `e52955ec7`.
+  - Dropped the prerequisite on BI-028's PR-B4, PR-B5 and PR-C. It was there to avoid conflicts, and none of them has started. Mitch asked for this change now. BI-011 PR-E has merged.
+  - App's first run now starts at `refetchBootstrapRef`, not `bootstrapSeq`, and so includes the write gate and `useAccess`. #1394 had put sign-in access between them. The shorter run needs 15 inputs and would change dependency lists; the longer one needs 2 and changes none.
+  - Batch's route decisions go to `stage-route.ts` instead of `batchState.tsx`, which holds the Batches list's pills.
+  - The whole frontend suite runs in CI rather than locally.
 
 ## Unexpected challenges
 
-None.
+- **2027-01-01T19:05+11:00, PR-A:** A full screenshot check can't finish: the `header-disclosure` fixture page throws on `main` too. Filed as #1782. The other 13 pages are compared, in groups with `--only`.
+- **2027-01-01T19:05+11:00, PR-A:** The `changes` pages can differ by up to 28 pixels between captures of one commit on a busy machine. A difference there counts only when captures of the base never show it.
+- **2027-01-02T13:47+11:00, PR-A, `main` at `046a3c003` taken in:** BI-028 and other changes had edited all three files. The plan still holds, with three differences.
+  - Start fresh now also waits for the read a decision came from and for the agent settings it used (`freshEligibility`), so `StartFreshContext` carries both. The archive flag and the retired lots come from the newest read.
+  - Batch keeps three stores by batch ID, not four: the sharper-photo requests moved to the shared pending sends.
+  - Adopting a restored history now also forgets the keys of messages a receipt lookup didn't find (`forgetNotFound`), inside the run `useBootstrapLifecycle` takes.
 
 ## Decisions made during implementation
 
-None yet.
+- **2027-01-01T19:05+11:00, PR-A, derivation at `e52955ec7`:**
+  - Moved as they were: `isAgentStage`, `lotStage`, `onStep`, `liveRead`, `refusedFrom`, `refusalAfterLeaving`, `unreadAfterFailureMessage`, `RECOVERABLE`, `NOT_CONFIRMED` and the `CommandRefusal` type. None read anything from the component.
+  - `freshUnavailable` read `client.replaceSession`, `batch.archived`, `offline`, `runnerDisabled` and `waitReason`, now passed as one `StartFreshContext` built once all five exist. `lastingRefusal` also takes the retired lots.
+  - `nextFocusAfter` read `view`, `sessionPageJobId` and the listed questions, now arguments read when the answer is sent, as before.
+  - No hook or dependency list changed. The new file imports nothing from a component.
+  - Reaching tests: the six `ProcessingWorkspace.*` suites, `ProcessingStage`, `AnsweredQuestions`, `OperatorSurfaces`, `ProcessingSessionRows`, `ProcessingShell.feature`, and through `Batch` the `Batch.*` and `App.*.feature` suites.
 
 ## Open items
 
-None.
+- Pre-existing: #1782, the `header-disclosure` fixture page (from #194).
 
 ## Pre-review adversarial pass
 
@@ -44,6 +59,10 @@ None.
 - **2026-12-23T00:29+11:00, adversarial pass against the invariants:**
   - `hasInvalidConfiguredHistory` and the bootstrap types are used only inside the run and by App's `useState` types, so moving them to `lifecycle/` creates no import from App.
   - Hook order: both runs are contiguous at `765e9c8a`, and the derivation rechecks this at each PR's base.
+- **2027-01-01T19:05+11:00, PR-A, before review:**
+  - Readers: the component was the only reader of every moved name. Siblings: no other file holds a copy of these rules.
+  - Order: `StartFreshContext` is built after `runnerDisabled`, and every caller runs after that in the render or in a handler.
+  - Tried flipping four conditions (session page, archive, attempt-only refusal, unclaimed attempt). Each failed a new test.
 
 ## Review rounds
 
@@ -66,3 +85,8 @@ None.
 - **2026-12-23T00:57+11:00, round 5, Codex, on `5a56af4f`:** N3 (non-blocking), valid: dropped the claim that timestamps match commits, and recorded round 4's impact check. Rejected: none.
   - Pre-review impact check: review metadata only.
 - **2026-12-23T01:02+11:00, round 6, Codex, on `f2bc91d8`:** N2, valid: added round 5's impact check. Rejected: none. Impact check: notes only.
+- **2027-01-01T19:30+11:00, PR-A round 1, Codex gpt-6.2-sol, on `6e80c8f0`:** 3 blocking, 3 non-blocking.
+  - Fixed: what a contiguous run is (the App span has derived values between its hooks); the App suite count; the screenshot exclusion; a second lasting refusal in the `lastingRefusal` test.
+  - Rejected: that `client.replaceSession`, `batch.archived` and the question list are now read earlier. Each is a plain value fixed for the render, so no caller can see a different one.
+- **2027-01-01T19:40+11:00, PR-A round 2, Codex gpt-6.2-sol, on `82f3fb0a`:** 0 blocking, 1 non-blocking, fixed: the failure message had no case for a retry refused after the lookup. It also agreed that the earlier reads declined in round 1 change nothing.
+- **2027-01-01T20:10+11:00, PR-A round 3, Codex gpt-6.2-sol, on `da38441c`:** 0 blocking, 3 non-blocking, all plan wording and all fixed: a partial list of the bootstrap hook's outputs, a check list that read as if CI's part had run, and a missing suite in the proposal.

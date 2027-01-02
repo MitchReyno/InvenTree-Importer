@@ -33,8 +33,6 @@ import {
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
-  AGENT_SETTINGS_STAGES,
-  type AgentSettingsStage,
   MAX_START_SUBJECTS,
   questionView,
   type BatchAttentionDto,
@@ -98,7 +96,7 @@ import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
 import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import { lotsFormed } from '#/processing/lots-formed'
-import { lotSteps, stepSummary, type LotStage } from '#/processing/lot-steps'
+import { lotSteps, stepSummary } from '#/processing/lot-steps'
 import {
   listedSessions,
   questionsInSessions,
@@ -109,8 +107,22 @@ import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
 import { processingCommandRefusal } from '#/processing/command-refusal'
-import { freshEligibility } from '#/processing/fresh-eligibility'
-import { startFreshReason } from '#/processing/start-fresh'
+import {
+  freshUnavailable,
+  isAgentStage,
+  lastingRefusal,
+  liveRead,
+  lotStage,
+  nextFocusAfter,
+  NOT_CONFIRMED,
+  onStep,
+  RECOVERABLE,
+  refusalAfterLeaving,
+  refusedFrom,
+  unreadAfterFailureMessage,
+  type CommandRefusal,
+  type StartFreshContext,
+} from '#/processing/workspace-rules'
 import {
   settingsAreRecent,
   SETTINGS_VERIFY_MS,
@@ -128,21 +140,6 @@ import { rawOutputReader } from '#/agents/raw-output'
 const STEP_HELP: Partial<Record<ProcessingView, string>> = {
   research:
     'Each account researches one lot at a time. A lot waiting for your answer steps aside, so another lot can research meanwhile.',
-}
-
-/** The steps whose sessions run a provider's model chosen in Settings › Agents. */
-function isAgentStage(view: ProcessingView): view is Extract<AgentSettingsStage, ProcessingView> {
-  return (AGENT_SETTINGS_STAGES as readonly string[]).includes(view)
-}
-
-/** The per-lot steps a lot table pill can focus; Examine runs once for the batch. */
-function lotStage(view: ProcessingView): LotStage | null {
-  return view === 'research' || view === 'images' ? view : null
-}
-
-/** Whether a job belongs on a Processing step; the overview shows every job. */
-function onStep(stage: string, view: ProcessingView) {
-  return view === 'overview' || processingStepFor(stage) === view
 }
 
 interface Props {
@@ -194,12 +191,6 @@ interface Props {
 type PinnedQuestion = {
   question: ProcessingSnapshotDto['jobs'][number]['questions'][number]
   captureRevision: string
-}
-
-/** A refused or unconfirmed command, and the drawer session it was sent from, if any. */
-type CommandRefusal = {
-  message: string
-  drawer: { jobId: string; attemptId: string | null } | null
 }
 
 export function ProcessingWorkspace({
@@ -343,10 +334,6 @@ export function ProcessingWorkspace({
   })
   const settingsStanding = useSettingsStanding(settingsFresh)
   useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
-
-  // A read that failed or paused keeps old data; it is withheld rather than shown as current.
-  const liveRead = (read: { isSuccess: boolean; isError: boolean; fetchStatus: string }) =>
-    read.isSuccess && !read.isError && read.fetchStatus !== 'paused'
 
   // Counted by the server across every attempt of the batch, whatever page is loaded.
   const started = liveRead(batchSessions.fresh.query)
@@ -508,7 +495,7 @@ export function ProcessingWorkspace({
       !displayOnly &&
       fresh.settledAfterHintNow() &&
       settingsReady &&
-      freshUnavailable(job) === undefined
+      freshUnavailable(job, startFreshContext) === undefined
     )
   }
 
@@ -621,7 +608,13 @@ export function ProcessingWorkspace({
     try {
       const question = allQuestions.find((candidate) => candidate.id === id)
       // The focus target is chosen now, from the questions this surface showed open.
-      const next = fromDrawer ? null : nextFocusAfter(id)
+      const next = fromDrawer
+        ? null
+        : nextFocusAfter(id, {
+            view,
+            onSessionPage: sessionPageJobId !== undefined,
+            questions: source?.questions ?? [],
+          })
 
       // Each answer form reports itself clean once its own save is confirmed.
       const save = async () => {
@@ -743,31 +736,6 @@ export function ProcessingWorkspace({
       })
   }
 
-  /** Why Start fresh can't run for this job now, from its eligibility or this mount's read. */
-  function freshUnavailable(job: ProcessingSnapshotDto['jobs'][number] | undefined) {
-    if (!client.replaceSession) {
-      return 'Start fresh is not available for this setup.'
-    }
-    if (archived) {
-      return startFreshReason({ allowed: false, reason: 'batch_archived' })
-    }
-    if (offline) {
-      return 'Processing status is unavailable.'
-    }
-    if (freshBlocked) {
-      return 'Updating…'
-    }
-    return freshEligibility(
-      job?.start_fresh,
-      { current: fresh.nonStatusCurrent, failed: false },
-      agents && {
-        revision: agentSettings.data?.revision,
-        current: settingsStanding === 'current',
-        failed: settingsFresh.phase === 'failed',
-      },
-    )
-  }
-
   const jobs = snapshot?.jobs.filter((job) => onStep(job.stage, view)) ?? []
   const currentQuestion = snapshot?.jobs
     .flatMap((job) => job.questions)
@@ -779,6 +747,18 @@ export function ProcessingWorkspace({
     waitingForRead && !displayOnly && !archived && !busy && !offline ? 'Updating…' : undefined
   const runnerDisabled = disabled || unconfigured
   const freshBlocked = busy || offline || waitingForRead || unconfigured
+  const startFreshContext: StartFreshContext = {
+    replaceable: client.replaceSession !== undefined,
+    archived,
+    offline,
+    blocked: freshBlocked,
+    source: { current: fresh.nonStatusCurrent, failed: false },
+    settings: agents && {
+      revision: agentSettings.data?.revision,
+      current: settingsStanding === 'current',
+      failed: settingsFresh.phase === 'failed',
+    },
+  }
   const subjects = new Map(
     [...shownBatch.lots, ...shownBatch.parts].map(
       (subject) => [subject.id, subject.label] as const,
@@ -854,21 +834,6 @@ export function ProcessingWorkspace({
       .map((question) => <div key={`closed:${question.id}`}>{questionOutcome(question)}</div>)
   }
 
-  /** Where focus goes once a step page's answer folds: the next open question, or "Answered". */
-  function nextFocusAfter(answeredId: string): AnswerFocusTarget | null {
-    // The page mounts forms only for questions in its loaded history, so the form is found then.
-    if (sessionPageJobId !== undefined) {
-      return { kind: 'page_form', after: answeredId }
-    }
-    if (view === 'overview') {
-      return null
-    }
-    const next = (source?.questions ?? []).find(
-      (question) => question.step === view && question.id !== answeredId,
-    )
-    return next ? { kind: 'question', questionId: next.id } : { kind: 'answered' }
-  }
-
   const retained = snapshot ? retainedJobsSource(snapshot, subjects, activeLotIds, retired) : null
   // A question this tab answered leaves the open lists at once, before any read says so.
   const source = retained && {
@@ -892,28 +857,6 @@ export function ProcessingWorkspace({
           : (source?.sessions ?? []).map((row) => row.jobId),
       )
 
-  /**
-   * A refusal that holds whatever attempt the job is on, such as an archived batch or a retired
-   * lot; only the attempt's own state waits for the reads to agree.
-   */
-  function lastingRefusal(job: ProcessingSnapshotDto['jobs'][number] | undefined) {
-    // The setup and the archive come first, as the command checks them first.
-    if (!client.replaceSession || archived) {
-      return freshUnavailable(undefined)
-    }
-    // The batch read knows a retired lot whatever the job's eligibility says.
-    if (job?.subject_id && retired.has(job.subject_id)) {
-      return startFreshReason({ allowed: false, reason: 'subject_retired' })
-    }
-    const eligibility = job?.start_fresh
-    // Through the same test as any decision, so an overtaken one isn't given as the reason.
-    const ofJob =
-      eligibility && !eligibility.allowed && eligibility.reason !== 'session_not_replaceable'
-        ? freshUnavailable(job)
-        : undefined
-    return ofJob ?? freshUnavailable(undefined)
-  }
-
   /** A failed session row's recovery, from this mount's read of its job. */
   function sessionRecovery(session: SourceSession): RowRecovery {
     const job = snapshot?.jobs.find((candidate) => candidate.id === session.jobId)
@@ -929,7 +872,9 @@ export function ProcessingWorkspace({
         }
       },
       // A reason that holds whatever the job, such as an archived batch, still shows.
-      reason: runnable ? freshUnavailable(job) : (lastingRefusal(job) ?? 'Updating…'),
+      reason: runnable
+        ? freshUnavailable(job, startFreshContext)
+        : (lastingRefusal(job, startFreshContext, retired) ?? 'Updating…'),
     }
     return {
       startFresh: RECOVERABLE.has(session.state) ? startFresh : undefined,
@@ -1221,7 +1166,7 @@ export function ProcessingWorkspace({
     sendUnavailable: messageUnavailable,
     readyNow: messagesReadyNow,
     freshDisabled: freshBlocked || archived || !client.replaceSession || job === undefined,
-    freshReason: freshUnavailable(job),
+    freshReason: freshUnavailable(job, startFreshContext),
     grouped:
       job?.attempt_id !== undefined &&
       (snapshot?.jobs ?? []).filter(({ attempt_id }) => attempt_id === job.attempt_id).length > 1,
@@ -1407,7 +1352,7 @@ export function ProcessingWorkspace({
             }
             startFresh={
               job.session_state && RECOVERABLE.has(job.session_state)
-                ? { run: () => restart(job), reason: freshUnavailable(job) }
+                ? { run: () => restart(job), reason: freshUnavailable(job, startFreshContext) }
                 : undefined
             }
             cancel={() => {
@@ -1830,20 +1775,6 @@ function clearSessionLink(jobId?: string) {
   }
 }
 
-/** Whether the refused command was sent from the drawer showing this session. */
-function refusedFrom(refusal: CommandRefusal | null, jobId: string, attemptId: string | null) {
-  if (!refusal?.drawer || refusal.drawer.jobId !== jobId) {
-    return false
-  }
-  // A lot still waiting for its first session had no attempt to name.
-  return refusal.drawer.attemptId === null || refusal.drawer.attemptId === attemptId
-}
-
-/** What stays said once the drawer leaves a session: all but the refusal that drawer showed. */
-function refusalAfterLeaving(refusal: CommandRefusal | null, jobId: string | null) {
-  return refusal?.drawer && refusal.drawer.jobId === jobId ? null : refusal
-}
-
 const NO_RETIRED_LOTS: ReadonlySet<string> = new Set()
 
 /**
@@ -1865,44 +1796,8 @@ function focusTarget(page: HTMLElement | null, target: AnswerFocusTarget) {
   return next ?? page?.querySelector<HTMLElement>('[data-answered-heading]')
 }
 
-/** Session states whose card offers Start fresh: failed, stopped or unable to resume. */
-const RECOVERABLE: ReadonlySet<string> = new Set([
-  'cancelled',
-  'failed',
-  'interrupted',
-  'resume_unavailable',
-  'waiting_for_login',
-])
-
 /** Processing without an agents client reads no session list. */
 const NO_SESSIONS: SessionListRead = () => Promise.reject(new Error('agent_sessions_unavailable'))
-
-/** A command that wasn't confirmed, or was refused, and whose following read failed too. */
-function unreadAfterFailureMessage(
-  refusedAnswer: ConfirmedAnswerRefusal | null,
-  refusedWhy: string | undefined,
-) {
-  if (refusedAnswer?.kind === 'stale') {
-    // The form holds the send: this answer can't be sent again, even after a refresh.
-    return 'The answer wasn\u2019t accepted, and current status is unavailable. Your answer is kept.'
-  }
-  if (refusedAnswer?.kind === 'retry' && refusedAnswer.beforeLookup) {
-    // Only the form knows whether an earlier send of this answer got no reply.
-    return 'Current status is unavailable. The answer form says what happened to your answer, which is kept.'
-  }
-  if (refusedAnswer) {
-    // A refusal is confirmed: nothing was saved, and the form already keeps the draft.
-    return 'The answer wasn\u2019t accepted, and current status is unavailable. Refresh before sending it again.'
-  }
-  if (refusedWhy) {
-    // Also confirmed, so the reason still holds.
-    return `${refusedWhy} Current status is unavailable; refresh before trying again.`
-  }
-  return 'Command not confirmed and current status is unavailable. Your input and original delivery identity are kept.'
-}
-
-const NOT_CONFIRMED =
-  'Command not confirmed. Inspect retained status before deciding whether to submit another command.'
 
 const Workspace = styled(PageStack).attrs({ as: 'section' })``
 
