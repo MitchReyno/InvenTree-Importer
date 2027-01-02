@@ -922,7 +922,7 @@ it('the form never replaces what the operator didn’t see or allow, in any orde
     executed.report()
   }
   if (fullCorpus()) {
-    expect(Object.values(total).every((count) => count > 50)).toBe(true)
+    expect(Object.values(total).every((count) => count > 25)).toBe(true)
   }
 })
 

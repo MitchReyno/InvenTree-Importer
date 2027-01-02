@@ -141,3 +141,4 @@
   - Found by a PostgreSQL test: a first simplification of `settingsEdit` sent nothing for a form that names a record it doesn't hold, which the server must refuse. It is as it was, and both conditions have a test.
   - A contracts test still expected an edited record without its choice. It has failed since df3bdb668, whose checks ran only one contracts file.
 - 2027-01-03T00:54+11:00: df3bdb668 was pushed, the wip branch 18e0c11e8 was committed, and this work was begun, without reading the guides again after a context reset. All were read before this commit, and the work checked against them.
+- 2027-01-03T02:11+11:00, PR-B: CI runs 200 random orders, not 400. The file was over its time budget there, `Introduced`, because CI takes about twice as long as the machine it was timed on. 200 orders alone catch 43 of 65 deliberate faults, where 400 catch 45. The unit tests catch all of them.
