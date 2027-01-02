@@ -3,9 +3,9 @@ import { recordScope } from '@invimport/contracts'
 import { observedCompanyLabel } from '#/records/company-choices'
 import { companiesFor, partName, referenceTo } from '#/records/model'
 import { Small } from '#/components/ui'
-import { ChoicePicker } from '#/forms'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import { PartsJoined } from './PartsJoined'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { SaveRow, useDraft, useRecordSave, useShownAtPick, type Save } from './draft'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -16,41 +16,45 @@ type Props = {
   report: (dirty: boolean) => void
 }
 
-/** Points every Part using this company, in this role, at another observed company. */
+/** Points every Part using this company, in this role, at another existing company. */
 export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset] = useDraft<{ choice: string; parts?: string[] }>(
-    { choice: '' },
-    report,
-  )
+  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<{
+    choice: string
+    parts?: string[]
+  }>({ choice: '' }, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   const options = companiesFor(batch, role).filter((item) => item.pk !== pk)
   const chosen = options.find((item) => item.id === draft.choice)
   const target = { kind: 'company' as const, role, pk }
   const { partIds } = recordScope(batch, target)
-  const seen = draft.parts ?? partIds
-  const joined = busy ? [] : partIds.filter((id) => !seen.includes(id))
+  const [shown, onReading] = useShownAtPick(partIds, setReading)
+  const seen = draft.parts ?? shown
+  const joined = busy || !chosen ? [] : partIds.filter((id) => !seen.includes(id))
 
   return (
     <>
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind={role}
         label={`Use another ${role}`}
         clearable
-        noun={`${role}s`}
-        placeholder={`Choose an observed ${role}…`}
+        placeholder={`Choose a ${role}…`}
         choices={options.map((item) => ({ value: item.id, label: observedCompanyLabel(item) }))}
+        exclude={[pk]}
         value={draft.choice}
         disabled={disabled || busy}
+        onReading={onReading}
         onChange={(choice) => setDraft(choice ? { choice, parts: seen } : { choice })}
       />
       <PartsJoined
         label={`Parts using this ${role}`}
         parts={joined.map((id) => partName(batch, id))}
-        disabled={disabled || busy}
+        disabled={disabled || busy || reading}
         onKeep={() => setDraft({ ...draft, parts: partIds })}
         onTake={reset}
       />
       <SaveRow
-        disabled={disabled || !chosen || joined.length > 0}
+        disabled={disabled || reading || !chosen || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}
@@ -69,7 +73,7 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
           )
         }
       />
-      <Small>Read another existing company below to choose it.</Small>
+      <Small>Only an existing {role} can be chosen here.</Small>
     </>
   )
 }

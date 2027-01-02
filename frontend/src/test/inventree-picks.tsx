@@ -11,7 +11,7 @@ import type { CaptureObserve } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
 import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { id } from './records-stage'
-import { fixtureScope, render } from './render'
+import { render } from './render'
 
 export const maker = (pk: string, name: string, supplier = false): CatalogueRecordDto => ({
   kind: 'manufacturer',
@@ -56,6 +56,10 @@ export function observationOf(
     const mapping = { kind: record.kind, model_type: null, enabled: true }
     return { ...read, model: record.kind, mapping }
   }
+  if (record.kind === 'category') {
+    const { kind, path, structural } = record
+    return { ...read, model: kind, path, structural, mapping: { kind } }
+  }
   if (record.kind !== 'manufacturer' && record.kind !== 'supplier') {
     throw new Error(`no observation is modelled for a ${record.kind}`)
   }
@@ -82,12 +86,7 @@ type Given = {
 /** Renders a form over a batch that gains each record read into it, as `Batch` keeps them. */
 export function renderGaining(
   form: (batch: CaptureSnapshotDto) => ReactElement,
-  {
-    batch: first,
-    inventree = [],
-    catalogue = recordCatalogue(inventree, fixtureScope.targetContextId),
-    read,
-  }: Given,
+  { batch: first, inventree = [], catalogue = recordCatalogue(inventree, first), read }: Given,
 ) {
   const held = async (_model: string, pk: string) =>
     observationOf(

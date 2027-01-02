@@ -1,4 +1,4 @@
-import type { CatalogueRecordDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, CatalogueRecordDto } from '@invimport/contracts'
 import { recordCatalogue } from './record-catalogue'
 
 type Category = Extract<CatalogueRecordDto, { kind: 'category' }>
@@ -9,5 +9,7 @@ export function category(pk: string, path: string, structural = false): Category
 }
 
 /** InvenTree's categories as the server's catalogue routes answer them. */
-export const categoryCatalogue = (categories: readonly Category[], targetContextId: string) =>
-  recordCatalogue(categories, targetContextId)
+export const categoryCatalogue = (
+  categories: readonly Category[],
+  batch: Pick<CaptureSnapshotDto, 'id' | 'target_context_id'>,
+) => recordCatalogue(categories, batch)

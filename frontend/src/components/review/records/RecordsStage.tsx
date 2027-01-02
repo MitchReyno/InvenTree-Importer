@@ -98,14 +98,16 @@ export function RecordsStage({
   displayOnly = false,
   rounds,
 }: Props) {
-  const { edit, observe } = useBatchCommands()
+  const { editOrUnknown, observe } = useBatchCommands()
 
-  // Record editors need a definite outcome; only false means the change was not saved.
+  // Record editors need an outcome: false when nothing was saved, null when that isn't known.
   const save: Save = async (change, basis, after, replan, given) => {
-    if (replan) {
-      return (await edit(change, after, basis, replan, given)) ?? true
-    }
-    return (await (basis ? edit(change, after, basis) : edit(change))) ?? true
+    const saved = await (replan
+      ? editOrUnknown(change, after, basis, replan, given)
+      : basis
+        ? editOrUnknown(change, after, basis)
+        : editOrUnknown(change))
+    return saved === undefined ? true : saved
   }
 
   const { processing } = useApiClients()

@@ -676,7 +676,7 @@ export function RecordsProof() {
             processing: processingClient as never,
             attention: { read: async () => attention },
             records,
-            catalogue: categoryCatalogue(inventreeCategories, scope.targetContextId),
+            catalogue: categoryCatalogue(inventreeCategories, current),
           }}
         >
           <Batch

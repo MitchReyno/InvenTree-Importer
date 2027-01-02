@@ -9,7 +9,7 @@ import { category, categoryCatalogue } from '#/components/capture/fixtures/categ
 import { deferred } from '#/test/deferred'
 import { IDENTITY_IDS, identityBatch, identityId } from '#/test/identity-batch'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
-import { fixtureScope, render } from '#/test/render'
+import { render } from '#/test/render'
 import { CategoryPicker } from './CategoryPicker'
 
 const leds = identityBatch()
@@ -43,7 +43,7 @@ type Setup = Partial<Parameters<typeof CategoryPicker>[0]> & {
 /** The picker over a batch that gains each category read, as `Batch` keeps it. */
 function show({
   batch: first = empty,
-  catalogue = categoryCatalogue(tree, fixtureScope.targetContextId),
+  catalogue = categoryCatalogue(tree, leds),
   read = readAs,
   ...props
 }: Setup = {}) {
@@ -118,7 +118,7 @@ describe('CategoryPicker', () => {
     const found = { ...category('81', path), description: 'Indicator lamps' }
     const { user } = show({
       batch: leds,
-      catalogue: categoryCatalogue([found], fixtureScope.targetContextId),
+      catalogue: categoryCatalogue([found], leds),
     })
     await user.type(picker('Category'), typed)
     await waitFor(() => expect(listedOptions()).toEqual([own]))
@@ -129,7 +129,7 @@ describe('CategoryPicker', () => {
     const found = [category('56', 'Passives/Resistors'), category('78', 'Discretes/Transistors')]
     const { user, observe } = show({
       batch,
-      catalogue: categoryCatalogue(found, fixtureScope.targetContextId),
+      catalogue: categoryCatalogue(found, leds),
       read: async () => observationOf('78', 'Discretes/Transistors'),
     })
     await user.type(picker('Category'), 'Transistors')
@@ -145,10 +145,7 @@ describe('CategoryPicker', () => {
 
   it('Enter takes the category the keys reached when InvenTree answers just before it', async () => {
     const answer = deferred<void>()
-    const catalogue = categoryCatalogue(
-      [...tree, category('9', 'Memory')],
-      fixtureScope.targetContextId,
-    )
+    const catalogue = categoryCatalogue([...tree, category('9', 'Memory')], leds)
     const search = vi.fn<typeof catalogue.search>(async (...asked) => {
       await answer.promise
       return catalogue.search(...asked)
@@ -158,7 +155,7 @@ describe('CategoryPicker', () => {
         ...catalogue,
         // #9 was made after the list was read, so only the search finds it: the server reads
         // InvenTree for each (`candidates` and `search`, intake-server/src/capture/catalogue.ts).
-        candidates: categoryCatalogue(tree, fixtureScope.targetContextId).candidates,
+        candidates: categoryCatalogue(tree, leds).candidates,
         search,
       },
     })
@@ -201,10 +198,7 @@ describe('CategoryPicker', () => {
   })
 
   it('chooses the batch’s own without reading it again', async () => {
-    const catalogue = categoryCatalogue(
-      [...tree, category('81', 'Opto/LEDs')],
-      fixtureScope.targetContextId,
-    )
+    const catalogue = categoryCatalogue([...tree, category('81', 'Opto/LEDs')], leds)
     const { user, onChange, observe } = show({ batch: leds, catalogue })
     await user.click(picker('Category'))
     await screen.findByRole('option', { name: /#12/ })
@@ -254,7 +248,7 @@ describe('CategoryPicker', () => {
 
   it('still offers the batch’s own when InvenTree can’t be searched, and says so', async () => {
     const catalogue = {
-      ...categoryCatalogue(tree, fixtureScope.targetContextId),
+      ...categoryCatalogue(tree, leds),
       candidates: async () => {
         throw new Error('catalogue_unavailable')
       },

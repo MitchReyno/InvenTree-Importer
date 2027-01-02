@@ -34,6 +34,17 @@ export function settleDraft<T>(
   return own && !sameValue(draft.base, saved) ? { ...draft, base: saved } : draft
 }
 
+/**
+ * What a draft may still have sent, once a save of `sent` ended as `result`: null means its answer
+ * was lost, so it may have landed. False applied nothing, so only what was sent `before` may have.
+ */
+export function sentAfter<T>(result: unknown, sent: T, before: T | undefined): T | undefined {
+  if (result === null) {
+    return sent
+  }
+  return result === false && before !== undefined && !sameValue(before, sent) ? before : undefined
+}
+
 /** Whether the field holds a value the operator has not seen, so nothing may be saved over it. */
 export function savedUnseen<T>(draft: FieldDraft<T> | null, saved: T) {
   return draft !== null && !sameValue(draft.base, saved)
