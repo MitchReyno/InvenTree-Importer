@@ -48,7 +48,7 @@ test('a configured bootstrap gives every feature its client, and media only wher
     records: expect.any(Object),
   }
   expect(plain).toMatchObject({
-    client: { read: expect.any(Function) },
+    client: { read: expect.any(Function), listIdentities: expect.any(Function) },
     agents: expect.any(Object),
     manual: expect.any(Object),
     header: expect.any(Object),
