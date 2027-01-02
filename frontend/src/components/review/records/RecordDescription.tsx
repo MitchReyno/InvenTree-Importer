@@ -55,6 +55,11 @@ function existingDescription(
   const entry = query.data?.records.find((item) => item.key === record.key)
   if (entry) {
     if (entry.status !== 'found') {
+      // A record said to be missing is one a current read didn't find.
+      const check = 'checks' in query ? query.checks?.get(record.key) : undefined
+      if (entry.status === 'not_found' && check && check.standing !== 'current') {
+        return { kind: 'pending' }
+      }
       const reason =
         entry.status === 'not_found' ? 'This record wasn’t found in InvenTree.' : NOT_READ
 

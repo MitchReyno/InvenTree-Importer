@@ -1,6 +1,9 @@
+import { CATALOGUE_CHECK_MS } from '#/catalogue/check'
+import { freshReads } from '#/queries/fresh-reads'
+import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi, onTestFinished } from 'vitest'
 import {
   MAX_EXISTING_RECORDS,
   type BatchRecordDto,
@@ -267,6 +270,37 @@ test('more than 50 keys run sequentially with max concurrency 1, isolate partial
   // Fresh cache for chunk 1 is reused without re-fetching when selecting only chunk 1 keys.
   rerender({ activeKeys: keys.slice(0, MAX_EXISTING_RECORDS) })
   expect(calls).toHaveLength(2)
+})
+
+test('a shown record is looked up again each minute, and after a failure, and says how that stands', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({ key, status: 'found' as const, fields: [] })),
+  }))
+  const cache = createServerQueryClient()
+  const { result } = renderHook(
+    () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', ['location:1']),
+    { wrapper: makeWrapper(cache) },
+  )
+
+  const check = () => result.current.checks?.get('location:1')
+
+  await waitFor(() => expect(check()?.standing).toBe('current'))
+  const first = check()!.at
+
+  await act(() => vi.advanceTimersByTimeAsync(CATALOGUE_CHECK_MS))
+  await waitFor(() => expect(check()!.at).toBeGreaterThan(first))
+  act(() => freshReads(cache).noteHint())
+  expect(check()?.standing).toBe('updating')
+
+  existingLookup.mockRejectedValueOnce(new Error('offline'))
+  await act(() => cache.invalidateQueries())
+  await waitFor(() => expect(result.current.failedKeys.has('location:1')).toBe(true))
+  await act(() => vi.advanceTimersByTimeAsync(FAILED_READ_RECOVERY_MS))
+  await waitFor(() => expect(check()?.standing).toBe('current'))
 })
 
 test('a 409 revision_conflict stops later chunks, discards partial details, and refreshes projection', async () => {

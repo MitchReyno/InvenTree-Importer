@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, DisplayOnly, ReadState, SettingRow, Switch } from '#/components/ui'
 import { serverQueryKey } from '#/queries/scope'
+import { SETTINGS_VERIFY_MS } from '#/processing/useSettingsCatchUp'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useApiClients, useReportRefreshing, useServerScope } from '#/context'
 import type { BatchDefaultsDto } from '@invimport/contracts'
@@ -25,6 +26,8 @@ export function BatchDefaultsSection({
     queryKey: key,
     queryFn: () => batchDefaults!.read(),
     enabled: batchDefaults !== undefined,
+    // A save in another tab sends no hint.
+    refetchInterval: SETTINGS_VERIFY_MS,
   })
   const saved = fresh.query
 
@@ -90,6 +93,7 @@ export function BatchDefaultsSection({
         <BatchDefaultsForm
           client={batchDefaults}
           loaded={loaded}
+          check={{ at: saved.dataUpdatedAt, standing: fresh.standing }}
           onLoaded={adopt}
           onDirtyChange={onDirtyChange}
         />

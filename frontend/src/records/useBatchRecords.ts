@@ -13,14 +13,16 @@ import {
   type RecordTypeDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useRetainedPollInterval, useServerScope, useWriteGate, useWritesBlocked } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
+import { CATALOGUE_CHECK_MS, type CatalogueCheck } from '#/catalogue/check'
+import { freshReads } from '#/queries/fresh-reads'
+import { useReadStandings } from '#/queries/standing'
 import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
 
-const EXISTING_STALE_MS = 60_000
 const DRAFT_LOCATION_PREFIX = 'location:draft:'
 
 export type RecordsClient = {
@@ -51,6 +53,8 @@ export type ExistingValuesState = {
    * chunk last read it, at the time (epoch ms) kept here by record key.
    */
   closed?: { checkedAt: ReadonlyMap<string, number> }
+  /** When each record shown was last read, and how its chunk's read stands, by record key. */
+  checks?: ReadonlyMap<string, CatalogueCheck>
   refetch: () => Promise<unknown>
 }
 
@@ -228,7 +232,7 @@ export function useExistingValues(
         state?.status === 'success' &&
         !state.isInvalidated &&
         state.fetchStatus !== 'fetching' &&
-        now - state.dataUpdatedAt < EXISTING_STALE_MS
+        now - state.dataUpdatedAt < CATALOGUE_CHECK_MS
       const errored = state?.status === 'error'
       if (freshSuccess || errored) {
         settledPrefix += 1
@@ -238,10 +242,15 @@ export function useExistingValues(
     }
   }
 
+  const chunkQueryKeys = chunks.map((chunk) =>
+    existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
+  )
+  // Renders again on a live hint or an expired read, so a chunk that failed starts retrying.
+  const chunkStandings = useReadStandings(chunkQueryKeys)
   const chunkQueries = useQueries({
     queries: chunks.map((chunk, index) => ({
-      queryKey: existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
-      queryFn: async () => {
+      queryKey: chunkQueryKeys[index],
+      queryFn: freshReads(queryClient).track(chunkQueryKeys[index], async () => {
         // An answer landing after update-required is refused, so the cache keeps what was read
         // before it, with its time, and no conflict recovery reloads Records under unsaved work.
         const closedNow = () => gate?.blocked() === 'update_required'
@@ -271,9 +280,15 @@ export function useExistingValues(
         }
 
         return found
-      },
+      }),
       enabled: baseLookupEnabled && index <= settledPrefix,
-      staleTime: EXISTING_STALE_MS,
+      refetchInterval: recoveryInterval(
+        queryClient,
+        chunkQueryKeys[index],
+        baseLookupEnabled && index <= settledPrefix,
+        CATALOGUE_CHECK_MS,
+      ),
+      staleTime: CATALOGUE_CHECK_MS,
       retry: false,
     })),
   })
@@ -346,6 +361,7 @@ export function useExistingValues(
   const seenRecords = new Set<string>()
   const failedKeys = new Set<string>()
   const pendingKeys = new Set<string>()
+  const checks = new Map<string, CatalogueCheck>()
   let targetContextId: string | undefined
   let anyFetching = false
   let anyPaused = false
@@ -373,6 +389,7 @@ export function useExistingValues(
         if (!seenRecords.has(record.key)) {
           seenRecords.add(record.key)
           mergedRecords.push(record)
+          checks.set(record.key, { at: query.dataUpdatedAt, standing: chunkStandings[index] })
         }
       }
     } else if (baseLookupEnabled) {
@@ -399,6 +416,7 @@ export function useExistingValues(
     fetchStatus: anyPaused ? 'paused' : anyFetching ? 'fetching' : 'idle',
     failedKeys,
     pendingKeys,
+    checks,
     refetch: refetchChunks,
   }
 }

@@ -8,6 +8,8 @@ import type { ServerScope } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
 import type { CatalogueClient } from './types'
+import { freshReads } from '#/queries/fresh-reads'
+import { CATALOGUE_CHECK_MS } from './check'
 import { useCatalogue } from './useCatalogue'
 
 afterEach(() => {
@@ -179,4 +181,37 @@ test('changing scope resets open demand and drops delayed responses from the for
   await waitFor(() => expect(result.current.status).toBe('ready'))
   expect(candidates).toHaveBeenCalledTimes(2)
   expect(result.current.candidates[0]?.name).toBe('Shelf B')
+})
+
+test('an open menu’s records are read again each minute, and say when a change may have moved them', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const candidates = vi.fn<CatalogueClient['candidates']>(async () =>
+    candidatesResponse(fixtureScope.targetContextId, 'Drawer 4'),
+  )
+  const client = { candidates, search: vi.fn() } as unknown as CatalogueClient
+  const cache = createServerQueryClient()
+  const { result } = renderHook(() => useCatalogue(client, 'batch-1', 'location', true), {
+    wrapper: makeWrapper(fixtureScope, cache),
+  })
+  expect(result.current.check).toBeUndefined()
+  act(() => result.current.onMenuOpen())
+  await waitFor(() => expect(result.current.check?.standing).toBe('current'))
+  const first = result.current.check!.at
+
+  await act(() => vi.advanceTimersByTimeAsync(CATALOGUE_CHECK_MS))
+  await waitFor(() => expect(result.current.check!.at).toBeGreaterThan(first))
+  expect(candidates).toHaveBeenCalledTimes(2)
+
+  act(() => freshReads(cache).noteHint())
+  expect(result.current.check?.standing).toBe('updating')
+  candidates.mockRejectedValue(new Error('offline'))
+  await act(() => cache.invalidateQueries())
+  await waitFor(() => expect(result.current.check?.standing).toBe('unavailable'))
+  expect(result.current.candidates).toHaveLength(1)
+
+  act(() => result.current.onMenuClose())
+  const reads = candidates.mock.calls.length
+  await act(() => vi.advanceTimersByTimeAsync(5 * CATALOGUE_CHECK_MS))
+  expect(candidates).toHaveBeenCalledTimes(reads)
+  expect(result.current.check).toBeUndefined()
 })

@@ -11,6 +11,7 @@ import type {
 } from '@invimport/contracts'
 import type { ExistingValuesState, RecordsClient } from '#/records/useBatchRecords'
 import {
+  LastChecked,
   Banner,
   Button,
   Link,
@@ -116,13 +117,16 @@ function ExistingValues({
   const keyPending = 'pendingKeys' in query && query.pendingKeys.has(record.key)
   const closed = 'closed' in query ? query.closed : undefined
   const checkedAt = closed?.checkedAt.get(record.key)
-  const lastChecked = closed && (
+  const check = 'checks' in query ? query.checks?.get(record.key) : undefined
+  const lastChecked = closed ? (
     <Small>
       {checkedAt
         ? `Last checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. `
         : ''}
       Reload the page to read InvenTree again.
     </Small>
+  ) : (
+    check && <LastChecked {...check} />
   )
   useReportRefreshing(query.data !== undefined && query.isFetching)
   if (closed && !entry) {
@@ -165,7 +169,9 @@ function ExistingValues({
   if (entry.status !== 'found') {
     return (
       <>
-        <Banner tone="bad">This record was not found in InvenTree.</Banner>
+        {(check === undefined || check.standing === 'current') && (
+          <Banner tone="bad">This record was not found in InvenTree.</Banner>
+        )}
         {lastChecked}
       </>
     )

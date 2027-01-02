@@ -33,13 +33,16 @@ type Asked = {
   candidates: readonly CatalogueRecordDto[]
   status: 'idle' | 'loading' | 'ready' | 'unavailable'
   search: PickerSearch
+  /** When `candidates` were last read: a newer read means the typed search is asked again too. */
+  checkedAt?: number
 }
 
 /**
  * The InvenTree records matching a picker's typed text: the loaded candidates and a debounced
  * search of InvenTree, ranked together. An answer for text since replaced is dropped.
  */
-export function useReferenceMatches({ input, candidates, status, search }: Asked) {
+export function useReferenceMatches({ input, candidates, status, search, checkedAt }: Asked) {
+  const unavailable = status === 'unavailable'
   const [remote, setRemote] = useState<{
     search: PickerSearch
     query: string
@@ -56,7 +59,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     const mine = ++generation.current
     // An answer lasts while its text does, so it isn't taken for one to the same text typed later.
     setRemote((last) => (last?.search === search && last.query === query ? last : null))
-    if (!query || status === 'unavailable') {
+    if (!query || unavailable) {
       setSearching(false)
       return
     }
@@ -82,7 +85,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       clearTimeout(timer)
       controller.abort()
     }
-  }, [input, search, status])
+  }, [input, search, unavailable, checkedAt])
 
   const query = input.trim()
   const current = remote?.search === search && remote.query === query ? remote : null

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { BatchDefaultRecordDto, BatchDefaultsDto } from '@invimport/contracts'
-import { SettingRow, Small } from '#/components/ui'
+import { LastChecked, SettingRow, Small } from '#/components/ui'
 import type { BatchDefaultsClient } from '#/catalogue/types'
 import { refusedForAccess } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
@@ -34,11 +34,14 @@ const isRefused = (state: string): state is keyof typeof REFUSED => state in REF
 export function BatchDefaultsForm({
   client,
   loaded,
+  check,
   onLoaded,
   onDirtyChange,
 }: {
   client: BatchDefaultsClient
   loaded: BatchDefaultsDto
+  /** When `loaded` was last read, and how that read stands. */
+  check?: ComponentProps<typeof LastChecked>
   /** Publishes confirmed defaults and answers with the newest known. */
   onLoaded: (saved: BatchDefaultsDto) => BatchDefaultsDto
   onDirtyChange: (dirty: boolean) => void
@@ -185,6 +188,8 @@ export function BatchDefaultsForm({
             onDiscard={discard}
             dirty={edit !== null}
           />
+          {/* An edit keeps the defaults it was made over, whatever a newer read holds. */}
+          {check && !edit && <LastChecked {...check} />}
           {isRefused(state) && <Small role="alert">{REFUSED[state]}</Small>}
         </Stack>
       </SettingRow>
