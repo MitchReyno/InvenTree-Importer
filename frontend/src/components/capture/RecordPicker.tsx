@@ -2,16 +2,19 @@ import type { CaptureObservationDto } from '@invimport/contracts'
 import {
   fittingChoices,
   heldRecords,
+  readModel,
   unfitRecord,
   unreadRecords,
   type RecordKind,
 } from '#/records/record-options'
 import { CataloguePicker, type CataloguePickerProps } from './CataloguePicker'
 
-const KINDS = {
-  manufacturer: { reads: 'company', noun: 'manufacturers' },
-  supplier: { reads: 'company', noun: 'suppliers' },
-  parameter_template: { reads: 'parameter_template', noun: 'templates' },
+const NOUNS = {
+  manufacturer: 'manufacturers',
+  supplier: 'suppliers',
+  parameter_template: 'templates',
+  location: 'locations',
+  part: 'Parts',
 } as const
 
 type Props = CataloguePickerProps & {
@@ -26,7 +29,7 @@ type Props = CataloguePickerProps & {
   onReselect?: () => void
 }
 
-/** Chooses an existing manufacturer, supplier or parameter template, found by name or ID. */
+/** Chooses an existing company, parameter template, location or Part, found by name or ID. */
 export function RecordPicker({ kind, choices, exclude = [], ...props }: Props) {
   const { batch, value } = props
   const fitting = fittingChoices(batch, kind, choices, value)
@@ -34,7 +37,8 @@ export function RecordPicker({ kind, choices, exclude = [], ...props }: Props) {
     <CataloguePicker
       {...props}
       model={kind}
-      {...KINDS[kind]}
+      reads={readModel(kind)}
+      noun={NOUNS[kind]}
       list={(records) => ({
         held: heldRecords(batch, fitting, records, value),
         found: unreadRecords(batch, fitting, records, exclude),

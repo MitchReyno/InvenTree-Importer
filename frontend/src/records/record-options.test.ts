@@ -1,7 +1,14 @@
 import { expect, it } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { DRAFT_MAKER, partBatch, withNewSupplier } from '#/test/existing-part'
-import { maker, observationOf, supplier, template } from '#/test/inventree-picks'
+import {
+  maker,
+  observationOf,
+  place,
+  stockedPart,
+  supplier,
+  template,
+} from '#/test/inventree-picks'
 import { id, ref } from '#/test/records-stage'
 import { companyChoices } from './company-choices'
 import { fittingChoices, heldRecords, unfitRecord, unreadRecords } from './record-options'
@@ -88,4 +95,50 @@ it('a record read since it was listed is refused once it no longer fits', () => 
     ({ id: read }) => read === ref(915, 'parameter_template').observation_id,
   )!
   expect(unfitRecord('parameter_template', off)).toBe('can’t be used for Parts now')
+})
+
+it('a location goes by its path too, and a Part by its IPN and whether it is in use', () => {
+  const labels = (records: Parameters<typeof unreadRecords>[2]) =>
+    unreadRecords(partBatch, [], records, []).map(({ label }) => label)
+
+  const shelf = place('51', 'Lab/Shelf 2')
+  expect(labels([shelf, place('52', 'Store')])).toEqual([
+    'Shelf 2 · Lab/Shelf 2 (#51)',
+    'Store (#52)',
+  ])
+  expect(labels([stockedPart('7', 'BC547', 'TR-9'), stockedPart('8', 'BC548', '', false)])).toEqual(
+    ['BC547 · TR-9 (#7)', 'BC548 · inactive (#8)'],
+  )
+  const license = { ...stockedPart('9', 'Firmware'), virtual: true }
+  expect(unreadRecords(partBatch, [], [license], [])).toMatchObject([
+    { label: 'Firmware · virtual (#9)', disabled: true },
+  ])
+  const [transistor] = unreadRecords(partBatch, [], [stockedPart('7', 'BC547', 'TR-9')], [])
+  expect(transistor.known).toEqual([{ name: 'BC547' }, { name: 'TR-9' }])
+
+  const read = observationOf(shelf, partBatch)
+  const batch = { ...partBatch, observations: [...partBatch.observations, read] }
+  const [held] = heldRecords(batch, [{ value: read.id, label: 'Shelf 2 (#51)' }], [shelf], '')
+  const named = { name: 'Shelf 2', path: 'Lab/Shelf 2' }
+  expect(held.known).toEqual([named, named])
+  expect([unfitRecord('location', read), unfitRecord('part', read)]).toEqual([null, null])
+})
+
+it('locations and Parts the batch has read are still told apart', () => {
+  const shelves = [place('51', 'Lab/Shelf 2'), place('52', 'Store/Shelf 2')]
+  const part = stockedPart('7', 'BC547', 'TR-9', false)
+  const reads = [...shelves, part].map((record) => observationOf(record, partBatch))
+  const batch = { ...partBatch, observations: [...partBatch.observations, ...reads] }
+  const choices = reads.map((read) => ({ value: read.id, label: `${read.label} (#${read.pk})` }))
+
+  const labels = (records: Parameters<typeof heldRecords>[2]) =>
+    heldRecords(batch, choices, records, '').map(({ label }) => label)
+
+  const placed = ['Shelf 2 · Lab/Shelf 2 (#51)', 'Shelf 2 · Store/Shelf 2 (#52)']
+  expect(labels([])).toEqual([...placed, 'BC547 (#7)'])
+  expect(labels([place('51', 'Attic/Shelf 2'), part])).toEqual([
+    'Shelf 2 · Attic/Shelf 2 (#51)',
+    placed[1],
+    'BC547 · TR-9 · inactive (#7)',
+  ])
 })

@@ -28,6 +28,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS fake_part_default (part text PRIMARY KEY, location text NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_unpurchaseable_part (pk bigint PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS fake_locked_part (pk bigint PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS fake_virtual_part (pk bigint PRIMARY KEY);
   -- A company part keeps its company's name only from a seed, which may name one nobody seeded.
   CREATE TABLE IF NOT EXISTS fake_manufacturer_part (
     pk bigint PRIMARY KEY DEFAULT nextval('fake_supported_pk'),

@@ -73,6 +73,58 @@ test('a word of the path finds a record', async () => {
   expect(found()).toEqual(['2'])
 })
 
+test('a Part InvenTree finds by its part number is offered last, and a number still finds its ID first', async () => {
+  const part = (pk: string, name: string): CatalogueRecordDto => ({
+    kind: 'part',
+    pk,
+    name,
+    description: '',
+    ipn: '',
+    active: true,
+    virtual: false,
+  })
+
+  const byNumber = part('3', 'Fast diode')
+  const { found, ask } = matching(async () => ({
+    results: [byNumber, part('4', '2904 transistor'), category('5', 'Diodes')],
+    exact: part('2904', 'Relay'),
+  }))
+  ask({ input: '2904' })
+  await settle()
+  expect(found()).toEqual(['2904', '4', '3'])
+})
+
+test('what InvenTree finds by something not shown comes before near spellings it did not find', async () => {
+  const candidates = [category('8', 'Drawers'), category('9', 'Diodes')]
+  const results = [category('5', 'Bin')]
+  const { found, ask } = matching(async () => ({ results, exact: null }), { candidates })
+  ask({ input: 'drawrs', candidates })
+  await settle()
+  expect(found()).toEqual(['5', '8'])
+  // Too short to match within a name, which InvenTree did.
+  ask({ input: 'in', candidates })
+  await settle()
+  expect(found()).toEqual(['5'])
+})
+
+test('a number or short IPN finds a loaded Part when the search fails', async () => {
+  const part = { ...category('3', 'Relay'), kind: 'part' as const, active: true, virtual: false }
+  const candidates = [
+    { ...part, ipn: '100234' },
+    category('4', '100234-A'),
+    { ...part, pk: '5', ipn: 'R1' },
+  ]
+  const { found, ask } = matching(async () => Promise.reject(new Error('unavailable')), {
+    candidates,
+  })
+  ask({ input: '100234', candidates })
+  await settle()
+  expect(found()).toEqual(['4', '3'])
+  ask({ input: 'r1', candidates })
+  await settle()
+  expect(found()).toEqual(['5'])
+})
+
 test('a failed search is told apart from one that found nothing', async () => {
   const failing = matching(async () => {
     throw new Error('catalogue_unavailable')

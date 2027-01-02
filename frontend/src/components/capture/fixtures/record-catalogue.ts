@@ -59,8 +59,9 @@ export function recordCatalogue(
     },
   })
 
+  // A Part's IPN is searched too (`PartList.search_fields`, part/api.py in InvenTree).
   const text = (record: CatalogueRecordDto) =>
-    `${'path' in record ? record.path : record.name} ${record.description}`.toLowerCase()
+    `${'path' in record ? record.path : record.name} ${record.description} ${'ipn' in record ? record.ipn : ''}`.toLowerCase()
 
   return {
     candidates: async (asked: string, model: CatalogueModelDto) => {

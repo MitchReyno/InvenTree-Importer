@@ -55,6 +55,7 @@ describe('batch-defaults', () => {
     category: new Map(),
     manufacturer: new Map(),
     parameter_template: new Map(),
+    part: new Map(),
     supplier: new Map([
       [
         '7',
@@ -237,7 +238,7 @@ describe('batch-defaults', () => {
       const location = batch.observations.find((item) => item.model === 'location')!
       const supplier = batch.observations.find((item) => item.model === 'company')!
       assert.strictEqual(location.pk, '11')
-      assert.strictEqual(location.label, 'Drawer 4')
+      assert.deepEqual([location.label, location.path], ['Drawer 4', 'Bench/Drawer 4'])
       assert.deepEqual(supplier.mapping, { kind: 'company', manufacturer: false, supplier: true })
       assert.deepEqual(batch.defaults.location, {
         mode: 'set',
@@ -393,7 +394,7 @@ describe('batch-defaults', () => {
       const candidates = await api.http('/catalogue/location/candidates')
       assert.strictEqual(candidates.status, 200)
       assert.strictEqual(candidates.value.candidates.length, 2)
-      assert.strictEqual((await api.http('/catalogue/part/candidates')).status, 400)
+      assert.strictEqual((await api.http('/catalogue/stock/candidates')).status, 400)
     } finally {
       await api.dispose()
     }

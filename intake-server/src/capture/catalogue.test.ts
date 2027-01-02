@@ -263,6 +263,44 @@ describe('catalogue', () => {
     validate('CatalogueCandidates', await catalogue.candidates('parameter_template'))
   })
 
+  test('a Part search keeps its IPN, and whether it is in use or virtual, and a typed ID is read exactly', async () => {
+    const lists: ListOperation[] = []
+    const reads: ReadOperation[] = []
+    // A list row and a read hold these fields alike (`part_search.json`, `part_read.json`).
+    const flags = { active: true, virtual: false }
+    const part = { pk: 29, name: 'BC547', description: 'NPN', IPN: 'TR-9', ...flags }
+    const catalogue = reader(
+      async (operation) => {
+        lists.push(operation)
+        return page([part, { ...part, pk: 30, IPN: null, active: false }])
+      },
+      async (operation) => {
+        reads.push(operation)
+        return answer(part)()
+      },
+    )
+    const found = await catalogue.search('part', '29')
+    validate('CatalogueSearch', found)
+    assert.deepEqual(lists, [{ kind: 'list_parts', limit: 50, offset: 0, search: '29' }])
+    assert.deepEqual(reads, [{ kind: 'get_part', pk: '29' }])
+    const record = {
+      kind: 'part' as const,
+      pk: '29',
+      name: 'BC547',
+      description: 'NPN',
+      ipn: 'TR-9',
+      ...flags,
+    }
+    assert.deepEqual(found.results, [record, { ...record, pk: '30', ipn: '', active: false }])
+    assert.deepEqual(found.exact_id, { status: 'found', record })
+    validate('CatalogueCandidates', await catalogue.candidates('part'))
+    for (const missing of ['active', 'virtual']) {
+      await expect(
+        reader(async () => page([{ ...part, [missing]: undefined }])).search('part', 'x'),
+      ).rejects.toThrow(/catalogue_unavailable/)
+    }
+  })
+
   test('a record the picker can’t use is not found by ID, and makes a list that holds it unavailable', async () => {
     for (const [model, row] of [
       ['manufacturer', company(7, 'Supplier only')],
@@ -442,12 +480,14 @@ describe('catalogue', () => {
       search: 'nexp',
     })
     await transport.list(binding, { kind: 'list_parameter_templates', limit: 50, offset: 0 })
+    await transport.list(binding, { kind: 'list_parts', limit: 50, offset: 0 })
     assert.deepEqual(urls, [
       'http://127.0.0.1:9/api/stock/location/?limit=100&offset=200&ordering=name&search=a%26b%3Dc',
       'http://127.0.0.1:9/api/company/?is_supplier=true&limit=50&offset=0&ordering=name',
       'http://127.0.0.1:9/api/part/category/?limit=50&offset=0&ordering=name&search=ICs+memory',
       'http://127.0.0.1:9/api/company/?is_manufacturer=true&limit=50&offset=0&ordering=name&search=nexp',
       'http://127.0.0.1:9/api/parameter/template/?enabled=true&for_model=part.part&limit=50&offset=0&ordering=name',
+      'http://127.0.0.1:9/api/part/?limit=50&offset=0&ordering=name',
     ])
     for (const operation of [
       { kind: 'list_locations', limit: 0, offset: 0 },
@@ -455,7 +495,7 @@ describe('catalogue', () => {
       { kind: 'list_locations', limit: 10, offset: 10001 },
       { kind: 'list_locations', limit: 10, offset: -1 },
       { kind: 'list_locations', limit: 10.5, offset: 0 },
-      { kind: 'list_parts', limit: 10, offset: 0 },
+      { kind: 'list_stock', limit: 10, offset: 0 },
       { kind: 'list_locations', limit: 10, offset: 0, search: 'x'.repeat(101) },
       { kind: 'list_manufacturer_companies', offset: 0 },
       { kind: 'list_parameter_templates', limit: 10, offset: 0, search: 'line\nbreak' },
@@ -475,7 +515,7 @@ describe('catalogue', () => {
         { kind: 'list_locations', limit: 1, offset: 0 },
       ),
     ).rejects.toThrow(/target_binding_mismatch/)
-    assert.strictEqual(urls.length, 5)
+    assert.strictEqual(urls.length, 6)
   })
 
   test('bounded body reader cancels a stalled or oversized target body', async () => {

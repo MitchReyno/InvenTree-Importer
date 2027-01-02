@@ -1102,7 +1102,7 @@ async function observeDefault(
   c: PoolClient,
   b: Batch,
   model: 'location' | 'company',
-  record: { pk: string; name: string },
+  record: { pk: string; name: string; path?: string | null },
   mapping: CaptureObservationDto['mapping'] | undefined,
 ) {
   const value = {
@@ -1111,6 +1111,7 @@ async function observeDefault(
     pk: record.pk,
     label: record.name,
     ...(mapping ? { mapping } : {}),
+    ...(record.path ? { path: record.path } : {}),
     target_context_id: b.target_context_id,
     observed_at: clock.wallNow().toISOString(),
   }
@@ -1125,7 +1126,7 @@ async function observeDefault(
     label: value.label,
     observedAt: value.observed_at,
     mapping: mapping ?? null,
-    path: null,
+    path: record.path || null,
     structural: null,
   })
   return { observation_id: value.id, target_context_id: b.target_context_id, pk: record.pk }

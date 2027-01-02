@@ -89,6 +89,7 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
   category: [],
   manufacturer: [],
   parameter_template: [],
+  part: [],
 }
 
 const coverage = (model: CatalogueModelDto) => ({

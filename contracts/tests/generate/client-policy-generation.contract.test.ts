@@ -97,7 +97,7 @@ test('a question figure route declares its position and size, not IDs', async ()
 test('a path parameter that is not an ID is published as what its route takes', async () => {
   const catalogue = await publishedPathParameters('/api/v1/batches/{id}/catalogue/{model}')
   assert.deepEqual(catalogue.model, {
-    anyOf: ['location', 'supplier', 'category', 'manufacturer', 'parameter_template'].map(
+    anyOf: ['location', 'supplier', 'category', 'manufacturer', 'parameter_template', 'part'].map(
       (value) => ({ const: value, type: 'string' }),
     ),
   })

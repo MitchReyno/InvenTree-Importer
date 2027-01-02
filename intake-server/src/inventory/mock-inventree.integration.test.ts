@@ -2184,8 +2184,8 @@ describe('mock-inventree', () => {
     const listed = async (query: string) =>
       ((await send('GET', `${query}&limit=100&offset=0`)).body as { results: Json[] }).results
 
-    // `part_read.json`: a Part read by PK also says whether it is locked, purchaseable and virtual.
-    const detail = { locked: false, purchaseable: true, virtual: false }
+    // `part_read.json`: a Part read by PK also says whether it is locked and purchaseable.
+    const detail = { locked: false, purchaseable: true }
     const part = await create(
       '/api/part/?tags=true',
       {
@@ -2195,7 +2195,7 @@ describe('mock-inventree', () => {
         tags: ['replayed'],
         copy_category_parameters: false,
       },
-      [...PART_FIELDS, 'variant_of', 'tags'],
+      [...PART_FIELDS, 'variant_of', 'virtual', 'tags'],
       {
         name: 'Replayed part',
         IPN: '',
@@ -2204,6 +2204,7 @@ describe('mock-inventree', () => {
         image: null,
         active: true,
         variant_of: null,
+        virtual: false,
         tags: ['replayed'],
       },
       [],
@@ -2855,7 +2856,7 @@ describe('mock-inventree', () => {
     return [
       ...['', 'user/me/', 'user/me/roles/'].map((path) => get(`/api/${path}`)),
       get('/api/part/?limit=1'),
-      get(`/api/part/?ordering=name&search=x&${page}`),
+      get(`/api/part/?ordering=name&search=x&${page}`, ['search']),
       get('/api/part/1/?tags=true', ['tags']),
       json('POST', '/api/part/?tags=true'),
       { method: 'PATCH', path: '/api/part/1/', optional: [], ...form },
@@ -2883,7 +2884,7 @@ describe('mock-inventree', () => {
       json('POST', '/api/parameter/template/'),
       get(`/api/parameter/?model_type=part&model_id=1&ordering=template&${page}`),
       get(`/api/parameter/?template=1&search=x&ordering=data&${page}`, ['search']),
-      get(`/api/part/?parameter_1=x&ordering=name&${page}`),
+      get(`/api/part/?parameter_1=x&ordering=name&${page}`, ['parameter_1']),
       get(`/api/selection/1/entry/?active=true&value=x&${page}`, ['value']),
       get('/api/parameter/1/'),
       json('POST', '/api/parameter/'),

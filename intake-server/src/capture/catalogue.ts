@@ -121,6 +121,15 @@ function decodeTemplate(common: Common, row: Record<string, unknown>): Catalogue
     : null
 }
 
+function decodePart(common: Common, row: Record<string, unknown>): CatalogueRecordDto {
+  const { active, virtual } = row
+  if (typeof active !== 'boolean' || typeof virtual !== 'boolean') {
+    invalid()
+  }
+  const ipn = boundedText(row.IPN, { required: false })
+  return { kind: 'part', ...common, ipn, active, virtual }
+}
+
 /** A row as its record, or null for one without the role or use the model asks for. */
 function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecordDto | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -149,6 +158,9 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
     return { kind: 'location', pk, name, description, path, ...placed }
   }
   const common = { pk, name, description }
+  if (model === 'part') {
+    return decodePart(common, row)
+  }
   return model === 'parameter_template'
     ? decodeTemplate(common, row)
     : decodeCompany(model, common, row)
@@ -220,6 +232,7 @@ const LIST_KINDS = {
   category: 'list_categories',
   manufacturer: 'list_manufacturer_companies',
   parameter_template: 'list_parameter_templates',
+  part: 'list_parts',
 } as const satisfies Record<CatalogueModelDto, ListOperation['kind']>
 
 export function isCatalogueModel(model: string): model is CatalogueModelDto {
@@ -232,6 +245,7 @@ const DETAIL_KINDS = {
   category: 'get_category',
   manufacturer: 'get_company',
   parameter_template: 'get_parameter_template',
+  part: 'get_part',
 } as const satisfies Record<CatalogueModelDto, ReadOperation['kind']>
 
 function requireQuery(query: string) {

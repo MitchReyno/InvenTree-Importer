@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CatalogueCoverageDto, CatalogueRecordDto } from '@invimport/contracts'
-import { rankReferences, type RankTier } from '#/capture/reference-rank'
+import { normalizeReferenceText, rankReferences, type RankTier } from '#/capture/reference-rank'
 import type { CatalogueCheck } from '#/catalogue/check'
 
 export type PickerSearch = (
@@ -13,12 +13,18 @@ export type PickerSearch = (
   absent?: string
 }>
 
-/** An InvenTree record a picker offers; `detail` marks one found by the exact ID typed. */
-export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'detail' }
+/**
+ * An InvenTree record a picker offers. `detail` marks one found by the exact ID typed, and `unseen`
+ * one InvenTree matched by something its record here doesn't hold.
+ */
+export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'detail' | 'unseen' }
 
 const SEARCH_DEBOUNCE_MS = 250
 
 function secondary(record: CatalogueRecordDto) {
+  if (record.kind === 'part') {
+    return [record.ipn, record.description]
+  }
   return 'path' in record ? [record.path, record.description] : [record.description]
 }
 
@@ -145,9 +151,36 @@ export function useReferenceMatches({ input, candidates, status, search, check }
       [...merged.values()].map((record) => ({ ...record, secondary: secondary(record) })),
       query,
     )
+    // InvenTree also matches what a record here leaves out, such as an MPN or a tag. What it found
+    // comes before near spellings that only the list loaded earlier has.
+    const shown = new Set(ranked.map(({ record }) => record.pk))
+    const results = current?.results ?? []
+    // A number typed for other kinds is an ID, and nothing else is offered in its place.
+    const byId = /^\d+$/.test(query)
+    const typed = normalizeReferenceText(query)
+    const coded = typed
+      ? candidates.filter(
+          (record) => record.kind === 'part' && normalizeReferenceText(record.ipn) === typed,
+        )
+      : []
+    const others = [
+      ...new Map([...coded, ...results].map((record) => [record.pk, record])).values(),
+    ].filter(({ kind, pk }) => merged.has(pk) && !shown.has(pk) && (kind === 'part' || !byId))
+    const answers = new Set(results.map(({ pk }) => pk))
+
+    const guessed = ({ record, tier }: (typeof ranked)[number]) =>
+      tier === 'fuzzy' && !answers.has(record.pk)
+
+    const asMatch = ({ record, tier }: (typeof ranked)[number]) => ({
+      record: merged.get(record.pk)!,
+      tier,
+    })
+
     return [
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
-      ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
+      ...ranked.filter((match) => !guessed(match)).map(asMatch),
+      ...others.map((record) => ({ record, tier: 'unseen' as const })),
+      ...ranked.filter(guessed).map(asMatch),
     ]
   }, [candidates, query, current, absent])
 

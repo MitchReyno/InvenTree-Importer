@@ -26,6 +26,7 @@ function show(value: CaptureAssignedLocationDto | undefined, inline = false) {
       batch={batch}
       inline={inline}
       onChange={onChange}
+      onReading={vi.fn()}
     />,
   )
 
@@ -37,7 +38,7 @@ test('a location is assigned, or explicitly none', async () => {
   expect(container).toHaveTextContent('No assignment')
   expect(container).toHaveTextContent('Applies to 2 lots')
   const user = userEvent.setup()
-  await pickOption(user, 'Shared location', 'Drawer 4 (#43) · observed')
+  await pickOption(user, 'Shared location', 'Drawer 4 (#43)')
   await pickOption(user, 'Shared location', 'Explicitly no location')
 
   expect(onChange.mock.calls).toEqual([[{ mode: 'set', value: drawer }], [{ mode: 'clear' }]])
@@ -45,7 +46,7 @@ test('a location is assigned, or explicitly none', async () => {
 
 test('an assignment shows its location, and can be taken off', async () => {
   const { container, onChange } = show({ mode: 'set', value: drawer }, true)
-  expect(container).toHaveTextContent('Drawer 4 (#43) · observed')
+  expect(container).toHaveTextContent('Drawer 4 (#43)')
   await pickOption(userEvent.setup(), 'Shared location', 'No assignment')
   expect(onChange.mock.calls).toEqual([[{ mode: 'unset' }]])
 })

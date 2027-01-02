@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { CaptureAssignedLocationChangeDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { AssignedLocationField } from '#/components/capture/AssignedLocationField'
 import { Small, Button } from '#/components/ui'
-import type { CaptureEdit } from '#/capture/types'
+import { same } from '#/capture/replan'
+import type { CaptureEdit, Replan, Snapshot } from '#/capture/types'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
 interface Props {
@@ -15,6 +16,9 @@ interface Props {
   reload?: () => Promise<void>
   onDirtyChange: (dirty: boolean) => void
 }
+
+const groupLocation = (batch: Snapshot, groupId: string) =>
+  batch.group_locations.find((item) => item.group_id === groupId)?.location
 
 /**
  * Owns one group's location draft: the chosen value stays visible and dirty until the capture
@@ -32,21 +36,54 @@ export function GroupLocationControl({
   const [draft, setDraft] = useState<CaptureAssignedLocationChangeDto | null>(null)
   const [state, setState] = useState<'idle' | 'saving' | 'failed' | 'discarding'>('idle')
   const [reloadFailed, setReloadFailed] = useState(false)
+  // The location this would replace was changed elsewhere, so sending it again is refused again.
+  const [overtaken, setOvertaken] = useState(false)
   const mounted = useMountedRef()
-  const saved = batch.group_locations.find((item) => item.group_id === groupId)?.location
+  const saved = groupLocation(batch, groupId)
+  // What the operator's choice replaces: what was saved when they made it, before any read of it.
+  const replaces = useRef<{ location: typeof saved } | null>(null)
 
   async function save(location: CaptureAssignedLocationChangeDto) {
+    replaces.current ??= { location: saved }
+    const before = replaces.current.location
     setDraft(location)
-    setState('saving')
     onDirtyChange(true)
-    const result = await edit({ kind: 'group_location', group_id: groupId, location })
+    if (!same(saved, before)) {
+      setOvertaken(true)
+      setState('failed')
+      return
+    }
+    setState('saving')
+    const change = { kind: 'group_location' as const, group_id: groupId, location }
+
+    // An agent can write while the location is being read; only another location here stops this.
+    const replan: Replan = (latest) => {
+      if (same(groupLocation(latest, groupId), before)) {
+        return { change }
+      }
+      setOvertaken(true)
+      return { problem: 'This group’s location changed meanwhile. Discard your change to see it.' }
+    }
+
+    const result = await edit(change, undefined, undefined, replan)
     if (result === false) {
       setState('failed')
       return
     }
+    replaces.current = null
     setDraft(null)
     setState('idle')
     onDirtyChange(false)
+  }
+
+  // A pick is saved as its read ends, and that save is unsaved work until it is answered.
+  function reading(running: boolean) {
+    if (running) {
+      replaces.current = { location: saved }
+    } else if (draft === null) {
+      replaces.current = null
+    }
+    onDirtyChange(running || draft !== null)
   }
 
   /**
@@ -78,6 +115,7 @@ export function GroupLocationControl({
         inline
         disabled={disabled || state !== 'idle'}
         onChange={(location) => void save(location)}
+        onReading={reading}
       />
       {state === 'saving' && <Small role="status">Saving the group location…</Small>}
       {state === 'discarding' && <Small role="status">Reloading saved values…</Small>}
@@ -87,12 +125,15 @@ export function GroupLocationControl({
       {state === 'failed' && draft && (
         <>
           <Small role="alert">
-            The group location isn’t confirmed as saved; the page’s message says why. Retry the same
-            change or discard it.
+            {overtaken
+              ? 'The group location isn’t saved, because it was changed elsewhere.'
+              : 'The group location isn’t confirmed as saved; the page’s message says why. Retry the same change or discard it.'}
           </Small>
-          <Button type="button" disabled={disabled} onClick={() => void save(draft)}>
-            Retry group location
-          </Button>
+          {!overtaken && (
+            <Button type="button" disabled={disabled} onClick={() => void save(draft)}>
+              Retry group location
+            </Button>
+          )}
           {reload && (
             <Button type="button" onClick={() => void discard()}>
               Discard group location change

@@ -28,8 +28,7 @@ export async function initializeOrders(pool: Pool) {
        purchase_price numeric(19, 6),
        purchase_price_currency text NOT NULL
      );
-     CREATE TABLE IF NOT EXISTS fake_order_setting (key text PRIMARY KEY, value jsonb NOT NULL);
-     CREATE TABLE IF NOT EXISTS fake_virtual_part (pk bigint PRIMARY KEY);`,
+     CREATE TABLE IF NOT EXISTS fake_order_setting (key text PRIMARY KEY, value jsonb NOT NULL);`,
   )
 }
 

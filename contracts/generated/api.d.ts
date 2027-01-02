@@ -1057,7 +1057,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
             };
             cookie?: never;
         };
@@ -1069,7 +1069,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
                 };
                 cookie?: never;
             };
@@ -1109,7 +1109,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
             };
             cookie?: never;
         };
@@ -1119,7 +1119,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
                 };
                 cookie?: never;
             };
@@ -1208,7 +1208,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
             };
             cookie?: never;
         };
@@ -1219,7 +1219,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
                 };
                 cookie?: never;
             };
@@ -1258,7 +1258,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
             };
             cookie?: never;
         };
@@ -1267,7 +1267,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
                 };
                 cookie?: never;
             };
@@ -10282,7 +10282,7 @@ export interface components {
             found: components["schemas"]["BoughtAs"] | null;
             chosen: components["schemas"]["BoughtAs"] | null;
         };
-        CatalogueModel: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
+        CatalogueModel: "location" | "supplier" | "category" | "manufacturer" | "parameter_template" | "part";
         CatalogueQuery: {
             q: string;
         };
@@ -10335,7 +10335,18 @@ export interface components {
             description: string;
             units: string;
         };
-        CatalogueRecord: components["schemas"]["CatalogueLocation"] | components["schemas"]["CatalogueSupplier"] | components["schemas"]["CatalogueCategory"] | components["schemas"]["CatalogueManufacturer"] | components["schemas"]["CatalogueParameterTemplate"];
+        CataloguePart: {
+            /** @constant */
+            kind: "part";
+            /** Format: int64 */
+            pk: string;
+            name: string;
+            description: string;
+            ipn: string;
+            active: boolean;
+            virtual: boolean;
+        };
+        CatalogueRecord: components["schemas"]["CatalogueLocation"] | components["schemas"]["CatalogueSupplier"] | components["schemas"]["CatalogueCategory"] | components["schemas"]["CatalogueManufacturer"] | components["schemas"]["CatalogueParameterTemplate"] | components["schemas"]["CataloguePart"];
         CatalogueCoverage: {
             loaded: number;
             total: number;
@@ -20239,6 +20250,7 @@ export type CatalogueSupplier = components['schemas']['CatalogueSupplier']
 export type CatalogueCategory = components['schemas']['CatalogueCategory']
 export type CatalogueManufacturer = components['schemas']['CatalogueManufacturer']
 export type CatalogueParameterTemplate = components['schemas']['CatalogueParameterTemplate']
+export type CataloguePart = components['schemas']['CataloguePart']
 export type CatalogueRecord = components['schemas']['CatalogueRecord']
 export type CatalogueCoverage = components['schemas']['CatalogueCoverage']
 export type CatalogueSearch = components['schemas']['CatalogueSearch']

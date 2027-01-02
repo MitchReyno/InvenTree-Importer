@@ -157,6 +157,11 @@ describe('capture-catalogue', () => {
         json(response, category)
         return
       }
+      const location = locations.find(({ pk }) => url.pathname === `/api/stock/location/${pk}/`)
+      if (location) {
+        json(response, location)
+        return
+      }
       if (url.pathname === '/api/part/category/parameters/') {
         // InvenTree adds the parents' mappings to the category's own (`CategoryParameterList`,
         // part/api.py). `category_parameter_list.json` recorded the rows, whose details are left out.
@@ -358,7 +363,13 @@ describe('capture-catalogue', () => {
         model_type: null,
         enabled: true,
       })
+      const shelf = await http(`/batches/${batch.id}/observations`, { model: 'location', pk: '12' })
+      assert.strictEqual(shelf.value.path, 'Bench/Drawer 4')
       const { observations } = (await http(`/batches/${batch.id}`)).value
+      assert.deepEqual(
+        observations.find((item: { id: string }) => item.id === shelf.value.id),
+        shelf.value,
+      )
       assert.deepEqual(
         observations.find((item: { id: string }) => item.id === read.value.id),
         read.value,
@@ -373,7 +384,7 @@ describe('capture-catalogue', () => {
       const hitsBefore = target.hits.length
       const refusedBeforeTraffic: Array<[string, number]> = [
         [`/batches/${randomUUID()}/catalogue/location?q=Drawer`, 404],
-        [`/batches/${batch.id}/catalogue/part?q=Drawer`, 400],
+        [`/batches/${batch.id}/catalogue/stock?q=Drawer`, 400],
         [`/batches/${batch.id}/catalogue/location?q=${'x'.repeat(101)}`, 400],
         [`/batches/${batch.id}/catalogue/location?q=a%0Ab`, 400],
         [`/batches/${batch.id}/catalogue/location`, 400],

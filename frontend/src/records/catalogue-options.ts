@@ -64,7 +64,7 @@ const byCloseness = (left: Closeness, right: Closeness) => left[0] - right[0] ||
 function closeness({ known, pk }: CatalogueOption, typed: string): Closeness {
   const text = normalizeReferenceText(typed)
   return pk === text
-    ? [0, 0]
+    ? [-1, 0]
     : known.map((named) => nameCloseness(named, text)).sort(byCloseness)[0]
 }
 
@@ -103,12 +103,17 @@ export function matchingGroups(
   if (!typed.trim()) {
     return [{ options: [...own] }, inventree]
   }
-  const matched = new Set(records.map(({ pk }) => pk))
+  const matched = new Map(records.map(({ pk }, at) => [pk, at]))
 
   const compare = (left: CatalogueOption | undefined, right: CatalogueOption | undefined) => {
-    const [a, b] = [left, right].map((option): Closeness =>
-      option ? closeness(option, typed) : [UNMATCHED + 1, 0],
-    )
+    const [a, b] = [left, right].map((option): Closeness => {
+      if (!option) {
+        return [UNMATCHED + 1, 0]
+      }
+      const close = closeness(option, typed)
+      // Those its own text doesn't match keep the order of `records`.
+      return close[0] < UNMATCHED ? close : [UNMATCHED, matched.get(option.pk ?? '') ?? 0]
+    })
     return byCloseness(a, b)
   }
 

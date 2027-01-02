@@ -92,6 +92,7 @@ export type ListOperation = {
     | 'list_categories'
     | 'list_manufacturer_companies'
     | 'list_parameter_templates'
+    | 'list_parts'
   limit: number
   offset: number
   search?: string
@@ -107,6 +108,7 @@ const LIST_PATHS = {
   // With no parent filter InvenTree lists its whole tree (`CategoryFilter`, part/api.py).
   list_categories: { path: '/api/part/category/', filters: [] },
   list_manufacturer_companies: { path: '/api/company/', filters: [['is_manufacturer', 'true']] },
+  list_parts: { path: '/api/part/', filters: [] },
   // `for_model` also keeps a template for every model (`ParameterTemplateFilter`, common/api.py).
   list_parameter_templates: {
     path: '/api/parameter/template/',

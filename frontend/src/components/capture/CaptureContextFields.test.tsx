@@ -5,6 +5,7 @@ import { expect, test, vi } from 'vitest'
 import type { CaptureLotContextDto } from '@invimport/contracts'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { batch, context, ref } from '#/test/records-stage'
+import { readId, renderGaining, supplier } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import { CaptureContextFields } from './CaptureContextFields'
 
@@ -25,6 +26,7 @@ function show() {
         value={value}
         batch={batch}
         observe={observe}
+        onReading={vi.fn()}
         onChange={(next) => {
           onChange(next)
           setValue(next)
@@ -50,10 +52,7 @@ test('a supplier the batch has read is chosen by its record', async () => {
   const { onChange } = show()
   await user.click(picker('Supplier selection'))
   // Vishay makes parts but doesn't supply them.
-  expect(listedOptions().slice(4)).toEqual([
-    'Yageo (#12) · observed supplier',
-    'DigiKey (#602) · observed supplier',
-  ])
+  expect(listedOptions().slice(4)).toEqual(['Yageo (#12)', 'DigiKey (#602)'])
   await user.keyboard('{Escape}')
   await pickOption(user, 'Supplier selection', /^DigiKey/)
   expect(onChange).toHaveBeenLastCalledWith({
@@ -104,4 +103,38 @@ test('tags are typed one to a line', async () => {
   await userEvent.selectOptions(mode('Capture tags mode'), 'Explicitly unknown')
   expect(onChange).toHaveBeenLastCalledWith({ ...unset, tags: { mode: 'unknown' } })
   expect(screen.queryByRole('textbox', { name: /^Capture tags/ })).toBeNull()
+})
+
+test('a supplier is found in InvenTree, and the rest of the lot’s context stays', async () => {
+  const onChange = vi.fn()
+  const value: CaptureLotContextDto = { ...unset, tags: { mode: 'set', value: ['bench'] } }
+  const { user } = renderGaining(
+    (shown) => (
+      <CaptureContextFields
+        value={value}
+        batch={shown}
+        observe={vi.fn()}
+        onReading={vi.fn()}
+        onChange={onChange}
+      />
+    ),
+    { batch, inventree: [supplier('700', 'Mouser')] },
+  )
+  await pickOption(user, 'Supplier selection', 'Mouser (#700)')
+  expect(onChange.mock.calls).toEqual([
+    [
+      {
+        ...value,
+        supplier: {
+          mode: 'set',
+          value: {
+            observation_id: readId('700'),
+            target_context_id: context,
+            model: 'company',
+            pk: '700',
+          },
+        },
+      },
+    ],
+  ])
 })

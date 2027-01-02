@@ -2,8 +2,11 @@ import { useState } from 'react'
 import type { CaptureLotContextDto } from '@invimport/contracts'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
-import { ChoicePicker, Field, Input, Label, Select, TextArea } from '#/forms'
+import { Field, Input, Label, Select, TextArea } from '#/forms'
 import type { CaptureObserve } from '#/capture/types'
+import { chosenReference, observedChoices } from '#/capture/observed-reference'
+import { isCompanyFor } from '#/records/model'
+import { RecordPicker } from './RecordPicker'
 
 type Props = {
   value: CaptureLotContextDto
@@ -11,50 +14,47 @@ type Props = {
   /** Set by the enclosing form, whose fieldset doesn't reach the picker. */
   disabled?: boolean
   onChange: (value: CaptureLotContextDto) => void
+  /** Told while a supplier is being read, when `value` still holds the earlier one. */
+  onReading: (reading: boolean) => void
   observe: CaptureObserve
 }
 
 type Mode = 'inherit' | 'unset' | 'unknown' | 'clear'
 
-export function CaptureContextFields({ value, batch, disabled, onChange, observe }: Props) {
+export function CaptureContextFields({
+  value,
+  batch,
+  disabled = false,
+  onChange,
+  onReading,
+  observe,
+}: Props) {
   const [pk, setPk] = useState('')
-  const suppliers = batch.observations.filter(
-    (item) => item.model === 'company' && item.mapping?.kind === 'company' && item.mapping.supplier,
-  )
   const supplier = value.supplier
   return (
     <>
       <Field>
-        <ChoicePicker
+        <RecordPicker
+          batch={batch}
+          kind="supplier"
           label="Supplier selection"
-          noun="suppliers"
           placeholder="Choose a supplier…"
-          choices={[
+          fixed={[
             { value: 'inherit', label: 'Use batch default' },
             { value: 'unset', label: 'Not selected' },
             { value: 'unknown', label: 'Explicitly unknown' },
             { value: 'clear', label: 'Explicitly clear' },
-            ...suppliers.map((item) => ({
-              value: item.id,
-              label: `${item.label} (#${item.pk}) · observed supplier`,
-            })),
           ]}
+          choices={observedChoices(batch, (item) => isCompanyFor(item, 'supplier'))}
           value={supplier.mode === 'set' ? supplier.value.observation_id : supplier.mode}
           disabled={disabled}
-          onChange={(choice) => {
-            const observed = suppliers.find((item) => item.id === choice)
-            const next: CaptureLotContextDto['supplier'] = observed
-              ? {
-                  mode: 'set',
-                  value: {
-                    observation_id: observed.id,
-                    target_context_id: observed.target_context_id,
-                    model: 'company',
-                    pk: observed.pk,
-                  },
-                }
-              : { mode: choice as Mode }
-            onChange({ ...value, supplier: next })
+          onReading={onReading}
+          onChange={(choice, read) => {
+            const chosen = chosenReference(batch, 'company', choice, read)
+            onChange({
+              ...value,
+              supplier: chosen ? { mode: 'set', value: chosen } : { mode: choice as Mode },
+            })
           }}
         />
         <Label>
@@ -65,8 +65,8 @@ export function CaptureContextFields({ value, batch, disabled, onChange, observe
           Read supplier
         </Button>
         <Small>
-          Read an existing supplier on the configured target, then inspect and select it. Capture
-          context does not create a supplier or approve an inventory effect.
+          Find a supplier in InvenTree by name or ID above, or read it by ID here and then select
+          it. Nothing is created or changed in InvenTree.
         </Small>
       </Field>
       <Field>

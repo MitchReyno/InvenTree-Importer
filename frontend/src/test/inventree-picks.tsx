@@ -40,6 +40,27 @@ export const template = (pk: string, name: string, units = ''): CatalogueRecordD
   units,
 })
 
+export const place = (pk: string, path: string): CatalogueRecordDto => ({
+  kind: 'location',
+  pk,
+  name: path.split('/').at(-1)!,
+  description: '',
+  path,
+  parent_pk: null,
+  structural: false,
+})
+
+export const stockedPart = (pk: string, name: string, ipn = '', active = true) =>
+  ({
+    kind: 'part',
+    pk,
+    name,
+    description: '',
+    ipn,
+    active,
+    virtual: false,
+  }) satisfies CatalogueRecordDto
+
 /** The ID the batch gives a record read by `observationOf`. */
 export const readId = (pk: string) => id(Number(pk) + 2000)
 
@@ -63,8 +84,11 @@ export function observationOf(
     const { kind, path, structural } = record
     return { ...read, model: kind, path, structural, mapping: { kind } }
   }
-  if (record.kind !== 'manufacturer' && record.kind !== 'supplier') {
-    throw new Error(`no observation is modelled for a ${record.kind}`)
+  if (record.kind === 'location') {
+    return { ...read, model: record.kind, ...(record.path ? { path: record.path } : {}) }
+  }
+  if (record.kind === 'part') {
+    return { ...read, model: record.kind }
   }
   const mapping = {
     kind: 'company' as const,

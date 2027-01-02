@@ -195,6 +195,7 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
   category: [],
   manufacturer: [],
   parameter_template: [],
+  part: [],
 }
 
 /** In-memory catalogue for the Settings pickers. */
