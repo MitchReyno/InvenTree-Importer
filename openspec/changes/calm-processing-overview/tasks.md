@@ -43,9 +43,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-B.
 
-- [ ] 2.1 Recent activity names the identity or facts an agent proposed.
+- [x] 2.1 Recent activity names the identity or facts an agent proposed.
 
-- [ ] 2.2 Archive batch moves into a "⋯" menu beside the title.
+- [x] 2.2 Archive batch moves into a "⋯" menu beside the title.
 
 ## 3. Final sync and archive
 

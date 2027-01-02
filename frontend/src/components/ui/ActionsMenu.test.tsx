@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { ActionsMenu } from './ActionsMenu'
@@ -109,4 +109,26 @@ test('an item disabled for a moment gives no reason and does nothing', async () 
   expect(item).not.toHaveAccessibleDescription()
   await user.click(item)
   expect(remove).not.toHaveBeenCalled()
+})
+
+test('a key still held from opening the menu chooses nothing, and a fresh press does', async () => {
+  const user = userEvent.setup()
+  const { open, trigger } = renderMenu()
+  trigger.focus()
+  await user.keyboard('{Enter}')
+  const first = await screen.findByRole('menuitem', { name: 'Open' })
+  expect(first).toHaveFocus()
+  // A held key repeats on the item that now has the focus. Refusing it stops the browser's click.
+  for (const key of ['Enter', ' ']) {
+    expect(fireEvent.keyDown(first, { key, repeat: true })).toBe(false)
+  }
+
+  await user.keyboard('{Enter}')
+  expect(open).toHaveBeenCalledOnce()
+})
+
+test('a held key that lands on the trigger does not open the menu', () => {
+  const { trigger } = renderMenu()
+  expect(fireEvent.keyDown(trigger, { key: 'Enter', repeat: true })).toBe(false)
+  expect(screen.queryByRole('menu')).toBeNull()
 })

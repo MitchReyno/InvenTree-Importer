@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { batchActions } from '#/test/archive-batch'
 import { deferred } from '#/test/deferred'
 import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
 import { mediaClient } from '#/test/media-evidence'
@@ -212,7 +213,9 @@ test('a split discarded while it is previewed again leaves nothing unsaved behin
   await user.click(dialog.getByRole('button', { name: 'Discard restructure edits' }))
   await act(async () => reread.resolve(page.saved()))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Archive batch' })).toBeEnabled()
+  await user.click(screen.getByRole('button', batchActions))
+  const archive = await screen.findByRole('menuitem', { name: 'Archive batch' })
+  expect(archive).not.toHaveAttribute('aria-disabled')
 })
 
 test('an observation read since a split was typed is given a new lot before it is applied', async () => {

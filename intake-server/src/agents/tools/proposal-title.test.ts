@@ -20,10 +20,13 @@ describe('proposalTitle', () => {
       candidates,
     })
     const cases: [object[], string][] = [
-      [[{ mpn: 'HEF4016BP', type: 'switch' }, { mpn: 'CD4016' }], 'Identified HEF4016BP'],
+      [
+        [{ mpn: 'HEF4016BP', type: 'switch', confidence: 'high' }, { mpn: 'CD4016' }],
+        'Identified HEF4016BP',
+      ],
       [[{ mpn: 'HEF4016BP', confidence: 'low' }], 'Suggested HEF4016BP'],
-      [[{ type: 'Ceramic capacitor' }], 'Identified Ceramic capacitor'],
-      [[{ description: 'Red 5 mm LED' }], 'Identified Red 5 mm LED'],
+      [[{ type: 'Ceramic capacitor', confidence: 'high' }], 'Identified Ceramic capacitor'],
+      [[{ description: 'Red 5 mm LED', confidence: 'high' }], 'Identified Red 5 mm LED'],
       [[{ manufacturer: 'Philips' }], 'Recorded markings for Packet B'],
       [[], 'Recorded markings for Packet B'],
     ]
@@ -55,10 +58,13 @@ describe('proposalTitle', () => {
   test('later steps say what they did', () => {
     const identity = (fields: object) => title({ schema_version: 'research-identity/1', ...fields })
 
-    assert.strictEqual(identity({ resolution: 'resolved', mpn: 'BC547B' }), 'Confirmed BC547B')
-    assert.strictEqual(identity({ resolution: 'resolved' }), 'Confirmed the identity for Packet B')
     assert.strictEqual(
-      identity({ resolution: 'unresolved', mpn: 'BC547B' }),
+      identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence: 'high' } }),
+      'Proposed BC547B',
+    )
+    assert.strictEqual(identity({ resolution: 'resolved' }), 'Checked the identity for Packet B')
+    assert.strictEqual(
+      identity({ resolution: 'unresolved' }),
       'Couldn’t confirm the identity for Packet B',
     )
     assert.strictEqual(title({ schema_version: 'research/1' }), 'Researched Packet B')
@@ -71,5 +77,18 @@ describe('proposalTitle', () => {
       'Researched the Part',
     )
     assert.strictEqual(proposalTitle(proposal({ schema_version: 'images/1' })), 'Chose images')
+  })
+
+  test('work kept from before says so, in place of what it holds', () => {
+    const kept_from = '20000000-0000-4000-8000-000000000001'
+    for (const fields of [
+      { schema_version: 'images/1', images: [{}] },
+      { schema_version: 'research/1' },
+    ]) {
+      assert.strictEqual(
+        proposalTitle(proposal(fields), 'Packet B', { kept_from }),
+        'Reused its earlier work for Packet B',
+      )
+    }
   })
 })

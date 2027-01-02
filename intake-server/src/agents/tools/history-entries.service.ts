@@ -665,7 +665,11 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
   return {
     summary:
       oneLine(
-        proposalTitle(proposal.value, resolved.lots.get(proposal.value.subject_id)?.label),
+        proposalTitle(
+          proposal.value,
+          resolved.lots.get(proposal.value.subject_id)?.label,
+          proposal.kept,
+        ),
         SUMMARY_MAX_CHARACTERS - suffix.length,
       ) + suffix,
     links: [

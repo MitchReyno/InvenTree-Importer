@@ -41,22 +41,36 @@ function line(
 
 describe('activityHeadline', () => {
   it.each([
-    ['examine-identity/2', 'Examine proposed an identity for [Packet A]'],
-    ['examine-facts/1', 'Examine checked details for [Packet A]'],
-    ['research-identity/1', 'Examine proposed an identity for [Packet A]'],
-    ['research/1', 'Examine proposed Part details for [Packet A]'],
-    ['images/1', 'Examine proposed images for [Packet A]'],
-  ])('says what a step proposed, and for which lot: %s', (schema_version, expected) => {
-    const details = { kind: 'proposal', proposal: { schema_version } }
+    [
+      {
+        schema_version: 'examine-identity/2',
+        candidates: [{ mpn: 'HEF4016BP', confidence: 'high' }],
+      },
+      'Examine identified HEF4016BP for [Packet A]',
+    ],
+    [
+      { schema_version: 'examine-facts/1', quantity: { value: '1' }, packaging: { value: {} } },
+      'Examine recorded quantity and packaging for [Packet A]',
+    ],
+    [{ schema_version: 'images/1', images: [{}, {}] }, 'Examine chose 2 images for [Packet A]'],
+  ])('says what a step proposed, and for which lot: %o', (proposal, expected) => {
+    expect(line({ kind: 'proposal', proposal }, { links: [PACKET_A] })).toBe(expected)
+  })
 
-    expect(line(details, { links: [PACKET_A] })).toBe(expected)
+  it('says an output was carried over, not chosen again', () => {
+    const proposal = { schema_version: 'images/1', images: [{}, {}] }
+    const details = { kind: 'proposal', proposal, kept_from: id(8) }
+
+    expect(line(details, { links: [PACKET_A] })).toBe(
+      'Examine reused its earlier work for [Packet A]',
+    )
   })
 
   it('names a lot that has gone since', () => {
-    const details = { kind: 'proposal', proposal: { schema_version: 'images/1' } }
+    const details = { kind: 'proposal', proposal: { schema_version: 'images/1', images: [{}] } }
 
     expect(line(details, { links: [QUESTION, GONE_LOT] })).toBe(
-      'Examine proposed images for [Packet A]',
+      'Examine chose 1 image for [Packet A]',
     )
   })
 

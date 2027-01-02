@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivers task 1. Tasks 2 and 3 remain.
+PR-A (#2005) delivered task 1, and PR-B delivers task 2. Task 3 remains.
 
 ## Changes to the plan
 
@@ -21,6 +21,18 @@ None.
 - **2027-01-03T18:00+11:00, PR-A, round 6 (GPT-6.2 Sol on b258c82d9):** No blocking findings. Fixed: Discard removed the button that held the keyboard focus, which now returns to the field. Filed: #2008, pre-existing.
 
 - **2027-01-03T18:40+11:00, PR-A, round 7 (GPT-6.2 Sol on 9f6ba8fc7):** No blocking findings. Filed: #2010, pre-existing. Saving reloads the batch and remounts the field, so focus is still lost after Save.
+
+- **2027-01-03T20:10+11:00, PR-B, round 1 (GPT-6.2 Sol on 68bd9c4fc):** Two blocking, two not, all fixed. Enter held on the menu's button opened it and then chose its first item, so every actions menu now ignores a held key. Research was said to have found Part details when it only reported a gap in the catalogue; the words now come from the fields it gives, and a new field must be placed to compile. Focus is handed over only after the operator used the control, and once its replacement is enabled. The naming test gives each candidate a confidence. Impact: the two other menus gain the held-key rule and lose nothing.
+
+- **2027-01-03T21:00+11:00, PR-B, round 2 (GPT-6.2 Sol on 7e5a6b6ce):** Three blocking, one not, all fixed. Each blocking one was round 1's class again: words that claim more than was recorded. An MPN is now confirmed only at high confidence, identified at medium and suggested at low, output kept from before says so, and a conflict is "conflicting values". Every other phrase was then checked against all that its fields can hold. That changed one more: an identity settled without an MPN is "checked", not "confirmed". Session titles share the rule, so they change the same way. Enter still held after choosing Archive could press Resume, which now refuses a held key.
+
+- **2027-01-03T22:10+11:00, PR-B, round 3 (GPT-6.2 Sol on a6ce27460):** Two blocking, two not, all fixed. Both blocking ones were the same class a third time, so the rule changed instead of the phrases: every verb must hold for any proposal of its kind. Only a value read plainly is identified or confirmed; the rest are proposed or suggested, and Research proposes Part details. Kept output is now worded in the shared rule, so the session page says it too, which it didn't before this change. A refused archive no longer leaves a focus move waiting.
+
+- **2027-01-03T23:10+11:00, PR-B, round 4 (GPT-6.2 Sol on fb45e9ef1):** One blocking, three not. The blocking one was the same class: "confirmed" was said of an MPN that Match disputes. The history can't tell a settled proposal from a disputed one, so "confirmed" is gone and Research only proposes. This departs from the approved board's "Research confirmed BC547B". A patch that changes nothing was called an update, so kept output is now "reused" either way. A held Enter no longer opens the menu when focus returns to it. Not changed: the session page's short rows for Research and Images, whose words are true and match their groups; the design said otherwise and is corrected.
+
+- **2027-01-04T00:20+11:00, PR-B, round 5 (GPT-6.2 Sol on f4cb59319):** None blocking, three not, all fixed. Focus is now handed over on the command's own answer, which replaces the tracking added in rounds 1 and 3, so a refusal of any kind leaves nothing waiting. An Examine group says "Identified" only when each of its rows does, through the shared rule. An unresolved identity that carries an MPN names it as proposed.
+
+- **2027-01-04T01:00+11:00, PR-B, round 6 (GPT-6.2 Sol on 8cb18ebf1):** None blocking. One test gave an MPN without the evidence the contract requires with it; it now has some.
 
 ## Open items
 

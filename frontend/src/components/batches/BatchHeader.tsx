@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import styled from 'styled-components'
 import { batchHref, type BatchRoute, type ProcessingStep } from '#/navigation/batch-route'
 import { stepStatus, tabCount, type TabCountInput, type TabKey } from '#/attention/tab-count'
 import { color, pageWidth, shadow, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import {
+  ActionsMenu,
   BackIcon,
   Button,
   IconButton,
@@ -17,6 +18,7 @@ import {
   linkTouchArea,
   useMediaQuery,
 } from '#/components/ui'
+import { refuseHeldPress } from '#/browser/held-key'
 import { useOutOfView } from '#/browser/useOutOfView'
 import type { Standing } from '#/queries/standing'
 import { NeedsYouPanel } from './NeedsYouPanel'
@@ -37,7 +39,8 @@ type BatchHeaderProps = {
   busy: boolean
   /** The batch the page edits is archived, so the button resumes it; `batch` can be newer. */
   archived?: boolean
-  onArchive: () => void
+  /** Archives or resumes the batch, answering whether the change was accepted. */
+  onArchive: () => Promise<boolean>
 }
 
 const STEPS: { id: ProcessingStep; label: string }[] = [
@@ -193,6 +196,28 @@ export function BatchHeader({
   const condensed = useRef<HTMLElement>(null)
   const header = useOutOfView(phone, () => handFocusBack(condensed.current))
   const compactStatus = useCompactStatus()
+  const menu = useRef<HTMLButtonElement>(null)
+  const resume = useRef<HTMLButtonElement>(null)
+  // Set once the operator's own change is accepted: its control is gone, so the other takes focus.
+  const [changed, setChanged] = useState(false)
+
+  useEffect(() => {
+    // The replacement can't take the focus until it is enabled.
+    if (!changed || busy) {
+      return
+    }
+    setChanged(false)
+    // Focus moved elsewhere since stays there.
+    if (document.activeElement === document.body) {
+      ;(archived ? resume : menu).current?.focus()
+    }
+  }, [changed, archived, busy])
+
+  async function changeArchived() {
+    if (await onArchive()) {
+      setChanged(true)
+    }
+  }
 
   // While the fixed row shows, focused content scrolls clear of it.
   useLayoutEffect(() => {
@@ -221,9 +246,26 @@ export function BatchHeader({
           <StandingNote standing={standing} />
           <Meta>{summary(batch, activeLotCount, attention)}</Meta>
           <Spacer />
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onArchive}>
-            {archived ? 'Resume archived batch' : 'Archive batch'}
-          </Button>
+          {archived ? (
+            <Button
+              ref={resume}
+              onKeyDown={refuseHeldPress}
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void changeArchived()}
+            >
+              Resume archived batch
+            </Button>
+          ) : (
+            <ActionsMenu
+              label="Batch actions"
+              triggerRef={menu}
+              items={[
+                { label: 'Archive batch', onSelect: () => void changeArchived(), disabled: busy },
+              ]}
+            />
+          )}
         </TitleLine>
         <TabSlot $level="primary">
           <Tabs label="Batch" items={primaryTabs(batch.id, input)} current={route.tab} />

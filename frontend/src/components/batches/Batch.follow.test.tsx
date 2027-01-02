@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { archiveBatch, batchActions } from '#/test/archive-batch'
 import { deferred } from '#/test/deferred'
 import { installOperatorReviewTest } from '#/test/operator-review'
 import { banner, instructions, lots, mountFollowed, splitBatch } from '#/test/followed-batch'
@@ -52,7 +53,7 @@ test('a newer batch waits for a save with no answer, which is sent again as it w
   const page = mountFollowed()
   const reply = deferred<CaptureSnapshotDto>()
   page.client.edit.mockReturnValueOnce(reply.promise)
-  await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
+  await archiveBatch(user)
 
   await page.agentAddsLot()
   expect((await lots(4)).length).toBeGreaterThan(0)
@@ -60,7 +61,7 @@ test('a newer batch waits for a save with no answer, which is sent again as it w
   expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
 
   page.client.edit.mockReturnValueOnce(new Promise(() => {}))
-  await user.click(screen.getByRole('button', { name: 'Archive batch' }))
+  await archiveBatch(user)
   const [first, again] = page.client.edit.mock.calls
   expect(again).toEqual(first)
 })
@@ -76,7 +77,7 @@ test('a save whose reply lands after a newer read leaves the newer batch to foll
 
   await act(async () => reply.resolve(resumed))
   expect((await lots(4)).length).toBeGreaterThan(0)
-  expect(screen.getByRole('button', { name: 'Archive batch' })).toBeVisible()
+  expect(screen.getByRole('button', batchActions)).toBeVisible()
   await waitFor(() => expect(banner()).not.toBeInTheDocument())
 })
 
@@ -84,7 +85,7 @@ test('a read that recovers leaves an unconfirmed save to be sent again as it was
   const user = userEvent.setup()
   const page = mountFollowed()
   page.client.edit.mockRejectedValueOnce(new Error('offline'))
-  await user.click(await screen.findByRole('button', { name: 'Archive batch' }))
+  await archiveBatch(user)
   expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
   page.client.read.mockRejectedValueOnce(new Error('offline'))
   await page.readAgain('capture')
@@ -97,7 +98,7 @@ test('a read that recovers leaves an unconfirmed save to be sent again as it was
 
   expect(screen.getByText(/Save not confirmed/)).toBeVisible()
   page.client.edit.mockReturnValueOnce(new Promise(() => {}))
-  await user.click(screen.getByRole('button', { name: 'Archive batch' }))
+  await archiveBatch(user)
   const [first, again] = page.client.edit.mock.calls
   expect(again).toEqual(first)
 })
@@ -105,7 +106,7 @@ test('a read that recovers leaves an unconfirmed save to be sent again as it was
 test('a read that recovers after a move to Processing leaves its drawer open', async () => {
   const user = userEvent.setup()
   const page = mountFollowed('review/records')
-  await screen.findByRole('button', { name: 'Archive batch' })
+  await screen.findByRole('button', batchActions)
   const read = deferred<CaptureSnapshotDto>()
   page.client.read.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(read.promise)
   await page.readAgain('capture')

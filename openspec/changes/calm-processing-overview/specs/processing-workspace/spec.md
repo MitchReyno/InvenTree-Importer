@@ -60,3 +60,25 @@ It SHALL NOT list lots as an editing surface, and it SHALL NOT repeat the Review
 - **GIVEN** an Overview whose Needs you read holds no questions, whether or not it is being refreshed
 - **WHEN** an agent's new question reaches the Processing read first
 - **THEN** Needs you lists the question after the questions it already has and ahead of other items, and never says nothing here needs the operator while it does. The question takes its usual place once the Needs you read has it.
+
+### Requirement: Activity in the app's words
+
+Processing's recent activity SHALL lead each entry with the app's recorded event in plain words, naming what an agent found or recorded and never claiming that a proposal is settled, linked to what it concerns (its lot or record, or Capture for an observation made before any lot exists), such as "Research proposed S2CN1 for GE S2CN1 diodes", with the agent's status line as a muted "Agent: …" note.
+
+#### Scenario: Proposal in recent activity
+
+- **GIVEN** a Research session that proposed the MPN S2CN1 for the GE S2CN1 diode lot
+- **WHEN** recent activity shows it
+- **THEN** the entry reads "Research proposed S2CN1 for GE S2CN1 diodes" linking to the lot, with the agent's latest status line as a muted note in the agent's own words, and the app's text shows no internal ID.
+
+#### Scenario: A disputed identity
+
+- **GIVEN** a Research session that proposed an MPN which disagrees with the lot's identity, so the operator is asked to decide
+- **WHEN** recent activity shows it
+- **THEN** the entry says Research proposed that MPN, not that it was confirmed.
+
+#### Scenario: Earlier work kept
+
+- **GIVEN** an Images session that kept its crops unchanged after the lot's identity changed
+- **WHEN** recent activity shows it
+- **THEN** the entry says Images reused its earlier work, not that it chose images again.

@@ -20,6 +20,18 @@ The design leaves it out. It is the only place that shows each lot's state in ev
 
 Match is an app step with no progress to draw. Its tab is one row above, and its questions are in Needs you.
 
+### One rule for what a proposal did
+
+`proposalAction` in `contracts` names it from the proposal's values. The server makes the session page's row titles from it, and the page makes Recent activity's sentences. The entry's own title was not reused there, because it can already name the lot that the sentence links.
+
+Its verbs hold for any proposal of their kind, so no reader has to check what became of one. Research only ever "proposed" an MPN, because Match can keep another identity and ask the operator. Examine "identified" a marking it read plainly and "suggested" the rest. Output kept from before is "reused", changed or not.
+
+The session page's rows for Research and Images keep their shorter words, "Researched" and "Chose images for", which match the groups they fold into.
+
+### Only Archive goes in the menu
+
+An archived batch keeps its Resume button in view, because it is the one thing to do there and several messages say to press it.
+
 ### Drop the start time and the lots-formed line
 
 They say nothing about what to do next. Each session still shows its own times.
