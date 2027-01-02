@@ -28,6 +28,8 @@ type Event =
         | 'fillGaps'
         | 'edit'
         | 'check'
+        | 'leave'
+        | 'return'
     }
 
 const EVENTS: fc.Arbitrary<Event> = fc.oneof(
@@ -74,6 +76,7 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
           'edit',
         ] as const),
         'check' as const,
+        ...(['leave', 'return'] as const),
       ),
     }),
   },
@@ -107,6 +110,7 @@ async function run(events: readonly Event[]) {
     const existing = lot.onExistingPart()
     const before = await held(lot)
     const hadStale = lot.hasStale()
+    const wasOutdated = lot.outdated()
     switch (event.kind) {
       case 'draft':
       case 'empty': {
@@ -134,8 +138,26 @@ async function run(events: readonly Event[]) {
         break
       }
       case 'examine':
+        // Without photos there is nothing for it to read.
+        if (!lot.hasPhotos()) {
+          continue
+        }
         await lot.examine(event.mpn, event.maker)
         break
+      case 'leave':
+      case 'return': {
+        if (lot.hasPhotos() === (event.kind === 'return')) {
+          continue
+        }
+        const decided = lot.goesOn() && existing ? lot.decision() : undefined
+        const examined = before.identity.kind === 'examine'
+        await lot.photos(event.kind === 'return')
+        if (examined && decided && !lot.outdated()) {
+          const stays = decided === 'add_stock' ? decided : undefined
+          assert.strictEqual(lot.decision(), stays, 'only add stock outlives the photos')
+        }
+        break
+      }
       case 'stale': {
         const id = lot.amendments()[event.at]
         await (id ? lot.goesStale(id) : undefined)
@@ -183,7 +205,7 @@ async function run(events: readonly Event[]) {
         kept = event.kind === 'newPart' && (existing || kept)
       }
     }
-    if (event.kind === 'edit' && !hadStale) {
+    if (event.kind === 'edit' && !hadStale && !wasOutdated) {
       assert.deepEqual(await held(lot), before, 'an edit of something else changes nothing')
     }
     if (before.identity.kind === 'operator' && given.length) {
@@ -194,7 +216,9 @@ async function run(events: readonly Event[]) {
       const { mpn: named, maker: by } = await lot.part()
       assert.strictEqual(`${by} ${named}`, own, 'the lot is what the operator says it is')
     }
-    if (own && before.identity.kind === 'examine' && lot.identity().kind === 'operator') {
+    // Examine's next identity starts without what Research added to the one before.
+    const begins = before.identity.kind === 'examine' && lot.identity().kind === 'operator'
+    if (own && begins && event.kind !== 'examine' && lot.hasPhotos()) {
       const agreed = (before.identity.amendments ?? []).filter((id) => named.get(id) === own)
       const current = agreed.filter((id) => !lot.isStale(id))
       assert.includeMembers(lot.amendments(), current, 'a correction keeps what agrees with it')
@@ -209,7 +233,7 @@ async function run(events: readonly Event[]) {
     assert.isTrue(lot.goesOn(), 'its question takes an answer, or something else moves it on')
     kinds.push(lot.identity().kind)
     assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
-    if (!lot.hasStale()) {
+    if (!lot.hasStale() && !lot.outdated()) {
       assert.isFalse(await lot.follow(), 'nor does an edit of something else')
     }
   }
@@ -220,9 +244,12 @@ const draft = (given: Draft = {}): Event => ({ kind: 'draft', name: 'A resistor'
 const read = (given: Reading): Event => ({ kind: 'read', ...given })
 const stale: Event = { kind: 'stale', at: 0 }
 const examine = (named: string): Event => ({ kind: 'examine', mpn: named })
-const [empty, newPart, move, unlink, edit, fillGaps, check] = (
-  ['empty', 'newPart', 'move', 'unlink', 'edit', 'fillGaps', 'check'] as const
-).map((kind): Event => ({ kind })) as [Event, Event, Event, Event, Event, Event, Event]
+const plain = (kind: Exclude<Event['kind'], 'draft' | 'read' | 'examine' | 'stale' | 'settle'>) =>
+  ({ kind }) as Event
+const [empty, newPart, move] = [plain('empty'), plain('newPart'), plain('move')]
+const [unlink, edit, check] = [plain('unlink'), plain('edit'), plain('check')]
+const [addStock, fillGaps] = [plain('addStock'), plain('fillGaps')]
+const [leave, back] = [plain('leave'), plain('return')]
 /** These, each settled before the next: InvenTree has nothing, or the Part. */
 const settled = (...events: Event[]) =>
   events.flatMap((event): Event[] => [event, { kind: 'settle', finds: 'nothing' }])
@@ -247,6 +274,18 @@ const ORDERS: Record<string, Event[]> = {
   ),
   'kept when the lot is decided again as New Part, and checked': settledOnPart(
     ...[corrected, fillGaps, newPart, check],
+  ),
+  'kept on InvenTree’s Part while its photos leave and come back': settledOnPart(
+    ...[corrected, addStock, leave, back, examine('CC-33K')],
+  ),
+  'kept as New Part while its photos leave and come back': settledOnPart(
+    ...[corrected, fillGaps, leave, newPart, back, examine('CC-33K')],
+  ),
+  'none of it theirs, as add stock, once its photos leave': settledOnPart(
+    ...[check, addStock, leave, check, back],
+  ),
+  'none of it theirs, as a fill, once its photos leave': settledOnPart(
+    ...[check, fillGaps, leave, newPart, back],
   ),
   'withdrawn when the lot is taken off the draft that first only confirmed Examine': settled(
     ...[draft({ mpn: 'AA-10K' }), examine('CC-33K'), unlink],

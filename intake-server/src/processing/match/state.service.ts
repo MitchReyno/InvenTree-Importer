@@ -16,7 +16,6 @@ import {
   selectKeysDigest,
   selectRequestBytes,
   selectRequestOf,
-  searchedForExamine,
 } from './searches.repository.ts'
 import {
   lockMatchRow,
@@ -172,11 +171,30 @@ export async function keysToSearch(client: PoolClient, lotId: string, input: Sea
 export async function movesIdentity(
   client: PoolClient,
   lotId: string,
-  input: Pick<Parameters<typeof requestSearch>[1], 'identity' | 'keys' | 'coreKeys'>,
+  input: Pick<SearchInput, 'identity' | 'keys' | 'coreKeys'>,
 ) {
   const row = await readMatch(client, lotId)
   const digest = await contentDigest(client, input.identity, input.coreKeys ?? input.keys)
   return nextIdentityRevision(row, digest) !== row?.identityRevision
+}
+
+/** What a search request is for. */
+export interface SearchInput {
+  batchId: string
+  lotId: string
+  identity: MatchIdentityDto
+  keys: readonly MatchKeyDto[]
+  /**
+   * The keys the identity's core gives, its match notes' left out: what an outcome is pinned
+   * to. The same as `keys` for an identity with no notes.
+   */
+  coreKeys?: readonly MatchKeyDto[] | undefined
+  /** The operator's own, for a new revision of theirs that keeps Research's amendments. */
+  operatorKeys?: readonly MatchKeyDto[] | undefined
+  reason: MatchRequestReason
+  chosenPartPk?: string
+  /** The job whose own identity work this applies: its session is told by that work's settlement. */
+  asker?: string
 }
 
 /**
@@ -187,26 +205,7 @@ export async function movesIdentity(
  * queueing acts on the lot's earlier result. Caller holds the capture lock and, when queueing
  * follows, the media locks; this takes the lot's Match row.
  */
-export async function requestSearch(
-  client: PoolClient,
-  input: {
-    batchId: string
-    lotId: string
-    identity: MatchIdentityDto
-    keys: readonly MatchKeyDto[]
-    /**
-     * The keys the identity's core gives, its match notes' left out: what an outcome is pinned
-     * to. The same as `keys` for an identity with no notes.
-     */
-    coreKeys?: readonly MatchKeyDto[]
-    /** The operator's own, for a new revision of theirs that keeps Research's amendments. */
-    operatorKeys?: readonly MatchKeyDto[]
-    reason: MatchRequestReason
-    chosenPartPk?: string
-    /** The job whose own identity work this applies: its session is told by that work's settlement. */
-    asker?: string
-  },
-) {
+export async function requestSearch(client: PoolClient, input: SearchInput) {
   if (input.identity.notes?.length && !input.coreKeys) {
     throw new Error('match_core_keys_required')
   }
@@ -283,15 +282,6 @@ export async function requestSearch(
   }
   await tellSearchRequested(client, input.lotId, existing, input.asker)
   return { generation, request, identityRevision }
-}
-
-/**
- * Whether the keys Match stores as the operator's may be ones Examine gave, taken when the lot's
- * photos left. A correction's never are: Match searched it while Examine still had the lot.
- * TODO(#1325): goes once Match takes none of Examine's.
- */
-export async function keysMayBeExamines(client: PoolClient, row: MatchRow) {
-  return row.binding.operator && (await searchedForExamine(client, row.lotId))
 }
 
 /**
@@ -446,6 +436,17 @@ export async function currentOutcome(client: PoolClient, row: MatchRow) {
     identityRevision: latest.identityRevision,
     keysDigest: latest.keysDigest,
   }
+}
+
+/**
+ * The lot's outcome, if it was decided for the identity and keys of its latest search request: the
+ * only one that stands, as none is carried to another identity.
+ */
+export async function standingOutcome(client: PoolClient, row: MatchRow) {
+  const outcome = await currentOutcome(client, row)
+  return outcome && (await outcomePinned(client, row, outcome, row.searchGeneration))
+    ? outcome
+    : undefined
 }
 
 /** The lot's latest recorded outcome, in force or not; none before the first. */

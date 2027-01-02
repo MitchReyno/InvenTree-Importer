@@ -30,12 +30,8 @@ async function correctionNow(
   if (await correctionStands(client, snapshot, lot, row)) {
     return correctedIdentity(client, snapshot, lot, row)
   }
-  // TODO(#1325): a lot whose photos came back, still on an empty draft, waits for Examine.
-  const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
-  const waits = row.binding.operator && part?.choice.mode !== 'create'
   if (
     decodeIdentity(row).kind !== 'operator' ||
-    waits ||
     (await stableIdentityOf(client, snapshot.id, lot.id)).length
   ) {
     return undefined

@@ -5,6 +5,7 @@ import type {
   MatchQuestionKindDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { CHOSEN_MODES } from '#/processing/match/choice.service.ts'
 import { searchable } from '#/processing/match/keys.ts'
 import {
   coveredOf,
@@ -47,6 +48,9 @@ interface Kept {
   /** `identityPartsCurrent` */
   current: () => boolean
 }
+
+/** `outcomeState` */
+const STATES = { clear: 'clear', identify: 'identifying', decision: 'decided' } as const
 
 /** `requestKeysDigest`: the digest of a request's core keys. */
 const digestOf = ({ core_keys, keys }: MatchRequest) =>
@@ -102,16 +106,19 @@ export function examinedLotMatch(lot: Kept) {
     modes: Pick<MatchOutcomeDto, 'research' | 'images'>,
     covered: string,
     targetPartPk: string | null = null,
+    chosen = false,
   ) => {
+    const { searchGeneration, settledGeneration } = lot.row()
+    // `recordOperatorChoice` decides for the search it asks for, before that settles.
+    const generation = chosen ? searchGeneration : settledGeneration
     question = undefined
     recorded = {
-      ...{ outcome: outcomeRecord(LOT, 1n, basis, modes), covered, targetPartPk },
+      ...{ outcome: outcomeRecord(LOT, 1n, basis, modes), covered, targetPartPk, chosen },
       revision: lot.row().identityRevision,
-      keys: digestOf(requestAt(lot.row().settledGeneration)),
+      keys: digestOf(requestAt(generation)),
       binding: lot.row().binding,
     }
-    const states = { clear: 'clear', identify: 'identifying', decision: 'decided' } as const
-    lot.change({ state: states[basis.kind] })
+    lot.change({ state: STATES[basis.kind] })
   }
 
   const open = (kind: MatchQuestionKindDto) => {
@@ -233,8 +240,20 @@ export function examinedLotMatch(lot: Kept) {
         case 'clear':
           record({ kind: 'clear' }, decisionModes('new_part', undefined), covered)
           break
+        case 'keep':
+          // `reconcileOutcomeStages`: Research goes on for the lot's Part now, or starts again.
+          recorded = { ...recorded!, binding: lot.row().binding }
+          lot.change({ state: STATES[recorded.outcome.basis.kind] })
+          break
         default:
       }
+    },
+    /** The decision in force for the latest search request (`standingOutcome`). */
+    standing: () => outcome(lot.row().searchGeneration),
+    /** As `recordOperatorChoice` does, once its search is requested. */
+    choose: () => {
+      const covered = coveredOf({ candidates: [] })
+      record({ kind: 'decision', decision: 'add_stock' }, CHOSEN_MODES, covered, lot.partPk, true)
     },
     /** `askWithoutSearch`, once its request is committed: an amendment's question. */
     askOfAmendment: (kind: 'conflict' | 'unresolved') => {

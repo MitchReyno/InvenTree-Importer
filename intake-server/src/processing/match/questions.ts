@@ -9,6 +9,8 @@ import type {
   QuestionStepDto,
 } from '@invimport/contracts'
 
+import { searchable } from './keys.ts'
+
 /** The question's one step; its options name what each answer does. */
 export const MATCH_STEP_ID = 'decision'
 /** Choice steps offer at most six options, so at most two Part candidates get their own. */
@@ -189,6 +191,7 @@ function titleOf(
   kind: MatchQuestionKindDto,
   candidates: readonly MatchCandidateDto[],
   lotLabel: string,
+  searched: boolean,
 ) {
   const parts = partCandidates(candidates)
   switch (kind) {
@@ -197,7 +200,9 @@ function titleOf(
     case 'unresolved':
       return `What is ${lotLabel}?`.slice(0, 120)
     case 'target_lost':
-      return 'The Part this lot was going to add stock to no longer matches'
+      return searched
+        ? 'The Part this lot was going to add stock to no longer matches'
+        : 'Match can no longer check the Part this lot is for'
     case 'conflict':
       return `Research says ${lotLabel} is a different part`.slice(0, 120)
     case 'candidates':
@@ -216,6 +221,7 @@ function reasonOf(
   kind: MatchQuestionKindDto,
   candidates: readonly MatchCandidateDto[],
   contribution: MatchContributionHitDto | undefined,
+  searched: boolean,
 ) {
   if (kind === 'contribution') {
     return contribution?.readable
@@ -224,6 +230,9 @@ function reasonOf(
   }
   if (kind === 'unresolved') {
     return 'Match had nothing it could search InvenTree with. Research and Images wait for your answer.'
+  }
+  if (kind === 'target_lost' && !searched) {
+    return "This lot has no identifiers left to search InvenTree with, for example because its photos were moved away. So Match can't tell whether the Part chosen for it is right, or what that Part is missing. To add stock to that Part without filling anything in, take the lot off the Part in Capture and choose the Part again. Research and Images wait for your answer."
   }
   if (kind === 'target_lost') {
     return 'Match searched again and found no candidates, so the add stock decision no longer has its Part. Research and Images wait for your answer.'
@@ -256,10 +265,11 @@ export function matchQuestion(
   },
 ): MatchQuestionContent {
   const options = questionOptions(kind, found.candidates)
+  const searched = searchable(found.keys)
   return {
     kind,
-    title: titleOf(kind, found.candidates, lotLabel),
-    reason: reasonOf(kind, found.candidates, found.contribution),
+    title: titleOf(kind, found.candidates, lotLabel, searched),
+    reason: reasonOf(kind, found.candidates, found.contribution, searched),
     steps: [
       {
         id: MATCH_STEP_ID,

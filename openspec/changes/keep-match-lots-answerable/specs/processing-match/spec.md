@@ -113,15 +113,44 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 
 ## ADDED Requirements
 
+### Requirement: A lot that loses its photos can still be decided
+
+When a lot the operator added loses the photos Examine identified it from, and it is on an existing Part, an add stock decision in force for that Part SHALL stay. A decision to fill what's missing SHALL NOT, and with no decision in force Match SHALL ask what the lot is. That question SHALL say that the lot has nothing left to search with, and how to add its stock to the Part.
+
+#### Scenario: Add stock decided before the photos left
+
+- **GIVEN** a lot Examine identified, decided as add stock on an existing Part
+- **WHEN** the operator moves all its photos to another lot
+- **THEN** it stays add stock on that Part, also after Check again.
+
+#### Scenario: Fill what's missing decided before the photos left
+
+- **GIVEN** a lot Examine identified, decided as fill what's missing on an existing Part
+- **WHEN** the operator moves all its photos to another lot
+- **THEN** Match asks about the lot and says why
+- **AND** taking the lot off the Part and choosing the Part again decides it as add stock.
+
+#### Scenario: Being decided again when the photos left
+
+- **GIVEN** a lot Examine identified, decided as add stock, which the operator then chose to decide again
+- **WHEN** they move all its photos to another lot before answering
+- **THEN** Match asks about the lot and records no decision of its own.
+
 ### Requirement: A correction stands until it is withdrawn
 
-An operator's correction of a lot Examine identified SHALL stand until they withdraw it, also after a New Part decision and when Examine publishes again. Once withdrawn, the lot SHALL go back to Examine's identity. While none is current, Match SHALL ask what the lot is, SHALL keep what Research finds, and SHALL take an answer or search again wherever the lot moves. No finding, and no later identity from Examine, SHALL replace an MPN or manufacturer confirmed on such a lot's draft.
+An operator's correction of a lot Examine identified SHALL stand until they withdraw it, also after a New Part decision, without the lot's photos and when Examine publishes again. Once withdrawn, Examine's identity SHALL apply. While none is current, Match SHALL ask what the lot is, SHALL keep what Research finds, and SHALL take an answer or search again wherever the lot moves. No finding, and no later identity from Examine, SHALL replace an MPN or manufacturer confirmed on such a lot's draft.
 
 #### Scenario: Decided again as New Part after a correction
 
 - **GIVEN** a lot whose MPN the operator corrected, decided as add stock
 - **WHEN** they decide it again as New Part, and Examine then publishes again or they use Check again
 - **THEN** the lot keeps the corrected MPN and the decision stays in force.
+
+#### Scenario: Photos that leave and come back
+
+- **GIVEN** a lot whose MPN the operator corrected, decided as add stock
+- **WHEN** they move all its photos away and back, and Examine reads another MPN
+- **THEN** the lot keeps the operator's MPN and the decision.
 
 #### Scenario: Withdrawn, then moved
 
@@ -158,6 +187,12 @@ An operator's correction of a lot Examine identified SHALL stand until they with
 - **GIVEN** a lot whose draft confirmed an MPN that only Research had read
 - **WHEN** Research's amendment goes stale
 - **THEN** the lot is searched again with that MPN as the operator's, and Research and the Examine lead are told what was dropped.
+
+#### Scenario: A confirmed MPN that only an alias still gives
+
+- **GIVEN** a lot for which Examine read a manufacturer and a number as an alias, and Research named that number as its MPN
+- **WHEN** the operator confirms the MPN on the lot's draft, and Research's amendment goes stale
+- **THEN** it stays the lot's MPN.
 
 #### Scenario: A manufacturer that only agrees with the draft's
 

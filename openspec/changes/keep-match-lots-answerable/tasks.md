@@ -137,19 +137,23 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: a failing PostgreSQL case for #1325 and for a fill decision that can't be prepared.
 
-- Verification: those cases, and a seeded sequence of photos leaving and coming back between decisions, holds and corrections.
+- Verification: those cases, and the seeded sequence of corrections with photos leaving and coming back between decisions and corrections.
 
 - Risks and decisions: only an add stock decision outlives the photos (DA-6).
 
-- [ ] 4.1 Keep Examine's and a note's keys from becoming the operator's.
+- [x] 4.1 Keep Examine's and a note's keys from becoming the operator's.
 
-- [ ] 4.2 Keep an add stock decision in force, and ask again about a fill, saying why.
+- [x] 4.2 Keep an add stock decision in force, and ask again about a fill, saying why.
 
-- [ ] 4.3 Keep an operator's correction while its lot's photos are away and after they come back.
+- [x] 4.3 Keep an operator's correction while its lot's photos are away and after they come back.
 
-- [ ] 4.4 Remove `keptIdentifiers`' condition on lots Examine once identified, and cover #1324 for them.
+- [x] 4.4 Remove `keptIdentifiers`' condition on lots Examine once identified, and cover #1324 for them.
 
-- [ ] 4.5 Add the seeded sequence test and update the Match guide.
+- [x] 4.5 Have photos leave and come back in the seeded sequence of corrections, and update the Match guide.
+
+- [x] 4.6 Keep an MPN the operator confirmed when only an alias of Examine's still gives it (#1909).
+
+- [x] 4.7 Make the tests' operator-lot store follow the server where it didn't (#1899, #1910).
 
 ## 5. Sync specs and archive
 
