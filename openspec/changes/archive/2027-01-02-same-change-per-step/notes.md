@@ -249,11 +249,14 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - Four were weaker than they looked: a change chosen again that InvenTree already had, a test that compared a plan with its own copy, an exclusion left on for the next part of a test, and a title that said more than its test.
   - **The 244 answers quieter than on `main` were first sorted with this change's own code, which proves little.** A separate script sorted them again without it, from what InvenTree held before and after each round, the requests sent, each round's plan and what each lot chooses now. All 244 held, over 39 steps of 7 kinds: 82 times InvenTree got that exact thing in the round named, and 162 times no lot of the step chose it any more. Given spoiled records, the script refused all but 6 of the 197 it had by then. Those 6 are datasheets whose manufacturer part was still cleared.
 
+- **2027-01-02T21:20+11:00, round 34 (`d40961d45`, a new agent on Claude Opus 5.6), clean.** It read the three files changed since round 33 in full and checked that the rest of the patch was the same. #1827 merged at that commit.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.
 - Pre-existing: #1951, an order's steps and made-up supplier parts can ask once they are done or nobody wants them.
 - Pre-existing: #1952, a later round that fails too ends the earlier round's step, and can then go quiet itself.
+- Pre-existing: #1988, the other cases the design lists where a round asks for longer than it must.
 - Pre-existing: #1859, a whole document still wanted once a picture cropped from it is chosen instead.
 - Introduced in part: #1842, a file chosen after its lot was added.
 - Pre-existing: #1702, no way to say a step was done by hand.

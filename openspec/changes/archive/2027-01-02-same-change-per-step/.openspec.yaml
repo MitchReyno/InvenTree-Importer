@@ -1,0 +1,14 @@
+schema: bench-intake
+created: 2027-01-01
+x-planning:
+  type: Fix
+  priority: Medium
+  size: L
+  decision: Done
+  delivery:
+    mergedImplementation: "#1827"
+    acceptance: Every CI job, including the PostgreSQL, functional and end-to-end tiers and Test speed, passed on d40961d45, the head that merged. Only Coveralls failed, on drops of 0.02% or less at a level. The review of that commit found nothing.
+  prerequisites: []
+  conditions: None.
+  intent: A round went on asking for changes nobody wanted any more, and took another round's different change for its own.
+  evidence: "Known issues #1505 and #1717. What is left is in #1842, #1859, #1874, #1951, #1952 and #1988."
