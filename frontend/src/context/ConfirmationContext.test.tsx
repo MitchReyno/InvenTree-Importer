@@ -34,3 +34,26 @@ it('keeps a confirmation through the remount that a new revision causes', async 
   await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
   expect(screen.getByRole('status')).toHaveTextContent('Marked 1 lot reviewed')
 })
+
+it('announces something that didn’t happen as an alert, and what follows as a status again', async () => {
+  function Refusal() {
+    const confirm = useConfirmation()
+    return (
+      <>
+        <button onClick={() => confirm('Nothing was sent', { alert: true })}>Refuse</button>
+        <button onClick={() => confirm('Marked 1 lot reviewed')}>Mark</button>
+      </>
+    )
+  }
+
+  render(
+    <ConfirmationProvider>
+      <Refusal />
+    </ConfirmationProvider>,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Refuse' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Nothing was sent')
+  await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Marked 1 lot reviewed')
+  expect(screen.queryByRole('alert')).toBeNull()
+})

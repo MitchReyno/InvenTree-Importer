@@ -335,7 +335,9 @@ export function ManualWorkspace({
     const ready = !displayOnly && workspaceFresh.verifiedDataReadyNow()
     if (!ready) {
       // A toast, as the press can be far down a long page, out of sight of the error above it.
-      confirm('Nothing was sent, as this page was just being updated. Check it, then try again.')
+      confirm('Nothing was sent, as this page was just being updated. Check it, then try again.', {
+        alert: true,
+      })
     }
 
     return ready
