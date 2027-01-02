@@ -861,3 +861,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A retry that failed again took focus from its button, and older entries were dated by when their read ended rather than started.
     - Adversarial pass: bursts larger than a page before and after a range read; a range landing before and after a newest page; a session that fits one page; late rows at either end; two briefs open at once. The randomised test now checks that no burst loses the oldest entry shown.
     - The deep random run then found two gaps in the fix itself: a session that had fitted one page, and rows saved together, which share a time. A page that leads back to itself now fails the read rather than looping; the server can't send one, but a fixture did.
+  - Round 2 (`512190825`, round 1's fixes): one blocking, introduced, and one minor, pre-existing, both fixed.
+    - Check older history could find a late row while the newest page was failing, and that row was then never read again. `needsRange` now counts a range newer than the page. The randomised test checks the rule itself: an entry from below the newest page always has the range on.
+    - A brief's retry moved focus although another media change had kept its button.
+    - Adversarial pass: a range newer and older than a page with nothing older, and one landing after the next page; a retry overtaken, failing and succeeding.

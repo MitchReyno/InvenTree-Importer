@@ -142,10 +142,12 @@ export function shownHistory(
 /** Whether entries from below the newest page show, or did, which its own reads don't cover. */
 export function needsRange(newest: NewestRead | undefined, range: RangeRead | undefined) {
   const reach = reachOf(newest, range)
+  if (!newest || !reach) {
+    return false
+  }
+  // A page with nothing older was the whole history, until a later range found a row below it.
+  const wholeHistory = newest.page.before === undefined
+  const foundSince = range !== undefined && range.readOrder > newest.readOrder
 
-  return (
-    newest?.page.before !== undefined &&
-    reach !== undefined &&
-    !newest.page.entries.some(({ id }) => id === reach.id)
-  )
+  return (!wholeHistory || foundSince) && !newest.page.entries.some(({ id }) => id === reach.id)
 }

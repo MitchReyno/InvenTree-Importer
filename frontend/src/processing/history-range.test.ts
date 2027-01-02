@@ -176,6 +176,21 @@ describe('the history shown', () => {
     expect(reachOf(newest, range)?.id).toBe(server.rows.at(-1)!.id)
   })
 
+  it('keeps reading a late row found below a page that had nothing older', async () => {
+    const server = sessionOf(PAGE)
+    const newest = await newestRead(server, 1)
+    server.add(1)
+    const range = await readRange(server.page, 2, {
+      through: reachOf(newest, undefined),
+      further: true,
+    })
+    expect(shownHistory(newest, range)?.entries).toEqual(server.rows)
+    expect(needsRange(newest, range)).toBe(true)
+    // A newer page with nothing older is the whole history again.
+    server.rows.splice(1)
+    expect(needsRange(await newestRead(server, 3, newest, range), range)).toBe(false)
+  })
+
   it('goes on from the newest page when a late row below it leaves nothing else held', async () => {
     const server = sessionOf(PAGE - 1)
     const first = await newestRead(server, 1)
@@ -240,6 +255,9 @@ describe('the history shown', () => {
         expect(new Set(ids).size, where).toBe(ids.length)
         const times = shown.entries.map(({ at }) => at)
         expect(times, where).toEqual([...times].sort().reverse())
+        // What shows from below the newest page is always being kept up to date.
+        const own = newest.page.entries.some(({ id }) => id === ids.at(-1))
+        expect(own || needsRange(newest, range), where).toBe(true)
         // Reading below never takes away what was shown.
         if (name === 'refresh' || name === 'older') {
           expect(ids, where).toEqual(expect.arrayContaining(before!.entries.map(({ id }) => id)))

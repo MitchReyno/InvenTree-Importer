@@ -7,7 +7,7 @@ import { useRetainedPollInterval, useServerScope } from '#/context'
 import { briefRefSummary, briefSummaryId } from '#/processing/brief-view'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { useReadStanding } from '#/queries/standing'
+import { readFailed, useReadStanding } from '#/queries/standing'
 import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { BriefBody } from './BriefBody'
@@ -63,6 +63,7 @@ export function BriefCard({
 }) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
+  const queryClient = useQueryClient()
   const { batchId, jobId } = context
   const id = label === undefined ? reference.attempt_id : `${reference.attempt_id}:${jobId}`
   const summaryId = briefSummaryId(id)
@@ -77,7 +78,7 @@ export function BriefCard({
   const recovery = useRecoveryInterval(queryKey, open, pollInterval)
   const query = useQuery({
     queryKey,
-    queryFn: freshReads(useQueryClient()).track<SessionHistoryBriefDto>(queryKey, () =>
+    queryFn: freshReads(queryClient).track<SessionHistoryBriefDto>(queryKey, () =>
       load(batchId, jobId, reference.attempt_id),
     ),
     enabled: open,
@@ -100,7 +101,7 @@ export function BriefCard({
     // The button goes once the brief is read; focus follows only if the operator is still on it.
     const stillOnRetry = document.activeElement === retryButton.current
     setRetrying(false)
-    if (result.isSuccess && stillOnRetry) {
+    if (result.isSuccess && !readFailed(queryClient, queryKey) && stillOnRetry) {
       document.getElementById(summaryId)?.focus()
     }
   }
