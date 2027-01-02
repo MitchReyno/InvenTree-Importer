@@ -492,6 +492,8 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] 9.1 RED: a matching-but-misattributed progress and `changed` pair (its batch differs from the stream's `ready` binding) rejected before publishing; store, buffering (mismatch, orphan, reset, overflow), completeness (zero frames, partial overflow, against a rolled-back pre-progress `/3` PR-B server, keeping `/3` → `/2` as a separate fail-closed `1002` test), staged-publication ordering, failed-reader recovery (Capture and the global Agents list), ordering, display-rule, status-plus-cancellation (including a failed re-read), tail watermark (failure, burst over one page), renderer and command-gate tests.
 
 - [ ] 9.2 GREEN: overlay store, buffering, hooks, renderer adoption and `status` narrowing.
+  - [x] 9.2.1 Status lines: store, buffering, every display and `status` narrowing (PR-C2).
+  - [ ] 9.2.2 Transcript entries, and older entries by `min_sort` (PR-C3).
 
 - [ ] 9.3 A discarded-progress status window with a row below the newest-page boundary fences a loaded older page and an in-flight Load older. With a covered status-only window, an unclassified key's command proof is still cleared and its effectful fetcher is not refetched; and a status-only window with progress delivered and with progress discarded moves no command cutoff either way.
 

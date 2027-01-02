@@ -883,3 +883,16 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Adversarial pass: truncated bytes, `null`, a list, a number, and the largest sequence there is and the one after it.
   - PR-C1 round 2 (`a8f47a234`, round 1's fix alone): one minor, introduced. A skipped status event left no trace. A window that lacks an announced line is now logged, once for each batch until a window has them all (`live_status_left_out`).
     - Adversarial pass: a window of damaged events alone; several sockets meeting the same event; more sessions than the cap, which is no damage and isn't logged.
+  - PR-C1 round 3 (`f280bbdb2`, round 2's fix alone): one minor, introduced, filed as #1958 (Low). A page reconnecting from an older position logs a missing line again.
+  - CI on `f280bbdb2` failed once in `session-worker-main.functional.test.ts`, which this change doesn't touch. Filed as #1959 (Low, pre-existing).
+  - Merged as #1955 (`0c31b2a56`).
+- PR-C2 decisions:
+  - **Departure: a pushed line stays while its read is being read again, marked as updating.** The plan hid it. With pushed lines no longer refetching, a read's own line can be many lines old, so hiding would show that old line, or nothing, each time an agent records anything. The line is never shown as current meanwhile, and a failed read or an ended session still removes it.
+  - **Departure: no sequence floor.** Every event that clears pushed lines also makes every read stale as a boundary, so an older line already shows as updating until a read started after it lands.
+  - **Departure: no 64 KiB limit on waiting frames.** At most 16 wait, and the contract bounds each one.
+  - Whether a read failed or paused is decided once for a window, before anything is stamped or cancelled. Such a read is read again as if the lines hadn't been pushed.
+  - Capture's status read is classed with the other reads that show status lines. What makes it stale is unchanged when lines aren't pushed.
+  - `min_sort` is not used yet: a transcript is still read again on every status window, and its older entries follow in PR-C3.
+  - Impact check: searched every reader of `latest_status` and every caller of `relevanceOf`, `LiveSignal`, `retainedJobsSource`, `subjectStatuses` and `mergedRows`. Recent activity's agent note still comes from its own read, which each status window refetches. No command reads a status line.
+  - Adversarial pass: a line before its window; a window with one frame missing, one too many, or another position; a status line and a session change in one window; a failed and a paused read; a new `ready`, a reset, a lost connection and an invalid frame; a finished, stopping, cancelled and replaced attempt; a session's first line; a line from a server that sends no sequence; sequences of different lengths and past the safe integer range; a row on a later page that can't be read.
+  - Event order is covered by a seeded test through the real `LiveUpdates` (`LiveUpdates.pushed-lines.test.tsx`), with lines, session changes, lost progress, slow and failed reads, resets and reconnects. It fails when a window is wrongly taken as complete, when an older pushed line beats a newer read, and when lines aren't published.

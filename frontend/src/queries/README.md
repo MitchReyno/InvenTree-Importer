@@ -32,6 +32,7 @@ A display says how current its value is through [`standing.ts`](standing.ts). Co
 
 - **Command relevance** moves the cutoff commands wait on, and stops a read already out from verifying.
 - **Display relevance** marks what is shown as updating. Status lines are display-only, so agent progress never holds a command.
+  A frame whose lines were all pushed (`processing/live-progress.ts`) leaves the reads that show them alone, except one that failed or paused.
 
 A `ready`, a reset, lost coverage or saved agent settings affect every read except those whose request has a server-side effect. A read whose stream cursor covers a hint is current for display, never for commands.
 A shown read that no qualifying read replaces within 10 seconds becomes unavailable and retries every 15 seconds. Each awaited reload has its own 10-second limit.
