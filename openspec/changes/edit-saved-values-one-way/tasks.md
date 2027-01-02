@@ -4,7 +4,7 @@
 
 - Change name: `edit-saved-values-one-way` (appears in every delivering branch and commit/PR subject).
 - Related changes: see [the proposal](proposal.md#change-identity-and-linked-items).
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the [spec delta](specs/saved-value-edits/spec.md).
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the spec deltas for [saved-value-edits](specs/saved-value-edits/spec.md) and [review-records](specs/review-records/spec.md).
 - Reuse decision: the trial's `contracts/src/replaced-value.ts`. No package.
 
 Tasks 1 to 3 are approved. No task from 4 on starts before the owner's decision after task 3.
@@ -53,7 +53,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: The trial's first PR (#1942) has merged.
 
-- Acceptance: Every requirement of the spec delta that a Part's text can show. "Values nobody edited stay current" waits for PR-E, because Review still holds a newer batch back.
+- Acceptance: Every requirement of the spec delta that a Part's text can show. "Values nobody edited stay current" waits for PR-E, because Review's lots still hold a newer batch back.
 
 - TDD approach: The shared sequence test first, against a store that does nothing.
 
@@ -61,23 +61,23 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: Two ways to hold an edit exist until PR-I. `commit` must carry both.
 
-- [ ] 1.1 Take the baseline for the [first stop point](design.md#when-to-stop) and record it in `notes.md`: Records' lines without tests, its special cases and its test times.
+- [x] 1.1 Take the baseline for the [first stop point](design.md#when-to-stop) and record it in `notes.md`: Records' lines without tests, its special cases and its test times.
 
-- [ ] 1.2 Confirm the trial's rule as merged, and bring this design up to date with it.
+- [x] 1.2 Confirm the trial's rule as merged, and bring this design up to date with it.
 
-- [ ] 1.3 RED: the seeded sequence test, including reads that change without a new revision, and one failing test each for #1426 and #1900.
+- [x] 1.3 RED: the seeded sequence test, including reads that change without a new revision, and one failing test each for #1426 and #1900.
 
-- [ ] 1.4 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
+- [x] 1.4 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
 
-- [ ] 1.5 Let input that replaces nothing join the store, and report the store's edits into each page's list as it is now.
+- [x] 1.5 Report the store's edits into each page's list as it is now.
 
-- [ ] 1.6 Keep a moved form on when Records is read at a newer revision than the page's batch, and take nothing for it from that batch. Have the three old ways to discard read the saved values and then end the store's edits. Test on the page: type a name, let an unrelated save raise the revision, wait for Records, and save without a question. Then the same with the name itself changed, and **Keep mine**. Then a lost reply followed by **Discard changes**.
+- [x] 1.6 Keep a moved form on when Records is read at a newer revision than the page's batch, and take nothing for it from that batch. Have the three old ways to discard read the saved values and then end the store's edits. Test on the page: type a name, let an unrelated save raise the revision, wait for Records, and save without a question. Then the same with the name itself changed, and **Keep mine**. Then a lost reply followed by **Discard changes**.
 
-- [ ] 1.7 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
+- [x] 1.7 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
 
-- [ ] 1.8 Add the table that answers for every kind of change, the clients' types that follow it, and the lint list with every file that still uses an old hook.
+- [x] 1.8 Add the table that answers for every kind of change, the clients' types that follow it, and the list of every file that still uses an old hook.
 
-- [ ] 1.9 Update `frontend/ARCHITECTURE.md` with who owns an edit.
+- [x] 1.9 Update `frontend/ARCHITECTURE.md` with who owns an edit.
 
 ## 2. The other Records fields
 
@@ -95,17 +95,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: The component tests of `components/review/records`, and the tests of `records`.
 
-- Risks and decisions: A category with its parameters is one value.
+- Risks and decisions: [Each edit is what the server compares as one value](design.md#one-save-with-several-values). A category move is the one form here that holds several.
 
-- [ ] 2.1 Settle what counts as one value for each form, and write it in the definition. A category move is drawn from the newest read, so a parameter another tab adds meanwhile can be answered for. The company name sent with a company part moves with it.
+- [ ] 2.1 Settle what counts as one value for each form, and write it in the definition. A category move is drawn from the newest read, so a parameter another tab adds meanwhile can be answered for. The company name sent with a company part is taken from the company chosen. Sending a category move's edits together needs several values in one save, so that part of the store comes here if the move does.
 
 - [ ] 2.2 RED then GREEN: a choice whose new record was retired is still named (#1908), and one whose answer was lost is saved once it is read (#1946).
 
 - [ ] 2.3 Move each form, and give the Part decision a base, also when it is saved unchanged.
 
-- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), and a read that lands meanwhile doesn't end it.
+- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), which is the value last drawn and not the one the form was given, and a read that lands meanwhile doesn't end it. Typing just after a mapping was read doesn't drop the mapping (#1968).
 
-- [ ] 2.5 Move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave. Then have another question take its place meanwhile.
+- [ ] 2.5 Let input that replaces nothing join the store, and move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave. Then have another question take its place meanwhile.
 
 - [ ] 2.6 RED then GREEN: a page that reloads itself after a lost reply on an existing Part still offers to send it again.
 

@@ -207,6 +207,15 @@ describe('a step no round can send, by its kind', () => {
     expect(way?.text).toBe('Complete the order in InvenTree instead.')
   })
 
+  it('is nothing once the operator has answered for it', () => {
+    const step = { ...refused, kind: 'stock_note' as const, goes_on: ITEM }
+    const said = { answer: 'done' as const, answered_at: '2026-12-01T10:00:00.000Z' }
+    const run = { operations: [], supported_effects: [step] }
+    const batch = { archived: false, lots: [] }
+    expect(wayOnNow(step, run, batch, new Set(), true)).not.toBeNull()
+    expect(wayOnNow({ ...step, hand_record: said }, run, batch, new Set(), true)).toBeNull()
+  })
+
   it('says the same once its batch is archived', () => {
     const step = { ...refused, kind: 'stock_note' as const, goes_on: ITEM }
     const run = { operations: [], supported_effects: [step] }

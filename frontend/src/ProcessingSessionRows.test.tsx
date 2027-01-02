@@ -210,7 +210,7 @@ function mount(
   return cache
 }
 
-test('the overview’s rows and start time come from the batch’s session list, with retries folded', async () => {
+test('the overview’s rows come from the batch’s session list, with retries folded', async () => {
   const row = sessionRow({
     attempt_id: H.attempt,
     batch_id: H.batch,
@@ -264,8 +264,6 @@ test('the overview’s rows and start time come from the batch’s session list,
     .closest('li')!
   expect(within(item).getAllByText("The Claude CLI refused this session's setup")[0]).toBeVisible()
   expect(within(item).getByRole('button', { name: 'What to do' })).toBeVisible()
-  const started = screen.getByText(/^Started/).parentElement!
-  expect(started.querySelector('time')).toHaveAttribute('datetime', '2026-11-24T00:05:00.000Z')
 
   fireEvent.click(within(card).getByRole('button', { name: 'Load more' }))
   await waitFor(() =>

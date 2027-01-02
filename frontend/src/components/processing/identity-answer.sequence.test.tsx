@@ -6,6 +6,7 @@ import {
   isDraftReference,
   manufacturersNamed,
   type BatchRecordDto,
+  type CaptureEditDto,
   type CaptureSnapshotDto,
   type CatalogueDraftDto,
   type FieldQuestionDto,
@@ -162,7 +163,7 @@ const whichMaker = () =>
 
 const canPress = (name: string | RegExp) => button(name)?.disabled === false
 
-const sentMpn = (change: Parameters<CaptureEdit>[0]) =>
+const sentMpn = (change: CaptureEditDto['change']) =>
   change.kind === 'start_part' ? change.spec?.manufacturer?.mpn : undefined
 
 /** The batch once `start_part` has started the lot's Part with the identity. */
@@ -206,7 +207,7 @@ async function run(seed: number, steps: number) {
   let mount = 0
   let guarded = false
   let out: {
-    change: Parameters<CaptureEdit>[0]
+    change: CaptureEditDto['change']
     basis?: string
     name?: string | null
     revision: string
@@ -226,7 +227,7 @@ async function run(seed: number, steps: number) {
     return deferred<Awaited<ReturnType<CaptureEdit>>>()
   }
 
-  const checked = (change: Parameters<CaptureEdit>[0], basis?: { lot_id: string }) => {
+  const checked = (change: CaptureEditDto['change'], basis?: { lot_id: string }) => {
     if (editedManufacturer(change)) {
       expect(sentMpn(change), 'the MPN sent').toBe(answer!.mpn)
     } else {

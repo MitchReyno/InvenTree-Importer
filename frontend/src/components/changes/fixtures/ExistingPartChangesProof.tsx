@@ -105,7 +105,15 @@ const rounds = [
   }),
   round(
     5,
-    { ...MADE, tolerance: kept('3001'), manufacturerPart: NOT_MADE, supplierPart: {} },
+    {
+      ...MADE,
+      tolerance: kept('3001'),
+      manufacturerPart: {
+        ...NOT_MADE,
+        hand_record: { answer: 'done', answered_at: '2026-12-21T09:30:00.000Z' },
+      },
+      supplierPart: {},
+    },
     files('not_sent', { state: 'queued', ended: null, waiting_on: 'server_version_unreadable' }),
   ),
   round(

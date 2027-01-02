@@ -94,9 +94,7 @@ test('a one-step choice is picked, then sent with Send', async () => {
   const user = userEvent.setup()
   validate('ProcessingQuestion', oneStep)
   const { answer, onDirtyChange } = mount(oneStep)
-  expect(
-    screen.getByText(/keeps working on this assumption: Treating them as the same/),
-  ).toBeVisible()
+  expect(screen.getByText(/Until you answer: Treating them as the same/)).toBeVisible()
   const send = screen.getByRole('button', { name: 'Send answer' })
   expect(send).toBeDisabled()
   expect(screen.queryByText(/Step 1 of/)).not.toBeInTheDocument()
@@ -140,7 +138,6 @@ test('a question with steps goes Back and Next, then a summary with Change, then
   const { answer } = mount(threeSteps)
   expect(screen.getByText('About the 10 kΩ packets')).toBeVisible()
   expect(screen.getByText('Step 1 of 3')).toBeVisible()
-  expect(screen.queryByText(/Your answer updates the saved lot or note/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
 
   const next = () => screen.getByRole('button', { name: 'Next' })
@@ -150,7 +147,7 @@ test('a question with steps goes Back and Next, then a summary with Change, then
   await user.click(next())
 
   expect(screen.getByText('Step 2 of 3')).toBeVisible()
-  expect(screen.getByText(/keeps working on this assumption: An estimated 380/)).toBeVisible()
+  expect(screen.getByText(/Until you answer: An estimated 380/)).toBeVisible()
   await user.type(screen.getByLabelText('Quantity'), '380')
   await user.click(screen.getByRole('button', { name: 'Estimated' }))
   await user.click(screen.getByRole('button', { name: 'Back' }))
@@ -169,8 +166,6 @@ test('a question with steps goes Back and Next, then a summary with Change, then
   expect(rows.getByText('Drawer R3')).toBeVisible()
   // Each assumption stays in view until the answer is sent.
   expect(rows.getByText('Assuming until sent: An estimated 380.')).toBeVisible()
-  // What sending does is said beside Send, not beside Next.
-  expect(screen.getByText(/Your answer updates the saved lot or note/)).toBeVisible()
   await user.click(rows.getByRole('button', { name: 'Change: Where should packet B go?' }))
   expect(screen.getByText('Step 3 of 3')).toBeVisible()
   await user.click(screen.getByRole('radio', { name: /Drawer R4/ }))

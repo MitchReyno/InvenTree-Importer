@@ -244,6 +244,10 @@ export const EffectAnswers = object({
   ]),
   check: Type.Union([Type.Null(), EffectRecordCheck]),
 })
+/** What the operator can say of a step no round can send. */
+export const HandAnswer = Type.Union([Type.Literal('done'), Type.Literal('nothing_to_do')])
+/** What they said of one. It says nothing of what this app sent. */
+export const HandRecord = object({ answer: HandAnswer, answered_at: IsoTime })
 /** A record in InvenTree that a step goes on. */
 export const StepRecord = object({
   /** InvenTree's own name for the kind of record. */
@@ -340,10 +344,14 @@ export const SupportedEffectResult = object({
    */
   wanted_by: Type.Optional(Type.Array(Id, { maxItems: 100, uniqueItems: true })),
   /**
-   * The record in InvenTree this step goes on, once no round can send it. Left out while that isn't
-   * known, and for a step that makes a record of its own.
+   * The record in InvenTree this step goes on, once no round can send it, or only one of a lot that
+   * is excluded. Left out while that isn't known, and for a step that makes a record of its own.
    */
   goes_on: Type.Optional(StepRecord),
+  /** What the operator can say of this step now: it was done in InvenTree, or needs nothing done. */
+  hand_answers: Type.Optional(Type.Array(HandAnswer, { minItems: 1, maxItems: 2 })),
+  /** What they said of it, while that counts. The step is still one this round never made. */
+  hand_record: Type.Optional(HandRecord),
   /** This round never made it, and this later one was approved to. */
   prepared_again: Type.Optional(RoundRef),
 })
@@ -358,6 +366,8 @@ export const effectsSchemas = {
   MatchingStock,
   EffectRecordCheck,
   EffectAnswers,
+  HandAnswer,
+  HandRecord,
   StepRecord,
   SupportedEffectResult,
 }
@@ -365,6 +375,8 @@ export type InventoryPartSpecDto = Static<typeof InventoryPartSpec>
 export type InventoryMappingDto = Static<typeof InventoryMapping>
 export type InventoryModelDto = Static<typeof InventoryModel>
 export type SupportedEffectPreviewDto = Static<typeof SupportedEffectPreview>
+export type HandAnswerDto = Static<typeof HandAnswer>
+export type HandRecordDto = Static<typeof HandRecord>
 export type StepRecordDto = Static<typeof StepRecord>
 export type SupportedEffectResultDto = Static<typeof SupportedEffectResult>
 export type PartOutputDto = Static<typeof PartOutput>

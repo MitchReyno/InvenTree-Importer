@@ -6255,6 +6255,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{id}/hand-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HandRecordCommand"];
+                };
+            };
+            responses: {
+                /** @description ManualAccepted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualAccepted"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}/attach-record-files": {
         parameters: {
             query?: never;
@@ -10615,6 +10712,11 @@ export interface components {
             };
             check: null | components["schemas"]["EffectRecordCheck"];
         };
+        HandAnswer: "done" | "nothing_to_do";
+        HandRecord: {
+            answer: components["schemas"]["HandAnswer"];
+            answered_at: string;
+        };
         StepRecord: {
             model: "part" | "stockitem" | "manufacturerpart" | "purchaseorder";
             /** Format: int64 */
@@ -10667,6 +10769,8 @@ export interface components {
             needs_nobody?: true;
             wanted_by?: string[];
             goes_on?: components["schemas"]["StepRecord"];
+            hand_answers?: components["schemas"]["HandAnswer"][];
+            hand_record?: components["schemas"]["HandRecord"];
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;
@@ -10916,6 +11020,12 @@ export interface components {
             expected_run_revision: string;
             effect_key: string;
             answer: components["schemas"]["EffectAnswer"];
+        };
+        HandRecordCommand: {
+            /** Format: int64 */
+            expected_run_revision: string;
+            effect_key: string;
+            answer: components["schemas"]["HandAnswer"] | null;
         };
         ManualRun: {
             run_id: string;
@@ -13012,6 +13122,10 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "number";
+                suggestions?: {
+                    value: string;
+                    detail?: string;
+                }[];
             } | {
                 /** @constant */
                 kind: "text";
@@ -20100,6 +20214,8 @@ export type PartOutput = components['schemas']['PartOutput']
 export type MatchingStock = components['schemas']['MatchingStock']
 export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
 export type EffectAnswers = components['schemas']['EffectAnswers']
+export type HandAnswer = components['schemas']['HandAnswer']
+export type HandRecord = components['schemas']['HandRecord']
 export type StepRecord = components['schemas']['StepRecord']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
@@ -20119,6 +20235,7 @@ export type ManualAccepted = components['schemas']['ManualAccepted']
 export type ManualRunCommand = components['schemas']['ManualRunCommand']
 export type EffectAnswer = components['schemas']['EffectAnswer']
 export type ManualRecoveryCommand = components['schemas']['ManualRecoveryCommand']
+export type HandRecordCommand = components['schemas']['HandRecordCommand']
 export type ManualRun = components['schemas']['ManualRun']
 export type ManualWorkspace = components['schemas']['ManualWorkspace']
 export type ManualActivity = components['schemas']['ManualActivity']

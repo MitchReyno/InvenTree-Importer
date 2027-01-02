@@ -18,7 +18,7 @@ import {
 } from '#/test/existing-part'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
-import type { Save } from './draft'
+import type { RecordSave } from './draft'
 
 /*
  * An unsaved change to an existing Part stays on screen, and guards the page, whatever later reads
@@ -27,7 +27,11 @@ import type { Save } from './draft'
 
 const { guarded, reportFor } = dirtyReports()
 
-function show(record: BatchRecordDto, first = holdings(), save: Save = vi.fn(async () => true)) {
+function show(
+  record: BatchRecordDto,
+  first = holdings(),
+  save: RecordSave = vi.fn(async () => true),
+) {
   const readPart = vi.fn<() => Promise<ExistingPartHoldingsDto>>(async () => first)
 
   const page = (now: BatchRecordDto) => (
@@ -352,7 +356,7 @@ describe('a value to fill', () => {
   it('waits for a confirmed change to that parameter to be cleared, which stays possible', async () => {
     const change = confirmedTolerance('1/4W', { template_pk: '213', label: 'Power' })
     const both = { ...filling([fill]), part_changes: [change] }
-    const save = vi.fn<Save>(async () => true)
+    const save = vi.fn<RecordSave>(async () => true)
     const page = show(both, holdings(), save)
     expect(await screen.findByText(/Clear it under “Changes to RES-0144”/)).toBeVisible()
     expect(power()[0]).toBeDisabled()

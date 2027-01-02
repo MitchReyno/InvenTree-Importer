@@ -56,6 +56,19 @@ test('a round works out what is ruled out and offered, as the server does', () =
   )
 })
 
+test('a change no round can send can be answered by hand, once its round is over', () => {
+  const answers = (results: Results) => {
+    const [tolerance] = partRun(results).supported_effects!
+    return tolerance!.hand_answers
+  }
+
+  const refused = { ...MADE, tolerance: refusal('data') }
+  expect(answers(refused)).toEqual(['done', 'nothing_to_do'])
+  expect(answers({ ...refused, supplierPart: LOST })).toBeUndefined()
+  expect(answers({ ...MADE, tolerance: kept('3001') })).toBeUndefined()
+  expect(answers(MADE)).toBeUndefined()
+})
+
 test('the stock is added once each change is made or over, as the server goes on', () => {
   expect(partRun(MADE)).toMatchObject({ state: 'settled_complete', confirmed_stock_ids: ['7101'] })
   const short = { ...MADE, tolerance: refusal('data') }

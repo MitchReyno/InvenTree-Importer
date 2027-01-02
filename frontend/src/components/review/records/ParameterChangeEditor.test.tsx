@@ -359,7 +359,7 @@ describe('ParameterChangeEditor', () => {
       screen.getByRole('group', { name: 'Tolerance changed since you started editing' }),
     ).toHaveTextContent('now 5% in InvenTree, with 1% confirmed')
     expect(confirm()).toBeDisabled()
-    await userEvent.click(screen.getByRole('button', { name: 'Take the new value' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Use the saved one' }))
     expect(field().value).toBe('1%')
   })
 

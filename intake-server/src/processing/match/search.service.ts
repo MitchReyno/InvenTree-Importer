@@ -859,7 +859,6 @@ export function matchSearch(
     if (request.chosen_part_pk) {
       const part = await chosenRead(reader, config, request.chosen_part_pk)
       if (part?.kind === 'found' && part.value.pk === request.chosen_part_pk) {
-        base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
         base.capture_part = capturePart(part.value, part.value.active ? 'active' : 'inactive')
         base.part_identities = await chosenIdentity(reader!, part.value.pk, clock.now() + budgetMs)
         if (request.reason === 'operator_choice') {
@@ -908,6 +907,7 @@ export function matchSearch(
       ...base,
       searched: strong ? 'remote' : 'local_only',
       candidates,
+      ...(found.inactive.length ? { inactive: found.inactive } : {}),
       ...(own ? { capture_part: own.part } : {}),
       ...(identities.length || strong ? { part_identities: distinctIdentities(identities) } : {}),
       verdict: verdictOf(candidates, undefined),

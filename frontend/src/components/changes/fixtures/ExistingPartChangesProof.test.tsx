@@ -12,6 +12,7 @@ test('the page shows each state of a round’s changes to an existing Part', asy
   expect(screen.getByRole('region', { name: 'Round 2' })).toHaveTextContent('held “2%”')
   expect(screen.getByRole('region', { name: 'Round 3' })).toHaveTextContent('of Part #144')
   expect(screen.getByRole('region', { name: 'Round 4' })).toHaveTextContent('refused the new value')
+  expect(screen.getByRole('region', { name: 'Round 5' })).toHaveTextContent(/You answered .+: done in InvenTree/)
   expect(screen.getByRole('region', { name: 'Round 5' })).toHaveTextContent('nothing was made')
   expect(screen.getByRole('region', { name: 'Round 6' })).toHaveTextContent('You kept #8101')
   expect(screen.getAllByText(/provenance files attached/)).toHaveLength(4)

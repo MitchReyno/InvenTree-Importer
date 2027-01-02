@@ -12,7 +12,6 @@ import {
   type BatchRecordDto,
   type CaptureObservationDto,
   type CaptureCatalogueDraftRecordDto,
-  type CaptureEditDto,
   type CaptureReferenceDraftDto,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
@@ -21,16 +20,15 @@ import {
   type CatalogueDraftUpdateDto,
   type CategoryReferenceDto,
   type LinkReferenceDto,
-  type RecordChangeDto,
   type RecordDraftOfferDto,
   type RecordTypeDto,
   type TemplateReferenceDto,
 } from '@invimport/contracts'
+import type { FormChange, FormRecordChange } from '#/edits/kinds'
 import { batchHref } from '#/navigation/batch-route'
 import { mappingsFor, observed, partTemplates, referenceTo, type Observed } from './model'
 
 type Draft = CaptureCatalogueDraftRecordDto
-type Change = CaptureEditDto['change']
 type Spec = CapturePartSpecDto
 
 export const DRAFT_KIND_LABELS: Record<Draft['kind'], string> = {
@@ -414,7 +412,7 @@ export function draftEditChange(
   batch: CaptureSnapshotDto,
   saved: Draft,
   edits: DraftEdits,
-): { change: Change } | { problem: string } {
+): { change: FormChange } | { problem: string } {
   if (saved.kind === 'category_parameter') {
     return { problem: 'A link is fixed once drafted.' }
   }
@@ -442,7 +440,7 @@ export function draftEditChange(
 }
 
 /** Retiring sends the version the editor read, so a draft changed since is not retired unseen. */
-export function draftRetireChange(base: Draft): Change {
+export function draftRetireChange(base: Draft): FormChange {
   return { kind: 'catalogue_draft', op: 'retire', draft_id: base.draft_id, base: base.version }
 }
 
@@ -487,7 +485,7 @@ function draftPlanner(batch: CaptureSnapshotDto, newId: () => string) {
   }
 
   /** The record edit alone when every draft it needs exists, else a create applying it after. */
-  function finish(then: RecordChangeDto): Change {
+  function finish(then: FormRecordChange): FormChange {
     return created.length ? { kind: 'catalogue_draft', op: 'create', drafts: created, then } : then
   }
 
@@ -559,7 +557,7 @@ export function offerChange(
   offer: RecordDraftOfferDto,
   newId: () => string,
   parent: CategoryValue['parent'] = null,
-): Change {
+): FormChange {
   if (offer.field === 'manufacturer') {
     return makerChange(
       batch,
@@ -628,7 +626,7 @@ export function manufacturerNamed(
   newId: () => string,
   pk?: string,
 ):
-  | { company: NonNullable<Spec['manufacturer']>['company']; create?: Change; chosen?: true }
+  | { company: NonNullable<Spec['manufacturer']>['company']; create?: FormChange; chosen?: true }
   | { several: CaptureObservationDto[] } {
   const named = manufacturersNamed(batch, name) as Observed<'company'>[]
   if (named.length > 1) {
@@ -654,7 +652,7 @@ export function makerChange(
   name: string,
   mpn: string | undefined,
   newId: () => string,
-): Change {
+): FormChange {
   const planner = draftPlanner(batch, newId)
   const maker = planner.use({ kind: 'manufacturer', value: { name } })
   return planner.finish({

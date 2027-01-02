@@ -9,6 +9,7 @@ import { sha256 } from '#/digest.ts'
 import { CHOSEN_MODES } from '#/processing/match/choice.service.ts'
 import { searchable } from '#/processing/match/keys.ts'
 import {
+  acceptedInactive,
   chosenImages,
   coveredOf,
   decisionModes,
@@ -37,8 +38,8 @@ import {
 import type { processingMatchOutcomes } from '#/processing/match/schema.ts'
 import { LOT, matchResult, partCandidate } from './match-results.ts'
 
-/** What InvenTree gives a search: nothing, its one Part, or that Part since its image went. */
-export type Finds = 'nothing' | 'part' | 'changed'
+/** What InvenTree gives a search: nothing, its one Part, or that Part imageless or inactive. */
+export type Finds = 'nothing' | 'part' | 'changed' | 'inactive'
 type Outcome = NonNullable<MatchStanding['outcome']>
 
 /** The lot as the store keeps it. */
@@ -118,6 +119,7 @@ export function examinedLotMatch(lot: Kept) {
     covered: string,
     targetPartPk: string | null = null,
     chosen = false,
+    knew = true,
   ) => {
     const { searchGeneration, settledGeneration, outcomeRevision } = lot.row()
     // `recordOperatorChoice` decides for the search it asks for, before that settles.
@@ -129,6 +131,7 @@ export function examinedLotMatch(lot: Kept) {
         covered,
         targetPartPk,
         chosen: operatorsChoice({ covered, targetPartPk }),
+        inactiveAccepted: knew,
       },
       revision: lot.row().identityRevision,
       keys: digestOf(requestAt(generation)),
@@ -207,13 +210,14 @@ export function examinedLotMatch(lot: Kept) {
       searched: key || chose ? 'remote' : 'local_only',
       keys: [...keys],
       candidates: candidate ? [candidate] : [],
+      ...(candidate && finds === 'inactive' ? { inactive: [lot.partPk] } : {}),
       verdict: candidate ? 'exact' : 'none',
-      ...(pk ? { chosenPartImage: { pk, present: has_image } } : {}),
       // `partOnCapture`: found, or else read by itself.
-      ...(lot.binding().part_pk === lot.partPk
+      ...(pk || lot.binding().part_pk === lot.partPk
         ? {
             capture_part: {
-              ...{ pk: lot.partPk, name: 'RES-0144', has_image, state: 'active' as const },
+              ...{ pk: lot.partPk, name: 'RES-0144', has_image },
+              state: finds === 'inactive' ? ('inactive' as const) : ('active' as const),
             },
           }
         : {}),
@@ -298,7 +302,7 @@ export function examinedLotMatch(lot: Kept) {
         case 'keep':
           // `reconcileOutcomeStages`: Research goes on for the lot's Part now, or starts again.
           recorded = { ...recorded!, binding: lot.row().binding }
-          keepImages(chosenImages(stood, result.chosenPartImage))
+          keepImages(chosenImages(stood, result))
           lot.change({ state: STATES[recorded.outcome.basis.kind] })
           break
         default:
@@ -324,12 +328,16 @@ export function examinedLotMatch(lot: Kept) {
     leftOut: () =>
       recorded?.outcome.basis.kind === 'decision' &&
       recorded.outcome.basis.decision === 'already_imported',
+    /** Whether the operator took the last decision's Part as inactive. */
+    tookInactive: () => recorded?.inactiveAccepted === true,
     /** The decision in force for the latest search request (`standingOutcome`). */
     standing: () => outcome(lot.row().searchGeneration),
-    /** As `recordOperatorChoice` does, once its search is requested. */
+    /** As `requestNow` carries a decision on, once its search is requested, with its question. */
     choose: () => {
       const covered = coveredOf({ candidates: [] })
-      record({ kind: 'decision', decision: 'add_stock' }, CHOSEN_MODES, covered, lot.partPk, true)
+      const knew = recorded!.inactiveAccepted
+      const basis = { kind: 'decision', decision: 'add_stock' } as const
+      record(basis, CHOSEN_MODES, covered, lot.partPk, true, knew)
     },
     /** `askWithoutSearch`, once its request is committed: an amendment's question. */
     askOfAmendment: (kind: 'conflict' | 'unresolved') => {
@@ -367,7 +375,8 @@ export function examinedLotMatch(lot: Kept) {
       ),
     /** `settleAnswer`, once Capture has the lot on the decision's Part. */
     decide: (decision: MatchDecisionDto) => {
-      const { candidates, capture_part: own } = question!.content
+      const asked = question!.content
+      const { candidates, capture_part: own } = asked
       const covered = coveredOf({ candidates })
       const [only] = candidates
       const part = only?.kind === 'part' ? only : own && { part: own, missing: [] }
@@ -378,6 +387,8 @@ export function examinedLotMatch(lot: Kept) {
         decisionModes(decision, candidate),
         covered,
         candidate?.part.pk,
+        false,
+        acceptedInactive(asked, candidate?.part.pk ?? null),
       )
     },
   }

@@ -526,6 +526,7 @@ export type RuledOutBy = 'not_made' | 'kept_as_found'
  * How a step settled without a record later steps may use, or null if it didn't. Any conflict on a
  * create that names no record is one that made nothing; a deleted one is `targetDeleted`'s.
  */
+// TODO(#2009): a stock item's other steps wait for ever on a link that another barcode stopped.
 function settledWithout({
   kind,
   rejected,

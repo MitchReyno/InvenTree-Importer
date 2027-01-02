@@ -30,7 +30,7 @@ import type {
 } from '@invimport/contracts'
 import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
-import type { EditBasis, Replan, SettingsPorts } from '#/capture/types'
+import type { CaptureEdit, EditBasis, Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
@@ -60,6 +60,7 @@ import {
   useReportRefreshing,
   useWriteGate,
   BatchCommandsProvider,
+  EditsContext,
   ReloadContext,
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
@@ -78,6 +79,9 @@ const REBASES = 3
 
 const SAVE_NOT_CONFIRMED =
   'Save not confirmed. Your input is preserved. Reload saved values before deciding whether to submit again.'
+
+const EARLIER_NOT_CONFIRMED =
+  'An earlier save is unconfirmed. Retry its unchanged input or reload saved values deliberately before submitting different changes.'
 
 const NO_CHANGES: readonly UnsavedChange[] = []
 
@@ -124,7 +128,7 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  const { drawerRestore, answerOutcomes, savedStatus } = useBatchStores(id)
+  const { drawerRestore, answerOutcomes, savedStatus, edits } = useBatchStores(id)
   if (batchRoute?.tab === 'changes' && batchRoute.view === 'ready' && batchRoute.preparationId) {
     shownPreparation.current = batchRoute.preparationId
   }
@@ -226,6 +230,14 @@ export function Batch({
 
   useSnapshotWriter('batch', id, batch ?? undefined)
 
+  // The newest read, and not `batch`, which something unsaved can hold at an older one.
+  const newestRead = captureQuery.data
+  useEffect(() => {
+    if (newestRead) {
+      edits.read(newestRead)
+    }
+  }, [edits, newestRead])
+
   /**
    * Caches a saved value, unless the reply landed after a newer read, which the cache keeps for the
    * page to take next. Rewriting what a read already cached would drop its proof.
@@ -283,7 +295,9 @@ export function Batch({
       setError((shown) => (shown === draftRefusal.current ? '' : shown))
     }
   }, [draftDirty])
-  // The same, as handlers read it right after a discard.
+  // What was last said of a save without an answer goes once that save is known to have ended.
+  const unansweredError = useRef('')
+  // Whether anything is unsaved, as handlers read it right after a discard.
   const dirtyNow = useRef(false)
   const reportDirty = useCallback<DirtyReport>(
     (dirty, changes = NO_CHANGES) => {
@@ -329,6 +343,7 @@ export function Batch({
 
   // Lots the Examine lead session forms appear live on Capture, Processing and Review. A screen
   // holding an unsaved draft keeps its revision, and says the batch changed.
+  // Records and the Map follow it even then, as their drafts compare each value they replace.
   const reviewing = batchRoute?.tab === 'review'
   // Only a verified GET becomes the editable snapshot; an overtaken read shown as retained data
   // doesn't. Receipts take their own acceptance path.
@@ -356,8 +371,7 @@ export function Batch({
   ])
 
   /** As `editOrUnknown`, for callers that need only know it isn't confirmed. */
-  const edit = async (...args: Parameters<typeof editOrUnknown>) =>
-    (await editOrUnknown(...args)) ?? false
+  const edit = async (...args: Parameters<CaptureEdit>) => (await editOrUnknown(...args)) ?? false
 
   async function editOrUnknown(
     change: CaptureEditDto['change'],
@@ -386,6 +400,16 @@ export function Batch({
         }),
       given,
     )
+  }
+
+  function sayUnanswered(message: string) {
+    unansweredError.current = message
+    setError(message)
+  }
+
+  function forgetUnanswered() {
+    editIntent.current = null
+    setError((shown) => (shown === unansweredError.current ? '' : shown))
   }
 
   /**
@@ -438,9 +462,7 @@ export function Batch({
       editIntent.current &&
       (editIntent.current.command !== command || editIntent.current.asked !== asked)
     ) {
-      setError(
-        'An earlier save is unconfirmed. Retry its unchanged input or reload saved values deliberately before submitting different changes.',
-      )
+      sayUnanswered(EARLIER_NOT_CONFIRMED)
       return false
     }
     let reread = false
@@ -535,9 +557,13 @@ export function Batch({
         if (!held) {
           editIntent.current = null
         }
-        setError(held && !refusedForAccess(error) ? SAVE_NOT_CONFIRMED : refusal.message)
+        if (held) {
+          sayUnanswered(refusedForAccess(error) ? refusal.message : SAVE_NOT_CONFIRMED)
+        } else {
+          setError(refusal.message)
+        }
       } else {
-        setError(SAVE_NOT_CONFIRMED)
+        sayUnanswered(SAVE_NOT_CONFIRMED)
       }
     } finally {
       editPending.current = false
@@ -633,6 +659,7 @@ export function Batch({
   function adoptSavedValues(value: CaptureSnapshotDto) {
     editIntent.current = null
     acceptSavedBatch(value)
+    edits.loaded(value)
     // Re-keying Processing remounts it; a drawer an answer armed comes back on that mount.
     drawerRestore.carry()
     setReset((revision) => revision + 1)
@@ -688,7 +715,10 @@ export function Batch({
   }
 
   /** Drops exactly the named changes, then reads; a draft left unsaved keeps the batch as shown. */
-  function discardUnsaved() {
+  async function discardUnsaved() {
+    if (!(await edits.settled(reloadSavedValues))) {
+      return
+    }
     for (const change of unsaved) {
       change.discard()
     }
@@ -705,6 +735,7 @@ export function Batch({
       // Unsent Ask messages are record drafts, wherever the batch is shown.
       clearDrafts(`${id}:ask:`)
       forgetSent(id)
+      edits.clear()
       setDiscarded((count) => count + 1)
     }
   }
@@ -775,6 +806,7 @@ export function Batch({
 
   const attentionFresh = useBatchAttention(attention, id, batch?.revision)
   // A refresh that failed keeps the old data; it is withheld, so nothing old reads as current.
+  // TODO(#2008): this also drops its Match questions, which Needs you can't get from Processing.
   const attentionUnavailable = attentionFresh.standing === 'unavailable'
   const attentionShown =
     !attentionUnavailable && attentionFresh.data?.batch_id === id ? attentionFresh.data : undefined
@@ -1070,7 +1102,7 @@ export function Batch({
             dirty={draftDirty}
             unsaved={unsaved}
             onTryNow={() => void retrySavedValues()}
-            onDiscard={discardUnsaved}
+            onDiscard={() => void discardUnsaved()}
           />
         )}
         {visibleError && (
@@ -1119,6 +1151,7 @@ export function Batch({
             edit,
             answerField,
             editOrUnknown,
+            forgetUnanswered,
             observe,
             problem: error,
             reviewUnread: operatorReviewFailed
@@ -1131,7 +1164,7 @@ export function Batch({
             reload: reloadForStage,
           }}
         >
-          {content}
+          <EditsContext.Provider value={edits}>{content}</EditsContext.Provider>
         </BatchCommandsProvider>
       </PageContent>
     </>

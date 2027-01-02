@@ -233,6 +233,7 @@
       "tables": [
         "manual_approval",
         "manual_dispatch",
+        "manual_hand_record",
         "manual_list_read_intent",
         "manual_list_read_result",
         "manual_match_finding_page",

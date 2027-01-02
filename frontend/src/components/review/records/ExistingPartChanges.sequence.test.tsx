@@ -19,7 +19,7 @@ import {
 import { render } from '#/test/render'
 import { SavingContext } from '#/context'
 import { RecordDetail } from './RecordDetail'
-import type { Save } from './draft'
+import type { RecordSave } from './draft'
 
 /*
  * Checked over random sequences of typing, confirming, clearing and discarding; reads of InvenTree
@@ -183,7 +183,7 @@ async function run(seed: number, reached: Set<string>) {
     return { ...holdings({ parameters, ...READS[kind] }), part_pk: part }
   }
 
-  const save: Save = async (change) => {
+  const save: RecordSave = async (change) => {
     if (change.kind !== 'confirm_fill' && change.kind !== 'confirm_company_part') {
       throw new Error(`unexpected ${change.kind}`)
     }

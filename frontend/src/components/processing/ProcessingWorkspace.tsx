@@ -83,6 +83,7 @@ import { SessionDrawerTop } from './session/SessionDrawerTop'
 import { RecentActivity } from './RecentActivity'
 import { useBatchActivity } from '#/processing/useBatchActivity'
 import { JobEarlierAttempts } from './JobEarlierAttempts'
+import type { QuestionRow } from './session/ConversationRow'
 import { SessionPage } from './session/SessionPage'
 import { QuestionAnswer } from './questions/QuestionAnswer'
 import { ProcessingOverview } from './ProcessingOverview'
@@ -96,7 +97,6 @@ import type { SharperAsk } from './SharperPhoto'
 import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
 import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
-import { lotsFormed } from '#/processing/lots-formed'
 import { lotSteps, stepSummary } from '#/processing/lot-steps'
 import {
   listedSessions,
@@ -332,11 +332,6 @@ export function ProcessingWorkspace({
   const settingsStanding = useSettingsStanding(settingsFresh)
   useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
 
-  // Counted by the server across every attempt of the batch, whatever page is loaded.
-  const started = liveRead(batchSessions.fresh.query)
-    ? (batchSessions.list?.batches.find((item) => item.batch_id === batch.id)?.first_started_at ??
-      undefined)
-    : undefined
   const sessionLimit =
     settingsStanding === 'unavailable' ? undefined : agentSettings.data?.session_concurrency
   const runsModel =
@@ -398,13 +393,14 @@ export function ProcessingWorkspace({
           },
         }
       : undefined
-  // Capture's media read names Examine's photos by file and group.
-  const mediaSnapshot = useFreshRead({
+  // Capture's media read names Examine's photos by file and group, and pictures a session's.
+  const mediaRead = useFreshRead({
     queryKey: serverQueryKey(scope, 'media', batch.id),
     queryFn: () => media!.snapshot(batch.id),
-    enabled: media !== undefined && view === 'examine',
+    enabled: media !== undefined && (view === 'examine' || sessionPageJobId !== undefined),
     refetchInterval: pollInterval,
-  }).query
+  })
+  const mediaSnapshot = mediaRead.query
   const offline = fresh.phase === 'failed'
   // Edits and instructions are closed in an archived batch, and while only restored data shows.
   const fenced = archived || displayOnly
@@ -1115,9 +1111,9 @@ export function ProcessingWorkspace({
    * A session page's question card answered in place, with the drawer's form and guards. It stays
    * mounted when the question closes, so an unsaved draft is kept and shown as superseded.
    */
-  function pageAnswerForm(id: string) {
+  function pageAnswerForm(id: string, row: QuestionRow) {
     if (!snapshot) {
-      return null
+      return row.closed
     }
     const open = allQuestions.filter(
       (question) => question.id === id && question.state === 'open' && !confirmedAnswer(id),
@@ -1150,6 +1146,7 @@ export function ProcessingWorkspace({
           readFailed={offline}
           reportFor={(questionId) => drafts.forSource(`answer:${questionId}`)}
           fallback={questionLink}
+          row={row}
         />
         {/* An answered question folds into the page's Answered group; a closed one says why. */}
         {question &&
@@ -1184,6 +1181,9 @@ export function ProcessingWorkspace({
       rawOutput={rawOutputReader(client)}
       job={pageJob}
       subjectLabel={subjectLabel}
+      // A version's pages never change, so an older read still pictures them.
+      evidence={mediaSnapshot.data?.evidence}
+      evidenceUnavailable={mediaRead.phase === 'failed'}
       isLot={(id) => id !== null && activeLotIds.has(id)}
       paused={snapshot?.paused === true}
       answerForm={pageAnswerForm}
@@ -1272,7 +1272,7 @@ export function ProcessingWorkspace({
       : undefined
   const queue = snapshot && (
     <details>
-      <Summary>Queue work for selected saved subjects</Summary>
+      <Summary>Queue work for chosen lots</Summary>
       <Selection
         disabled={archived}
         aria-label="Select saved subjects for a new processing attempt"
@@ -1318,7 +1318,7 @@ export function ProcessingWorkspace({
         </Button>
         <HelpButton
           label="About new attempts"
-          explanation="A new attempt keeps the values you saved and the results of earlier attempts."
+          explanation="Match’s decision for a lot sets whether Research, Images or both can run. A new attempt keeps the values you saved and the results of earlier attempts."
         />
       </QueueActions>
     </details>
@@ -1517,7 +1517,6 @@ export function ProcessingWorkspace({
                   <ProcessingOverview
                     batchId={batch.id}
                     source={source}
-                    matchQuestions={attention?.processing.match?.questions ?? 0}
                     onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionsStanding={agents ? batchSessions.standing : 'current'}
@@ -1556,8 +1555,6 @@ export function ProcessingWorkspace({
                     attention={attention}
                     attentionStanding={attentionStanding}
                     lots={lotRows}
-                    startedAt={started}
-                    lotsFormed={lotsFormed(shownBatch.lots)}
                     sessionLimit={sessionLimit}
                     limitStanding={settingsStanding}
                     pause={pause}

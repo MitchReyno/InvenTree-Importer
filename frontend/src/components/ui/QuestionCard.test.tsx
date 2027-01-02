@@ -40,6 +40,22 @@ describe('QuestionCard', () => {
     await userEvent.click(screen.getByRole('radio', { name: /100kΩ/ }))
     expect(onChange).toHaveBeenCalledWith('100k')
   })
+
+  it('keeps what a question is about apart from its pictures, and shows both', () => {
+    render(
+      <QuestionCard
+        question="Which Part is it?"
+        why="Two match."
+        details={<p>Candidates</p>}
+        pictures={<p>Label photo</p>}
+        answer={<button type="button">Send</button>}
+      />,
+    )
+    const pictures = screen.getByText('Label photo').closest('[data-pictures]')
+
+    expect(pictures).not.toBeNull()
+    expect(pictures).not.toContainElement(screen.getByText('Candidates'))
+  })
 })
 
 describe('OptionRow', () => {

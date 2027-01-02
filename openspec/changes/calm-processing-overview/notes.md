@@ -1,0 +1,29 @@
+# Implementation notes
+
+PR-A delivers task 1. Tasks 2 and 3 remain.
+
+## Changes to the plan
+
+None.
+
+## Reviews
+
+- **2027-01-03T14:00+11:00, PR-A, round 1 (GPT-6.2 Sol on 445c46842):** Two blocking, one not, all fixed. A cut-off list gave partial counts for other tabs as totals. The progress card's "waiting for you" tally counted sessions whose question can no longer be answered, so it is gone; Needs you lists the questions that can be. Two links' touch areas overlapped. Impact: everything the card says from the list's length was checked against a cut-off list, which also stops it saying nothing here needs the operator.
+
+- **2027-01-03T14:40+11:00, PR-A, round 2 (GPT-6.2 Sol on 512c4afd1):** Two blocking, one not, all fixed. The renamed work picker promised one step and can queue two, so it names both. A cut-off list said "Showing the first 200" on a card that shows fewer. This is round 1's class again: text taken from a batch-wide response for a card that shows part of it. The rule is now that the card says a number only for a complete list, and only for rows it counts itself; each of its five texts was checked against that. On a phone, "Full session" overlapped the row above it.
+
+- **2027-01-03T15:30+11:00, PR-A, round 3 (GPT-6.2 Sol on d98dc05a1):** Two blocking, one not, all fixed. The card said nothing here needs the operator from a list still being refreshed. The work picker named both steps, but Match can allow only one, so it is now "Queue work for chosen lots" and its help says what decides. The all-sessions link overlapped the one above it on a phone. The first is the third case of one class, so the card now has one rule: only a current and whole list says that nothing waits. A test runs it over every mix of standing, truncation and rows.
+
+- **2027-01-03T16:20+11:00, PR-A, round 4 (GPT-6.2 Sol on fa72e355b):** One blocking, pre-existing, one not, both fixed. Two current reads taken either side of a new question could hide it. `projectAttention` and `retainedJobsSource` both take every open question of the batch's jobs, so they can't differ for long, and the card now shows a question that either holds. Such a question also came after failed work; questions now lead.
+
+- **2027-01-03T17:10+11:00, PR-A, round 5 (GPT-6.2 Sol on 2526bc3ea):** One blocking, pre-existing, fixed. If Capture's refresh failed just after such a question arrived, the card dropped it again. It now lists every question the page knows, whatever its read's standing, and shows that standing. One not blocking: a new question can sit below others for a moment even if it holds approval. Kept, and written into the spec, because its place comes from the Needs you read.
+
+- **2027-01-03T18:00+11:00, PR-A, round 6 (GPT-6.2 Sol on b258c82d9):** No blocking findings. Fixed: Discard removed the button that held the keyboard focus, which now returns to the field. Filed: #2008, pre-existing.
+
+- **2027-01-03T18:40+11:00, PR-A, round 7 (GPT-6.2 Sol on 9f6ba8fc7):** No blocking findings. Filed: #2010, pre-existing. Saving reloads the batch and remounts the field, so focus is still lost after Save.
+
+## Open items
+
+- Pre-existing: #2008, a failed attention read drops a Match question from Needs you.
+
+- Pre-existing: #2010, saving batch instructions with the keyboard loses the focus.

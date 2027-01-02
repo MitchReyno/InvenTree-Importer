@@ -157,7 +157,7 @@ Already imported on an original-contribution hit SHALL be recorded on the Match 
 
 #### Scenario: The photos it was answered for leave
 
-- **GIVEN** a lot Examine could only describe, answered as already imported
+- **GIVEN** a lot the operator added, which Examine could only describe, answered as already imported
 - **WHEN** the operator moves all its photos to another lot
 - **THEN** Match asks about the lot, says that the photos have moved away, and Check again leaves the question open.
 
@@ -206,7 +206,7 @@ When the identity core changes, settlement SHALL decide afresh among identify, u
 
 ### Requirement: A question offers the Part the lot is on
 
-When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, and no import round has claimed it, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
+When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, and no import round claims it, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone.
 
 #### Scenario: Nothing to search with
 
@@ -230,14 +230,45 @@ When a search leads Match to ask about a lot that is on an existing InvenTree Pa
 #### Scenario: The Part goes from InvenTree after the answer
 
 - **GIVEN** a lot answered as add stock to the Part it is on
-- **WHEN** that Part is deleted or made inactive in InvenTree
+- **WHEN** that Part is deleted in InvenTree
 - **THEN** preparation blocks the lot, and Check again asks about it without offering that Part.
+
+#### Scenario: Moved away and back while Match searches
+
+- **GIVEN** a lot on RES-0144 that Match is searching
+- **WHEN** the operator moves it to another Part before the search reads Capture, and back before it settles
+- **THEN** Match searches again by itself, and its question offers RES-0144.
+
+#### Scenario: The Part's image is removed after the answer
+
+- **GIVEN** a lot answered as add stock to the Part it is on, which had an image
+- **WHEN** the image is removed in InvenTree and Match searches the lot again
+- **THEN** the decision stays, and Images is asked for a Part image too.
 
 #### Scenario: The Part of a lot without photos goes from InvenTree
 
 - **GIVEN** a lot without photos that the operator put on an existing Part
 - **WHEN** that Part is deleted in InvenTree and Match searches the lot again
 - **THEN** Match asks what the lot is, says the Part is gone, and takes an answer.
+
+### Requirement: An inactive Part is offered as one
+
+A question SHALL offer a Part that InvenTree marks as inactive as it would an active one, and SHALL say that it is inactive. A batch answer SHALL NOT take it. When the Part a lot's stock goes to became inactive after the operator answered, preparation SHALL block the lot, and Match SHALL ask once more when it next searches. When they knew, neither SHALL happen, and Changes SHALL say that the Part is inactive.
+
+#### Scenario: Match finds an inactive Part
+
+- **GIVEN** a lot whose MPN is that of an inactive Part
+- **WHEN** Match asks about it
+- **THEN** each option for that Part says it is inactive, and the lot isn't in a batch question
+- **AND** once answered as add stock, the lot can be prepared, and Changes says that the Part is inactive.
+
+#### Scenario: Made inactive after the answer
+
+- **GIVEN** a lot answered as add stock to an active Part
+- **WHEN** that Part is made inactive in InvenTree
+- **THEN** preparation blocks the lot, and Check again asks about it and says that the Part is inactive
+- **AND** the same answer given again stays, also after another Check again
+- **AND** all of this holds too once the lot's photos have left it.
 
 ### Requirement: A lot that loses its photos can still be decided
 
