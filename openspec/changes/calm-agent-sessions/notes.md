@@ -52,6 +52,8 @@ None.
 
 - **2027-01-03T05:30+11:00, PR-C, round 1 (GPT-6.2 Sol on 4bb3e5545):** One blocking finding and three not, all from this change. Picking a suggestion overwrote a typed number. The pick is now its own field and the quantity is worked out from both, so neither loses the other. An asked question no longer links to itself, the field for another number sits beside its radio's label instead of inside it, and the fixture's question comes from one source with the links the server sends. Impact: `quantityOf` is the only reader of the two fields, used by the check, the fix message and the answer; `OptionRow`'s other users pass no field.
 
+- **2027-01-03T06:10+11:00, PR-C, round 2 (GPT-6.2 Sol on d72480be0):** One blocking finding and one not, both from this change. In Records a listed answer saves when chosen, so choosing one dropped a typed quantity, which more questions now take. The listed answers wait while something is typed, and the form says why. The fixture's question now has one time in both reads. Impact: the same form asks about packaging, condition and date code, which had the same loss before this change and follow the same rule now; the MPN question has its own form, which only fills in fields.
+
 ## Open items
 
 - Introduced by PR-B: #1984, a session message in flight across midnight can sit under the wrong day. Left because it is rare and corrects itself.

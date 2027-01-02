@@ -17,7 +17,7 @@ import { GlobalStyle } from '#/components/GlobalStyle'
 import { Masthead } from '#/components/masthead/Masthead'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { AgentSessions } from '#/components/agents/AgentSessions'
-import { fixtureActivity, fixtureBrief, fixtureHistory, packetQuestion } from './session-history'
+import { fixtureActivity, fixtureBrief, fixtureHistory, packetQuestion, PACKET_ASKED_AT } from './session-history'
 import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './question-figures'
 import { sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
 import { heyyySessions } from '#/components/agents/fixtures/heyyy'
@@ -300,7 +300,7 @@ const steppedQuestion = () => ({
   subject_id: lot(1),
   session_history: true,
   schema_version: 'bench-intake-question/2',
-  asked_at: '2026-11-06T09:02:00.000Z',
+  asked_at: PACKET_ASKED_AT,
   figures: packetLabelFigures,
   ...packetQuestion,
 })

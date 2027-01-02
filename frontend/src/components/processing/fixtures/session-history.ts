@@ -507,6 +507,12 @@ function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHi
   }
 }
 
+/**
+ * When the lead asked: storing the question and its history row is one transaction, so both reads
+ * give one time (`ask` in `intake-server/src/agents/tools/handlers.service.ts`).
+ */
+export const PACKET_ASKED_AT = at(15)
+
 /** What the lead asks about two packets, as both Processing and its history give it. */
 export const packetQuestion = {
   fields: ['identity', 'quantity'],
