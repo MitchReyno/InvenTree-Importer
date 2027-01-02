@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { imageSizes } from '@invimport/contracts/media'
 import { useNavigationGuard } from '#/navigation/useNavigationGuard'
 import { withEvidence } from '#/operator/evidence-location'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -31,8 +32,20 @@ const original: MediaVersionDto = {
   decoder_build: 'fixture',
   recipe: null,
   pages: [
-    { page: 1, width: 900, height: 1200, preview_id: '30000000-0000-4000-8000-000000000003' },
-    { page: 2, width: 900, height: 1200, preview_id: '40000000-0000-4000-8000-000000000004' },
+    {
+      page: 1,
+      width: 900,
+      height: 1200,
+      preview_id: '30000000-0000-4000-8000-000000000003',
+      sizes: imageSizes(900, 1200),
+    },
+    {
+      page: 2,
+      width: 900,
+      height: 1200,
+      preview_id: '40000000-0000-4000-8000-000000000004',
+      sizes: imageSizes(900, 1200),
+    },
   ],
 }
 const evidence: MediaEvidenceDto = {
@@ -46,7 +59,15 @@ const evidence: MediaEvidenceDto = {
 const replacement: MediaVersionDto = {
   ...original,
   id: '50000000-0000-4000-8000-000000000005',
-  pages: [{ page: 1, width: 600, height: 800, preview_id: '60000000-0000-4000-8000-000000000006' }],
+  pages: [
+    {
+      page: 1,
+      width: 600,
+      height: 800,
+      preview_id: '60000000-0000-4000-8000-000000000006',
+      sizes: imageSizes(600, 800),
+    },
+  ],
 }
 
 /**
@@ -208,7 +229,13 @@ test('an upgrade that fails after a load keeps the image at the level that loade
     ...original,
     media_type: 'image/jpeg',
     pages: [
-      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
+      {
+        page: 1,
+        width: 4032,
+        height: 1008,
+        preview_id: '80000000-0000-4000-8000-000000000008',
+        sizes: imageSizes(4032, 1008),
+      },
     ],
   }
   const restore = stubLayout(1200, { width: 900, height: 460 })
@@ -241,8 +268,20 @@ test('a page shown again tries the sharper image again after an earlier upgrade 
     ...original,
     media_type: 'image/jpeg',
     pages: [
-      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
-      { page: 2, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000009' },
+      {
+        page: 1,
+        width: 4032,
+        height: 1008,
+        preview_id: '80000000-0000-4000-8000-000000000008',
+        sizes: imageSizes(4032, 1008),
+      },
+      {
+        page: 2,
+        width: 4032,
+        height: 1008,
+        preview_id: '80000000-0000-4000-8000-000000000009',
+        sizes: imageSizes(4032, 1008),
+      },
     ],
   }
   const restore = stubLayout(1200, { width: 900, height: 460 })
@@ -268,7 +307,13 @@ test('a full page that fails after a move to a denser screen keeps the image tha
     ...original,
     media_type: 'image/jpeg',
     pages: [
-      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
+      {
+        page: 1,
+        width: 4032,
+        height: 1008,
+        preview_id: '80000000-0000-4000-8000-000000000008',
+        sizes: imageSizes(4032, 1008),
+      },
     ],
   }
   const ratio = window.devicePixelRatio
@@ -550,7 +595,13 @@ test('the viewer loads the view size, then the full page once zoom and density n
     id: '70000000-0000-4000-8000-000000000007',
     media_type: 'image/jpeg',
     pages: [
-      { page: 1, width: 4032, height: 1008, preview_id: '80000000-0000-4000-8000-000000000008' },
+      {
+        page: 1,
+        width: 4032,
+        height: 1008,
+        preview_id: '80000000-0000-4000-8000-000000000008',
+        sizes: imageSizes(4032, 1008),
+      },
     ],
   }
   const ratio = window.devicePixelRatio
@@ -592,7 +643,13 @@ test('the viewer re-decides when it moves to a denser display without resizing',
     id: '90000000-0000-4000-8000-000000000009',
     media_type: 'image/jpeg',
     pages: [
-      { page: 1, width: 4032, height: 1008, preview_id: 'a0000000-0000-4000-8000-00000000000a' },
+      {
+        page: 1,
+        width: 4032,
+        height: 1008,
+        preview_id: 'a0000000-0000-4000-8000-00000000000a',
+        sizes: imageSizes(4032, 1008),
+      },
     ],
   }
   const ratio = window.devicePixelRatio
@@ -656,7 +713,15 @@ const photoPage = (width: number, height: number): MediaEvidenceDto => ({
     {
       ...original,
       media_type: 'image/jpeg',
-      pages: [{ page: 1, width, height, preview_id: 'b0000000-0000-4000-8000-00000000000b' }],
+      pages: [
+        {
+          page: 1,
+          width,
+          height,
+          preview_id: 'b0000000-0000-4000-8000-00000000000b',
+          sizes: imageSizes(width, height),
+        },
+      ],
     },
   ],
 })
@@ -733,8 +798,20 @@ test('keeps the rail mounted and focused when a page change moves it', () => {
       {
         ...original,
         pages: [
-          { page: 1, width: 900, height: 1200, preview_id: original.pages[0].preview_id },
-          { page: 2, width: 1200, height: 900, preview_id: original.pages[1].preview_id },
+          {
+            page: 1,
+            width: 900,
+            height: 1200,
+            preview_id: original.pages[0].preview_id,
+            sizes: imageSizes(900, 1200),
+          },
+          {
+            page: 2,
+            width: 1200,
+            height: 900,
+            preview_id: original.pages[1].preview_id,
+            sizes: imageSizes(1200, 900),
+          },
         ],
       },
     ],

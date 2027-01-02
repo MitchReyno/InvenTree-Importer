@@ -1,6 +1,7 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { imageSizes } from '@invimport/contracts/media'
 import { pickOption } from '#/test/picker'
 import { test, expect, vi } from 'vitest'
 import {
@@ -1448,7 +1449,15 @@ test('lays each file’s tile at its page’s shape, and a pending file at 4:3',
   const portrait = {
     ...keptVersion(front, 'b5000000-0000-4000-8000-00000000000b'),
     state: 'ready' as const,
-    pages: [{ page: 1, width: 3024, height: 4032, preview_id: 'preview-front' }],
+    pages: [
+      {
+        page: 1,
+        width: 3024,
+        height: 4032,
+        preview_id: 'preview-front',
+        sizes: imageSizes(3024, 4032),
+      },
+    ],
   }
   vi.mocked(client.snapshot).mockResolvedValue({
     ...initial,

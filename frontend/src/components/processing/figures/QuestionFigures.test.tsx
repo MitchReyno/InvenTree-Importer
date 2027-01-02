@@ -48,6 +48,11 @@ test('one picture fills the card with its caption, source line and marks over it
   const picture = open.querySelector('img')
   // Marks are an overlay: the image is the route's plain view, never a marked render.
   expect(picture).toHaveAttribute('src', image(1))
+  // As wide as its height cap allows, which is lower on a phone.
+  expect(picture).toHaveAttribute(
+    'sizes',
+    '(max-width: 599.98px) min(100vw, 107px), min(100vw, 171px)',
+  )
   const marks = marksIn(open)
   expect(marks).not.toBeNull()
   expect(marks!.querySelector('rect')).not.toBeNull()
@@ -176,7 +181,10 @@ test('three to five show one large with a thumbnail strip the arrow keys move al
   const thumbs = within(strip).getAllByRole('button')
   expect(thumbs).toHaveLength(4)
   expect(thumbs[0]).toHaveAttribute('aria-current', 'true')
-  expect(thumbs[1].querySelector('img')).toHaveAttribute('src', image(2, 'thumb'))
+  expect(thumbs[1].querySelector('img')).toHaveAttribute(
+    'srcset',
+    expect.stringContaining(`${image(2, 'thumb')} 480w`),
+  )
 
   thumbs[0].focus()
   await userEvent.keyboard('{ArrowRight}')

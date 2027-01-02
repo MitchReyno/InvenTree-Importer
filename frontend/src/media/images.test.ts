@@ -1,14 +1,25 @@
 import { describe, expect, it } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { photoEvidence, photoVersion } from '#/test/media-evidence'
 import {
+  containSizes,
   coverSizes,
   needsFullResolution,
   observationImage,
+  photoViewImage,
+  pictureKey,
   previewImage,
+  renderedView,
+  retriedImage,
   shownVersion,
 } from './images'
 
-const page = (width: number, height: number) => ({ preview_id: 'p', width, height })
+const page = (width: number, height: number) => ({
+  preview_id: 'p',
+  width,
+  height,
+  sizes: imageSizes(width, height),
+})
 
 const base = '/api/v1/batches/b/media/previews/p'
 
@@ -39,10 +50,22 @@ describe('previewImage', () => {
     expect(previewImage('b', page(300, 200), 'card').srcSet).toBe(`${base} 300w`)
   })
 
-  it('depends only on the page dimensions, so it is the same before and after a backfill', () => {
-    expect(previewImage('b', page(2400, 1600), 'card')).toEqual(
-      previewImage('b', page(2400, 1600), 'card'),
-    )
+  it('offers every listed size, the full page included, for zooming', () => {
+    const zoom = previewImage('b', page(4032, 3024), 'zoom')
+    expect(widths(zoom.srcSet).map(([, width]) => width)).toEqual([
+      '320w',
+      '960w',
+      '2048w',
+      '4032w',
+    ])
+    expect(zoom.src).toBe(base)
+  })
+
+  it('offers only the sizes the API lists', () => {
+    const listed = { ...page(4032, 3024), sizes: imageSizes(4032, 3024).slice(1) }
+    expect(widths(previewImage('b', listed, 'card').srcSet)).toEqual([
+      [`${base}?size=card`, '960w'],
+    ])
   })
 })
 
@@ -84,6 +107,77 @@ describe('observationImage', () => {
   })
 })
 
+describe('photoViewImage', () => {
+  it('offers the recut photo at the sizes its entry lists', () => {
+    const image = photoViewImage(
+      { batchId: 'b', jobId: 'j' },
+      { width: 576, height: 768 },
+      { attempt_id: 'a', seq: '4', sizes: imageSizes(576, 768) },
+      'card',
+      '120px',
+    )
+    const [thumb, full] = widths(image.srcSet)
+    expect(thumb).toEqual([expect.stringMatching(/\?size=thumb$/), '240w'])
+    expect(full).toEqual([expect.not.stringContaining('size='), '576w'])
+    expect(image).toMatchObject({ sizes: '120px', width: 576, height: 768 })
+  })
+})
+
+describe('renderedView', () => {
+  const shape = { width: 500, height: 280 }
+
+  const url = (size: string) => `/figure?size=${size}`
+
+  it('offers the thumbnail and the view, or the view alone when they are as wide', () => {
+    const thumb = { size: 'thumb' as const, width: 480, height: 269 }
+    const view = { size: 'view' as const, width: 1000, height: 560 }
+    expect(renderedView([thumb, view], shape, url, '56px')).toEqual({
+      src: '/figure?size=view',
+      srcSet: '/figure?size=thumb 480w, /figure?size=view 1000w',
+      sizes: '56px',
+      width: 1000,
+      height: 560,
+    })
+    expect(renderedView([thumb, { ...view, width: 480 }], shape, url, '56px').srcSet).toBe(
+      '/figure?size=view 480w',
+    )
+  })
+
+  it('asks for the view when no size is listed', () => {
+    expect(renderedView([], shape, url, '56px')).toEqual({ src: '/figure?size=view', ...shape })
+  })
+})
+
+describe('retriedImage', () => {
+  it('asks again for every candidate, and changes nothing before a failure', () => {
+    const image = { src: '/a?size=view', srcSet: '/a?size=thumb 4w, /a 8w', width: 8, height: 6 }
+    expect(retriedImage(image, 0)).toBe(image)
+    expect(retriedImage(image, 2)).toEqual({
+      ...image,
+      src: '/a?size=view&retry=2',
+      srcSet: '/a?size=thumb&retry=2 4w, /a?retry=2 8w',
+    })
+  })
+})
+
+describe('pictureKey', () => {
+  it('is the same at every size and retry, and differs by revision and picture', () => {
+    expect(pictureKey('/a?size=thumb')).toBe(pictureKey('/a'))
+    expect(pictureKey('/a?size=thumb&rev=1')).toBe(pictureKey('/a?rev=1'))
+    expect(pictureKey('/a?size=view&retry=1')).toBe(pictureKey('/a'))
+    const keys = ['/a', '/b', '/a?rev=1', '/a?rev=2'].map(pictureKey)
+    expect(new Set(keys).size).toBe(4)
+  })
+})
+
+describe('containSizes', () => {
+  it('is the whole-pixel width of the image fitted in its box', () => {
+    const box = { width: 240, height: 160 }
+    expect(containSizes(box, { width: 1024, height: 768 })).toBe('213px')
+    expect(containSizes(box, { width: 2000, height: 500 })).toBe('240px')
+  })
+})
+
 describe('narrow sources', () => {
   it('never repeats a width descriptor, keeping the most detailed candidate', () => {
     const image = observationImage(
@@ -102,12 +196,12 @@ describe('narrow sources', () => {
 
 describe('needsFullResolution', () => {
   it('promotes once zoom × width × density exceeds the view width, and never below it', () => {
-    const large = { width: 4032, height: 3024 }
+    const large = page(4032, 3024)
     expect(needsFullResolution(large, 1024, 2, 1)).toBe(false)
     expect(needsFullResolution(large, 1025, 2, 1)).toBe(true)
     expect(needsFullResolution(large, 900, 1, 3)).toBe(true)
     expect(needsFullResolution(large, 900, 1, 2)).toBe(false)
-    expect(needsFullResolution({ width: 900, height: 1200 }, 900, 3, 3)).toBe(false)
+    expect(needsFullResolution(page(900, 1200), 900, 3, 3)).toBe(false)
   })
 })
 

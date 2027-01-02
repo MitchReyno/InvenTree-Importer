@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { MediaSnapshotDto, ProcessingQuestionFigureDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { render } from '#/test/render'
 import { F, figure, wornSuffixFigures } from '#/test/question-figures'
 import { Q } from '#/test/answered-questions'
@@ -194,7 +195,15 @@ test('Whole photo shows the page preview with the region outlined', async () => 
             state: 'ready',
             decoder_build: 'fixture',
             recipe: null,
-            pages: [{ page: 1, width: 4000, height: 3000, preview_id: 'page-preview' }],
+            pages: [
+              {
+                page: 1,
+                width: 4000,
+                height: 3000,
+                preview_id: 'page-preview',
+                sizes: imageSizes(4000, 3000),
+              },
+            ],
           },
         ],
       },

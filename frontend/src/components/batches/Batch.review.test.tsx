@@ -1,3 +1,4 @@
+import { imageSizes } from '@invimport/contracts/media'
 import { sessionList } from '#/test/agent-sessions'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -409,7 +410,14 @@ function crystalPhotos(
         versions: [
           photoVersion(n + 1, n + 1, {
             id,
-            pages: [{ page: 1, ...crystalSize, preview_id: mediaId(n + 0x200) }],
+            pages: [
+              {
+                page: 1,
+                ...crystalSize,
+                sizes: imageSizes(crystalSize.width, crystalSize.height),
+                preview_id: mediaId(n + 0x200),
+              },
+            ],
           }),
         ],
       }),

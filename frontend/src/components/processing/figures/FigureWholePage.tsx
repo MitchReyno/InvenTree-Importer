@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+import { LoadingImage } from '#/components/ui'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { useFigurePagePreview } from '#/media/useFigurePagePreview'
 import { figureLayout } from '#/processing/question-figures'
@@ -22,7 +23,7 @@ export function FigureWholePage({ figure, batchId }: Props) {
   return (
     <Frame $ratio={`${width} / ${height}`}>
       {preview.state === 'ready' && (
-        <img
+        <LoadingImage
           data-testid="whole-page"
           src={preview.image.src}
           srcSet={preview.image.srcSet}

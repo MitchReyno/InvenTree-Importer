@@ -33,7 +33,12 @@ export function selectBatchPreviews(client: PoolClient, batchId: string) {
 export function selectFirstThumbnail(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ preview_id: mediaPreviews.id, label: mediaEvidence.label })
+      .select({
+        preview_id: mediaPreviews.id,
+        label: mediaEvidence.label,
+        width: mediaPreviews.width,
+        height: mediaPreviews.height,
+      })
       .from(mediaEvidence)
       .innerJoin(
         mediaVersions,

@@ -190,6 +190,9 @@ describe('inbox', () => {
       assert.deepEqual(ready.workflow!.thumbnail, {
         preview_id: media.evidence[0].versions[0].pages[0].preview_id,
         label: 'Retained packet',
+        width: media.evidence[0].versions[0].pages[0].width,
+        height: media.evidence[0].versions[0].pages[0].height,
+        sizes: media.evidence[0].versions[0].pages[0].sizes,
       })
       assert.ok(receipt)
       assert.deepEqual(await fixture.fake.records(), requestsBefore)

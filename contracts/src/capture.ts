@@ -2,6 +2,7 @@ import { Type, type Static } from '@sinclair/typebox'
 import { CaptureCreationNotice } from './batch-defaults.ts'
 import { ChooseBoughtAsChange } from './bought-as.ts'
 import { CATEGORY_PATH_MAX_CHARACTERS } from './catalogue.ts'
+import { ImageSizes } from './media.ts'
 import { RoundNeed } from './round-ref.ts'
 import { CursorSequence, Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { unicodeText } from './unicode-text.ts'
@@ -280,7 +281,16 @@ export const InboxWorkflow = object({
       round_need: Type.Optional(RoundNeed),
     }),
   ]),
-  thumbnail: Type.Union([Type.Null(), object({ preview_id: Id, label })]),
+  thumbnail: Type.Union([
+    Type.Null(),
+    object({
+      preview_id: Id,
+      label,
+      width: Type.Integer({ minimum: 1 }),
+      height: Type.Integer({ minimum: 1 }),
+      sizes: ImageSizes,
+    }),
+  ]),
   /** Each step's current jobs, for the batch's stage line; absent before any job exists. */
   steps: Type.Optional(
     object({

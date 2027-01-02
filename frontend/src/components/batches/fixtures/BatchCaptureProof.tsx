@@ -6,6 +6,7 @@ import type {
   MediaSnapshotDto,
   MediaVersionDto,
 } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Masthead } from '#/components/masthead/Masthead'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -211,6 +212,7 @@ function version(index: number, pdf: boolean): MediaVersionDto {
               page: 1,
               width: 1200,
               height: 900,
+              sizes: imageSizes(1200, 900),
               preview_id: `d0000000-0000-4000-8000-0000000000${String(index).padStart(2, '0')}`,
             },
           ],
@@ -437,7 +439,9 @@ function applyEdit(change: Change) {
       : [...observations, next]
     if (next.lot_id) {
       batch.lots = batch.lots.map((lot) =>
-        lot.id === next.lot_id ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' } : lot,
+        lot.id === next.lot_id
+          ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' }
+          : lot,
       )
     }
   } else if (change.kind === 'observation_move') {
@@ -501,7 +505,9 @@ function applyEdit(change: Change) {
     })
     // The lot's count changed, so the lead looks at it again.
     batch.lots = batch.lots.map((lot) =>
-      !unchanged && own?.lot_id === lot.id ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' } : lot,
+      !unchanged && own?.lot_id === lot.id
+        ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' }
+        : lot,
     )
   } else if (change.kind === 'lot_exclusion') {
     batch.lots = batch.lots.map((lot) => {

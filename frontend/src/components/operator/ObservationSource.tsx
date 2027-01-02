@@ -1,6 +1,6 @@
 import styled from 'styled-components'
-import { Link, PhotoStage } from '#/components/ui'
-import { observationCrop } from '#/media/types'
+import { EnlargeButton, Link, PhotoStage } from '#/components/ui'
+import { containSizes, observationImage } from '#/media/images'
 import { batchHref } from '#/navigation/batch-route'
 import type { KnownSources } from '#/operator/value-evidence'
 import { color, radius, space } from '#/theme/generated/tokens'
@@ -27,11 +27,21 @@ export function ObservationSource({
       {changed && <Gone>Changed since; now reads</Gone>}
       {!changed && observation.crop && (
         <Crop>
-          <PhotoStage
-            image={{ src: observationCrop(known.batchId, observation.id) }}
+          <EnlargeButton
+            image={observationImage(known.batchId, observation.crop, 'zoom')}
             alt={`Crop of the observation: ${observation.words}`}
-            fit="contain"
-          />
+          >
+            <PhotoStage
+              image={observationImage(
+                known.batchId,
+                observation.crop,
+                'thumbnail',
+                containSizes(CROP, observation.crop.region),
+              )}
+              alt={`Crop of the observation: ${observation.words}`}
+              fit="contain"
+            />
+          </EnlargeButton>
         </Crop>
       )}
       <Link href={batchHref(known.batchId, { tab: 'processing', step: 'examine' })}>
@@ -40,6 +50,8 @@ export function ObservationSource({
     </Observed>
   )
 }
+
+const CROP = { width: 48, height: 36 }
 
 const Observed = styled.span`
   display: inline-flex;
@@ -51,8 +63,8 @@ const Observed = styled.span`
 const Crop = styled.span`
   display: block;
   flex: none;
-  width: 48px;
-  height: 36px;
+  width: ${CROP.width}px;
+  height: ${CROP.height}px;
   overflow: hidden;
   border-radius: ${radius.sm};
   background: ${color.photoStage};

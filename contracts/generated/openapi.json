@@ -13050,7 +13050,10 @@
                 "type": "object",
                 "required": [
                   "preview_id",
-                  "label"
+                  "label",
+                  "width",
+                  "height",
+                  "sizes"
                 ],
                 "properties": {
                   "preview_id": {
@@ -13061,6 +13064,57 @@
                     "minLength": 1,
                     "maxLength": 256,
                     "type": "string"
+                  },
+                  "width": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "height": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sizes": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "size",
+                        "width",
+                        "height"
+                      ],
+                      "properties": {
+                        "size": {
+                          "anyOf": [
+                            {
+                              "const": "thumb",
+                              "type": "string"
+                            },
+                            {
+                              "const": "card",
+                              "type": "string"
+                            },
+                            {
+                              "const": "view",
+                              "type": "string"
+                            },
+                            {
+                              "const": "full",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "width": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "height": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -40869,7 +40923,8 @@
                 "state",
                 "document",
                 "page_width",
-                "page_height"
+                "page_height",
+                "sizes"
               ],
               "properties": {
                 "source": {
@@ -41185,6 +41240,49 @@
                 "page_height": {
                   "minimum": 1,
                   "type": "integer"
+                },
+                "sizes": {
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "size",
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "size": {
+                        "anyOf": [
+                          {
+                            "const": "thumb",
+                            "type": "string"
+                          },
+                          {
+                            "const": "card",
+                            "type": "string"
+                          },
+                          {
+                            "const": "view",
+                            "type": "string"
+                          },
+                          {
+                            "const": "full",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "width": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "height": {
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -42212,6 +42310,7 @@
                 "document",
                 "page_width",
                 "page_height",
+                "sizes",
                 "proposal_id",
                 "index"
               ],
@@ -42529,6 +42628,49 @@
                 "page_height": {
                   "minimum": 1,
                   "type": "integer"
+                },
+                "sizes": {
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "size",
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "size": {
+                        "anyOf": [
+                          {
+                            "const": "thumb",
+                            "type": "string"
+                          },
+                          {
+                            "const": "card",
+                            "type": "string"
+                          },
+                          {
+                            "const": "view",
+                            "type": "string"
+                          },
+                          {
+                            "const": "full",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "width": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "height": {
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    }
+                  }
                 },
                 "proposal_id": {
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
@@ -44494,7 +44636,8 @@
                 "page",
                 "width",
                 "height",
-                "preview_id"
+                "preview_id",
+                "sizes"
               ],
               "properties": {
                 "page": {
@@ -44515,6 +44658,49 @@
                 "preview_id": {
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                   "type": "string"
+                },
+                "sizes": {
+                  "maxItems": 4,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "size",
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "size": {
+                        "anyOf": [
+                          {
+                            "const": "thumb",
+                            "type": "string"
+                          },
+                          {
+                            "const": "card",
+                            "type": "string"
+                          },
+                          {
+                            "const": "view",
+                            "type": "string"
+                          },
+                          {
+                            "const": "full",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "width": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "height": {
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -51366,7 +51552,8 @@
                                       "type": "object",
                                       "required": [
                                         "attempt_id",
-                                        "seq"
+                                        "seq",
+                                        "sizes"
                                       ],
                                       "properties": {
                                         "attempt_id": {
@@ -51377,6 +51564,49 @@
                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                           "format": "int64",
                                           "type": "string"
+                                        },
+                                        "sizes": {
+                                          "maxItems": 4,
+                                          "type": "array",
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "size",
+                                              "width",
+                                              "height"
+                                            ],
+                                            "properties": {
+                                              "size": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "thumb",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "card",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "view",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "full",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "width": {
+                                                "minimum": 1,
+                                                "type": "integer"
+                                              },
+                                              "height": {
+                                                "minimum": 1,
+                                                "type": "integer"
+                                              }
+                                            }
+                                          }
                                         }
                                       }
                                     },
@@ -52884,7 +53114,8 @@
                                       "type": "object",
                                       "required": [
                                         "attempt_id",
-                                        "seq"
+                                        "seq",
+                                        "sizes"
                                       ],
                                       "properties": {
                                         "attempt_id": {
@@ -52895,6 +53126,49 @@
                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                           "format": "int64",
                                           "type": "string"
+                                        },
+                                        "sizes": {
+                                          "maxItems": 4,
+                                          "type": "array",
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "size",
+                                              "width",
+                                              "height"
+                                            ],
+                                            "properties": {
+                                              "size": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "thumb",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "card",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "view",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "full",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "width": {
+                                                "minimum": 1,
+                                                "type": "integer"
+                                              },
+                                              "height": {
+                                                "minimum": 1,
+                                                "type": "integer"
+                                              }
+                                            }
+                                          }
                                         }
                                       }
                                     },
@@ -55295,7 +55569,8 @@
                                   "type": "object",
                                   "required": [
                                     "attempt_id",
-                                    "seq"
+                                    "seq",
+                                    "sizes"
                                   ],
                                   "properties": {
                                     "attempt_id": {
@@ -55306,6 +55581,49 @@
                                       "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                       "format": "int64",
                                       "type": "string"
+                                    },
+                                    "sizes": {
+                                      "maxItems": 4,
+                                      "type": "array",
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "type": "object",
+                                        "required": [
+                                          "size",
+                                          "width",
+                                          "height"
+                                        ],
+                                        "properties": {
+                                          "size": {
+                                            "anyOf": [
+                                              {
+                                                "const": "thumb",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "card",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "view",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "full",
+                                                "type": "string"
+                                              }
+                                            ]
+                                          },
+                                          "width": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "height": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          }
+                                        }
+                                      }
                                     }
                                   }
                                 },
@@ -56813,7 +57131,8 @@
                                   "type": "object",
                                   "required": [
                                     "attempt_id",
-                                    "seq"
+                                    "seq",
+                                    "sizes"
                                   ],
                                   "properties": {
                                     "attempt_id": {
@@ -56824,6 +57143,49 @@
                                       "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                       "format": "int64",
                                       "type": "string"
+                                    },
+                                    "sizes": {
+                                      "maxItems": 4,
+                                      "type": "array",
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "type": "object",
+                                        "required": [
+                                          "size",
+                                          "width",
+                                          "height"
+                                        ],
+                                        "properties": {
+                                          "size": {
+                                            "anyOf": [
+                                              {
+                                                "const": "thumb",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "card",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "view",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "full",
+                                                "type": "string"
+                                              }
+                                            ]
+                                          },
+                                          "width": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "height": {
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          }
+                                        }
+                                      }
                                     }
                                   }
                                 },
@@ -81483,7 +81845,8 @@
           "state",
           "evidence_id",
           "evidence_label",
-          "document"
+          "document",
+          "sizes"
         ],
         "properties": {
           "index": {
@@ -81685,6 +82048,49 @@
           },
           "document": {
             "type": "boolean"
+          },
+          "sizes": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "size",
+                "width",
+                "height"
+              ],
+              "properties": {
+                "size": {
+                  "anyOf": [
+                    {
+                      "const": "thumb",
+                      "type": "string"
+                    },
+                    {
+                      "const": "card",
+                      "type": "string"
+                    },
+                    {
+                      "const": "view",
+                      "type": "string"
+                    },
+                    {
+                      "const": "full",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "width": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "height": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         }
       },

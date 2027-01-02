@@ -3,7 +3,8 @@ import styled from 'styled-components'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { media, ratioStyle } from '#/components/ui'
 import { clampRatio } from '#/media/photo-frame'
-import { figureAspect } from '#/processing/question-figures'
+import type { QuestionFigureSize } from '#/media/types'
+import { figureAspect, figureImage } from '#/processing/question-figures'
 import { color, radius, ring, space } from '#/theme/generated/tokens'
 import { FigurePicture } from './FigurePicture'
 
@@ -20,13 +21,23 @@ function figureRatio(figure: ProcessingQuestionFigureDto): CSSProperties {
   return ratioStyle('--figure-ratio', width / height)
 }
 
+/** The thumbnails' heights from the photo-framing design. */
+const THUMB_HEIGHT = { strip: 56, large: 72 }
+
+function thumbSizes(figure: ProcessingQuestionFigureDto, large: boolean) {
+  const { width, height } = figureAspect(figure)
+  const box = THUMB_HEIGHT[large ? 'large' : 'strip']
+  return `${Math.ceil((box * width) / height)}px`
+}
+
 type Props = {
   figures: readonly ProcessingQuestionFigureDto[]
   /** The picture shown, counting from 0. */
   current: number
   onSelect: (index: number) => void
   label: string
-  thumbSrc: (index: number) => string
+  /** Where a picture is served, counting from 0. */
+  src: (index: number, size: QuestionFigureSize) => string
   large?: boolean
   /** Whether the agent's marks are drawn, so the dialog's switch covers its strip too. */
   showMarks?: boolean
@@ -41,7 +52,7 @@ export function FigureThumbnails({
   current,
   onSelect,
   label,
-  thumbSrc,
+  src,
   large = false,
   showMarks = true,
 }: Props) {
@@ -84,7 +95,7 @@ export function FigureThumbnails({
           <Fit data-figure-fit style={figureRatio(figure)}>
             <FigurePicture
               figure={figure}
-              src={thumbSrc(index)}
+              image={figureImage(figure, (size) => src(index, size), thumbSizes(figure, large))}
               showMarks={showMarks}
               statusId={`${statusId}-${index}`}
               compact
@@ -104,8 +115,7 @@ const Strip = styled.div`
 `
 
 const Thumb = styled.button<{ $large: boolean }>`
-  /* literal-allowed: the thumbnail heights from the photo-framing design */
-  --thumb-height: ${({ $large }) => ($large ? '72px' : '56px')};
+  --thumb-height: ${({ $large }) => THUMB_HEIGHT[$large ? 'large' : 'strip']}px;
   flex: none;
   display: grid;
   place-items: center;

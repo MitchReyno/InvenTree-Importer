@@ -3,12 +3,15 @@ import { assert, test } from 'vitest'
 import {
   assertMediaDecoderInputHeader,
   assertMediaRecipe,
+  imageSizes,
+  ImageSizes,
   MediaDerivedRecipe,
   MediaEdit,
   MediaRecipe,
   requireMediaRecipeBounds,
   rotatedMediaRegion,
   viewLayout,
+  viewSizes,
   type RotatedMediaRecipeDto,
 } from './media.ts'
 
@@ -140,4 +143,24 @@ test('straightening shrinks the window only as far as its corners need to stay o
     (edge.windowWidth * Math.sin(radians) + edge.windowHeight * Math.cos(radians)) / 2
   assert.ok(Math.abs(Math.max(halfWidth / 2000, halfHeight / 1500) - 1) < 1e-9)
   assert.ok(halfWidth <= 2000 + 1e-9 && halfHeight <= 1500 + 1e-9)
+})
+
+test('an image lists each size it is larger than, then itself', () => {
+  assert.deepEqual(imageSizes(3024, 4032), [
+    { size: 'thumb', width: 240, height: 320 },
+    { size: 'card', width: 720, height: 960 },
+    { size: 'view', width: 1536, height: 2048 },
+    { size: 'full', width: 3024, height: 4032 },
+  ])
+  assert.deepEqual(imageSizes(320, 200), [{ size: 'full', width: 320, height: 200 }])
+  assert.isTrue(Value.Check(ImageSizes, imageSizes(24_000_000, 1)))
+})
+
+test('a view lists its thumbnail and itself, and nothing when its region leaves the page', () => {
+  assert.deepEqual(viewSizes(viewRecipe({})), [
+    { size: 'thumb', width: 480, height: 267 },
+    { size: 'view', width: 1024, height: 569 },
+  ])
+  const outside = viewRecipe({ region: { x: 3900, y: 0, width: 200, height: 100 } })
+  assert.deepEqual(viewSizes(outside), [])
 })

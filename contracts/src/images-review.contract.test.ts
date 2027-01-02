@@ -42,6 +42,7 @@ const PROPOSAL: ProcessingImagesProposalDto = {
       evidence_id: evidence,
       evidence_label: 'Photo 1',
       document: false,
+      sizes: [{ size: 'view', width: 1024, height: 768 }],
     },
   ],
 }

@@ -89,6 +89,10 @@ rounding before server validation. Prepared output is gated by the submitted der
 and exact recipe. An uncertain request retains its identity; explicit new-crop selection
 creates a new intent using the current successfully read revision.
 
+Every image is a [`LoadingImage`](src/components/ui/LoadingImage.tsx), which lint enforces, so each shows a skeleton until its file loads.
+[`media/images.ts`](src/media/images.ts) builds its `srcset` from the sizes the API lists and never works them out from a page's dimensions.
+A small image opens larger through [`EnlargeButton`](src/components/ui/EnlargeButton.tsx), except inside another control, which keeps its own action.
+
 The crop dialog renders through `ModalFrame`, which portals to the document body, so responsive hiding of Capture context cannot hide an open modal.
 Esc never discards a crop. A backdrop click closes an unsent or confirmed view through the parent, while a sending or unconfirmed request keeps the editor open with its exact intent and reachable retry/discard controls.
 

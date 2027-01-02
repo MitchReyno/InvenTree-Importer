@@ -8,6 +8,7 @@ import {
   testId,
   TEST_IDS,
 } from '@invimport/contracts/testing'
+import { imageSizes } from '@invimport/contracts/media'
 import { MEDIA_TOOLCHAIN } from '@invimport/media-decoder/protocol'
 import { DECODER_BUILD } from '#/media/media.service.ts'
 import { BATCH_MEDIA_SCOPE, scopeMediaInputs } from '#/media/inputs.service.ts'
@@ -46,7 +47,15 @@ export function decodedPhoto(n: number, placed: Partial<Evidence> = {}): Evidenc
         state: 'ready',
         decoder_build: `${DECODER_BUILD};${MEDIA_TOOLCHAIN};sha256:${'0'.repeat(64)}`,
         recipe: null,
-        pages: [{ page: 1, width: 640, height: 480, preview_id: testId('7', n) }],
+        pages: [
+          {
+            page: 1,
+            width: 640,
+            height: 480,
+            preview_id: testId('7', n),
+            sizes: imageSizes(640, 480),
+          },
+        ],
       },
     ],
     ...placed,

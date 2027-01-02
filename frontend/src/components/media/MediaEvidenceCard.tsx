@@ -12,6 +12,7 @@ import { documentPage } from '@invimport/contracts/media'
 import {
   Button,
   DebugDetails,
+  EnlargeButton,
   EventTime,
   Link,
   PhotoStage,
@@ -89,23 +90,28 @@ export function MediaEvidenceCard({
           {version.pages.map((page) => (
             <figure key={page.page}>
               <Preview>
-                <PhotoStage
-                  // Fitted within the stage's height, so a page shows no wider than this.
-                  image={previewImage(
-                    batchId,
-                    page,
-                    'card',
-                    `min(100vw, ${Math.ceil((PREVIEW_HEIGHT * page.width) / page.height)}px)`,
-                  )}
+                <EnlargeButton
+                  image={previewImage(batchId, page, 'zoom')}
                   alt={`${evidence.label}, ${version.kind}, page ${documentPage(version, page.page)}`}
-                  fit="contain"
-                  fallback={
-                    <Missing>
-                      <span aria-hidden="true">▧</span>
-                      {evidence.label}
-                    </Missing>
-                  }
-                />
+                >
+                  <PhotoStage
+                    // Fitted within the stage's height, so a page shows no wider than this.
+                    image={previewImage(
+                      batchId,
+                      page,
+                      'card',
+                      `min(100vw, ${Math.ceil((PREVIEW_HEIGHT * page.width) / page.height)}px)`,
+                    )}
+                    alt={`${evidence.label}, ${version.kind}, page ${documentPage(version, page.page)}`}
+                    fit="contain"
+                    fallback={
+                      <Missing>
+                        <span aria-hidden="true">▧</span>
+                        {evidence.label}
+                      </Missing>
+                    }
+                  />
+                </EnlargeButton>
               </Preview>
               <figcaption>
                 {page.width} × {page.height} source pixels · page {documentPage(version, page.page)}

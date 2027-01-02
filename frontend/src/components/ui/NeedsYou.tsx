@@ -2,6 +2,7 @@ import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from './Button'
 import { Pill } from './Pill'
+import { LoadingImage } from './LoadingImage'
 
 /** A tone marker in place of the step chip. */
 export type NeedsYouMark = { tone: 'warn' | 'bad'; glyph: string; word: string }
@@ -33,7 +34,7 @@ export function NeedsYou({ items, onChoose }: { items: NeedsYouItem[]; onChoose?
         <li key={item.id}>
           {item.thumb && (
             <Thumb aria-hidden="true" data-thumb>
-              <img src={item.thumb} alt="" />
+              <LoadingImage src={item.thumb} alt="" />
             </Thumb>
           )}
           {item.step && <StepChip>{item.step}</StepChip>}

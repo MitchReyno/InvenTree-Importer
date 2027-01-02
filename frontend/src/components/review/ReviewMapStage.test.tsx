@@ -1,6 +1,7 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { imageSizes } from '@invimport/contracts/media'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
 import { validate, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
@@ -404,6 +405,7 @@ describe('ReviewMapStage', () => {
                           page: 1,
                           width: 900,
                           height: 600,
+                          sizes: imageSizes(900, 600),
                           preview_id: 'd0000000-0000-4000-8000-000000000001',
                         },
                       ],

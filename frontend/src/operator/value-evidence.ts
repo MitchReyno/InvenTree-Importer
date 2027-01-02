@@ -4,6 +4,7 @@ import type {
   RecordSourcesDto,
   SourceKindDto,
 } from '@invimport/contracts'
+import type { PixelObservation } from '#/media/images'
 import type { SourcesCount, SourceTone } from '#/components/ui'
 
 const KIND_WORDS: Record<SourceKindDto, string> = {
@@ -106,7 +107,7 @@ export function readingTitle(
 /** What a source list needs from the batch to name each source and link to it. */
 export type KnownSources = {
   batchId: string
-  observations: { id: string; revision: string; words: string; crop: boolean }[]
+  observations: { id: string; revision: string; words: string; crop: PixelObservation | null }[]
   notes: { id: string; text: string }[]
 }
 
@@ -159,14 +160,24 @@ export function regionLabel(readings: Readings, index: number) {
 
 /** An observation as a value's sources name it. */
 export function knownObservation(
-  observation: Pick<Observation, 'id' | 'revision' | 'region' | 'readings'>,
+  observation: Pick<Observation, 'id' | 'revision' | 'region' | 'readings'> &
+    Partial<Pick<Observation, 'evidence_version_id' | 'page'>>,
 ): KnownSources['observations'][number] {
+  const { region } = observation
   return {
     id: observation.id,
     revision: observation.revision,
     words: readingWords(observation.readings),
     // Only a region of a photo has a crop; a document's lines do not.
-    crop: observation.region.kind === 'pixels',
+    crop:
+      region.kind === 'pixels'
+        ? {
+            id: observation.id,
+            evidence_version_id: observation.evidence_version_id,
+            page: observation.page,
+            region,
+          }
+        : null,
   }
 }
 

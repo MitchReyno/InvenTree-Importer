@@ -11,7 +11,9 @@ describe('useRetriedImage', () => {
   })
 
   const picture = (onLoaded?: () => void) =>
-    renderHook(({ src }) => useRetriedImage(src, onLoaded), { initialProps: { src: '/crop' } })
+    renderHook(({ src }) => useRetriedImage({ src, width: 4, height: 3 }, onLoaded), {
+      initialProps: { src: '/crop' },
+    })
 
   it('tries again a little later each time, then says it failed and keeps trying slowly', () => {
     const { result } = picture()
@@ -20,10 +22,10 @@ describe('useRetriedImage', () => {
       act(() => result.current.handleError())
       const { failed } = result.current
       act(() => void vi.advanceTimersByTime(ms - 1))
-      const early = result.current.imageSrc
+      const early = result.current.shown.src
       act(() => void vi.advanceTimersByTime(1))
 
-      return [failed, early, result.current.imageSrc]
+      return [failed, early, result.current.shown.src]
     }
 
     expect(failThenWait(2_000)).toEqual([false, '/crop', '/crop?retry=1'])
@@ -32,7 +34,7 @@ describe('useRetriedImage', () => {
     expect(failThenWait(30_000)).toEqual([true, '/crop?retry=3', '/crop?retry=4'])
     expect(result.current.failed).toBe(true)
     act(() => result.current.handleLoad())
-    expect([result.current.failed, result.current.imageSrc]).toEqual([false, '/crop?retry=4'])
+    expect([result.current.failed, result.current.shown.src]).toEqual([false, '/crop?retry=4'])
   })
 
   it('starts over for another picture', () => {
@@ -41,7 +43,7 @@ describe('useRetriedImage', () => {
     act(() => void vi.advanceTimersByTime(2_000))
     rerender({ src: '/other' })
 
-    expect(result.current.imageSrc).toBe('/other')
+    expect(result.current.shown.src).toBe('/other')
   })
 
   it('says when it loaded, and stops trying once it is gone', () => {

@@ -5,6 +5,8 @@ import { media, hoverTransition, RelativeTime, Skeleton } from '#/components/ui'
 import { BatchThumbnail } from './BatchThumbnail'
 import { AddedBar, BatchState, evidenceLine, stageLine, type InboxBatch } from './batchState'
 
+const THUMBNAIL = { width: 72, height: 54 }
+
 /** One batch in the list: its photo, title, lots and last activity, and its state. */
 export function BatchRow({
   batch,
@@ -25,6 +27,7 @@ export function BatchRow({
       <BatchThumbnail
         batchId={batch.id}
         thumbnail={batch.workflow?.thumbnail}
+        box={THUMBNAIL}
         unreadable={batch.workflow === null}
       />
       <RowText>
@@ -59,8 +62,8 @@ export function BatchRow({
 
 /** The whole row opens the batch; its title names the link and the rest describes it. */
 const Link = styled.a`
-  --thumbnail-width: 72px;
-  --thumbnail-height: 54px;
+  --thumbnail-width: ${THUMBNAIL.width}px;
+  --thumbnail-height: ${THUMBNAIL.height}px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
