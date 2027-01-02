@@ -53,7 +53,8 @@ export function LotFlags({
 
   // The server settles nothing on a retired lot, which the batch can say before this read does.
   const retired = batch.lots.some((lot) => lot.id === lotId && lot.retired)
-  const open = (closed || retired ? [] : (read.data?.flags ?? [])).filter(
+  const over = closed || retired
+  const open = (over ? [] : (read.data?.flags ?? [])).filter(
     (flag) => flag.lot_id === lotId && !settled.has(flag.id),
   )
   const openIds = new Set(open.map((flag) => flag.id))
@@ -118,7 +119,7 @@ export function LotFlags({
         flag={flag}
         name={flags.length > 1 ? `${word} ${index + 1} of ${flags.length}` : word}
         open={openIds.has(flag.id)}
-        closed={closed}
+        closed={over}
         canSettle={!batch.archived && processing?.resolveFlag !== undefined}
         // The command carries no revision, so it waits for a read made after the last update.
         waitReason={read.settledAfterHint ? undefined : (read.reason ?? 'Updating…')}

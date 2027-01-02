@@ -23,6 +23,8 @@ type Props = {
   /** False on a proposed Part, which has no attachment to choose until it is confirmed. */
   hasPart: boolean
   disabled: boolean
+  /** Records no longer offers it, so nothing can be sent from here, not even again. */
+  closed: boolean
   report: (dirty: boolean) => void
 }
 
@@ -31,9 +33,17 @@ function failureText({
   failure,
   message,
   pending,
-}: Pick<RetainedCommand<unknown, unknown>, 'failure' | 'message' | 'pending'>) {
+  closed,
+}: Pick<RetainedCommand<unknown, unknown>, 'failure' | 'message' | 'pending'> & {
+  closed: boolean
+}) {
   if (failure?.kind === 'uncertain') {
-    return 'The copy may not have been kept. Try again: it can’t be kept twice.'
+    return closed
+      ? 'The copy may not have been kept, and it can’t be fetched again from here.'
+      : 'The copy may not have been kept. Try again: it can’t be kept twice.'
+  }
+  if (closed && pending && failure?.kind === 'rejected') {
+    return `${message} An earlier try may have kept the copy.`
   }
   return pending && failure?.kind === 'rejected'
     ? `${message} An earlier try may have kept the copy, and trying again can’t keep it twice.`
@@ -41,7 +51,7 @@ function failureText({
 }
 
 /** Fetch PDF: keeps a copy of the datasheet Research found only an address for. */
-export function DatasheetFetch({ batchId, offer, hasPart, disabled, report }: Props) {
+export function DatasheetFetch({ batchId, offer, hasPart, disabled, closed, report }: Props) {
   const { media } = useApiClients()
   const scope = useServerScope()
   const queryClient = useQueryClient()
@@ -114,7 +124,7 @@ export function DatasheetFetch({ batchId, offer, hasPart, disabled, report }: Pr
       )}
       {command.failure && (
         <div role="alert">
-          <Banner tone="bad">{failureText(command)}</Banner>
+          <Banner tone="bad">{failureText({ ...command, closed })}</Banner>
         </div>
       )}
     </Section>

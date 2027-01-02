@@ -399,6 +399,7 @@ export function RecordDetail({
             {...view}
             batchId={batch.id}
             disabled={form.disabled}
+            closed={form.closed}
             report={form.reportFor('fetch')}
           />
         )}

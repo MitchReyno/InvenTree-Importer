@@ -7,6 +7,8 @@ import { useKeptForm } from './useKeptForm'
 type Parts = {
   /** Given to the form, which can save nothing once the batch has nothing for it to edit. */
   disabled: boolean
+  /** The batch has nothing for it to edit, however long the page is open. */
+  closed: boolean
   reportFor: (source: string) => (dirty: boolean) => void
 }
 
@@ -45,7 +47,7 @@ export function KeptForm<View extends object>({
   return (
     <Whole key={drawn} ref={ref}>
       {closed && !dropped && <KeptNotice why={why} onDiscard={discard} />}
-      {children(shown, { disabled: disabled || closed, reportFor })}
+      {children(shown, { disabled: disabled || closed, closed, reportFor })}
     </Whole>
   )
 }

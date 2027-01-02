@@ -43,3 +43,8 @@
   - Pre-existing: the focus was also lost from the links above a record that went.
   - Introduced: that test's Records answer left out a Part its batch still used.
 - 2027-01-02T13:23:11+11:00 Impact check before round 8. `BoughtAs` is the only form that reads for itself, so the only one with an earlier read to fall back on. The record's links and its detail now go together.
+- 2027-01-02T13:37:27+11:00 Review round 8 (Codex, `7a5c242f6`): nothing blocking, four Low. All fixed.
+  - Introduced: what a lot was bought as could be offered again from an earlier read once the lot was back on the order. An earlier revision's read now counts only while the lot has stayed on it.
+  - Introduced: a datasheet fetch that can't be sent again still said to try again, as a flag did in round 7. Every form's messages were searched for "again", and these were the only two.
+  - Introduced: a flag's reason could still be typed once the flag couldn't be settled.
+  - Introduced: the tests had an agent's value use a supplier, which an agent can't give a new Part. They use a manufacturer now.

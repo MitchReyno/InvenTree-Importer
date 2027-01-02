@@ -18,7 +18,7 @@ import { BatchCommandsProvider, type ApiClients } from '#/context'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
-import { observationOf, supplier } from '#/test/inventree-picks'
+import { maker, observationOf } from '#/test/inventree-picks'
 import { flagsClient, problemFlag } from '#/test/lot-flags'
 import { picker, pickOption } from '#/test/picker'
 import { chooses, emptied, id, partA, partB, partC, readBatch } from '#/test/records-stage'
@@ -103,7 +103,7 @@ const pick = (label: string, option: string) => ({
 
 const same = (key: string, batch = readBatch) => ({ batch, record: recordIn(batch, key) })
 
-const company = same('company:supplier:12')
+const company = same('company:manufacturer:12')
 const template = same('parameter_template:201')
 const part = same(`part:${partA}`)
 const stock = same(`stock_item:${LOT}`)
@@ -199,7 +199,7 @@ const forms: Record<string, Form> = {
   'another company for every Part': {
     before: company,
     after: agentsOnly(company, { model: 'company', pk: '12' }),
-    ...pick('Use another supplier', 'DigiKey (#602)'),
+    ...pick('Use another manufacturer', 'Vishay (#601)'),
     why: /No Part has this company chosen any more\./,
   },
   'another template for every Part': {
@@ -402,15 +402,15 @@ it('carries on with the work once it can be saved again', async () => {
 
 it('shows the record a pick was reading when the form closed, once it is read', async () => {
   const user = userEvent.setup()
-  const mouser = supplier('700', 'Mouser')
+  const kemet = maker('700', 'Kemet')
   const reading = deferred<CaptureObservationDto | null>()
-  const observed = observationOf(mouser, readBatch)
+  const observed = observationOf(kemet, readBatch)
   const { told, show } = open({
     before: company,
-    clients: { catalogue: recordCatalogue([mouser], readBatch) },
+    clients: { catalogue: recordCatalogue([kemet], readBatch) },
     observe: () => reading.promise,
   })
-  await pickOption(user, 'Use another supplier', /Mouser/)
+  await pickOption(user, 'Use another manufacturer', /Kemet/)
   const gone = agentsOnly(company, { model: 'company', pk: '12' })
   show(gone)
   expect(screen.getByText(/^Reading /)).toBeVisible()
@@ -418,7 +418,9 @@ it('shows the record a pick was reading when the form closed, once it is read', 
   show({ ...gone, batch: { ...gone.batch, observations } })
   await act(async () => reading.resolve(observed))
   expect(screen.queryByText(/^Reading /)).toBeNull()
-  expect(picker('Use another supplier').closest('[class*="control"]')).toHaveTextContent('Mouser')
+  expect(picker('Use another manufacturer').closest('[class*="control"]')).toHaveTextContent(
+    'Kemet',
+  )
   expect(told).toHaveBeenLastCalledWith(true)
 })
 
@@ -426,13 +428,13 @@ it('closes a form whose only work was a read that failed', async () => {
   const reading = deferred<CaptureObservationDto | null>()
   const { told, show } = open({
     before: company,
-    clients: { catalogue: recordCatalogue([supplier('700', 'Mouser')], readBatch) },
+    clients: { catalogue: recordCatalogue([maker('700', 'Kemet')], readBatch) },
     observe: () => reading.promise,
   })
-  await pickOption(userEvent.setup(), 'Use another supplier', /Mouser/)
+  await pickOption(userEvent.setup(), 'Use another manufacturer', /Kemet/)
   show(agentsOnly(company, { model: 'company', pk: '12' }))
   await act(async () => reading.resolve(null))
-  expect(screen.queryByLabelText('Use another supplier')).toBeNull()
+  expect(screen.queryByLabelText('Use another manufacturer')).toBeNull()
   expect(told).toHaveBeenLastCalledWith(false)
 })
 
@@ -513,6 +515,7 @@ it('never offers one datasheet’s retry for another', async () => {
   show(other)
   expect(screen.getByRole('link', { name: /mcu\.pdf/ })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled()
+  expect(screen.getByText(/can’t be fetched again from here/)).toBeVisible()
   await user.click(discard())
   expect(screen.getByRole('link', { name: /other\.pdf/ })).toBeVisible()
   expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()

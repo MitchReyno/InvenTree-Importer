@@ -17,8 +17,8 @@ import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { partName } from '#/records/model'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
-import { observationOf, supplier, template } from '#/test/inventree-picks'
-import { chooses, emptied, id, partA, partB, readBatch as readable } from '#/test/records-stage'
+import { maker, observationOf, template } from '#/test/inventree-picks'
+import { chooses, emptied, id, partA, partB, readBatch as shared, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
 import type { Save } from './draft'
@@ -52,15 +52,15 @@ const generator = (seed: number) => {
   }
 }
 
-const COMPANY: RecordRefDto = { kind: 'company', role: 'supplier', pk: '12' }
+const COMPANY: RecordRefDto = { kind: 'company', role: 'manufacturer', pk: '12' }
 const TEMPLATE: RecordRefDto = { kind: 'parameter_template', pk: '201' }
 
 const forms = {
   company: {
     target: COMPANY,
     model: 'company' as const,
-    label: 'Use another supplier',
-    found: [supplier('700', 'Mouser'), supplier('701', 'Farnell')],
+    label: 'Use another manufacturer',
+    found: [maker('700', 'Kemet'), maker('701', 'Murata')],
   },
   template: {
     target: TEMPLATE,
@@ -69,6 +69,17 @@ const forms = {
     found: [template('700', 'Tolerance'), template('701', 'Material')],
   },
 }
+
+const specOf = (partId: string) => {
+  const { choice } = shared.parts.find((part) => part.id === partId)!
+  return choice.mode === 'create' ? choice.spec : undefined!
+}
+
+/** With one maker for both new Parts. */
+const readable = chooses(shared, partB, {
+  mode: 'create',
+  spec: { ...specOf(partB), manufacturer: { company: ref(909, 'company'), mpn: 'CC-100' } },
+})
 
 const mapping = readable.observations.find((item) => item.model === 'category_parameter')!
 
@@ -96,7 +107,7 @@ const given = readBatch.parts
 function toggled(batch: CaptureSnapshotDto, partId: string) {
   const mine = given.find((part) => part.id === partId)!
   const now = batch.parts.find((part) => part.id === partId)!
-  const uses = now.choice.mode === 'create' && now.choice.spec.supplier !== null
+  const uses = now.choice.mode === 'create' && now.choice.spec.manufacturer !== null
   return uses ? emptied(batch, partId) : chooses(batch, partId, mine.choice)
 }
 

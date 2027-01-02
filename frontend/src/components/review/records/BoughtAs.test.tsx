@@ -184,6 +184,18 @@ describe('BoughtAs', () => {
     expect(screen.getByRole('button', { name: 'Discard this change' })).toBeVisible()
   })
 
+  test('a choice kept for a lot off the order waits for a new read once it is back', async () => {
+    const answers: LotBoughtAsDto[] = [shown(), { state: 'unavailable' }, shown()]
+    const { revise } = view(async () => answers.shift()!)
+    await choose()
+    revise({ ordered: false })
+    revise(undefined, '3')
+    expect(screen.getByText(gone)).toBeVisible()
+    await userEvent.click(await screen.findByRole('button', { name: 'Read again' }))
+    await waitFor(() => expect(screen.queryByText(gone)).toBeNull())
+    expect(screen.getByRole('button', { name: 'Save what it was bought as' })).toBeEnabled()
+  })
+
   test('a lot taken off the order is read no more, and keeps an unsaved choice', async () => {
     const read = vi.fn(async () => shown())
     const { revise } = view(read)

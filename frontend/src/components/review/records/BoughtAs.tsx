@@ -50,7 +50,7 @@ export function BoughtAs({
   recordTitle,
 }: Props) {
   const ordered = goesOnOrder && readBoughtAs !== undefined
-  const { boughtAs, closed, failed, ready, fetching, readAgain } = useLotBoughtAs(
+  const { boughtAs, earlier, closed, failed, ready, fetching, readAgain } = useLotBoughtAs(
     readBoughtAs,
     batch.id,
     lotId,
@@ -62,8 +62,8 @@ export function BoughtAs({
   const { ref: formRef } = useFocusOnLeaving(recordTitle)
   // A failed read leaves the last one shown, unless the lot has left the order since.
   const [last, setLast] = useState<BoughtAsRead>()
-  const earlier = boughtAs?.state === 'not_ordered' ? undefined : last
-  const read = boughtAs?.state === 'read' ? boughtAs : earlier
+  const standing = ordered && boughtAs?.state !== 'not_ordered' ? last : undefined
+  const read = boughtAs?.state === 'read' && ordered && !(earlier && !last) ? boughtAs : standing
   if (read !== last) {
     setLast(read)
   }

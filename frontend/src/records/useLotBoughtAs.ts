@@ -26,6 +26,8 @@ export function useLotBoughtAs(
   })
   return {
     boughtAs: read.data,
+    /** `boughtAs` is what an earlier revision's read showed. */
+    earlier: read.query.isPlaceholderData,
     /** The page must be reloaded before it reads again. */
     closed,
     failed: read.phase === 'failed' || read.data?.state === 'unavailable',

@@ -208,7 +208,7 @@ export function FlagLine({
               autoFocus
               value={reason}
               maxLength={FLAG_TEXT_MAX_CHARACTERS}
-              disabled={command.pending || command.busy}
+              disabled={!open || command.pending || command.busy}
               onChange={(event) => type(event.target.value)}
             />
           </Label>
