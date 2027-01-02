@@ -30,7 +30,7 @@ For `/7` work, an identity change by anyone SHALL NOT end a lot's membership of 
 
 ### Requirement: The session is told what went stale and why
 
-When a lot's identity stops being current for a session, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one decision item naming the identity change and the outputs, questions and flags to decide on; a continuation `match` item MAY also list the same outputs.
+When a lot's identity stops being current for a session, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one decision item naming the identity change and the outputs, questions and flags to decide on; a continuation `match` item MAY also list the same outputs. Each item that lets a held lot go on SHALL say that any hold on it is over, since one read can give both. A resumed turn SHALL name in its prompt each lot that can run, whose `match` item the session has acknowledged, and for which it has since neither stored an output nor finished a turn that began owing it. If one of those lots is held before the prompt is sent, the turn SHALL go back to the queue.
 
 #### Scenario: A revision the session has not reached
 
@@ -55,6 +55,18 @@ When a lot's identity stops being current for a session, each group holding it S
 - **GIVEN** the same session, lot A's identity stale after a reading correction
 - **WHEN** the lead publishes A's identity with the same MPN, manufacturer and aliases, and Match settles it
 - **THEN** the session receives one decision item naming A's identity at the same revision with no changed field, and P as an output to keep or revise, possibly followed by a continuation `match` item that also lists P
+
+#### Scenario: A hold and its release in one read
+
+- **GIVEN** an idle Images session whose lot A was held by a region correction and released before the session's next turn
+- **WHEN** that turn reads its inbox and gets the `identity_hold` and the decision item together
+- **THEN** the decision item says that any hold on A is over, including one given with it
+
+#### Scenario: A turn owed for a released lot
+
+- **GIVEN** a group session that acknowledged lot A's `match` item and ended its turn without storing an output for A, with nothing new in its inbox
+- **WHEN** it is resumed for the turn it is owed
+- **THEN** its prompt says it has no new inbox items and names A as released, with no output stored since
 
 #### Scenario: Two changes in a row
 

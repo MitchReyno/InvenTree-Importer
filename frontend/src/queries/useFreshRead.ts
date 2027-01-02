@@ -61,6 +61,8 @@ export interface FreshReadOptions<T> {
   enabled?: boolean
   /** Milliseconds, or how to work them out from the data as each read lands. */
   refetchInterval?: number | false | ((data: T | undefined) => number | false)
+  /** Keeps that interval while another browser tab is in front. */
+  refetchIntervalInBackground?: boolean
   /** A page's own test of the data, such as a matching capture revision, for the `current` phase. */
   current?: (data: T) => boolean
   /** Display-only data restored from session storage; shown while the query has none. */
@@ -127,6 +129,7 @@ export function useFreshRead<T>({
   queryFn,
   enabled = true,
   refetchInterval,
+  refetchIntervalInBackground,
   current,
   restored,
   keepPrevious = false,
@@ -165,6 +168,7 @@ export function useFreshRead<T>({
       typeof refetchInterval === 'function'
         ? ({ state }) => recoveryInterval(client, queryKey, enabled, refetchInterval(state.data))
         : recoveryInterval(client, queryKey, enabled, refetchInterval),
+    refetchIntervalInBackground,
     placeholderData:
       keepPrevious === 'unless-failed'
         ? keepUnlessFailed

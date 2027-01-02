@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { QueryClient } from '@tanstack/react-query'
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { focusManager, type QueryClient } from '@tanstack/react-query'
+import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import {
   validate,
   type BatchAttentionDto,
@@ -410,6 +410,31 @@ test.each([
     }
   },
 )
+
+test('a failed Capture read is retried while another browser tab is in front', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => focusManager.setFocused(undefined))
+  let failing = false
+  const { client } = mount(async () => {
+    if (failing) {
+      throw new Error('server_unreachable')
+    }
+    return saved
+  })
+  await screen.findByRole('heading', { name: 'Packet questions' })
+  failing = true
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'capture', batchId) })
+  })
+  expect(await screen.findByText(/Couldn’t load the latest values/)).toBeInTheDocument()
+
+  act(() => focusManager.setFocused(false))
+  const reads = vi.mocked(client.read).mock.calls.length
+  failing = false
+  await act(() => vi.advanceTimersByTimeAsync(5_000))
+  expect(client.read).toHaveBeenCalledTimes(reads + 1)
+  await waitFor(() => expect(screen.queryByText(/Couldn’t load the latest values/)).toBeNull())
+})
 
 test('an outage that ends with nothing changed leaves later changes to the page’s own rules', async () => {
   const user = userEvent.setup()

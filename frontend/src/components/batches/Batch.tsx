@@ -6,19 +6,11 @@ import {
 } from '#/operator/command-failure'
 import { WritesBlocked } from '#/lifecycle/write-gate'
 import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from '#/components/ui'
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
-import { useFreshRead, useRecoveryInterval, type FreshRead } from '#/queries/useFreshRead'
+import { useFreshRead, useRecoveryInterval } from '#/queries/useFreshRead'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
@@ -57,7 +49,6 @@ import {
   parseBatchRoute,
   lotFromQuery,
   sessionFromQuery,
-  type BatchRoute,
 } from '#/navigation/batch-route'
 import { useBatchAttention } from '#/attention/useBatchAttention'
 import { BatchHeader } from './BatchHeader'
@@ -74,16 +65,13 @@ import {
 import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { ReviewMapStage } from '#/components/review/ReviewMapStage'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
-import { createDrawerRestore } from '#/processing/drawer-restore'
-import { createAnswerOutcomes } from '#/processing/answer-outcomes'
-import { createSavedStatus } from '#/processing/saved-status'
 import { useAcceptedOperatorReview } from '#/operator/useAcceptedOperatorReview'
 import { displaysRestored, RestoredTab } from './RestoredTab'
 import { TabSkeleton } from './TabSkeleton'
 import { SavedValuesNotice } from './SavedValuesNotice'
-
-/** How often saved values are read again while they can't be read. */
-const SAVED_VALUES_RETRY_MS = 5000
+import { manualStage, stageRoute } from './stage-route'
+import { useBatchStores } from './useBatchStores'
+import { savedValuesInterval, useSavedValuesRecovery } from './useSavedValuesRecovery'
 
 /** How often one save is planned again while agents keep changing the batch. */
 const REBASES = 3
@@ -99,37 +87,6 @@ interface AcceptedBatch {
   shownAt: number
   /** The revision last loaded or saved here, which remounts Processing; a followed one doesn't. */
   loaded: string
-}
-
-/** The screen each Review and Changes route mounts until their redesigns replace them. */
-function manualStage(route: BatchRoute | null): ManualStage {
-  if (route?.tab === 'review' && route.view === 'lots') {
-    return 'review'
-  }
-  if (route?.tab === 'changes') {
-    return route.view === 'ready' ? 'approve' : 'results'
-  }
-
-  return 'capture'
-}
-
-function stageRoute(stage: ManualStage, resourceId?: string): BatchRoute {
-  switch (stage) {
-    case 'review':
-      return resourceId
-        ? { tab: 'review', view: 'lots', lotId: resourceId }
-        : { tab: 'review', view: 'lots' }
-    case 'approve':
-      return resourceId
-        ? { tab: 'changes', view: 'ready', preparationId: resourceId }
-        : { tab: 'changes', view: 'ready' }
-    case 'results':
-      return resourceId
-        ? { tab: 'changes', view: 'added', runId: resourceId }
-        : { tab: 'changes', view: 'added' }
-    case 'capture':
-      return { tab: 'capture' }
-  }
 }
 
 export function Batch({
@@ -167,12 +124,7 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  // Above Processing's remount key, so a drawer open when an answer reloads comes back.
-  const drawerRestore = useMemo(createDrawerRestore, [id])
-  // Confirmed answers outlive Processing's remounts until a read shows them answered.
-  const answerOutcomes = useMemo(createAnswerOutcomes, [id])
-  // Processing's saved-but-unread status outlives the same remounts.
-  const savedStatus = useMemo(createSavedStatus, [id])
+  const { drawerRestore, answerOutcomes, savedStatus } = useBatchStores(id)
   if (batchRoute?.tab === 'changes' && batchRoute.view === 'ready' && batchRoute.preparationId) {
     shownPreparation.current = batchRoute.preparationId
   }
@@ -204,9 +156,9 @@ export function Batch({
     // While coverage is lost or truncated, a clean view adopts a newer snapshot and a dirty
     // draft compares against it. This is its only timer, so a failed read retries on it too.
     refetchInterval: () =>
-      registry.unavailableSinceRead(queryKey)
-        ? Math.min(pollInterval || SAVED_VALUES_RETRY_MS, SAVED_VALUES_RETRY_MS)
-        : pollInterval,
+      savedValuesInterval(pollInterval, registry.unavailableSinceRead(queryKey)),
+    // A failed read retries while another browser tab is in front, so a return finds it done.
+    refetchIntervalInBackground: registry.unavailableSinceRead(queryKey),
   })
   const captureQuery = captureFresh.query
   const mountSignal = useMountSignal()
@@ -871,7 +823,7 @@ export function Batch({
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
   const savedValuesUnavailable = accepted !== null && registry.unavailableSinceRead(queryKey)
-  useOnRecovery(savedValuesUnavailable, captureFresh, () => registry.nextOrder(), takeRecovered)
+  useSavedValuesRecovery(savedValuesUnavailable, captureFresh, takeRecovered)
   // With nothing loaded yet there are no values to show, so the read's failure is the error.
   const visibleError =
     error ||
@@ -1196,28 +1148,3 @@ const SnapshotFields = styled.pre`
   max-height: 300px;
   font-size: ${typeVar.mono.size};
 `
-
-/** Gives `recovered` the first verified read after the saved values couldn't be read. */
-function useOnRecovery<T>(
-  unavailable: boolean,
-  { verifiedData, verifiedOrder }: Pick<FreshRead<T>, 'verifiedData' | 'verifiedOrder'>,
-  nextOrder: () => number,
-  recovered: (value: T) => void,
-) {
-  const take = useEffectEvent(recovered)
-  const startedAfter = useEffectEvent(nextOrder)
-  // The registry's order when the outage began: only a read started since ends it.
-  const outage = useRef<number | null>(null)
-  useEffect(() => {
-    if (unavailable) {
-      outage.current ??= startedAfter()
-    } else if (
-      outage.current !== null &&
-      verifiedData !== undefined &&
-      (verifiedOrder ?? 0) > outage.current
-    ) {
-      outage.current = null
-      take(verifiedData)
-    }
-  }, [unavailable, verifiedData, verifiedOrder])
-}

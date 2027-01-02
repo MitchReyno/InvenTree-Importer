@@ -52,8 +52,8 @@ export function selectContinuationOwed(client: PoolClient, attemptId: string) {
 }
 
 export function selectOwedModes(client: PoolClient, attemptId: string, lotIds: string[] | null) {
-  return client.query<{ inbox_item_id: string }>(
-    `SELECT inbox_item_id FROM public.processing_attempt_mode
+  return client.query<{ inbox_item_id: string; lot_id: string }>(
+    `SELECT inbox_item_id, lot_id FROM public.processing_attempt_mode
      WHERE attempt_id=$1 AND applied AND NOT continued
        AND ($2::uuid[] IS NULL OR lot_id = ANY($2::uuid[]))`,
     [attemptId, lotIds],
