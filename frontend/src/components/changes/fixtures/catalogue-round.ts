@@ -44,13 +44,13 @@ export const KEYS = Object.fromEntries(
 ) as Record<DraftName, string>
 export const PART_KEY = id(950)
 
-const observation = (n: number, model: string, pk: string, label: string, mapping = {}) => ({
+const observation = (n: number, model: string, pk: string, label: string, mapping?: object) => ({
   id: id(n),
   target_context_id: CONTEXT,
   model,
   pk,
   label,
-  mapping: { kind: model, ...mapping },
+  ...(mapping ? { mapping: { kind: model, ...mapping } } : {}),
   observed_at: '2026-12-20T09:00:00.000Z',
 })
 
@@ -138,7 +138,7 @@ export const catalogueBatch = {
   ],
   notes: [],
   observations: [
-    observation(701, 'category', '81', 'Integrated circuits'),
+    observation(701, 'category', '81', 'Integrated circuits', {}),
     observation(702, 'parameter_template', '205', 'Supply voltage', {
       model_type: 'part.part',
       enabled: true,

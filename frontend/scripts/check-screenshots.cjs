@@ -38,7 +38,11 @@ const FIXTURES = join(FRONTEND, 'tests', 'fixtures')
 const BASELINE = join(FRONTEND, '.screenshots', 'baseline')
 const THEMES = ['light', 'dark']
 const WIDTHS = [1440, 390]
-const SETTLE_MS = 1200
+const LOAD_MS = 800
+// A page is captured once this many looks in a row, this far apart, find it unchanged.
+const STILL_LOOKS = 4
+const LOOK_MS = 100
+const STILL_TIMEOUT_MS = 10_000
 const BODY_FONT = 'Public Sans Variable'
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 
@@ -204,6 +208,24 @@ function startVite(port) {
   return vite
 }
 
+// Waits until the page's text and height stop changing: its reads have arrived and are shown.
+async function waitUntilStill(cdp, name) {
+  const deadline = Date.now() + STILL_TIMEOUT_MS
+  let last
+  for (let looks = 0; looks < STILL_LOOKS;) {
+    if (Date.now() > deadline) {
+      throw new Error(`${name}: the page was still changing after ${STILL_TIMEOUT_MS} ms`)
+    }
+    await delay(LOOK_MS)
+    const now = await evaluate(
+      cdp,
+      '`${document.documentElement.scrollHeight} ${document.body.innerText}`',
+    )
+    looks = now === last ? looks + 1 : 0
+    last = now
+  }
+}
+
 async function capture(cdp, origin, scenario) {
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: scenario.width,
@@ -218,7 +240,8 @@ async function capture(cdp, origin, scenario) {
     source: `localStorage.setItem('bench-intake.theme', ${JSON.stringify(scenario.theme)})`,
   })
   await cdp.send('Page.navigate', { url: `${origin}/tests/fixtures/${scenario.page}` })
-  await delay(SETTLE_MS)
+  await delay(LOAD_MS)
+  await waitUntilStill(cdp, shotName(scenario))
   await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
   // Fixtures that do not start the theme controller still take the theme.
   await evaluate(

@@ -1,20 +1,16 @@
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { catalogueClient } from '@invimport/contracts/client'
 import { useRef, useState } from 'react'
 import styled from 'styled-components'
-import type {
-  CaptureObservationDto,
-  CaptureSnapshotDto,
-  CatalogueModelDto,
-  CatalogueRecordDto,
-} from '@invimport/contracts'
+import type { CatalogueModelDto, CatalogueRecordDto } from '@invimport/contracts'
 import type { SettingsPorts } from '#/capture/types'
-import type { CatalogueClient } from '#/catalogue/types'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import { batchCommands } from '#/test/batch-commands'
+import { pageClient, pageData } from '#/test/page-client'
 import { savedSettings } from '#/test/saved-settings'
-import { BatchCommandsProvider } from '#/context'
+import { BatchCommandsProvider, type BatchCommands } from '#/context'
 
 const scope = {
   origin: 'http://fixture.invalid',
@@ -23,7 +19,7 @@ const scope = {
   targetContextId: '40000000-0000-4000-8000-000000000004',
 }
 const lotId = '60000000-0000-4000-8000-000000000006'
-const initial: CaptureSnapshotDto = {
+const initial = pageData('CaptureSnapshot', {
   ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
@@ -59,7 +55,7 @@ const initial: CaptureSnapshotDto = {
     },
   ],
   cursor: { stream_id: 'a0000000-0000-4000-8000-00000000000a', sequence: '0' },
-}
+})
 
 const location = (pk: string, name: string, path: string): CatalogueRecordDto => ({
   kind: 'location',
@@ -113,17 +109,17 @@ const searchAll = async (model: CatalogueModelDto, q: string) => ({
   exact_id: { status: 'not_requested' as const },
 })
 
-const catalogue = {
-  candidates: (_id: string, model: CatalogueModelDto) => candidatesAll(model),
-  search: (_id: string, model: CatalogueModelDto, q: string) => searchAll(model, q),
-  categoryMappings: async (_id: string, category_pk: string) => ({
+const catalogue = pageClient(catalogueClient, {
+  candidates: (_id, model) => candidatesAll(model),
+  search: (_id, model, q) => searchAll(model, q),
+  categoryMappings: async (_id, category_pk) => ({
     target_context_id: scope.targetContextId,
     category_pk,
     mappings: [],
   }),
   candidatesAll,
   searchAll,
-} as CatalogueClient
+})
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -133,16 +129,19 @@ export function CaptureSettingsProof() {
   const saved = useRef(initial)
   const [log, setLog] = useState<string[]>([])
 
-  const observe = async (model: string, pk: string) => {
+  const observe: BatchCommands['observe'] = async (model, pk) => {
     const record = [...records.location, ...records.supplier].find((item) => item.pk === pk)
-    const observation = {
+    const observation = pageData('CaptureObservation', {
       id: `c0000000-0000-4000-8000-${pk.padStart(12, '0')}`,
       model,
       pk,
       target_context_id: scope.targetContextId,
       label: record?.name ?? `Record ${pk}`,
-      mapping: model === 'company' ? { kind: 'company', supplier: true } : { kind: 'location' },
-    } as unknown as CaptureObservationDto
+      observed_at: '2026-11-06T09:00:00.000Z',
+      ...(model === 'company'
+        ? { mapping: { kind: 'company', manufacturer: false, supplier: true } }
+        : {}),
+    })
     setBatch((current) => ({
       ...current,
       observations: [
@@ -160,10 +159,10 @@ export function CaptureSettingsProof() {
       if (revision !== saved.current.revision) {
         throw new Error('fixture_revision_conflict')
       }
-      saved.current = {
+      saved.current = pageData('CaptureSnapshot', {
         ...savedSettings(saved.current, change),
         observations: batch.observations,
-      }
+      })
       setLog((items) => [
         ...items,
         `${saved.current.revision}: ${Object.keys(change.settings).join(', ')} (${key.slice(0, 8)})`,
@@ -180,9 +179,7 @@ export function CaptureSettingsProof() {
       <GlobalStyle />
       <Main>
         <p>Owned synthetic Capture fixture · in-memory saves, no inventory or provider requests.</p>
-        <BatchCommandsProvider
-          value={batchCommands({ edit: async () => true, observe: observe as never })}
-        >
+        <BatchCommandsProvider value={batchCommands({ edit: async () => true, observe })}>
           <CaptureWorkspace batch={batch} busy={false} settings={ports} />
         </BatchCommandsProvider>
         <ol aria-label="Acknowledged fixture saves">

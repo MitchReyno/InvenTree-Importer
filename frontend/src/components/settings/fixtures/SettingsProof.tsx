@@ -7,11 +7,17 @@ import type {
   BatchDefaultsUpdateDto,
   CatalogueModelDto,
   CatalogueRecordDto,
-  ConnectionStatusDto,
 } from '@invimport/contracts'
-import type { BatchDefaultsClient, CatalogueClient } from '#/catalogue/types'
-import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
+import {
+  IntakeRequestError,
+  agentsClient,
+  batchDefaultsClient,
+  catalogueClient,
+  headerClient,
+} from '@invimport/contracts/client'
+import { captureSnapshot } from '@invimport/contracts/testing'
 import { createServerQueryClient } from '#/queries/client'
+import { pageClient } from '#/test/page-client'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { GlobalStyle } from '#/components/GlobalStyle'
@@ -19,7 +25,6 @@ import { Main, PageContent } from '#/components/AppLayout'
 import { ApiClientsProvider, HeaderObservationsProvider } from '#/context'
 import { settingsSection, settingsSubsection } from '#/navigation/app-route'
 import { useNavigationGuard } from '#/navigation/useNavigationGuard'
-import type { HeaderClient } from '#/header/types'
 import { Settings } from '../Settings'
 import { AgentReadinessStrip } from '#/components/agents/AgentReadinessStrip'
 import {
@@ -45,11 +50,16 @@ const batchId = '10000000-0000-4000-8000-000000000001'
 
 // The model list state comes from the address (`?models=failed`), for each state's capture.
 const listState = fixtureListState()
-const models = fakeModelCatalog(listState)
+const { published, ...models } = fakeModelCatalog(listState)
 let saved: AgentSettingsDto = fixtureSettings(listState)
 
+/** A read no Settings page makes. */
+const unusedHere = async () => {
+  throw new Error('owned_fixture_unused_read')
+}
+
 /** An in-memory agents client; the fake VM in `fake-runner.ts` answers the credential dialogs. */
-const agents = {
+const agents = pageClient(agentsClient, {
   settings: async () => saved,
   saveSettings: async (input: AgentSettingsUpdateDto) => {
     const {
@@ -64,7 +74,7 @@ const agents = {
     }
     for (const change of fakeApplyCredentials(input)) {
       if (change.models && change.checkedAt) {
-        models.published(change.provider, change.authentication, change.models, change.checkedAt)
+        published(change.provider, change.authentication, change.models, change.checkedAt)
       }
     }
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
@@ -87,28 +97,53 @@ const agents = {
   failure: async () => {
     throw new Error('owned_fixture_no_failure')
   },
-  pause: async () => ({}),
+  pause: async (batch_id, paused) => ({ batch_id, paused }),
   pauseAll: async (paused: boolean) => ({ paused, batch_ids: [] }),
-  deliverInstructions: async () => ({ sessions: 0 }),
+  deliverInstructions: async () => ({ sessions: 0, woken: 0 }),
   providerStatus: async () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
     return fakeProviderStatus(saved.revision)
   },
   readiness: async () => fakeReadiness(saved),
+  rawOutput: unusedHere,
+  rawOutputTurn: unusedHere,
+  credentialHolds: unusedHere,
+  // The same failures the status read names, as both come from the stored sessions.
+  signInFailures: async () => {
+    const { claude, codex } = fakeProviderStatus(saved.revision)
+    return { claude: claude.last_sign_in_failure, codex: codex.last_sign_in_failure }
+  },
   ...fakeCredentialCommands,
   ...models,
-} as unknown as ReturnType<typeof agentsClient>
+})
 
 // Staged for the demo: once checked, InvenTree has refused the token, and later reads say so,
 // until a replacement is saved. The fixture refuses a replacement spelled `refused-token`.
 let tokenRefused = false
 let savedAt: string | null = null
 
-const header: HeaderClient = {
+const connection = async () => ({
+  ...identity,
+  target: {
+    kind: 'owned_test',
+    writes: 'owned_test',
+    state: tokenRefused ? 'unavailable' : 'reachable',
+    freshness: 'fresh',
+    observed_at: new Date().toISOString(),
+    failure_code: tokenRefused ? 'unauthorized' : null,
+    navigation_url: 'https://inventory.example.test/',
+    label: 'Bench test InvenTree',
+    version: tokenRefused ? null : '1.1.0',
+    credential_source: savedAt ? 'saved' : 'environment',
+    credential_saved_at: savedAt,
+  },
+})
+
+const header = pageClient(headerClient, {
   checkConnection: async () => {
     await new Promise((resolve) => setTimeout(resolve, 900))
     tokenRefused = savedAt === null
-    return header.connection()
+    return connection()
   },
   replaceInventoryCredential: async ({ token }) => {
     await new Promise((resolve) => setTimeout(resolve, 900))
@@ -123,23 +158,7 @@ const header: HeaderClient = {
     savedAt = null
     return { credential_source: 'environment', credential_saved_at: null }
   },
-  connection: async (): Promise<ConnectionStatusDto> =>
-    ({
-      ...identity,
-      target: {
-        kind: 'owned_test',
-        writes: 'owned_test',
-        state: tokenRefused ? 'unavailable' : 'reachable',
-        freshness: 'fresh',
-        observed_at: new Date().toISOString(),
-        failure_code: tokenRefused ? 'unauthorized' : null,
-        navigation_url: 'https://inventory.example.test/',
-        label: 'Bench test InvenTree',
-        version: tokenRefused ? null : '1.1.0',
-        credential_source: savedAt ? 'saved' : 'environment',
-        credential_saved_at: savedAt,
-      },
-    }) as ConnectionStatusDto,
+  connection,
   work: async () => ({
     ...identity,
     observed_at: new Date().toISOString(),
@@ -149,18 +168,17 @@ const header: HeaderClient = {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
- batch_steps: [],
+    batch_steps: [],
   }),
-}
+})
 
 /** The batch screen's read, which names the batch on the back link. */
 function batchReads() {
   const cache = createServerQueryClient()
-  cache.setQueryData(serverQueryKey(scope, 'capture', batchId), {
-    id: batchId,
-    title: 'Mouser 3381-22',
-    revision: '4',
-  })
+  cache.setQueryData(
+    serverQueryKey(scope, 'capture', batchId),
+    captureSnapshot({ id: batchId, title: 'Mouser 3381-22', revision: '4' }),
+  )
   return cache
 }
 
@@ -198,7 +216,7 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
 }
 
 /** In-memory catalogue for the Settings pickers. */
-const catalogue = {
+const catalogue = pageClient(catalogueClient, {
   candidatesAll: async (model: CatalogueModelDto) => ({
     model,
     target_context_id: scope.targetContextId,
@@ -215,7 +233,10 @@ const catalogue = {
     coverage: { loaded: 0, total: 0, truncated: false },
     exact_id: { status: 'not_requested' as const },
   }),
-} as unknown as CatalogueClient
+  candidates: unusedHere,
+  search: unusedHere,
+  categoryMappings: unusedHere,
+})
 
 // The saved supplier was deleted in InvenTree, so Settings says so.
 let savedDefaults: BatchDefaultsDto = {
@@ -224,7 +245,7 @@ let savedDefaults: BatchDefaultsDto = {
   supplier: { pk: '9', label: null, status: 'not_found' },
 }
 
-const batchDefaults = {
+const batchDefaults = pageClient(batchDefaultsClient, {
   read: async () => savedDefaults,
   save: async ({ expected_revision, location_pk, supplier_pk }: BatchDefaultsUpdateDto) => {
     const named = (list: CatalogueRecordDto[], pk: string | null) => {
@@ -245,7 +266,7 @@ const batchDefaults = {
     }
     return savedDefaults
   },
-} as unknown as BatchDefaultsClient
+})
 
 export function SettingsProof() {
   const [cache] = useState(batchReads)

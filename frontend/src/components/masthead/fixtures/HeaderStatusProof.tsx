@@ -1,15 +1,17 @@
 import { useRef, useState } from 'react'
 import styled from 'styled-components'
 import type { BatchAttentionDto, ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
+import { captureSnapshot } from '@invimport/contracts/testing'
+import { agentsClient, headerClient } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { settledMatchWork } from '#/test/header-work'
+import { pageClient, pageData } from '#/test/page-client'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { HeaderStatus } from '#/components/masthead/HeaderStatus'
 import { Masthead } from '#/components/masthead/Masthead'
-import type { HeaderClient } from '#/header/types'
 import { IntakeConnectionProvider } from '#/context'
 import { ApiClientsProvider, UpdateHealthContext } from '#/context'
 
@@ -60,12 +62,14 @@ const attention: BatchAttentionDto = {
 /** The batch screen's reads, which the header shares for the batch name and question count. */
 function batchReads() {
   const cache = createServerQueryClient()
-  cache.setQueryData(serverQueryKey(scope, 'capture', batchId), {
-    id: batchId,
-    title: 'Mouser 3381-22 + bench bag',
-    revision: '4',
-  })
-  cache.setQueryData(serverQueryKey(scope, 'attention', batchId, '4'), attention)
+  cache.setQueryData(
+    serverQueryKey(scope, 'capture', batchId),
+    captureSnapshot({ id: batchId, title: 'Mouser 3381-22 + bench bag', revision: '4' }),
+  )
+  cache.setQueryData(
+    serverQueryKey(scope, 'attention', batchId, '4'),
+    pageData('BatchAttention', attention),
+  )
   return cache
 }
 
@@ -255,8 +259,33 @@ export function HeaderStatusProof() {
   })
   const [selected, setSelected] = useState<Scenario>('cancelled')
   const [tab, setTab] = useState('Capture')
-  const client: HeaderClient = {
-    checkConnection: () => client.connection(),
+
+  const connection = async () => {
+    if (scenario.current === 'offline') {
+      throw new Error('owned_fixture_offline')
+    }
+    const target: ConnectionStatusDto['target'] = {
+      state:
+        scenario.current === 'unconfigured'
+          ? 'unconfigured'
+          : scenario.current === 'unavailable'
+            ? 'unavailable'
+            : 'reachable',
+      freshness: scenario.current === 'stale' ? 'stale' : 'fresh',
+      observed_at: new Date(Date.now() - (scenario.current === 'stale' ? 61_000 : 0)).toISOString(),
+      failure_code: scenario.current === 'unavailable' ? 'timeout' : null,
+      navigation_url:
+        scenario.current === 'unconfigured' ? null : 'https://inventory.example.test/',
+      label: 'Synthetic bench target',
+      kind: 'configured',
+      version: ['unconfigured', 'unavailable'].includes(scenario.current) ? null : '0.17.10',
+    }
+    return { ...identity, target }
+  }
+
+  const client = pageClient(headerClient, {
+    checkConnection: connection,
+    connection,
     replaceInventoryCredential: async () => ({
       credential_source: 'saved',
       credential_saved_at: new Date().toISOString(),
@@ -265,30 +294,6 @@ export function HeaderStatusProof() {
       credential_source: 'environment',
       credential_saved_at: null,
     }),
-    connection: async () => {
-      if (scenario.current === 'offline') {
-        throw new Error('owned_fixture_offline')
-      }
-      const target: ConnectionStatusDto['target'] = {
-        state:
-          scenario.current === 'unconfigured'
-            ? 'unconfigured'
-            : scenario.current === 'unavailable'
-              ? 'unavailable'
-              : 'reachable',
-        freshness: scenario.current === 'stale' ? 'stale' : 'fresh',
-        observed_at: new Date(
-          Date.now() - (scenario.current === 'stale' ? 61_000 : 0),
-        ).toISOString(),
-        failure_code: scenario.current === 'unavailable' ? 'timeout' : null,
-        navigation_url:
-          scenario.current === 'unconfigured' ? null : 'https://inventory.example.test/',
-        label: 'Synthetic bench target',
-        kind: 'configured',
-        version: ['unconfigured', 'unavailable'].includes(scenario.current) ? null : '0.17.10',
-      }
-      return { ...identity, target }
-    },
     work: async () => {
       if (scenario.current === 'offline') {
         throw new Error('owned_fixture_offline')
@@ -312,7 +317,9 @@ export function HeaderStatusProof() {
         }
         void cache.fetchQuery({
           queryKey: attentionKey,
-          queryFn: freshReads(cache).track(attentionKey, async () => counts),
+          queryFn: freshReads(cache).track(attentionKey, async () =>
+            pageData('BatchAttention', counts),
+          ),
           staleTime: 0,
         })
         return matched
@@ -336,7 +343,9 @@ export function HeaderStatusProof() {
         }
         void cache.fetchQuery({
           queryKey: attentionKey,
-          queryFn: freshReads(cache).track(attentionKey, async () => counts),
+          queryFn: freshReads(cache).track(attentionKey, async () =>
+            pageData('BatchAttention', counts),
+          ),
           staleTime: 0,
         })
         return staged
@@ -418,12 +427,12 @@ export function HeaderStatusProof() {
       }
       return value
     },
-  }
+  })
   return (
     <ServerStateProvider scope={scope} client={cache}>
       <ApiClientsProvider
         value={{
-          agents: {
+          agents: pageClient(agentsClient, {
             sessions: async () => {
               throw new Error('owned_fixture_has_no_sessions')
             },
@@ -434,7 +443,7 @@ export function HeaderStatusProof() {
               paused.current = pause
               return { batch_id: batchId, paused: pause }
             },
-          },
+          }),
         }}
       >
         <GlobalStyle />
