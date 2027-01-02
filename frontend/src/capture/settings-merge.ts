@@ -15,8 +15,8 @@ import {
 export type Held = BatchSettingsState & { instructions: string }
 
 /**
- * What the operator decides as one. A supplier goes with No supplier and the new record it names,
- * and a location with its new record. The order's three choices are sent together.
+ * What the operator decides as one. A supplier goes with No supplier and all of the new record it
+ * names, and a location with its new record. The order's three choices are sent together.
  */
 export const SETTINGS_UNITS = [
   'title',
@@ -127,78 +127,12 @@ export function sameUnit(unit: Unit, left: Held, right: Held, ...among: Held[]) 
 const comparing = (unit: Unit, values: Held) => (left: Held, right: Held) =>
   sameUnit(unit, left, right, values)
 
-/** `into` with the unit as `from` has it, and every new record these name. */
-function withUnit(unit: Unit, into: Held, from: Held, ...among: Held[]) {
-  let next = withChoice(unit, into, from)
-  for (const id of recordsNamed(unit, into, from, ...among)) {
-    next = withRecord(next, id, recordOf(from, id))
-  }
-  return next
-}
-
-type Fields = Record<string, unknown>
-type Merged = { values: Held; before: Held; clash: boolean }
-
-/** One value of three: theirs unless it was changed here. Both changed is a clash, which is ours. */
-function mergedValue(mine: unknown, base: unknown, saved: unknown) {
-  const standing = valueStanding({ base, value: mine }, saved)
-  return { value: standing === 'untouched' ? saved : mine, clash: standing === 'clash' }
-}
-
-/**
- * Both sides' changes to one new record, field by field, or null where it isn't one record: each
- * side names another, or gives it another name. Only what clashed is as it was before, so that an
- * edit the other side didn't touch still counts as one.
- */
-function mergedRecord(unit: Unit, draft: SettingsDraft, saved: Held): Merged | null {
-  const { values, base } = draft
-  const id = recordNamed(unit, values)
-  const [mine, was, now] = [values, base, saved].map((held) => id && recordOf(held, id))
-  if (!id || !mine || !was || !now || mine.value.name !== now.value.name) {
-    return null
-  }
-  const [choice, ...choices] = [values, base, saved].map((held) => choiceOf(unit, held))
-  const chosen = mergedValue(choice, choices[0], choices[1])
-  const merged = withChoice(unit, values, sameSaved(chosen.value, choice) ? values : saved)
-  if (recordNamed(unit, merged) !== id) {
-    return null
-  }
-  // Another client's edit to the new record this side replaced counts too.
-  const first = recordNamed(unit, base)
-  const left = first !== null && first !== id ? first : null
-  const replaced = left ? recordOf(base, left) : undefined
-  const replacedNow = left ? recordOf(saved, left) : undefined
-  const record: Fields = {}
-  const before: Fields = {}
-  let clash = chosen.clash || !sameSaved(replaced?.value ?? null, replacedNow?.value ?? null)
-  for (const [field, value] of Object.entries(mine.value)) {
-    const [from, theirs] = [was, now].map((each) => (each.value as Fields)[field])
-    const each = mergedValue(value, from, theirs)
-    record[field] = each.value
-    before[field] = each.clash ? from : theirs
-    clash ||= each.clash
-  }
-
-  const recorded = (held: Held, value: Fields) =>
-    withRecord(held, id, { ...mine, value } as unknown as CaptureReferenceDraftDto)
-
-  const earlier = recorded(withChoice(unit, merged, chosen.clash ? base : saved), before)
-  return {
-    values: recorded(merged, record),
-    before: replaced ? withRecord(earlier, replaced.draft_id, replaced) : earlier,
-    clash,
-  }
-}
-
-/**
- * The form with a supplier or location both sides now choose taken as seen, so that only what they
- * did to its new record is compared.
- */
-function withAgreedChoice(unit: Unit, draft: SettingsDraft, saved: Held): SettingsDraft {
-  const named = recordNamed(unit, draft.values) !== null
-  const agreed = named && sameSaved(choiceOf(unit, draft.values), choiceOf(unit, saved))
-  return agreed ? { ...draft, base: withChoice(unit, draft.base, saved) } : draft
-}
+/** `into` with the unit as `from` has it: its choice, and the new record that it or `also` names. */
+const withUnit = (unit: Unit, into: Held, from: Held, ...also: Held[]) =>
+  [...recordsNamed(unit, from, ...also)].reduce(
+    (held, id) => withRecord(held, id, recordOf(from, id)),
+    withChoice(unit, into, from),
+  )
 
 const without = (kept: SettingsDraft['kept'], unit: Unit) => {
   const { [unit]: _ended, ...others } = kept
@@ -236,78 +170,79 @@ export function mergeSaved(
   let next = given
   for (const unit of units) {
     const same = comparing(unit, values)
-    const based = withUnit(unit, next.base, saved, values)
-    const kept = without(next.kept, unit)
-    const compared = withAgreedChoice(unit, given, saved)
-    const standing = valueStanding({ base: compared.base, value: values }, saved, { same })
-    if (standing === 'edited') {
-      next = { ...next, base: based }
-    } else if (standing === 'untouched') {
-      next = { ...next, values: withUnit(unit, next.values, saved), base: based, kept }
-    } else if (standing === 'agreed') {
-      next = { ...next, base: based, kept }
-    } else if (standing === 'clash') {
-      const merged = mergedRecord(unit, compared, saved)
-      const mine = merged ? withUnit(unit, next.values, merged.values) : next.values
-      if (merged && !merged.clash) {
-        next = { ...next, values: mine, base: based, kept }
-        continue
-      }
+    const standing = valueStanding({ base, value: values }, saved, { same })
+    if (standing === 'clash') {
+      // TODO(#2002): keeping one new supplier or location takes the operator's whole version of it.
       conflicts.push(unit)
-      if (permitted.has(unit)) {
-        const permission = {
-          draft: mine,
-          before: merged?.before ?? compared.base,
-        }
-        next = { ...next, values: mine, base: based, kept: { ...kept, [unit]: permission } }
-      }
+    }
+    if (standing === 'clash' && !permitted.has(unit)) {
+      continue
+    }
+    const permission = { draft: values, before: base }
+    next = {
+      values: standing === 'untouched' ? withUnit(unit, next.values, saved) : next.values,
+      base: withUnit(unit, next.base, saved, values),
+      kept: standing === 'clash' ? { ...next.kept, [unit]: permission } : next.kept,
     }
   }
   const refused = ORDER_UNITS.some((unit) => conflicts.includes(unit) && !permitted.has(unit))
   next = { ...next, base: refused ? withoutFirstOrder(next.base, base) : next.base }
-  return { draft: units.includes('supplier') ? withOtherRecords(next, saved) : next, conflicts }
+  const settings = units.some((unit) => unit !== 'instructions')
+  return { draft: settings ? withOtherRecords(next, saved) : next, conflicts }
 }
 
+/** The new records whose first seen values are held: those chosen here, before or by permission. */
+const recordsHeld = ({ values, base, kept }: SettingsDraft) =>
+  new Set([
+    ...recordsNamed('supplier', values, kept.supplier?.before ?? base),
+    ...recordsNamed('default_location', values, kept.default_location?.before ?? base),
+  ])
+
 /**
- * New records that neither a unit nor a permission names, such as one a Part names, are shown and
- * compared as saved. A permission's are still what it goes back to when it ends. One no
- * longer saved stays in the values alone. The page sends no record that its settings don't use.
+ * A new record that nothing here chooses is shown and compared as it is saved, so it is first seen
+ * as it is when it is picked. A permission holds the one it can go back to, and not another client's.
  */
 function withOtherRecords(draft: SettingsDraft, saved: Held): SettingsDraft {
   const { values, base, kept } = draft
-  const named = new Set<string>()
-  for (const unit of ['supplier', 'default_location'] as const) {
-    const permission = kept[unit]
-    const held = permission ? [values, base, permission.before] : [values, base]
-    recordsNamed(unit, ...held).forEach((id) => named.add(id))
-  }
-  const others = saved.drafts.filter(({ draft_id: id }) => !named.has(id))
+  const chosen = recordsHeld(draft)
+  const others = saved.drafts.filter(({ draft_id: id }) => !chosen.has(id))
+  const held = base.drafts.filter(({ draft_id: id }) => chosen.has(id))
   return {
-    ...draft,
-    values: others.reduce((held, record) => withRecord(held, record.draft_id, record), values),
-    base: {
-      ...base,
-      drafts: [...base.drafts.filter(({ draft_id: id }) => named.has(id)), ...others],
-    },
+    values: others.reduce((into, record) => withRecord(into, record.draft_id, record), values),
+    base: { ...base, drafts: [...held, ...others] },
+    kept,
   }
 }
 
-/** `base` with each new record a permission was for, and `values` no longer name, as it was before. */
-function withUnusedAsBefore(unit: Unit, { values, base }: SettingsDraft, permission: Permission) {
-  const used = recordsNamed(unit, values)
-  const unused = [...recordsNamed(unit, permission.draft)].filter((id) => !used.has(id))
-  return unused.reduce((held, id) => withRecord(held, id, recordOf(permission.before, id)), base)
-}
-
+/** Without the permission: the draft is compared with what the operator first saw again. */
 const withPermissionEnded = (
   draft: SettingsDraft,
   unit: Unit,
-  { draft: allowed, before }: Permission,
+  permission: Permission,
 ): SettingsDraft => ({
   ...draft,
-  base: withUnit(unit, draft.base, before, allowed, draft.values),
+  base: withUnit(unit, draft.base, permission.before, permission.draft),
   kept: without(draft.kept, unit),
 })
+
+/**
+ * Without the permission, showing what is saved, which the operator went back to. A record it was
+ * for, no longer shown, is compared with what was first seen of it again.
+ */
+function withSavedAccepted(
+  { values, base, kept }: SettingsDraft,
+  unit: Unit,
+  { draft, before }: Permission,
+): SettingsDraft {
+  const shown = withUnit(unit, values, base)
+  const allowed = recordNamed(unit, draft)
+  const left = allowed !== recordNamed(unit, shown) ? allowed : null
+  return {
+    values: shown,
+    base: left ? withRecord(base, left, recordOf(before, left)) : base,
+    kept: without(kept, unit),
+  }
+}
 
 /** Ends each permission, so its draft is compared with what the operator first saw again. */
 export const withPermissionsEnded = (draft: SettingsDraft): SettingsDraft =>
@@ -331,14 +266,9 @@ export function afterChange(draft: SettingsDraft): SettingsDraft {
   for (const [unit, permission] of permissions(draft)) {
     const { values, base } = next
     const same = comparing(unit, values)
-    const kept = without(next.kept, unit)
-    if (same(values, base)) {
-      next = { ...next, base: withUnusedAsBefore(unit, next, permission), kept }
-      continue
-    }
     const standing = permissionStanding(values, permission, { same })
-    if (standing === 'put back') {
-      next = { ...next, values: withUnit(unit, values, base, permission.draft), kept }
+    if (standing === 'put back' || same(values, base)) {
+      next = withSavedAccepted(next, unit, permission)
     } else if (standing === 'ended') {
       next = withPermissionEnded(next, unit, permission)
     }
@@ -346,40 +276,27 @@ export function afterChange(draft: SettingsDraft): SettingsDraft {
   return next
 }
 
-/** The units a save changed. */
-function unitsSent({
-  settings,
-  drafts,
-}: Pick<CaptureBatchSettingsChangeDto, 'settings' | 'drafts'>) {
-  const sent = new Set<Unit>()
-  for (const name of Object.keys(settings) as (keyof BatchSettings)[]) {
-    for (const unit of name === 'purchase_order' ? ORDER_UNITS : [name]) {
-      sent.add(unit)
-    }
-  }
-  drafts.forEach(({ kind }) => sent.add(kind === 'company' ? 'supplier' : 'default_location'))
-  return sent
-}
+/** The units a save changed. A new record is part of the setting that names it. */
+const unitsSent = ({ settings }: Pick<CaptureBatchSettingsChangeDto, 'settings'>) =>
+  (Object.keys(settings) as (keyof BatchSettings)[]).flatMap((name): readonly SettingsUnit[] =>
+    name === 'purchase_order' ? ORDER_UNITS : [name],
+  )
 
-/**
- * `into` with what a save changed, each setting and new record as `from` has it. A record it
- * dropped that is still `saved`, because a Part names it, stays as it was: dropping one says
- * nothing of what it holds by then.
- */
+/** `values` with what a save sent, which says whether any of it changed since. */
 function withSent(
-  into: Held,
-  change: Pick<CaptureBatchSettingsChangeDto, 'settings' | 'drafts'>,
-  from: Held,
-  saved: Held,
+  values: Held,
+  { settings, drafts }: Pick<CaptureBatchSettingsChangeDto, 'settings' | 'drafts'>,
 ): Held {
-  const { settings } = change
-  const drafts = change.drafts.filter(({ draft_id: id, value }) => value ?? !recordOf(saved, id))
-  const names = Object.keys(settings) as (keyof BatchSettings)[]
-  const sent = Object.fromEntries(names.map((name) => [name, from.settings[name]]))
-  return drafts.reduce((held, { draft_id: id }) => withRecord(held, id, recordOf(from, id)), {
-    ...into,
-    settings: { ...into.settings, ...sent },
-  })
+  const sent = Object.fromEntries(
+    Object.entries(settings).map(([name, { value }]) => [name, value]),
+  )
+  return drafts.reduce(
+    (into, { draft_id: id, kind, value }) =>
+      value
+        ? withRecord(into, id, { draft_id: id, kind, value } as CaptureReferenceDraftDto)
+        : into,
+    { ...values, settings: { ...values.settings, ...sent } },
+  )
 }
 
 /**
@@ -396,48 +313,39 @@ function withoutRetired(base: Held, saved: Held): Held {
 }
 
 /**
- * The form once its own save of the settings is confirmed as `saved`. Only what it sent was seen:
- * the rest of a supplier can have been changed elsewhere since its base.
+ * The form once its own save of the settings is confirmed as `saved`. Only the settings it sent were
+ * seen, each of them whole. One unchanged since takes the server's form of it.
  */
 export function afterSave(
   draft: SettingsDraft,
   change: Pick<CaptureBatchSettingsChangeDto, 'settings' | 'drafts'>,
   saved: Held,
 ): SettingsDraft {
-  const sent = unitsSent(change)
-  const values = Object.entries(change.settings).map(([name, edit]) => [name, edit.value])
-  const asSent = {
-    settings: Object.fromEntries(values),
-    drafts: change.drafts
-      .filter(({ value }) => value !== null)
-      .map(({ draft_id, kind, value }) => ({ draft_id, kind, value })),
-    instructions: '',
-  } as Held
-
-  const withoutSent = (kept: SettingsDraft['kept']) => [...sent].reduce(without, kept)
-
-  const base = withSent(withoutRetired(draft.base, saved), change, asSent, saved)
-  const own = mergeSaved(
-    { ...draft, base, kept: withoutSent(draft.kept) },
-    withSent(base, change, saved, saved),
-    { units: SETTINGS_UNITS.filter((unit) => sent.has(unit)), permitted: sent },
-  ).draft
-  return mergeSaved({ ...own, kept: withoutSent(own.kept) }, saved, {
-    units: SETTINGS_UNITS,
-    permitted: new Set(),
-  }).draft
+  const sent = withSent(draft.values, change)
+  let next = draft
+  for (const unit of unitsSent(change)) {
+    const unchanged = sameUnit(unit, draft.values, sent)
+    next = {
+      values: unchanged ? withUnit(unit, next.values, saved) : next.values,
+      base: withUnit(unit, next.base, saved),
+      kept: without(next.kept, unit),
+    }
+  }
+  const settled = { ...next, base: withoutRetired(next.base, saved) }
+  return mergeSaved(settled, saved, { units: SETTINGS_UNITS, permitted: new Set() }).draft
 }
 
 /** The form with these units as saved, dropping what was changed in them. */
 export function putBack(draft: SettingsDraft, saved: Held, units: readonly Unit[]): SettingsDraft {
   let { values, base, kept } = draft
   for (const unit of units) {
-    base = withUnit(unit, base, saved, values)
+    base = withUnit(unit, base, saved)
     values = withUnit(unit, values, saved)
     kept = without(kept, unit)
   }
   const waiting = ORDER_UNITS.some((unit) => !sameUnit(unit, values, saved))
-  return { ...draft, values, base: waiting ? withoutFirstOrder(base, draft.base) : base, kept }
+  const based = waiting ? withoutFirstOrder(base, draft.base) : base
+  return withOtherRecords({ values, base: based, kept }, saved)
 }
 
 /** The form once its own save of the instructions is confirmed. */
@@ -449,16 +357,18 @@ export const afterInstructions = (draft: SettingsDraft, text: string): SettingsD
 
 type Logo = Extract<CaptureReferenceDraftDto, { kind: 'company' }>['value']['logo']
 
-/** The form with an uploaded logo on its new supplier, which changes that one like any edit. */
-export const withLogo = (draft: SettingsDraft, id: string, logo: Logo): SettingsDraft =>
-  afterChange({
-    ...draft,
-    values: {
-      ...draft.values,
-      drafts: draft.values.drafts.map((record) =>
-        record.draft_id === id && record.kind === 'company'
-          ? { ...record, value: { ...record.value, logo } }
-          : record,
-      ),
-    },
-  })
+/**
+ * The form with an uploaded logo on its new supplier, which changes that one like any edit. One no
+ * longer chosen, with nothing else entered, may show a later save than the logo was chosen over, so
+ * it stays as it is.
+ */
+export function withLogo(draft: SettingsDraft, id: string, logo: Logo): SettingsDraft {
+  const record = recordOf(draft.values, id)
+  const seen = recordOf(draft.base, id)
+  const entered = !sameSaved(seen?.value ?? null, record?.value ?? null)
+  if (record?.kind !== 'company' || !(entered || recordsHeld(draft).has(id))) {
+    return draft
+  }
+  const values = withRecord(draft.values, id, { ...record, value: { ...record.value, logo } })
+  return afterChange({ ...draft, values })
+}

@@ -20,9 +20,9 @@ import {
 } from './settings-merge'
 
 /*
- * One form and another client change a title and a new supplier with its logo, in random orders.
- * The server here refuses an older batch revision, as `lockCaptureForEdit` does, then applies
- * `settingsAfter`, as `applyBatchSettingsChange` does (both in
+ * One form and another client change a title and which supplier is used, and edit two new ones, in
+ * random orders. The server here refuses an older batch revision, as `lockCaptureForEdit` does,
+ * then applies `settingsAfter`, as `applyBatchSettingsChange` does (both in
  * `intake-server/src/capture/capture.service.ts`). It keeps a new supplier that a Part names, as
  * `applyDrafts` does (`intake-server/src/capture/settings-intent.service.ts`). An upload raises no
  * batch revision, as in `upload` (`intake-server/src/media/media.service.ts`).
@@ -30,72 +30,118 @@ import {
  * newer is followed and Keep isn't available.
  */
 
-const COMPANY = '60000000-0000-4000-8000-000000000006'
+const IDS = {
+  first: '60000000-0000-4000-8000-000000000006',
+  second: '60000000-0000-4000-8000-000000000016',
+}
+type Name = keyof typeof IDS
+const NAMES = Object.keys(IDS) as Name[]
 const LOGO_VERSION = '70000000-0000-4000-8000-000000000007'
 
 type Company = Extract<CaptureReferenceDraftDto, { kind: 'company' }>['value']
-type Field = 'title' | 'choice' | 'name' | 'description' | 'logo'
-type Fields = Record<Field, string>
+type Supplier = Held['settings']['supplier']
+type Unit = 'title' | 'supplier'
+/** `title`, `choice`, or a new supplier's field, such as `first.name`. */
+type Fields = Record<string, string>
+
+const fieldsIn = (name: Name) => ['name', 'description', 'logo'].map((field) => `${name}.${field}`)
+
+const { order, supplier: NO_CHOICE } = emptySettingsIntent()
+const CHOICES: Record<'none' | 'another' | Name, Supplier> = {
+  none: NO_CHOICE,
+  another: {
+    absent: false,
+    selection: {
+      mode: 'existing',
+      reference: {
+        observation_id: '90000000-0000-4000-8000-000000000009',
+        target_context_id: '90000000-0000-4000-8000-000000000010',
+        model: 'company',
+        pk: '7',
+      },
+    },
+  },
+  first: { absent: false, selection: { mode: 'draft', draft_id: IDS.first } },
+  second: { absent: false, selection: { mode: 'draft', draft_id: IDS.second } },
+}
+
+const companyDraft = (name: Name): CaptureReferenceDraftDto => ({
+  draft_id: IDS[name],
+  kind: 'company',
+  value: { name: `The ${name}`, description: '', also_manufacturer: false, logo: null },
+})
+
+const starting = (choice: keyof typeof CHOICES, drafts: Name[]): Held => ({
+  settings: {
+    title: 'Title',
+    default_location: { mode: 'unset' },
+    supplier: CHOICES[choice],
+    order_number: order.reference,
+    purchase_date: order.purchase_date,
+    shared_tags: [],
+    auto_tags: false,
+    purchase_order: null,
+    batch_note: null,
+    order_note: null,
+  },
+  drafts: drafts.map(companyDraft),
+  instructions: '',
+})
 
 const STEPS = 40
 const WEIGHTS = [0, 1, 1, 2, 5]
+
+type Opening = { start: 'first' | 'none'; part?: boolean; steps: string[] }
+
 /** Most seeds open with a conflict, and a logo chosen during it or right after Keep. */
 const CONFLICT = ['type a description', 'their logo', 'their description', 'send', 'land']
 const UPLOAD = ['choose a logo', 'start the upload']
-const OPENINGS = [
-  [],
-  [...CONFLICT, ...UPLOAD, 'uploaded', 'keep'],
-  [...CONFLICT, ...UPLOAD, 'upload lost', 'drop the logo', 'keep'],
-  [...CONFLICT, 'keep', ...UPLOAD, 'uploaded', 'send', 'land'],
-  // The form's base is then older than the batch, and only part of the supplier is saved.
-  [...CONFLICT, 'keep', 'toggle No supplier', 'put back', 'send', 'type a name', 'land', 'answer'],
+const OPENINGS: Opening[] = [
+  { start: 'first', steps: [] },
+  { start: 'none', steps: [] },
+  { start: 'first', steps: [...CONFLICT, ...UPLOAD, 'uploaded', 'keep'] },
+  { start: 'first', steps: [...CONFLICT, ...UPLOAD, 'upload lost', 'drop the logo', 'keep'] },
+  { start: 'first', steps: [...CONFLICT, 'keep', ...UPLOAD, 'uploaded', 'send', 'land'] },
+  // The form's base is then older than the batch.
+  {
+    start: 'first',
+    steps: [
+      ...CONFLICT,
+      ...['keep', 'toggle No supplier', 'put back', 'send', 'type a name', 'land', 'answer'],
+    ],
+  },
   // A kept choice of another supplier is undone before its save is answered.
-  [
-    'type a description',
-    'pick another supplier',
-    'their logo',
-    'send',
-    'land',
-    'keep',
-    'send',
-    'pick the supplier again',
-    'land',
-    'answer',
-  ],
-  // Its save then names only the record, while another client's choice is saved.
-  [
-    'type a description',
-    'their choice',
-    'send',
-    'land',
-    'keep',
-    'type a description',
-    'send',
-    'land',
-    'answer',
-  ],
+  {
+    start: 'first',
+    part: true,
+    steps: [
+      ...['type a description', 'pick another', 'their logo', 'send', 'land', 'keep', 'send'],
+      ...['pick first', 'land', 'answer'],
+    ],
+  },
+  // Only the record is changed after Keep, while another client's choice is saved.
+  {
+    start: 'first',
+    part: true,
+    steps: [
+      ...['type a description', 'they pick none', 'send', 'land', 'keep', 'type a description'],
+      ...['send', 'land', 'answer'],
+    ],
+  },
+  // A supplier that only a Part named is seen first as another client has it.
+  {
+    start: 'none',
+    steps: [
+      ...['pick another', 'they edit second', 'send', 'land', 'keep', 'pick second'],
+      ...['they edit second', 'send', 'land', 'keep', 'send', 'land'],
+    ],
+  },
 ]
-/** From this one on a Part names the new supplier, as in about half of the rest. */
-const PART_NAMES_IT = OPENINGS.length - 2
 
-const FIELDS: readonly Field[] = ['title', 'choice', 'name', 'description', 'logo']
 const FINISH = [
-  'land',
-  'answer',
-  'start the upload',
-  'retry the upload',
-  'uploaded',
-  'keep',
-  'send',
-  'land',
-  'answer',
-  'follow',
+  ...['land', 'answer', 'start the upload', 'retry the upload', 'uploaded', 'keep', 'send'],
+  ...['land', 'answer', 'follow'],
 ]
-const SUPPLIER = FIELDS.filter((field) => field !== 'title')
-const RECORD: readonly Field[] = SUPPLIER.filter((field) => field !== 'choice')
-
-/** The events in which the operator picks another supplier, or takes back what they entered. */
-const UNDOES = ['pick another supplier', 'put back', 'remove the logo']
 
 function generator(seed: number) {
   let state = seed >>> 0
@@ -109,20 +155,44 @@ function generator(seed: number) {
 
 const logoOf = (id: string) => ({ evidence_id: id, version_id: LOGO_VERSION })
 
-const companyOf = ({ drafts }: BatchSettingsState) =>
-  drafts.find(({ draft_id }) => draft_id === COMPANY)?.value as Company | undefined
+const companyOf = ({ drafts }: Pick<BatchSettingsState, 'drafts'>, name: Name) =>
+  drafts.find(({ draft_id: id }) => id === IDS[name])?.value as Company | undefined
 
-const fieldsOf = (held: BatchSettingsState): Fields => ({
-  title: held.settings.title,
-  choice: JSON.stringify(held.settings.supplier),
-  name: companyOf(held)?.name ?? '',
-  description: companyOf(held)?.description ?? '',
-  logo: companyOf(held)?.logo?.evidence_id ?? '',
-})
+const chosenIn = ({ settings }: BatchSettingsState) =>
+  NAMES.find((name) => draftsInUse(settings).has(IDS[name]))
 
-const withCompany = <State extends BatchSettingsState>(held: State, change: Partial<Company>) => ({
+function fieldsOf(held: BatchSettingsState): Fields {
+  const fields: Fields = {
+    title: held.settings.title,
+    choice: JSON.stringify(held.settings.supplier),
+  }
+  for (const name of NAMES) {
+    const company = companyOf(held, name)
+    fields[`${name}.name`] = company?.name ?? ''
+    fields[`${name}.description`] = company?.description ?? ''
+    fields[`${name}.logo`] = company?.logo?.evidence_id ?? ''
+  }
+  return fields
+}
+
+/** What the operator sees of a setting: a supplier is the choice and the new one it names. */
+function shownIn(unit: Unit, held: BatchSettingsState) {
+  if (unit === 'title') {
+    return ['title']
+  }
+  const chosen = chosenIn(held)
+  return ['choice', ...(chosen ? fieldsIn(chosen) : [])]
+}
+
+const withCompany = <State extends BatchSettingsState>(
+  held: State,
+  name: Name,
+  change: Partial<Company>,
+) => ({
   ...held,
-  drafts: held.drafts.map((draft) => ({ ...draft, value: { ...draft.value, ...change } })),
+  drafts: held.drafts.map((draft) =>
+    draft.draft_id === IDS[name] ? { ...draft, value: { ...draft.value, ...change } } : draft,
+  ),
 })
 
 const withSettings = <State extends BatchSettingsState>(
@@ -130,51 +200,13 @@ const withSettings = <State extends BatchSettingsState>(
   settings: Partial<State['settings']>,
 ) => ({ ...held, settings: { ...held.settings, ...settings } })
 
-const { order, supplier: NO_CHOICE } = emptySettingsIntent()
-const ANOTHER = {
-  absent: false,
-  selection: {
-    mode: 'existing' as const,
-    reference: {
-      observation_id: '90000000-0000-4000-8000-000000000009',
-      target_context_id: '90000000-0000-4000-8000-000000000010',
-      model: 'company' as const,
-      pk: '7',
-    },
-  },
-}
-const CHOSEN = { absent: false, selection: { mode: 'draft' as const, draft_id: COMPANY } }
-
-const START = {
-  settings: {
-    title: 'Title',
-    default_location: { mode: 'unset' },
-    supplier: CHOSEN,
-    order_number: order.reference,
-    purchase_date: order.purchase_date,
-    shared_tags: [],
-    auto_tags: false,
-    purchase_order: null,
-    batch_note: null,
-    order_note: null,
-  },
-  drafts: [
-    {
-      draft_id: COMPANY,
-      kind: 'company',
-      value: { name: 'Rockby', description: '', also_manufacturer: false, logo: null },
-    },
-  ],
-  instructions: '',
-} as Held
-
 type Sent = {
   change: NonNullable<ReturnType<typeof settingsEdit>>
   revision: number
   /** What the form could replace when this was sent, and what was typed by then. */
   seen: Fields
-  allowed: Partial<Fields>
-  typed: Partial<Fields>
+  allowed: Fields
+  typed: Fields
   saved?: Held
 }
 
@@ -183,25 +215,31 @@ function run(seed: number, steps: number, alone: boolean) {
 
   const pick = <T>(values: readonly T[]) => values[Math.floor(random() * values.length)]
 
-  const partNames = seed % OPENINGS.length >= PART_NAMES_IT || random() < 0.5
+  const opening = OPENINGS[seed % OPENINGS.length]
+  const firstHasPart = opening.part ?? random() < 0.5
+  const parts = new Set<Name>(firstHasPart ? NAMES : ['second'])
+  const START = starting(
+    opening.start,
+    opening.start === 'first' || firstHasPart ? NAMES : ['second'],
+  )
   let saved = START
   let revision = 1
   let draft: SettingsDraft = { values: START, base: START, kept: {} }
   let loaded = 1
   let sent: Sent | null = null
   let conflict = false
-  let upload: 'waiting' | 'sent' | 'lost' | null = null
+  let upload: { name: Name; state: 'waiting' | 'sent' | 'lost' } | null = null
   let count = 0
-  // The model: what each field was typed over, what Keep allowed it to replace, and what was typed.
+  // The model: what each field was typed over, what Keep allowed it to replace, what was typed,
+  // and what the form last read.
   const seen = fieldsOf(START)
-  let allowed: Partial<Fields> = {}
-  const typed: Partial<Fields> = {}
+  let allowed: Fields = {}
+  const typed: Fields = {}
+  let read = fieldsOf(START)
   const trace: string[] = []
   const counts = { kept: 0, refused: 0, saved: 0, logos: 0, asked: 0, dropped: 0 }
 
-  const names = ({ settings }: BatchSettingsState) => draftsInUse(settings).has(COMPANY)
-
-  const named = () => names(draft.values)
+  const chosen = () => chosenIn(draft.values)
 
   /** What the page would send. It leaves out a record that no setting uses. */
   const edit = () => {
@@ -210,159 +248,180 @@ function run(seed: number, steps: number, alone: boolean) {
     return settingsEdit(draft.base, { ...draft.values, drafts })
   }
 
+  /** The new suppliers that neither the form nor what it was taken from chooses. */
+  const loose = () => {
+    const before = draft.kept.supplier?.before ?? draft.base
+    const held = [chosenIn(draft.values), chosenIn(before)]
+    return NAMES.filter((name) => !held.includes(name))
+  }
+
   const unsaved = () => upload !== null || edit() !== null
 
   /** One request goes at a time, and one without an answer holds the next back. */
-  const busy = () => sent !== null || upload === 'sent' || upload === 'lost'
+  const busy = () => sent !== null || upload?.state === 'sent' || upload?.state === 'lost'
 
-  /** A field nobody typed in shows what is saved, and that is what the operator sees. */
-  const look = () => {
+  const forget = (fields: readonly string[]) => fields.forEach((field) => delete typed[field])
+
+  /** A setting that is as it was read has nothing typed in it left to save. */
+  function accept(unit: Unit) {
     const shown = fieldsOf(draft.values)
-    FIELDS.filter((field) => typed[field] === undefined).forEach((field) => {
-      seen[field] = shown[field]
-    })
+    const fields = shownIn(unit, draft.values)
+    if (fields.every((field) => shown[field] === read[field])) {
+      fields.forEach((field) => {
+        seen[field] = read[field]
+      })
+      forget(fields)
+    }
   }
 
-  function change(values: Held, field: Field) {
-    const was = fieldsOf(draft.values)
-    const given = fieldsOf(values)
-    draft = afterChange({ ...draft, values })
-    // Put back while its save is on its way, a kept draft is an edit to what Keep replaced.
-    if (sent) {
-      const now = fieldsOf(draft.values)
-      FIELDS.filter((each) => now[each] !== was[each]).forEach((each) => {
-        typed[each] = now[each]
-        if (now[each] !== given[each]) {
-          seen[each] = now[each]
-        }
+  const settle = () => forget(Object.keys(typed).filter((field) => typed[field] === seen[field]))
+
+  /** The operator's change to one setting, which ends what Keep allowed for it. */
+  function change(unit: Unit, next: SettingsDraft, entered: Fields) {
+    const before = fieldsOf(draft.values)
+    const permitted = unit in draft.kept
+    Object.assign(typed, entered)
+    draft = next
+    const now = fieldsOf(draft.values)
+    const fields = shownIn(unit, draft.values)
+    if (Object.keys(now).some((field) => before[field] !== now[field] && fields.includes(field))) {
+      const ended = unit === 'title' ? ['title'] : Object.keys(now).filter((it) => it !== 'title')
+      ended.forEach((field) => delete allowed[field])
+    }
+    const taken = permitted && !(unit in draft.kept)
+    if (taken && fields.every((field) => now[field] === read[field])) {
+      // While its save is on its way, going back to what Keep replaced is an edit of its own.
+      fields.forEach((field) => {
+        seen[field] = now[field]
+        typed[field] = now[field]
       })
     }
-    const unit = field === 'title' ? [field] : SUPPLIER
-    unit.forEach((each) => delete allowed[each])
-  }
-
-  /** What was turned back while a save was on its way is a put-back once that has its answer. */
-  const settle = () =>
-    FIELDS.filter((field) => typed[field] === seen[field]).forEach((field) => {
-      delete typed[field]
-    })
-
-  const withField = (field: Field, value: string) => {
-    if (field === 'title') {
-      return withSettings(draft.values, { title: value })
+    if (!sent) {
+      settle()
     }
-    return withCompany(draft.values, { [field]: value })
   }
 
-  function checkSaved({ seen: over, allowed: kept, typed: given }: Sent, before: Fields) {
-    const after = fieldsOf(saved)
-    for (const field of FIELDS.filter((each) => before[each] !== after[each])) {
-      // A supplier brought back comes whole, and replaces only the choice.
-      const inRecord = RECORD.includes(field)
-      if (inRecord && !before.name) {
+  const changeValues = (unit: Unit, values: Held, entered: Fields) =>
+    change(unit, afterChange({ ...draft, values }), entered)
+
+  function choose(supplier: Supplier) {
+    const values = withSettings(draft.values, { supplier })
+    changeValues('supplier', values, { choice: fieldsOf(values).choice })
+  }
+
+  function type(field: 'name' | 'description', value?: string) {
+    const name = chosen()
+    if (name) {
+      count += 1
+      const text = value ?? `${field} ${count}`
+      const values = withCompany(draft.values, name, { [field]: text })
+      changeValues('supplier', values, { [`${name}.${field}`]: text })
+    }
+  }
+
+  function title(value: string) {
+    changeValues('title', withSettings(draft.values, { title: value }), { title: value })
+  }
+
+  const pickNamed = (name: Name) => () => companyOf(draft.values, name) && choose(CHOICES[name])
+
+  function checkSaved({ seen: over, allowed: kept, typed: given }: Sent, was: Held) {
+    const [before, after] = [fieldsOf(was), fieldsOf(saved)]
+    const changed = Object.keys(before).filter((field) => before[field] !== after[field])
+    const used = chosenIn(saved)
+    for (const field of changed) {
+      const name = NAMES.find((each) => field.startsWith(`${each}.`))
+      if (name && name !== used) {
+        // Left to a Part, or gone. Only what was seen of it may go with the settings' choice.
+        expect([field, after[field]]).toEqual([field, ''])
+        if (name !== chosenIn(was)) {
+          continue
+        }
+      } else if (name && !companyOf(was, name)) {
         continue
+      } else {
+        expect([field, field in given || field in kept]).toEqual([field, true])
       }
       expect([field, over[field], kept[field]]).toContain(before[field])
-      const dropped = inRecord && !after.name
-      expect([field, dropped || given[field] !== undefined || kept[field] !== undefined]).toEqual([
-        field,
-        true,
-      ])
     }
-  }
-
-  /** Changes the supplier's choice, which is a put-back when that is what it was. */
-  function choose(supplier: Held['settings']['supplier']) {
-    const next = withSettings(draft.values, { supplier })
-    const { choice } = fieldsOf(next)
-    if (!sent && choice === seen.choice) {
-      delete typed.choice
-    } else {
-      typed.choice = choice
-    }
-    change(next, 'choice')
-  }
-
-  function type(field: 'title' | 'name' | 'description') {
-    count += 1
-    const value = `${field} ${count}`
-    typed[field] = value
-    change(withField(field, value), field)
   }
 
   const mine: Record<string, () => void> = {
-    'type a title': () => type('title'),
-    'type a name': () => named() && type('name'),
-    'type a description': () => named() && type('description'),
+    'type a title'() {
+      count += 1
+      title(`title ${count}`)
+    },
+    'type a name': () => type('name'),
+    'type a description': () => type('description'),
     'put back'() {
-      const field = pick((['title', 'name', 'description'] as const).filter((each) => typed[each]))
-      if (field && !sent && (field === 'title' || named())) {
-        delete typed[field]
-        change(withField(field, seen[field]), field)
+      const name = chosen()
+      const fields = ['title', ...(name ? [`${name}.name`, `${name}.description`] : [])]
+      const field = pick(fields.filter((each) => each in typed))
+      if (field === 'title') {
+        title(seen.title)
+      } else if (field) {
+        type(field.endsWith('.name') ? 'name' : 'description', seen[field])
       }
     },
     'toggle No supplier'() {
       const { supplier } = draft.values.settings
-      if (named()) {
+      if (chosen()) {
         choose({ ...supplier, absent: !supplier.absent })
       }
     },
-    'pick another supplier'() {
-      if (named()) {
-        choose(ANOTHER)
-      }
-    },
-    'pick the supplier again'() {
-      if (!named() && companyOf(draft.values)) {
-        choose(CHOSEN)
-      }
-    },
+    'pick none': () => choose(CHOICES.none),
+    'pick another': () => choose(CHOICES.another),
+    'pick first': pickNamed('first'),
+    'pick second': pickNamed('second'),
     'remove the logo'() {
-      if (named() && !upload && !sent && fieldsOf(draft.values).logo) {
-        // Without one to begin with, this puts it back.
-        if (seen.logo) {
-          typed.logo = ''
-        } else {
-          delete typed.logo
-        }
-        change(withCompany(draft.values, { logo: null }), 'logo')
+      const name = chosen()
+      if (name && !upload && companyOf(draft.values, name)?.logo) {
+        const values = withCompany(draft.values, name, { logo: null })
+        changeValues('supplier', values, { [`${name}.logo`]: '' })
       }
     },
     'choose a logo'() {
-      if (named() && !upload) {
-        upload = 'waiting'
+      const name = chosen()
+      if (name && !upload) {
+        upload = { name, state: 'waiting' }
       }
     },
     // It goes during a conflict too, as it replaces nothing.
     'start the upload'() {
-      if (upload === 'waiting' && !busy()) {
-        upload = 'sent'
+      if (upload?.state === 'waiting' && !busy()) {
+        upload.state = 'sent'
       }
     },
     uploaded() {
-      if (upload === 'sent') {
+      if (upload?.state === 'sent') {
+        const { name } = upload
         upload = null
-        if (companyOf(draft.values)) {
+        const shown = companyOf(draft.values, name)
+        const entered = JSON.stringify(shown) !== JSON.stringify(companyOf(draft.base, name))
+        if (shown && (entered || !loose().includes(name))) {
           count += 1
-          typed.logo = `logo ${count}`
-          draft = withLogo(draft, COMPANY, logoOf(typed.logo))
-          SUPPLIER.forEach((field) => delete allowed[field])
+          const logo = `logo ${count}`
+          change('supplier', withLogo(draft, IDS[name], logoOf(logo)), { [`${name}.logo`]: logo })
           counts.logos += 1
         }
       }
     },
     'upload refused'() {
-      upload = upload === 'sent' ? null : upload
+      upload = upload?.state === 'sent' ? null : upload
     },
     // The client's deadline ends one that hangs, so it is one whose answer was lost.
     'upload lost'() {
-      upload = upload === 'sent' ? 'lost' : upload
+      if (upload?.state === 'sent') {
+        upload.state = 'lost'
+      }
     },
     'retry the upload'() {
-      upload = upload === 'lost' ? 'sent' : upload
+      if (upload?.state === 'lost') {
+        upload.state = 'sent'
+      }
     },
     'drop the logo'() {
-      if (upload === 'lost' || upload === 'waiting') {
+      if (upload && upload.state !== 'sent') {
         upload = null
         counts.dropped += 1
       }
@@ -392,10 +451,9 @@ function run(seed: number, steps: number, alone: boolean) {
         counts.asked += Number('changed' in next)
         return
       }
-      const before = fieldsOf(saved)
-      saved = retaining({ ...next, instructions: '' })
-      revision += 1
-      checkSaved(sent, before)
+      const was = saved
+      save({ ...next, instructions: '' })
+      checkSaved(sent, was)
       sent.saved = saved
       sent.revision = revision
       counts.saved += 1
@@ -407,31 +465,31 @@ function run(seed: number, steps: number, alone: boolean) {
       const { change: answered, saved: answer } = sent
       draft = afterSave(draft, answered, answer)
       loaded = sent.revision
-      const now = fieldsOf(answer)
-      const { title, supplier } = answered.settings
-      if (title) {
+      read = fieldsOf(answer)
+      const { title: titled, supplier } = answered.settings
+      // Dropping a record says nothing of what it holds by then.
+      const records = NAMES.filter((name) =>
+        answered.drafts.some(({ draft_id: id, value }) => value && id === IDS[name]),
+      )
+      if (titled) {
         delete allowed.title
+        seen.title = read.title
       }
       if (supplier || answered.drafts.length) {
-        SUPPLIER.forEach((field) => delete allowed[field])
+        allowed = 'title' in allowed ? { title: allowed.title } : {}
       }
-      // Dropping a record says nothing of what it holds by then.
-      const units = [
-        ...(title ? ['title'] : []),
-        ...(supplier ? ['choice'] : []),
-        ...(answered.drafts.some(({ value }) => value) ? RECORD : []),
-      ]
-      for (const field of units as Field[]) {
-        seen[field] = now[field]
+      for (const field of [...(supplier ? ['choice'] : []), ...records.flatMap(fieldsIn)]) {
+        seen[field] = read[field]
       }
       settle()
+      accept('title')
+      accept('supplier')
       sent = null
     },
     keep() {
       if (!conflict || upload) {
         return
       }
-      const { values: mine, base } = draft
       const merged = mergeSaved(withPermissionsEnded(draft), saved, {
         units: SETTINGS_UNITS,
         permitted: new Set(SETTINGS_UNITS),
@@ -439,26 +497,17 @@ function run(seed: number, steps: number, alone: boolean) {
       draft = merged.draft
       loaded = revision
       conflict = false
-      const now = fieldsOf(saved)
-      // One record under one name is merged, so only what was typed in it is allowed. Under two
-      // names, or given back after the batch lost it, it is the operator's whole.
-      const choice = typed.choice !== undefined || names(saved)
-      const one =
-        names(mine) && choice && companyOf(base) && companyOf(mine)?.name === companyOf(saved)?.name
-      const asked = merged.conflicts.includes('supplier')
-      // Both sides made the same change, so nothing of it is left to save.
-      const compared = asked && !one ? (['title', 'choice'] as const) : FIELDS
-      compared
-        .filter((field) => typed[field] === now[field])
-        .forEach((field) => {
-          seen[field] = now[field]
-          delete typed[field]
-        })
-      allowed = merged.conflicts.includes('title') ? { title: now.title } : {}
-      if (asked) {
-        SUPPLIER.filter((field) => !one || typed[field] !== undefined).forEach((field) => {
-          allowed[field] = now[field]
-        })
+      read = fieldsOf(saved)
+      allowed = {}
+      for (const unit of ['title', 'supplier'] as const) {
+        if (merged.conflicts.includes(unit)) {
+          // All of what it names was asked about, in the operator's version and the saved one.
+          for (const field of [...shownIn(unit, draft.values), ...shownIn(unit, saved)]) {
+            allowed[field] = read[field]
+          }
+        } else {
+          accept(unit)
+        }
       }
       counts.kept += merged.conflicts.length
     },
@@ -467,36 +516,68 @@ function run(seed: number, steps: number, alone: boolean) {
         draft = mergeSaved(draft, saved, { units: SETTINGS_UNITS, permitted: new Set() }).draft
         loaded = revision
         conflict = false
+        read = fieldsOf(saved)
         allowed = {}
       }
     },
   }
 
-  const save = (next: Held) => {
-    saved = retaining(next)
+  /** A new supplier that neither the settings nor a Part name goes. */
+  function save(next: Held) {
+    const used = chosenIn(next)
+    const names = NAMES.filter((name) => name === used || parts.has(name))
+    const drafts = [...next.drafts, ...saved.drafts].filter(
+      ({ draft_id: id }, at, all) =>
+        names.some((name) => IDS[name] === id) &&
+        all.findIndex((draft) => draft.draft_id === id) === at,
+    )
+    saved = { ...next, drafts }
     revision += 1
   }
 
-  /** A new supplier that a Part names stays when the settings no longer use it. */
-  function retaining(next: Held): Held {
-    const keeps = partNames && !companyOf(next)
-    return keeps ? { ...next, drafts: [...next.drafts, ...saved.drafts] } : next
+  function theyPick(choice: keyof typeof CHOICES) {
+    const name = NAMES.find((each) => each === choice)
+    const known = !name || companyOf(saved, name)
+    const drafts = known ? saved.drafts : [...saved.drafts, companyDraft(name)]
+    save({ ...withSettings(saved, { supplier: CHOICES[choice] }), drafts })
+  }
+
+  /** They can only edit one they chose, so this chooses it, and then goes back to what was there. */
+  function theyEdit(name: Name, edited: Partial<Company>) {
+    const was = saved
+    if (!companyOf(was, name)) {
+      return
+    }
+    if (chosenIn(was) !== name) {
+      theyPick(name)
+    }
+    save(withCompany(saved, name, edited))
+    if (chosenIn(was) !== name) {
+      const drafts = [...saved.drafts, ...was.drafts]
+      save({ ...withSettings(saved, { supplier: was.settings.supplier }), drafts })
+    }
   }
 
   const theirs: Record<string, () => void> = {
     'their title': () => save(withSettings(saved, { title: `Their title ${revision}` })),
-    'their name': () => save(withCompany(saved, { name: `Their name ${revision}` })),
-    'their description': () => save(withCompany(saved, { description: `Theirs ${revision}` })),
-    'their logo': () => save(withCompany(saved, { logo: logoOf(`their logo ${revision}`) })),
-    'their choice': () =>
-      save(
-        names(saved)
-          ? { ...withSettings(saved, { supplier: NO_CHOICE }), drafts: [] }
-          : {
-              ...withSettings(saved, { supplier: CHOSEN }),
-              drafts: companyOf(saved) ? saved.drafts : START.drafts,
-            },
-      ),
+    'their name': () => theyEdit('first', { name: `Their name ${revision}` }),
+    'their description': () => theyEdit('first', { description: `Theirs ${revision}` }),
+    'their logo': () => theyEdit('first', { logo: logoOf(`their logo ${revision}`) }),
+    'they edit second': () => theyEdit('second', { description: `Theirs ${revision}` }),
+    'they pick none': () => theyPick('none'),
+    'they pick another': () => theyPick('another'),
+    'they pick first': () => theyPick('first'),
+    'they pick second': () => theyPick('second'),
+    'they toggle No supplier'() {
+      const { supplier } = saved.settings
+      if (chosenIn(saved)) {
+        save(withSettings(saved, { supplier: { ...supplier, absent: !supplier.absent } }))
+      }
+    },
+    'a Part lets go'() {
+      parts.delete(pick(NAMES))
+      revision += 1
+    },
   }
   // Each seed favours some events, so that ones which are rarely close together often are.
   const quiet = alone || seed % 3 === 0
@@ -504,33 +585,75 @@ function run(seed: number, steps: number, alone: boolean) {
     Array.from({ length: pick(WEIGHTS) }, () => name),
   )
 
+  /** A read or a save leaves a supplier that nothing chooses with nothing unsaved in it. */
+  function checkLoose() {
+    const [shown, from] = [fieldsOf(draft.values), fieldsOf(draft.base)]
+    for (const name of loose().filter((each) => companyOf(draft.base, each))) {
+      for (const field of fieldsIn(name)) {
+        expect(['as read', field, shown[field]]).toEqual(['as read', field, from[field]])
+      }
+    }
+  }
+
+  /**
+   * The form differs from what it was taken from only where the operator changed it, apart from a
+   * draft that Keep allowed. A supplier no longer chosen counts, as it can be picked again.
+   */
+  function checkBase() {
+    const [shown, from] = [fieldsOf(draft.values), fieldsOf(draft.base)]
+    const { title: titleKept, supplier: kept } = draft.kept
+    const fields = [...(titleKept ? [] : ['title']), ...(kept ? [] : ['choice'])]
+    const permitted = kept && [chosenIn(kept.draft), chosenIn(kept.before)]
+    for (const name of NAMES.filter((each) => !permitted?.includes(each))) {
+      if (companyOf(draft.base, name)) {
+        fields.push(...fieldsIn(name))
+      }
+    }
+    for (const field of fields.filter((each) => shown[each] !== from[each])) {
+      expect(['changed here', field, field in typed]).toEqual(['changed here', field, true])
+    }
+  }
+
   function step(name: string) {
     trace.push(name)
-    const was = named()
-    const entered = was && RECORD.some((field) => typed[field] !== undefined)
+    const before = draft
+    const was = chosen()
+    const entered = was && fieldsIn(was).some((field) => field in typed)
     ;(mine[name] ?? theirs[name])()
     const shown = fieldsOf(draft.values)
     // What was entered of a supplier never goes by itself because others chose another.
-    if (entered && !UNDOES.includes(name)) {
-      expect(named()).toBe(true)
+    if (entered && !name.startsWith('pick') && !['put back', 'remove the logo'].includes(name)) {
+      expect(chosen()).toBe(was)
     }
+    const visible = [...shownIn('title', draft.values), ...shownIn('supplier', draft.values)]
     // What was typed in a supplier no longer chosen isn't shown, and can follow what is saved.
-    const chosen = was && named() && name !== 'pick another supplier'
-    RECORD.filter((field) => !chosen && typed[field] !== shown[field]).forEach((field) => {
-      delete typed[field]
-    })
-    look()
-    for (const field of FIELDS.filter((each) => typed[each] !== undefined)) {
-      expect([field, shown[field]]).toEqual([field, typed[field]])
+    const stays = [...shownIn('title', draft.values), 'choice', ...(was ? fieldsIn(was) : [])]
+    forget(
+      Object.keys(typed).filter(
+        (field) =>
+          !(visible.includes(field) && stays.includes(field)) && typed[field] !== shown[field],
+      ),
+    )
+    for (const field of visible) {
+      if (field in typed) {
+        expect([field, shown[field]]).toEqual([field, typed[field]])
+      } else {
+        // A field nobody typed in is what the operator sees.
+        seen[field] = shown[field]
+      }
+    }
+    checkBase()
+    if (draft !== before && ['answer', 'keep', 'follow'].includes(name)) {
+      checkLoose()
     }
     expect(alone && conflict).toBe(false)
   }
 
   try {
     if (!alone) {
-      for (const name of OPENINGS[seed % OPENINGS.length]) {
+      for (const name of opening.steps) {
         // Half of them have other events in between, to reach the orders close to each opening.
-        if (seed % 2 === 1 && random() < 0.25) {
+        if (Math.floor(seed / OPENINGS.length) % 2 === 1 && random() < 0.25) {
           step(pick(events) ?? name)
         }
         step(name)
@@ -545,7 +668,7 @@ function run(seed: number, steps: number, alone: boolean) {
     expect(unsaved()).toBe(false)
     expect(draft.kept).toEqual({})
     const [shown, now] = [fieldsOf(draft.values), fieldsOf(saved)]
-    for (const field of named() ? FIELDS : (['title', 'choice'] as const)) {
+    for (const field of ['title', ...shownIn('supplier', draft.values)]) {
       expect([field, shown[field]]).toEqual([field, now[field]])
     }
   } catch (error) {
@@ -555,7 +678,6 @@ function run(seed: number, steps: number, alone: boolean) {
 }
 
 const HARNESS = 'frontend/settings-merge-order'
-/** CI's count from here includes the seed that finds a choice both sides made being taken for an edit. */
 const FIRST_SEED = 16_201
 
 it('the form never replaces what the operator didn’t see or allow, in any order', () => {

@@ -200,35 +200,50 @@ describe('a new record', () => {
     })
   })
 
+  test('is sent with the choice of it, whichever of the two changed', () => {
+    const off = { ...supplied(COMPANY), absent: true }
+    const both = { base: company('Acme').value, ...company('Acme') }
+    assert.deepEqual(settingsEdit(acme, state({ supplier: off }, [company('Acme')])), {
+      kind: 'batch_settings',
+      settings: { supplier: { base: supplied(COMPANY), value: off } },
+      drafts: [both],
+    } as never)
+    assert.deepEqual(
+      settingsEdit(acme, state({ supplier: supplied(COMPANY) }, [company('Bolt')])),
+      {
+        kind: 'batch_settings',
+        settings: { supplier: { base: supplied(COMPANY), value: supplied(COMPANY) } },
+        drafts: [{ ...both, ...company('Bolt') }],
+      } as never,
+    )
+  })
+
   test('can’t be edited once another client chose something else, though a Part keeps it', () => {
     const edit = settingsEdit(acme, state({ supplier: supplied(COMPANY) }, [company('Bolt')]))!
-    assert.deepEqual(edit.settings, {})
+    const elsewhere = (name: string) => state({ supplier: CHANGES.supplier }, [company(name)])
     assert.deepEqual(settingsAfter(acme, edit), {
       settings: acme.settings,
       drafts: [company('Bolt')],
     })
+    assert.deepEqual(settingsAfter(elsewhere('Acme'), edit), { changed: ['supplier'] })
 
-    const elsewhere = { ...CHANGES.supplier }
-    const refused = { changed: [CHANGED_DRAFTS] }
-    assert.deepEqual(
-      settingsAfter(state({ supplier: elsewhere }, [company('Acme')]), edit),
-      refused,
-    )
-    // Saved as the edit makes it, it is still one that nothing here would use.
-    assert.deepEqual(
-      settingsAfter(state({ supplier: elsewhere }, [company('Bolt')]), edit),
-      refused,
-    )
+    // A client that names the record alone is refused too, even over what it makes it.
+    const alone = { ...edit, settings: {} }
+    for (const name of ['Acme', 'Bolt']) {
+      assert.deepEqual(settingsAfter(elsewhere(name), alone), { changed: [CHANGED_DRAFTS] })
+    }
   })
 
-  test('of a location can’t be edited once another client chose another one', () => {
+  test('of a location is one setting with the choice too', () => {
     const stored = (name: string) =>
       state({ default_location: { mode: 'draft', draft_id: SHELF } }, [
         { ...shelf, value: { ...shelf.value, name } } as CaptureReferenceDraftDto,
       ])
     const edit = settingsEdit(stored('Shelf'), stored('Drawer'))!
+    const elsewhere = state({ default_location: { mode: 'clear' } }, [shelf])
     assert.deepEqual(settingsAfter(stored('Shelf'), edit), stored('Drawer'))
-    assert.deepEqual(settingsAfter(state({ default_location: { mode: 'clear' } }, [shelf]), edit), {
+    assert.deepEqual(settingsAfter(elsewhere, edit), { changed: ['default_location'] })
+    assert.deepEqual(settingsAfter(elsewhere, { ...edit, settings: {} }), {
       changed: [CHANGED_DRAFTS],
     })
   })

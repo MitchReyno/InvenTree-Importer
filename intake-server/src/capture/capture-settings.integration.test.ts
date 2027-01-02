@@ -431,12 +431,19 @@ describe('capture-settings', () => {
     const theirs = await snapshotOf(fixture, batchId)
     assert.lengthOf(theirs.reference_drafts, 2)
 
-    const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: theirs.revision,
-      change: settingsSave(shown, supplierSettings([{ ...rockby, description: 'Mine' }])),
-    })
-    assert.deepEqual([status, value.code, value.fields], [412, 'setting_changed', ['drafts']])
-    assert.deepEqual(await snapshotOf(fixture, batchId), theirs)
+    const change = settingsSave(shown, supplierSettings([{ ...rockby, description: 'Mine' }]))
+    const recordAlone = { ...change, settings: {} }
+    for (const [edit, fields] of [
+      [change, ['supplier', 'drafts']],
+      [recordAlone, ['drafts']],
+    ]) {
+      const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: theirs.revision,
+        change: edit,
+      })
+      assert.deepEqual([status, value.code, value.fields], [412, 'setting_changed', fields])
+      assert.deepEqual(await snapshotOf(fixture, batchId), theirs)
+    }
   })
 
   test('a batch keeps its purchase order settings, off or on, and no number too long', async (t) => {
