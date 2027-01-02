@@ -886,7 +886,11 @@ export function ProcessingWorkspace({
   // Rows come from the session list once read, otherwise from the snapshot; each from its own read.
   const sessionStatusStale: ReadonlySet<string> = sessionList
     ? batchSessions.statusStale
-    : new Set(fresh.displayCurrent ? [] : (source?.sessions ?? []).map((row) => row.jobId))
+    : new Set(
+        fresh.displayCurrent || standing === 'unavailable'
+          ? []
+          : (source?.sessions ?? []).map((row) => row.jobId),
+      )
 
   /**
    * A refusal that holds whatever attempt the job is on, such as an archived batch or a retired

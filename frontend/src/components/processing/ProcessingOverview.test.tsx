@@ -630,6 +630,18 @@ describe('InstructionField', () => {
     )
   })
 
+  it('shows the sessions card with no rows only to say that they can’t be read', () => {
+    const none = { ...source, sessions: [] }
+    const { unmount } = overview({ source: none })
+    expect(screen.queryByRole('region', { name: 'Agent sessions' })).toBeNull()
+    unmount()
+
+    overview({ source: none, sessionsStanding: 'unavailable' })
+    expect(screen.getByRole('region', { name: 'Agent sessions' })).toHaveTextContent(
+      'Status unavailable',
+    )
+  })
+
   it('calls only running work running', () => {
     overview({
       source: {

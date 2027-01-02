@@ -214,7 +214,10 @@ export function ProcessingOverview({
         </Card>
       </Main>
 
-      {(sessions.length > 0 || source.sessions.length > 0 || sessionList?.more.canLoadMore) && (
+      {(sessions.length > 0 ||
+        source.sessions.length > 0 ||
+        sessionList?.more.canLoadMore ||
+        sessionsStanding === 'unavailable') && (
         <Aside>
           <Card aria-label="Agent sessions">
             <TitleRow>

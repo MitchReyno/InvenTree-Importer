@@ -28,6 +28,7 @@ import {
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider } from '#/context'
@@ -96,18 +97,20 @@ test('the batch is shown paused from its own read, whatever the account-wide lis
 test.each([true, false])(
   'sessions whose list can’t be read say so, and keep any rows it gave: %s',
   async (readOnce) => {
-    const waiting = sessionRow({
+    const working = sessionRow({
       job_id: jobId,
       attempt_id: attemptId,
       batch_id: batchId,
       subject_id: subjectId,
       stage: 'images',
-      state: 'failed',
-      session_state: 'failed',
+      state: 'running',
+      session_state: 'running',
+      occupies_lane: true,
+      latest_status: { text: 'Reading the datasheet', at: '2026-11-06T01:00:00.000Z' },
     })
     const sessions = vi.fn().mockRejectedValue(new Error('offline'))
     if (readOnce) {
-      sessions.mockResolvedValueOnce(sessionList({ sessions: [waiting] }))
+      sessions.mockResolvedValueOnce(sessionList({ sessions: [working] }))
     }
     const cache = createServerQueryClient()
     render(
@@ -135,6 +138,8 @@ test.each([true, false])(
     if (readOnce) {
       await waitFor(() => expect(head).toHaveTextContent('1 session'))
       expect(head).not.toHaveTextContent('Status unavailable')
+      // A live hint, whose reads then fail.
+      act(() => freshReads(cache).noteHint())
       await act(() =>
         cache.invalidateQueries({ queryKey: serverQueryKey(scope, 'agent-sessions') }),
       )
@@ -143,6 +148,11 @@ test.each([true, false])(
     expect(screen.queryAllByRole('button', { name: /^Open session: Images/ })).toHaveLength(
       readOnce ? 1 : 0,
     )
+    // A row kept from before isn't updating: the heading says it can't be read.
+    await waitFor(() => expect(screen.queryByText(/Reading the datasheet · Updating…/)).toBeNull())
+    if (readOnce) {
+      expect(screen.getByText('Reading the datasheet')).toBeVisible()
+    }
   },
 )
 
@@ -168,6 +178,10 @@ async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt
                     stage: 'images',
                     state: 'failed',
                     session_state: 'failed',
+                    latest_status: {
+                      text: 'Reading the datasheet',
+                      at: '2026-11-06T01:00:00.000Z',
+                    },
                   }),
                 ],
               }),

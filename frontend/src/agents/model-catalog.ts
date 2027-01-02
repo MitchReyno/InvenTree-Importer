@@ -209,9 +209,9 @@ function providerView(
  * How what a provider's list says of a model stands. One nobody has tried to read, or that lists
  * nothing for this sign-in, has no list to be behind.
  */
-export function listStanding({ state, readFailed }: ProviderCatalogView): Standing {
+export function listStanding({ state, reading, readFailed }: ProviderCatalogView): Standing {
   // A reread under way comes before the failure it follows.
-  if (state === 'reading') {
+  if (reading || state === 'reading') {
     return 'updating'
   }
   if (readFailed || state === 'failed' || state === 'unavailable') {

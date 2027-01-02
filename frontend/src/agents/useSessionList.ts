@@ -90,7 +90,8 @@ export function useSessionList(read: SessionListRead, options: Options) {
   const current = !fresh.query.isPlaceholderData
   const pages = current ? [fresh.query.data, ...later.map((page) => page.data)] : []
   const rowStale = rowsFromStalePages(pages, [fresh.nonStatusCurrent, ...laterNonStatus])
-  const rowFailed = rowsFromStalePages(pages, [fresh.phase !== 'failed', ...laterHealthy])
+  const healthy = [fresh.phase !== 'failed', ...laterHealthy]
+  const rowFailed = rowsFromStalePages(pages, healthy)
   const last = later.at(-1)
   const lastPage = cursors.length ? last?.data : fresh.query.data
   const next = current && cursors.length === extra ? (lastPage?.next_before ?? null) : null
@@ -109,8 +110,14 @@ export function useSessionList(read: SessionListRead, options: Options) {
     /** Shown until the selected filter's first read lands, so the chips stay in place. */
     previous: fresh.query.data,
     rows: mergedRows(pages),
-    /** Rows a page read before the last status hint supplied: their status lines may be old. */
-    statusStale: rowsFromStalePages(pages, [fresh.displayCurrent, ...laterCurrent]),
+    /**
+     * Rows a page read before the last status hint supplied, with a newer read due: their status
+     * lines may be old. A page that can't be read isn't updating, and `standing` says so.
+     */
+    statusStale: rowsFromStalePages(
+      pages,
+      [fresh.displayCurrent, ...laterCurrent].map((shown, page) => shown || !healthy[page]),
+    ),
     /** Rows from a page a session change has made old: what they say beyond status may be too. */
     rowStale,
     /** Rows from a page whose own last read failed, paused or ran out of time. */
