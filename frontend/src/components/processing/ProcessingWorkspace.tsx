@@ -400,12 +400,13 @@ export function ProcessingWorkspace({
         }
       : undefined
   // Capture's media read names Examine's photos by file and group, and pictures a session's.
-  const mediaSnapshot = useFreshRead({
+  const mediaRead = useFreshRead({
     queryKey: serverQueryKey(scope, 'media', batch.id),
     queryFn: () => media!.snapshot(batch.id),
     enabled: media !== undefined && (view === 'examine' || sessionPageJobId !== undefined),
     refetchInterval: pollInterval,
-  }).query
+  })
+  const mediaSnapshot = mediaRead.query
   const offline = fresh.phase === 'failed'
   // Edits and instructions are closed in an archived batch, and while only restored data shows.
   const fenced = archived || displayOnly
@@ -1188,7 +1189,7 @@ export function ProcessingWorkspace({
       subjectLabel={subjectLabel}
       // A version's pages never change, so an older read still pictures them.
       evidence={mediaSnapshot.data?.evidence}
-      evidenceUnavailable={mediaSnapshot.isError || mediaSnapshot.fetchStatus === 'paused'}
+      evidenceUnavailable={mediaRead.phase === 'failed'}
       isLot={(id) => id !== null && activeLotIds.has(id)}
       paused={snapshot?.paused === true}
       answerForm={pageAnswerForm}
