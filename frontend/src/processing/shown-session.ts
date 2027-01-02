@@ -4,6 +4,7 @@ import type {
   SessionHistoryDto,
 } from '@invimport/contracts'
 import type { Standing } from '#/queries/standing'
+import { attemptFailed } from '#/agents/failed-session'
 import { attemptsOldestFirst } from './session-history'
 
 /** The attempt a session's views are about, and how what they say of it stands. */
@@ -46,4 +47,33 @@ export function shownSession(
       attempt.state !== 'cancelled' &&
       attempt.state !== 'superseded',
   }
+}
+
+const NOT_STARTED: ReadonlySet<SessionHistoryAttemptDto['state']> = new Set([
+  'unclaimed',
+  'queued',
+  'waiting_for_capacity',
+])
+const WAITING_ON_OPERATOR: ReadonlySet<SessionHistoryAttemptDto['state']> = new Set([
+  'waiting_for_user',
+  'waiting_for_login',
+])
+
+/** Whether an attempt may still do more, so the page's header says how it stands. */
+export function attemptUnderWay({ state }: Pick<SessionHistoryAttemptDto, 'state'>) {
+  return state === 'running' || NOT_STARTED.has(state) || WAITING_ON_OPERATOR.has(state)
+}
+
+/**
+ * What a session with an empty history is doing: nothing to add where a failure or a wait for the
+ * operator already says so.
+ */
+export function emptySession({ attempt, running }: ShownSession) {
+  if (attemptFailed(attempt) || WAITING_ON_OPERATOR.has(attempt.state)) {
+    return null
+  }
+  if (running) {
+    return 'working'
+  }
+  return attemptUnderWay(attempt) ? 'waiting' : 'ended'
 }

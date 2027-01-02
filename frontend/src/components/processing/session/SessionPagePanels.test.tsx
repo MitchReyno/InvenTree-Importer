@@ -27,19 +27,21 @@ test('sources and photos are each listed once, with how often a photo was viewed
   expect(sources.getByRole('link', { name: /ww1\.microchip\.com/ })).toBeVisible()
   const rows = photos.getAllByRole('listitem').map((row) => row.textContent)
   expect(rows).toHaveLength(2)
-  expect(rows).toEqual(
-    expect.arrayContaining([
-      expect.stringContaining('· 2 views'),
-      expect.stringMatching(/^Reel · 1 view Open/),
-    ]),
-  )
+  expect(rows).toEqual(expect.arrayContaining([expect.stringContaining('· 2 views'), 'Reel']))
   expect(screen.queryByText(NOT_LOADED)).toBeNull()
 })
 
 test('none loaded yet is said as such while older entries remain', () => {
   const { photos, sources } = show([], true)
   for (const panel of [sources, photos]) {
-    expect(panel.getByText('None in the loaded entries.')).toBeVisible()
+    expect(panel.queryByRole('listitem')).toBeNull()
     expect(panel.getByText(NOT_LOADED)).toBeVisible()
   }
+})
+
+test('a session that viewed and cited nothing has no panels', () => {
+  render(<SessionPagePanels entries={[]} olderRemain={false} context={context} />)
+
+  expect(screen.queryByRole('region')).toBeNull()
+  expect(screen.queryByRole('complementary')).toBeNull()
 })

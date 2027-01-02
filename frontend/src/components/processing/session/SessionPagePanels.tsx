@@ -9,7 +9,7 @@ const NOT_LOADED = 'Older entries are not loaded yet, so earlier ones may be mis
 
 /**
  * The photos the session was sent and the sources it cited, from the entries loaded so far,
- * saying so while older entries remain to load.
+ * saying so while older entries remain to load. A list with nothing in it isn't shown.
  */
 export function SessionPagePanels({
   entries,
@@ -21,46 +21,50 @@ export function SessionPagePanels({
   context: HistoryContext
 }) {
   const photos = viewedPhotos(entries)
-  const sources = citedSources(entries)
+  const viewed = new Set(photos.map(({ link }) => JSON.stringify(link)))
+  // A photo it both viewed and cited is listed once, as viewed.
+  const sources = citedSources(entries).filter(({ link }) => !viewed.has(JSON.stringify(link)))
+  if (photos.length === 0 && sources.length === 0 && !olderRemain) {
+    return null
+  }
   return (
-    <>
-      <Panel aria-label="Sources it cited">
-        <h3>Sources it cited</h3>
-        {olderRemain && <Small>{NOT_LOADED}</Small>}
-        {sources.length === 0 ? (
-          <Small>None in the loaded entries.</Small>
-        ) : (
-          <ul>
-            {sources.map((source) => (
-              <li key={JSON.stringify(source.link)}>
-                <HistoryLink link={source.link} context={context} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-      <Panel aria-label="Photos it viewed">
-        <h3>Photos it viewed</h3>
-        {olderRemain && <Small>{NOT_LOADED}</Small>}
-        {photos.length === 0 ? (
-          <Small>None in the loaded entries.</Small>
-        ) : (
+    <Side>
+      {(photos.length > 0 || olderRemain) && (
+        <Panel aria-label="Photos it viewed">
+          <h3>Photos it viewed</h3>
+          {olderRemain && <Small>{NOT_LOADED}</Small>}
           <ul>
             {photos.map((photo) => (
               <li key={JSON.stringify(photo.link)}>
-                <span>{photo.label}</span>{' '}
-                <Small>
-                  · {photo.views} {photo.views === 1 ? 'view' : 'views'}
-                </Small>{' '}
-                <HistoryLink link={photo.link} context={context} />
+                <HistoryLink link={photo.link} context={context} labelOnly />
+                {photo.views > 1 && <Small> · {photo.views} views</Small>}
               </li>
             ))}
           </ul>
-        )}
-      </Panel>
-    </>
+        </Panel>
+      )}
+      {(sources.length > 0 || olderRemain) && (
+        <Panel aria-label="Sources it cited">
+          <h3>Sources it cited</h3>
+          {olderRemain && <Small>{NOT_LOADED}</Small>}
+          <ul>
+            {sources.map((source) => (
+              <li key={JSON.stringify(source.link)}>
+                <HistoryLink link={source.link} context={context} labelOnly />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+    </Side>
   )
 }
+
+const Side = styled.aside`
+  display: grid;
+  gap: ${space[5]};
+  min-width: 0;
+`
 
 const Panel = styled.section`
   display: grid;
@@ -77,7 +81,8 @@ const Panel = styled.section`
   }
   ul {
     margin: 0;
-    padding-left: ${space[5]};
+    padding: 0;
+    list-style: none;
     display: grid;
     gap: ${space[2]};
   }

@@ -45,6 +45,7 @@ export function AnswerBubble({
       author="You"
       text={answerPayloadText(entry.details.answer)}
       at={entry.at}
+      clockOnly={context.daysShown}
       delivery={entry.who !== 'agent' && <DeliveryMark state={deliveryOf(entry)} />}
       quote={{ asker, question }}
       note={answerEffectsText(entry.details.effects) || undefined}

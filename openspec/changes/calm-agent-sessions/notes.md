@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivers task 1. Tasks 2 to 4 remain.
+PR-A delivered task 1 and PR-B delivers task 2. Tasks 3 and 4 remain.
 
 ## Changes to the plan
 
@@ -13,6 +13,8 @@ None.
 ## Pre-review impact check
 
 - **2027-01-02T16:40+11:00, PR-A:** Readers of history summaries are the history rows, the drawer and recent activity, which takes an answer's text from its summary and nothing from a proposal's. Links that move to an entry now open the group around it. A group of several lots hid that some were provisional, so it now counts them. An unread message shows Delivered only while its session can still read it.
+
+- **2027-01-02T20:10+11:00, PR-B:** The drawer shares the history rows, bubbles and dividers, so days and clock-only times apply only where the page asks for them. Hiding a lone attempt's divider applies to both; a failed one keeps it, since it holds the failure, raw output and Start fresh. `attemptFailed` is now the one rule for that. Briefs and a group's own entries follow the same times. Links in the side panels drop their verb, and the agent-reported mark moved out of every web link.
 
 ## Review rounds
 

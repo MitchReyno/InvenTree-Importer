@@ -192,8 +192,8 @@ test('a session opens on the brief it started from, collapsed, with your correct
   const list = await screen.findByRole('list', { name: 'Session conversation' })
   const rows = [...list.children] as HTMLElement[]
 
-  // The first item after the attempt's divider, summarised from its sealed counts.
-  expect(rows[0]).toHaveTextContent('Attempt 1')
+  // The first item under its day, summarised from its sealed counts.
+  expect(rows[0].querySelector('time')).not.toBeNull()
   const brief = within(rows[1]).getByRole('group', { name: /^Brief at start/ })
   const summary = brief.querySelector('summary')!
   expect(summary).toHaveTextContent(
@@ -967,7 +967,7 @@ test('the header names the session, and debug details show only in debug mode', 
   mount(processing)
   const header = await screen.findByRole('region', { name: 'Research · ATmega328P' })
 
-  expect(header).toHaveTextContent('claude-opus-5-5')
+  expect(header).toHaveTextContent('Claude Opus 5.5')
   expect(header).toHaveTextContent('agent VM')
   expect(header).toHaveTextContent('web pages allowed')
   expect(header).toHaveTextContent('1 attempt')
@@ -1077,7 +1077,8 @@ test('each attempt divider says how that attempt ended', async () => {
   const list = await screen.findByRole('list', { name: 'Session conversation' })
 
   expect(list).toHaveTextContent(/Cancelled · ended/)
-  expect(list).toHaveTextContent(/Running/)
+  // The header says how the attempt at work stands.
+  expect(list).not.toHaveTextContent(/Running/)
 })
 
 test('the header spans from the first attempt’s queue time, and an end with no transition reads as last activity', async () => {
@@ -1108,7 +1109,7 @@ test('the header spans from the first attempt’s queue time, and an end with no
   const headerTimes = [...header.querySelectorAll('time')].map((time) => time.dateTime)
   expect(headerTimes).toEqual([at(1), at(12)])
   expect(header).toHaveTextContent(/last activity/)
-  expect(header).not.toHaveTextContent(/ to /)
+  expect(header).not.toHaveTextContent(/\d to /)
   const list = screen.getByRole('list', { name: 'Session conversation' })
 
   const divider = (name: string) => within(list).getByRole('separator', { name }).parentElement!
@@ -1280,3 +1281,48 @@ test('after Start fresh, reopening the replaced session shows it as history with
   expect(screen.queryByText(/send a message to continue|send the session a message/i)).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
 })
+
+test('only filters with something to show are offered', async () => {
+  mount(client(history([status(2, 2, 'Working'), photoView(1, 1)])))
+  const filters = await screen.findByRole('group', { name: 'Show' })
+
+  expect(
+    within(filters)
+      .getAllByRole('button')
+      .map((chip) => chip.textContent),
+  ).toEqual(['All 2', 'Photos 1'])
+})
+
+test('a session with nothing to filter shows no filters', async () => {
+  mount(client(history([status(1, 1, 'Working')])))
+  await screen.findByText('Working', { selector: 'li *' })
+
+  expect(screen.queryByRole('group', { name: 'Show' })).toBeNull()
+})
+
+test('a session at work with no history yet says so', async () => {
+  mount(client(history([])))
+
+  expect(await screen.findByText(/The agent is working|Waiting to start/)).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Session conversation' })).toBeNull()
+})
+
+test.each([
+  ['its question is loaded', [asked, status(1, 1, 'Working')], false],
+  ['its question is among older entries', [status(9, 9, 'Working')], true],
+])(
+  'a waiting session leads to its question only when it isn’t shown: %s',
+  async (_, entries, leads) => {
+    const processing = client(history(entries))
+    const waiting = structuredClone(snapshot)
+    waiting.jobs[0].state = 'waiting_for_user'
+    waiting.jobs[0].session_state = 'waiting_input'
+    processing.read.mockResolvedValue(waiting)
+    mount(processing)
+    const header = await screen.findByRole('region', { name: 'Research · ATmega328P' })
+    await waitFor(() => expect(header).toHaveTextContent('Waiting for you'))
+
+    const link = screen.queryByRole('link', { name: 'Open its question' })
+    expect(link !== null).toBe(leads)
+  },
+)

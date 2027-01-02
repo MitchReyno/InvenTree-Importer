@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { ProcessingJobDto } from '@invimport/contracts'
 import { attemptHeader, H, history } from '#/test/session-history'
-import { shownSession } from './shown-session'
+import { attemptUnderWay, emptySession, shownSession } from './shown-session'
 
 const { session } = history([], { attempts: [attemptHeader()] })
 
@@ -34,3 +34,24 @@ test('a parked lot’s wait for the operator is not its session’s', () => {
   const { attempt } = shownSession(session, 'current', { job: parked, standing: 'current' })
   expect(attempt.state).toBe('running')
 })
+
+test.each([
+  ['running', 'running', 'working', true],
+  ['queued', 'queued', 'waiting', true],
+  ['waiting_for_user', 'waiting_input', null, true],
+  ['waiting_for_login', 'waiting_for_login', null, true],
+  ['ready', 'finished', 'ended', false],
+  ['cancelled', 'cancelled', 'ended', false],
+  ['failed', 'failed', null, false],
+  ['interrupted', 'interrupted', null, false],
+] as const)(
+  'an empty session that is %s (%s) reads %s',
+  (state, session_state, doing, underWay) => {
+    const [attempt] = history([], { attempts: [attemptHeader({ state, session_state })] }).session
+      .attempts
+    const running = session_state === 'running'
+
+    expect(emptySession({ attempt, running, standing: 'current' })).toBe(doing)
+    expect(attemptUnderWay(attempt)).toBe(underWay)
+  },
+)

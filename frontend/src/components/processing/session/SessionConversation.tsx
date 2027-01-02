@@ -1,13 +1,15 @@
 import styled, { css } from 'styled-components'
-import { motion } from '#/components/ui'
+import { Fragment } from 'react'
+import { EventDay, motion } from '#/components/ui'
 import {
+  dayStarts,
   railMarks,
   shownUnder,
   type RailMark,
   type ConversationFilter,
   type ConversationItem,
 } from '#/processing/session-history'
-import { color, radius, space, zIndex } from '#/theme/generated/tokens'
+import { color, radius, space, typeVar, zIndex } from '#/theme/generated/tokens'
 import type { PendingSend } from '#/processing/pending-sends'
 import { ChatBubble } from './ChatBubble'
 import { DeliveryMark } from './DeliveryMark'
@@ -44,6 +46,10 @@ export function SessionConversation({
     visible.map((index) => items[index]),
     working,
   )
+  const days = row.context.daysShown
+    ? dayStarts(visible.map((index) => items[index]))
+    : new Map<number, string>()
+  const dayAt = new Map([...days].map(([position, at]) => [visible[position], at]))
   const marks = items.map(() => NO_MARK)
   visible.forEach((index, position) => {
     marks[index] = visibleMarks[position]
@@ -52,16 +58,22 @@ export function SessionConversation({
   return (
     <List aria-label={label}>
       {items.map((item, index) => (
-        <Row
-          key={item.id}
-          hidden={!shown[index]}
-          data-rail={marks[index].action ? 'action' : undefined}
-          data-line={marks[index].line ?? undefined}
-          data-now={marks[index].now || undefined}
-          aria-current={marks[index].now ? 'step' : undefined}
-        >
-          <ConversationRow item={item} {...row} />
-        </Row>
+        <Fragment key={item.id}>
+          {dayAt.has(index) && (
+            <Day>
+              <EventDay at={dayAt.get(index)!} />
+            </Day>
+          )}
+          <Row
+            hidden={!shown[index]}
+            data-rail={marks[index].action ? 'action' : undefined}
+            data-line={marks[index].line ?? undefined}
+            data-now={marks[index].now || undefined}
+            aria-current={marks[index].now ? 'step' : undefined}
+          >
+            <ConversationRow item={item} {...row} />
+          </Row>
+        </Fragment>
       ))}
       {pending.map((send) => (
         <Row
@@ -107,6 +119,12 @@ const line = css`
   top: ${DOT_Y};
   /* Down to the next row's dot centre, across the gap between rows. */
   bottom: calc(-1 * (${space[3]} + ${DOT_Y}));
+`
+
+const Day = styled.li`
+  justify-self: center;
+  font-size: ${typeVar.small.size};
+  color: ${color.muted};
 `
 
 const Row = styled.li`
