@@ -17,9 +17,11 @@ The workflow gets one `round_need`, the most pressing of its rounds. The latest 
 
 ### What is most pressing
 
-`mostPressingNeed` in the contracts says it, in this order: `recover`, `check`, `queue`, `not_made`. A doubt about what InvenTree has comes first. A round nobody queued comes before changes an earlier one left out, as nothing of it has been sent yet, and the list already promised to say so.
+`mostPressingNeed` in the contracts says it, in this order: `recover`, `check`, `not_made`, `queue`. A doubt about what InvenTree has comes first. A round to queue comes last, because the list says agents' work and questions before it. Putting it before left-out changes was tried and dropped: the list could then keep no single order, and a stopped round went unsaid while agents worked.
 
-### Before Processing
+### One order for the row
+
+The row says the first thing that holds from one numbered list in the spec, and a test goes through every mix against that list.
 
 What a stopped round needs is said before Processing, since agents can work on the batch's other lots for a long time. The row's stage line still says what they do. A round that only waits to be queued stays after Processing, as the main spec has it.
 

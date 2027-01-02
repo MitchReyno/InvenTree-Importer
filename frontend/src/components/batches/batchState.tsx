@@ -20,6 +20,7 @@ const STOPPED: Partial<Record<RoundNeedDto, ReactNode>> = {
 const SETTLED = new Set(['settled_complete', 'settled_incomplete'])
 
 /** Every lot approved, the last round complete, and no round that needs anybody. */
+// TODO(#2022): an earlier round that was resumed is being worked on, and this still says complete.
 function addedComplete(workflow: InboxWorkflowDto) {
   const { approved, lots, latest_round: round, round_need: need } = workflow
   return approved >= lots && round?.state === 'settled_complete' && !need

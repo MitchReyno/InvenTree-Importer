@@ -61,6 +61,7 @@ export function ContinueCard({
         <CardTitle id="continue-title">{batch.title}</CardTitle>
         {batch.workflow ? (
           <>
+            {/* TODO(#2021): say when a round of this batch needs somebody. */}
             <Row>
               {batch.workflow.open_questions > 0 && (
                 <Pill status="needs-answer">{batch.workflow.open_questions} need you</Pill>

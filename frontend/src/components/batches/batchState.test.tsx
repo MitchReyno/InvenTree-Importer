@@ -115,20 +115,40 @@ describe('BatchState of several rounds', () => {
   })
 })
 
-describe('BatchState while agents work', () => {
-  it('says what a round that stopped needs first, and Processing before a round to queue', () => {
-    const says = (need: RoundNeedDto | undefined, text: string) => {
-      const workflow = { ...approved, active_jobs: 1, ...rounds('settled_complete', need) }
-      const { unmount } = render(<BatchState workflow={workflow} />)
-      expect(screen.getByText(text)).toBeInTheDocument()
+describe('BatchState of a batch with several things to say', () => {
+  const asks = (need: RoundNeedDto) => (workflow: InboxWorkflowDto) => workflow.round_need === need
+
+  /** The order the page promises: the first that holds is said. */
+  const ORDER: [string, (workflow: InboxWorkflowDto) => boolean][] = [
+    ['Needs recovery', asks('recover')],
+    ['Needs recovery', asks('check')],
+    ['Some changes weren’t made', asks('not_made')],
+    ['Processing', ({ active_jobs: jobs }) => jobs > 0],
+    ['1 need you', ({ open_questions: open, approved: added }) => open > 0 && added < 2],
+    ['Waiting to be queued', asks('queue')],
+  ]
+  const NEEDS = ['recover', 'check', 'not_made', 'queue', undefined] as const
+
+  const mixes = NEEDS.flatMap((need) =>
+    [0, 1].flatMap((active_jobs) =>
+      [0, 1].flatMap((open_questions) =>
+        [1, 2].map((added): InboxWorkflowDto => ({
+          ...approved,
+          ...rounds(need === 'queue' ? 'queued' : 'settled_complete', need),
+          ...{ active_jobs, open_questions, approved: added },
+        })),
+      ),
+    ),
+  )
+
+  it('says the first of them in one order, whatever else holds', () => {
+    for (const workflow of mixes) {
+      const { container, unmount } = render(<BatchState workflow={workflow} />)
+      const first = ORDER.find(([, holds]) => holds(workflow))?.[0]
+      const settled = workflow.approved < workflow.lots ? 'Partly complete' : 'Complete'
+      expect(container.textContent, JSON.stringify(workflow)).toContain(first ?? settled)
       unmount()
     }
-
-    says('recover', 'Needs recovery')
-    says('check', 'Needs recovery')
-    says('not_made', 'Some changes weren’t made')
-    says('queue', 'Processing')
-    says(undefined, 'Processing')
   })
 })
 

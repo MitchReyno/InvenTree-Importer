@@ -166,9 +166,9 @@ test('a round needs nobody once all it fell short in was kept or is settled', ()
 })
 
 test('what several rounds need most says any doubt first, and hides no need', () => {
-  expect(mostPressingNeed(['not_made', 'recover', 'queue', 'check'])).toBe('recover')
+  expect(mostPressingNeed(['queue', 'not_made', 'recover', 'check'])).toBe('recover')
   expect(mostPressingNeed(['not_made', 'queue', 'check'])).toBe('check')
-  expect(mostPressingNeed(['not_made', null, 'queue'])).toBe('queue')
+  expect(mostPressingNeed(['queue', null, 'not_made'])).toBe('not_made')
   expect(mostPressingNeed([null, null])).toBeNull()
   expect(mostPressingNeed([])).toBeNull()
   for (const { const: need } of RoundNeed.anyOf) {

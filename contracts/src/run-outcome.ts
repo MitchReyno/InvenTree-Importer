@@ -101,8 +101,8 @@ export function roundNeed(run: Asking): RoundNeedDto | null {
   return short || unanswered(run).length > 0 ? 'not_made' : null
 }
 
-/** What can't be left first: a doubt about InvenTree, then a round nobody started, then what is over. */
-const PRESSING: readonly RoundNeedDto[] = ['recover', 'check', 'queue', 'not_made']
+/** A doubt about InvenTree first. A round to queue is last, as the Batches page says agents' work before it. */
+const PRESSING: readonly RoundNeedDto[] = ['recover', 'check', 'not_made', 'queue']
 
 /** What several rounds need most of the operator, or null when none needs anybody. */
 export function mostPressingNeed(needs: readonly (RoundNeedDto | null)[]): RoundNeedDto | null {

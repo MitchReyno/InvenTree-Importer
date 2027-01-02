@@ -2,7 +2,16 @@
 
 ### Requirement: The Batches page counts every question
 
-The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose lots are all approved, or with any round that needs recovery, or, while no round waits to be queued, with one that left changes out that the operator can still do something about, SHALL say so rather than that it needs an answer. What a round needs SHALL be said before Processing, except that it waits to be queued. A batch whose last round nobody has queued SHALL never say that InvenTree is being worked in. It SHALL say it waits to be queued, unless it has Processing jobs queued or running, an open question and a lot still to approve, or an earlier round that needs recovery, which it says first. That a round waits to be queued SHALL be said before the changes an earlier one left out.
+The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose saved records can be read SHALL say the first of these that holds:
+
+1. a round of it needs recovery, or has a result that isn't known;
+2. a round of it left changes out that the operator can still do something about;
+3. it has Processing jobs queued or running;
+4. it has an open question, and no lot yet or a lot still to approve;
+5. it has no lot;
+6. a round of it waits to be queued;
+7. InvenTree is being worked in for its last round;
+8. how far its lots have got, or that it is complete.
 
 #### Scenario: Only a match question
 
@@ -12,7 +21,7 @@ The Batches page's count of questions for a batch, and Continue's, SHALL cover e
 
 #### Scenario: A question left on a finished batch
 
-- **GIVEN** a batch whose every lot is approved whose last round completed and whose other rounds need nobody, with a field question left open
+- **GIVEN** a batch whose every lot is approved, whose last round completed and whose other rounds need nobody, with a field question left open
 - **WHEN** the Batches page is opened
 - **THEN** the batch says "Complete".
 
@@ -33,3 +42,9 @@ The Batches page's count of questions for a batch, and Continue's, SHALL cover e
 - **GIVEN** a batch whose round left changes out that the operator can still do something about, with Research running for its other lots
 - **WHEN** the Batches page is opened
 - **THEN** the batch says some changes weren't made, and its row still says what Research is doing.
+
+#### Scenario: One round stopped and the next not queued
+
+- **GIVEN** a batch whose first round left changes out that the operator can still do something about, whose second round is approved and nobody has queued it, and with Research running for another lot
+- **WHEN** the Batches page is opened
+- **THEN** the batch says some changes weren't made. Once nobody is needed for those it says Processing, and once Research ends that it waits to be queued.
