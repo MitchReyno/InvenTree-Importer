@@ -580,20 +580,18 @@ test('a settings save with no answer is never sent to the restored database, and
 
   const saves = () => writesSent().filter(({ path }) => path === '/api/v1/agent-settings')
 
-  const tags = () =>
-    screen.findByRole<HTMLInputElement>('switch', { name: 'Suggest tags for new batches' })
+  const atOnce = async () =>
+    within((await screen.findAllByRole('group', { name: 'Sessions at once' })).at(-1)!)
 
   try {
-    const before = (await tags()).checked
-    await user.click(await tags())
-    const edited = (await tags()).checked
-    expect(edited).not.toBe(before)
+    expect((await atOnce()).getByRole('status')).toHaveTextContent('3')
+    await user.click((await atOnce()).getByRole('button', { name: 'One more' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(await screen.findByText('Couldn’t confirm the save.')).toBeVisible()
     expect(saves()).toHaveLength(1)
 
-    // The backup was taken after another change.
-    const restoredSettings = { ...agentSettings('9', null), auto_tags_default: edited }
+    // The backup holds neither the value first read nor the draft's.
+    const restoredSettings = agentSettings('5', null, { session_concurrency: 1 })
     server.on('GET /api/v1/agent-settings', () => restoredSettings)
     server.setPhase('online', { history: restoredHistory })
     act(() => {
@@ -604,25 +602,15 @@ test('a settings save with no answer is never sent to the restored database, and
     })
     await waitFor(() => expect(discard).toBeEnabled())
     await elapse(30_000)
-    expect((await tags()).checked).toBe(edited)
+    expect((await atOnce()).getByRole('status')).toHaveTextContent('4')
     expect(saves()).toHaveLength(1)
 
     await user.click(discard)
     await waitFor(() => expect(screen.queryByText(/database was restored/)).toBeNull())
     await elapse(30_000)
-    await waitFor(() =>
-      expect(
-        server.intake.requests.some(
-          (request) =>
-            request.method === 'GET' &&
-            request.path === '/api/v1/agent-settings' &&
-            request.headers.get(HISTORY_HEADER) === restoredHistory,
-        ),
-      ).toBe(true),
-    )
     expect(screen.queryByText('Couldn’t confirm the save.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
-    expect((await tags()).checked).toBe(edited)
+    expect((await atOnce()).getByRole('status')).toHaveTextContent('1')
     expect(saves()).toHaveLength(1)
   } finally {
     view.unmount()

@@ -387,7 +387,7 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 - **GIVEN** a new query-key family that is not in the client's classification
 - **WHEN** any `ready` or `changed` frame arrives
-- **THEN** that read loses its freshness and command proof, and is refetched automatically only if its fetcher is registered as read-only; a key built with `serverQueryKey`, as every server read's is, doesn't compile for a family missing from the client's typed list, so this covers a key built any other way.
+- **THEN** that read loses its freshness and command proof, and is refetched automatically only if its fetcher is registered as read-only; passing a family that is missing from the client's typed list to `serverQueryKey` doesn't compile, so this is the fallback for a key of the page's scope built without it.
 
 #### Scenario: Revisionless command and an unrelated hint
 
