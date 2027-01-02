@@ -12,11 +12,8 @@ export type ProposalAction = {
   named?: true
 }
 
-/** How an output kept from an earlier one came about; absent for work done now. */
-type Carried = Pick<
-  Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>,
-  'kept_from' | 'patched_fields'
->
+/** Set when the output was kept from an earlier one, with or without changes. */
+type Carried = Pick<Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>, 'kept_from'>
 
 const FACT_NAMES = [
   ['quantity', 'quantity'],
@@ -70,12 +67,12 @@ function researchAction(research: Research): ProposalAction {
 
 /**
  * What a proposal did, from its structured values. The agent's own summary can run to several
- * sentences, so it is never used here. Every verb holds for any proposal of its kind: only a value
- * read plainly (`high`) is identified or confirmed, and the rest are proposed or suggested.
+ * sentences, so it is never used here. Every verb holds for any proposal of its kind, whatever
+ * Match or the operator makes of it, so none is ever confirmed.
  */
 export function proposalAction(proposal: StageProposalDto, carried: Carried = {}): ProposalAction {
   if (carried.kept_from) {
-    return { did: carried.patched_fields?.length ? 'updated' : 'kept', what: 'its earlier work' }
+    return { did: 'reused', what: 'its earlier work' }
   }
   switch (proposal.schema_version) {
     case 'examine-identity/2': {
@@ -97,11 +94,7 @@ export function proposalAction(proposal: StageProposalDto, carried: Carried = {}
         return { did: 'couldn’t confirm', what: 'the identity' }
       }
       return proposal.mpn
-        ? {
-            did: proposal.mpn_evidence!.confidence === 'high' ? 'confirmed' : 'suggested',
-            what: proposal.mpn,
-            named: true,
-          }
+        ? { did: 'proposed', what: proposal.mpn, named: true }
         : { did: 'checked', what: 'the identity' }
     case 'research/1':
       return researchAction(proposal)

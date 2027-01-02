@@ -58,15 +58,16 @@ describe('proposalAction', () => {
     assert.strictEqual(research({}).what, 'no Part details')
   })
 
-  test('an MPN is confirmed only when its source was read plainly', () => {
+  test('a researched identity is only ever proposed, however sure', () => {
     const identity = (fields: object) =>
       action({ schema_version: 'research-identity/1', ...fields })
-    const mpn = (confidence: string) =>
-      identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence } })
 
-    assert.deepEqual(mpn('high'), { did: 'confirmed', what: 'BC547B', named: true })
-    assert.strictEqual(mpn('medium').did, 'suggested')
-    assert.strictEqual(mpn('low').did, 'suggested')
+    for (const confidence of ['high', 'medium', 'low']) {
+      assert.deepEqual(
+        identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence } }),
+        { did: 'proposed', what: 'BC547B', named: true },
+      )
+    }
     assert.strictEqual(identity({ resolution: 'resolved' }).did, 'checked')
     assert.strictEqual(identity({ resolution: 'unresolved' }).did, 'couldn’t confirm')
   })
@@ -79,11 +80,9 @@ describe('proposalAction', () => {
     const images = { schema_version: 'images/1', images: [{}] } as unknown as StageProposalDto
     const kept_from = '20000000-0000-4000-8000-000000000001'
 
-    assert.strictEqual(proposalAction(images, { kept_from }).did, 'kept')
-    assert.strictEqual(proposalAction(images, { kept_from, patched_fields: [] }).did, 'kept')
-    assert.strictEqual(
-      proposalAction(images, { kept_from, patched_fields: ['images'] }).did,
-      'updated',
-    )
+    assert.deepEqual(proposalAction(images, { kept_from }), {
+      did: 'reused',
+      what: 'its earlier work',
+    })
   })
 })

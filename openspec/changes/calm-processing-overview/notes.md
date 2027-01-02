@@ -28,6 +28,8 @@ None.
 
 - **2027-01-03T22:10+11:00, PR-B, round 3 (GPT-6.2 Sol on a6ce27460):** Two blocking, two not, all fixed. Both blocking ones were the same class a third time, so the rule changed instead of the phrases: every verb must hold for any proposal of its kind. Only a value read plainly is identified or confirmed; the rest are proposed or suggested, and Research proposes Part details. Kept output is now worded in the shared rule, so the session page says it too, which it didn't before this change. A refused archive no longer leaves a focus move waiting.
 
+- **2027-01-03T23:10+11:00, PR-B, round 4 (GPT-6.2 Sol on fb45e9ef1):** One blocking, three not. The blocking one was the same class: "confirmed" was said of an MPN that Match disputes. The history can't tell a settled proposal from a disputed one, so "confirmed" is gone and Research only proposes. This departs from the approved board's "Research confirmed BC547B". A patch that changes nothing was called an update, so kept output is now "reused" either way. A held Enter no longer opens the menu when focus returns to it. Not changed: the session page's short rows for Research and Images, whose words are true and match their groups; the design said otherwise and is corrected.
+
 ## Open items
 
 - Pre-existing: #2008, a failed attention read drops a Match question from Needs you.

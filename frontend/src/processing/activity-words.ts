@@ -118,7 +118,7 @@ function answerHeadline(entry: Entry): ActivityHeadline {
 }
 
 /**
- * The app's words for one recorded action, such as "Research confirmed BC547B for" a lot,
+ * The app's words for one recorded action, such as "Research proposed BC547B for" a lot,
  * built from what it recorded rather than the agent's status line.
  */
 export function activityHeadline(item: BatchActivityEntryDto, stepLabel: string): ActivityHeadline {

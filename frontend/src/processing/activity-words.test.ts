@@ -57,14 +57,13 @@ describe('activityHeadline', () => {
     expect(line({ kind: 'proposal', proposal }, { links: [PACKET_A] })).toBe(expected)
   })
 
-  it.each([
-    [undefined, 'Examine kept its earlier work for [Packet A]'],
-    [['images'], 'Examine updated its earlier work for [Packet A]'],
-  ])('says an output was carried over, not found again: changed %o', (patched_fields, expected) => {
+  it('says an output was carried over, not chosen again', () => {
     const proposal = { schema_version: 'images/1', images: [{}, {}] }
-    const details = { kind: 'proposal', proposal, kept_from: id(8), patched_fields }
+    const details = { kind: 'proposal', proposal, kept_from: id(8) }
 
-    expect(line(details, { links: [PACKET_A] })).toBe(expected)
+    expect(line(details, { links: [PACKET_A] })).toBe(
+      'Examine reused its earlier work for [Packet A]',
+    )
   })
 
   it('names a lot that has gone since', () => {

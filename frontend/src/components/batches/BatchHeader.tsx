@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import styled from 'styled-components'
 import { batchHref, type BatchRoute, type ProcessingStep } from '#/navigation/batch-route'
@@ -18,6 +18,7 @@ import {
   linkTouchArea,
   useMediaQuery,
 } from '#/components/ui'
+import { refuseHeldPress } from '#/browser/held-key'
 import { useOutOfView } from '#/browser/useOutOfView'
 import type { Standing } from '#/queries/standing'
 import { NeedsYouPanel } from './NeedsYouPanel'
@@ -224,13 +225,6 @@ export function BatchHeader({
     }
   }, [archived, busy])
 
-  // Enter still held from choosing Archive must not press the Resume that takes its focus.
-  function refuseHeldKey(event: KeyboardEvent) {
-    if (event.repeat && event.key === 'Enter') {
-      event.preventDefault()
-    }
-  }
-
   function changeArchived() {
     handoff.current = archived
     sent.current = false
@@ -267,7 +261,7 @@ export function BatchHeader({
           {archived ? (
             <Button
               ref={resume}
-              onKeyDown={refuseHeldKey}
+              onKeyDown={refuseHeldPress}
               variant="ghost"
               size="sm"
               disabled={busy}

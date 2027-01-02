@@ -60,7 +60,7 @@ describe('proposalTitle', () => {
 
     assert.strictEqual(
       identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence: 'high' } }),
-      'Confirmed BC547B',
+      'Proposed BC547B',
     )
     assert.strictEqual(identity({ resolution: 'resolved' }), 'Checked the identity for Packet B')
     assert.strictEqual(
@@ -87,7 +87,7 @@ describe('proposalTitle', () => {
     ]) {
       assert.strictEqual(
         proposalTitle(proposal(fields), 'Packet B', { kept_from }),
-        'Kept its earlier work for Packet B',
+        'Reused its earlier work for Packet B',
       )
     }
   })

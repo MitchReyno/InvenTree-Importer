@@ -63,22 +63,22 @@ It SHALL NOT list lots as an editing surface, and it SHALL NOT repeat the Review
 
 ### Requirement: Activity in the app's words
 
-Processing's recent activity SHALL lead each entry with the app's recorded event in plain words, naming what an agent found or recorded and claiming no more than its confidence supports, linked to what it concerns (its lot or record, or Capture for an observation made before any lot exists), such as "Research confirmed S2CN1 for GE S2CN1 diodes", with the agent's status line as a muted "Agent: …" note.
+Processing's recent activity SHALL lead each entry with the app's recorded event in plain words, naming what an agent found or recorded and never claiming that a proposal is settled, linked to what it concerns (its lot or record, or Capture for an observation made before any lot exists), such as "Research proposed S2CN1 for GE S2CN1 diodes", with the agent's status line as a muted "Agent: …" note.
 
 #### Scenario: Proposal in recent activity
 
-- **GIVEN** a Research session that confirmed the MPN S2CN1 for the GE S2CN1 diode lot
+- **GIVEN** a Research session that proposed the MPN S2CN1 for the GE S2CN1 diode lot
 - **WHEN** recent activity shows it
-- **THEN** the entry reads "Research confirmed S2CN1 for GE S2CN1 diodes" linking to the lot, with the agent's latest status line as a muted note in the agent's own words, and the app's text shows no internal ID.
+- **THEN** the entry reads "Research proposed S2CN1 for GE S2CN1 diodes" linking to the lot, with the agent's latest status line as a muted note in the agent's own words, and the app's text shows no internal ID.
 
-#### Scenario: An unsure identity
+#### Scenario: A disputed identity
 
-- **GIVEN** a Research session that proposed the MPN 1N4148 with low confidence
+- **GIVEN** a Research session that proposed an MPN which disagrees with the lot's identity, so the operator is asked to decide
 - **WHEN** recent activity shows it
-- **THEN** the entry reads "Research suggested 1N4148", not that it was confirmed.
+- **THEN** the entry says Research proposed that MPN, not that it was confirmed.
 
 #### Scenario: Earlier work kept
 
 - **GIVEN** an Images session that kept its crops unchanged after the lot's identity changed
 - **WHEN** recent activity shows it
-- **THEN** the entry says Images kept its earlier work, not that it chose images again.
+- **THEN** the entry says Images reused its earlier work, not that it chose images again.

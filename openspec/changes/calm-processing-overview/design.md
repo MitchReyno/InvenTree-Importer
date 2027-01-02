@@ -24,7 +24,9 @@ Match is an app step with no progress to draw. Its tab is one row above, and its
 
 `proposalAction` in `contracts` names it from the proposal's values. The server makes the session page's row titles from it, and the page makes Recent activity's sentences. The entry's own title was not reused there, because it can already name the lot that the sentence links.
 
-Its verbs hold for any proposal of their kind, so no reader has to check what a proposal supports. "Identified" and "confirmed" need high confidence, which means the value was read plainly. "Found" was dropped, because a proposal can offer a guess.
+Its verbs hold for any proposal of their kind, so no reader has to check what became of one. Research only ever "proposed" an MPN, because Match can keep another identity and ask the operator. Examine "identified" a marking it read plainly and "suggested" the rest. Output kept from before is "reused", changed or not.
+
+The session page's rows for Research and Images keep their shorter words, "Researched" and "Chose images for", which match the groups they fold into.
 
 ### Only Archive goes in the menu
 

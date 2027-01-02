@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import { refuseHeldPress } from '#/browser/held-key'
 import styled from 'styled-components'
 import { color, opacity, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import { IconButton } from './IconButton'
@@ -52,6 +53,9 @@ export function ActionsMenu({ label, items, triggerRef }: ActionsMenuProps) {
   }
 
   function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (refuseHeldPress(event)) {
+      return
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       openAtLast.current = event.key === 'ArrowUp'
@@ -60,11 +64,10 @@ export function ActionsMenu({ label, items, triggerRef }: ActionsMenuProps) {
   }
 
   function handleItemKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    // The key that opened the menu, still held, must not choose the item it put the focus on.
-    const held = event.repeat && (event.key === 'Enter' || event.key === ' ')
-    if (held) {
-      event.preventDefault()
-    } else if (event.key === 'ArrowDown') {
+    if (refuseHeldPress(event)) {
+      return
+    }
+    if (event.key === 'ArrowDown') {
       focusItem(index + 1)
     } else if (event.key === 'ArrowUp') {
       focusItem(index - 1)

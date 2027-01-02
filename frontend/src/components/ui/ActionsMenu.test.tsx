@@ -126,3 +126,9 @@ test('a key still held from opening the menu chooses nothing, and a fresh press 
   await user.keyboard('{Enter}')
   expect(open).toHaveBeenCalledOnce()
 })
+
+test('a held key that lands on the trigger does not open the menu', () => {
+  const { trigger } = renderMenu()
+  expect(fireEvent.keyDown(trigger, { key: 'Enter', repeat: true })).toBe(false)
+  expect(screen.queryByRole('menu')).toBeNull()
+})
