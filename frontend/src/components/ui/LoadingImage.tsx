@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type SyntheticEvent } from 'react'
+import type { ComponentProps, SyntheticEvent } from 'react'
 import styled from 'styled-components'
 import { pictureKey } from '#/media/images'
 import { useKeyedState } from '#/media/useKeyedState'
@@ -38,7 +38,7 @@ export function LoadingImage({
   const picture = pictureKey(src)
   const [loaded, setLoaded] = useKeyedState(picture, NOTHING)
   // Kept by URL, so a retry or another size shows the skeleton again.
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const [failedSrc, setFailedSrc] = useKeyedState<string | null>(picture, null)
   const loading = loaded.src === null && failedSrc !== src
   const source = loaded.kept && loaded.src !== null ? { src: loaded.src } : { src, srcSet, sizes }
 
@@ -54,7 +54,7 @@ export function LoadingImage({
       return
     }
     setLoaded(() => NOTHING)
-    setFailedSrc(src)
+    setFailedSrc(() => src)
     onError?.(event)
   }
 

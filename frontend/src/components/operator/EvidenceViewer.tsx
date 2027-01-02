@@ -335,7 +335,7 @@ export function EvidenceViewer({
                 )}
                 <ViewerStage
                   // A stage the rail narrows is measured again before it paints.
-                  // TODO(#615): a resize that moves the rail remounts this, losing focus and zoom.
+                  // TODO(#615): a resize that moves the rail remounts this, losing focus, zoom and the loaded size.
                   key={String(beside)}
                   ref={stageHandle}
                   role="group"

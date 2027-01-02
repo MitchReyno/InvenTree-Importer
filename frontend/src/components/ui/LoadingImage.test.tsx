@@ -63,3 +63,13 @@ it('stays on the size that loaded when another fails, in the same element', () =
   expect(onError).toHaveBeenCalledOnce()
   expect(element).toHaveAttribute('srcset', sized.srcSet)
 })
+
+it('shows the skeleton again on returning to a picture that failed', () => {
+  const { rerender } = render(<LoadingImage src="/a" alt="Packet" />)
+  fireEvent.error(image())
+  rerender(<LoadingImage src="/b" alt="Packet" />)
+  fireEvent.load(image())
+
+  rerender(<LoadingImage src="/a" alt="Packet" />)
+  expect(loading()).toBe(true)
+})

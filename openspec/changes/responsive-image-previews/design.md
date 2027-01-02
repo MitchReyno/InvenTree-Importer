@@ -57,5 +57,6 @@ The core flow is viewing evidence, which the `capture-media-pipeline` register e
 
 ## Risks
 
+- A remounted image forgets the size that loaded. Only the viewer's rail move does that while a picture shows, and #615 owns its fix.
 - A wide `sizes` field makes media reads larger: at most four small entries a page.
 - A dialog opened inside a source popover must not close with it. A component test covers it.

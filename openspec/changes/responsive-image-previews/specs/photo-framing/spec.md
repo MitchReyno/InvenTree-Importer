@@ -4,7 +4,7 @@
 
 ### Requirement: Images show a skeleton until they load
 
-Every image SHALL show the loading skeleton in its own box until its file has loaded, and SHALL NOT show it afterwards. An image that fails SHALL stop showing it and show its surface's fallback. When a surface changes to another picture, the skeleton SHALL replace the earlier picture. While a sharper size of the same picture loads, the picture SHALL stay. The skeleton SHALL be still when the operator prefers reduced motion.
+Every image SHALL show the loading skeleton in its own box until its file has loaded, and SHALL NOT show it afterwards. An image of which nothing can be shown SHALL stop showing it and show its surface's fallback. When a surface changes to another picture, the skeleton SHALL replace the earlier picture. While another size of the same picture loads, the picture SHALL stay, and if that size fails it SHALL stay on the one that loaded. The skeleton SHALL be still when the operator prefers reduced motion.
 
 #### Scenario: Slow connection
 
@@ -29,6 +29,12 @@ Every image SHALL show the loading skeleton in its own box until its file has lo
 - **GIVEN** the evidence viewer showing a page's `view` size
 - **WHEN** the operator zooms in far enough to need the full page
 - **THEN** the page stays visible until the full page replaces it, with no skeleton.
+
+#### Scenario: Another size fails
+
+- **GIVEN** the Continue card showing its photo
+- **WHEN** the window moves to a denser screen and the sharper size fails to load
+- **THEN** the card keeps the photo it has, and it still opens larger.
 
 ### Requirement: Small images open a larger view
 
