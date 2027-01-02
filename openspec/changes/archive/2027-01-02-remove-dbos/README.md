@@ -24,7 +24,7 @@ Sessions would need a version check and an error handler. Apply would also need 
 
 - `deliverCommand` reads each workflow back and compares it, and `wakePendingSessions` asks after up to three workflow IDs for each session.
 - A second schema, login, connection URL and up to nine connections. Backup and restore check that both URLs name one database, and the development wipe handles the schema.
-- [BI-033](../bi-033-provision-grants-once/design.md) plans a scheduler login kind, checks that one login owns the schema, and a restore step that hands it over. None of that is needed without DBOS.
+- [BI-033](../../bi-033-provision-grants-once/design.md) plans a scheduler login kind, checks that one login owns the schema, and a restore step that hands it over. None of that is needed without DBOS.
 - A failure DBOS records is invisible to the app. A dispatch whose attempt throws before its claim stays `queued` and is never tried again. Unless it can be cancelled, it also holds back every provenance file for that deployment and target.
 
 Two defects sit beside DBOS and **could be fixed without removing it**: a dispatch that stays `running` after a failed inspection ([#1352](https://github.com/MitchReyno/InvenTree-Importer/issues/1352)), and a second runner that takes over a dispatch the first is still applying ([#1916](https://github.com/MitchReyno/InvenTree-Importer/issues/1916)).

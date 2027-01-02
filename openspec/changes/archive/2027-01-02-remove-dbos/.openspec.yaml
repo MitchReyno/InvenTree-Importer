@@ -5,8 +5,11 @@ x-planning:
   type: Maintenance
   priority: Medium
   size: L
-  decision: Planned
-  conditions: The full plan is reviewed before any code changes.
+  decision: Done
+  delivery:
+    mergedImplementation: "#1985"
+    acceptance: Sessions merged in #1938 and apply in #1966. Every CI job that ran passed on 7ae92444a, the head of #1985 that merged, including the PostgreSQL, functional, backup and end-to-end tiers. The last review found nothing blocking.
+  conditions: None.
   prerequisites: []
   intent: The intake server keeps each session turn and apply dispatch in its
     own tables and hands a copy to DBOS, then compares the two. Remove

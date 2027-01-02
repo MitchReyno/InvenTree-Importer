@@ -176,3 +176,13 @@ Three small corrections to guides and notes went with them.
 ### CI after round 2
 
 The full tiers failed on one test. `effects-fixture.integration.test.ts` counted the four logins a fixture makes, and the scheduler's has gone.
+
+## PR-Z: sync and archive
+
+The overlap check warned about five active changes that share a spec with this one. None changes a requirement this one does, so the order makes no difference.
+
+The plan missed one requirement. "Exact approval command" in approval-preparation still said an approval commits an outbox row. A delta for it is added here.
+
+## Open items
+
+None left by this change. #607 was there before it: a host claim left by a crash is still cleared by hand, and queued runs now wait for that instead of failing.

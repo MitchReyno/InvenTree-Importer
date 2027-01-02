@@ -10,7 +10,7 @@ The outcome is one record of each job. The session worker starts turns from the 
 
 - Canonical change name: `remove-dbos`.
 - Issues: #1228 (this change), #753 (fixed by PR-A), #1352 and #1916 (fixed by PR-B).
-- Related changes: [`bi-033-provision-grants-once`](../bi-033-provision-grants-once/proposal.md) holds its scheduler parts until PR-C takes them, and its `outbox` grants, out of its plan. `bi-028-push-agent-activity-live` and `bi-081-split-processing-workspace-batch-and-app` don't touch these files.
+- Related changes: [`bi-033-provision-grants-once`](../../bi-033-provision-grants-once/proposal.md) holds its scheduler parts until PR-C takes them, and its `outbox` grants, out of its plan. `bi-028-push-agent-activity-live` and `bi-081-split-processing-workspace-batch-and-app` don't touch these files.
 
 ## Current behavior and evidence
 
@@ -52,6 +52,7 @@ None.
 
 - `processing-coordination`: how a queued session starts.
 - `processing-agent-sessions`: the order of shutdown.
+- `approval-preparation`: what an approval commits.
 - `apply-execution`: what starts apply, one runner for a deployment, and a dispatch that can't run.
 - `operations-backup-restore`: no scheduler settings, and a new archive format.
 - `provider-runtime`: the worker's URLs.
