@@ -310,16 +310,7 @@ describe('capture-stock-details', () => {
       // Batch settings save the same defaults; an unchanged default inserts nothing.
       const before = (await stockSelections(db.pool, batch.id)).length
       saved = await edit(repo, saved, {
-        kind: 'batch_settings',
-        title: saved.title,
-        default_location: { mode: 'unset' },
-        intent: {
-          supplier: { absent: false, selection: { mode: 'unset' } },
-          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-          shared_tags: { manual: [], auto: false },
-        },
-        notes: { batch: null, order: null },
-        drafts: [],
+        ...settingsSave(saved),
         stock_defaults: {
           tags: { mode: 'set', value: ['NOS'] },
           batch: { mode: 'set', value: '7701' },

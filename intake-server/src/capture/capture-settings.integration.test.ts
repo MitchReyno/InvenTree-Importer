@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { observe } from '#test/support/batch-routes.ts'
+import { observe, snapshotOf } from '#test/support/batch-routes.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
 import { orderedSettings, orderSetting } from '#test/support/order-settings.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
@@ -16,6 +16,8 @@ import {
 import { settingsSave } from '@invimport/contracts/testing'
 
 useSystemClock()
+
+const SHELF = '00000000-0000-4000-8000-0000000000d1'
 
 describe('capture-settings', () => {
   async function checked(value: Promise<unknown>): Promise<CaptureSnapshotDto> {
@@ -97,7 +99,7 @@ describe('capture-settings', () => {
       assert.deepEqual(await repo.read(saved.id), saved)
       assert.deepEqual(await repo.edit(saved.id, key, input), saved)
       await expect(
-        repo.edit(saved.id, key, { ...input, change: { ...input.change, title: 'Other' } }),
+        repo.edit(saved.id, key, { ...input, change: settingsSave(saved, { title: 'Other' }) }),
       ).rejects.toThrow()
       const undated = { mode: 'manual' as const, value: '2026-02-30' }
       const unread = { id: randomUUID(), pk: '9007199254740993' }
@@ -343,23 +345,97 @@ describe('capture-settings', () => {
     }
   })
 
+  test('a setting another client saved first is refused by name, at the newest revision too', async () => {
+    const { manualFixture } = await import('#test/support/manual.ts')
+    const fixture = await manualFixture()
+    try {
+      const { value: opened } = await fixture.http('/batches', { title: 'Two tabs', note: '' })
+      const send = async (change: object) =>
+        fixture.http(`/batches/${opened.id}/edits`, {
+          expected_revision: (await snapshotOf(fixture, opened.id)).revision,
+          change,
+        })
+      const shelf = (name: string) => ({
+        default_location: { mode: 'draft' as const, draft_id: SHELF },
+        drafts: [
+          {
+            draft_id: SHELF,
+            kind: 'location' as const,
+            value: { name, description: '', parent: null },
+          },
+        ],
+      })
+      const first = (
+        await send(
+          settingsSave(opened, {
+            ...shelf('Shelf'),
+            title: 'Theirs',
+            notes: { batch: 'Count them', order: null },
+          }),
+        )
+      ).value as CaptureSnapshotDto
+      const renamed = (await send(settingsSave(first, shelf('Top shelf'))))
+        .value as CaptureSnapshotDto
+      assert.strictEqual(renamed.revision, String(BigInt(first.revision) + 1n))
+
+      const stale: [object, string[]][] = [
+        [settingsSave(opened, { title: 'Mine' }), ['title']],
+        [
+          settingsSave(opened, { title: 'Mine', notes: { batch: 'Mine', order: 'Mine' } }),
+          ['title', 'batch_note'],
+        ],
+        [settingsSave(first, shelf('Drawer')), ['drafts']],
+        [settingsSave(first, { default_location: { mode: 'unset' }, drafts: [] }), ['drafts']],
+      ]
+      for (const [change, fields] of stale) {
+        const { status, value } = await send(change)
+        assert.deepEqual(
+          [status, value.code, value.fields, value.recovery],
+          [412, 'setting_changed', fields, 'refresh'],
+        )
+        assert.deepEqual(await snapshotOf(fixture, opened.id), renamed)
+      }
+
+      // The same page's other settings, and a value both clients chose, still save.
+      const kept = await send(
+        settingsSave(opened, { title: 'Theirs', notes: { batch: null, order: 'Late' } }),
+      )
+      assert.strictEqual(kept.status, 200, JSON.stringify(kept.value))
+      assert.deepEqual(
+        kept.value.setting_notes.map(({ scope, text }: { scope: string; text: string }) => [
+          scope,
+          text,
+        ]),
+        [
+          ['batch', 'Count them'],
+          ['order', 'Late'],
+        ],
+      )
+      assert.deepEqual(kept.value.reference_drafts, renamed.reference_drafts)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
   test('a batch keeps its purchase order settings, off or on, and no number too long', async (t) => {
-    const { accepted, fixture, batchId, refused } = await existingPartBatch(t)
+    const { accepted, fixture, batchId, refused, settings } = await existingPartBatch(t)
     const mouser = await observe(fixture, batchId, 'company', String(PART_144.supplier.pk))
     const setting = orderSetting({ receiving: 'link', missing_sku: 'placeholder' })
     const save = (enabled: boolean, number = 'SO-77') =>
-      orderedSettings(
-        mouser,
-        { ...setting, enabled },
-        { reference: { mode: 'manual', value: number } },
+      settings(
+        orderedSettings(
+          mouser,
+          { ...setting, enabled },
+          { reference: { mode: 'manual', value: number } },
+        ),
       )
     for (const enabled of [true, false, true]) {
-      await accepted(save(enabled))
+      await accepted(await save(enabled))
       const { settings_intent: kept } = (await fixture.http(`/batches/${batchId}`)).value
       assert.deepEqual(kept.value.purchase_order, { ...setting, enabled })
       assert.strictEqual(kept.value.order.reference.value, 'SO-77')
     }
-    assert.strictEqual(await refused(save(true, 'S'.repeat(65))), 'order_number_too_long')
+    assert.strictEqual(await refused(await save(true, 'S'.repeat(65))), 'order_number_too_long')
   })
 
   test('a note is kept for its own subject, and one for a foreign subject changes nothing', async () => {

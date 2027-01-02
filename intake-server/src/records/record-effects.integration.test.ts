@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
@@ -53,40 +54,41 @@ describe('record-effects', () => {
       : null
     const locationDraft = randomUUID()
     const companyDraft = randomUUID()
-    await capture.edit({
-      kind: 'batch_settings',
-      title: batch.title,
-      default_location: { mode: 'draft', draft_id: locationDraft },
-      intent: {
-        supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
-        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-        shared_tags: { manual: [], auto: false },
-      },
-      notes: { batch: null, order: null },
-      drafts: [
-        {
-          draft_id: locationDraft,
-          kind: 'location',
-          value: {
-            name: 'Reel shelf',
-            description: 'Opened reels',
-            parent: parentObservation
-              ? {
-                  observation_id: parentObservation.id,
-                  target_context_id: parentObservation.target_context_id,
-                  model: 'location',
-                  pk: parentObservation.pk,
-                }
-              : null,
+    await capture.edit(
+      settingsSave(batch, {
+        title: batch.title,
+        default_location: { mode: 'draft', draft_id: locationDraft },
+        intent: {
+          supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
+          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+          shared_tags: { manual: [], auto: false },
+        },
+        notes: { batch: null, order: null },
+        drafts: [
+          {
+            draft_id: locationDraft,
+            kind: 'location',
+            value: {
+              name: 'Reel shelf',
+              description: 'Opened reels',
+              parent: parentObservation
+                ? {
+                    observation_id: parentObservation.id,
+                    target_context_id: parentObservation.target_context_id,
+                    model: 'location',
+                    pk: parentObservation.pk,
+                  }
+                : null,
+            },
           },
-        },
-        {
-          draft_id: companyDraft,
-          kind: 'company',
-          value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
-        },
-      ],
-    })
+          {
+            draft_id: companyDraft,
+            kind: 'company',
+            value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
+          },
+        ],
+      }),
+    )
     return { capture, locationDraft, companyDraft }
   }
 

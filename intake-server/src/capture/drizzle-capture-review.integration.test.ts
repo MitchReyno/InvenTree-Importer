@@ -158,6 +158,7 @@ describe('drizzle-capture-review', () => {
             expected_revision: ABOVE_SAFE_INTEGER,
             group_id: randomUUID(),
             text: 'Missing group',
+            base: '',
           }),
         ).rejects.toSatisfy(
           (value) =>

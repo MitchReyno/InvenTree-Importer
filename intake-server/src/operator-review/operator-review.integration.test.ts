@@ -662,14 +662,19 @@ describe('operator-review', () => {
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id
-      const instruct = async (text: string, groupId: string | null = null) =>
+      const instruct = async (text: string, groupId: string | null = null, base = '') =>
         fixture.http(`/batches/${batchId}/instructions`, {
           expected_revision: (await snapshotOf(fixture, batchId)).revision,
           group_id: groupId,
           text,
+          base,
         })
       assert.strictEqual((await instruct('Same order, separate packets.')).status, 200)
-      const second = await instruct('Same order; packets B are counted.')
+      const second = await instruct(
+        'Same order; packets B are counted.',
+        null,
+        'Same order, separate packets.',
+      )
       assert.strictEqual(second.status, 200)
       const instructions = (second.value as OperatorReviewDto).instructions
       assert.strictEqual(instructions.length, 1)

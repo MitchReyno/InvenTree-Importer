@@ -834,9 +834,10 @@ export function Batch({
     accept: acceptNewerBatch,
     read: () => client.read(id),
     instruct: operator
-      ? (text, revision, key) =>
-          operator.instruct(id, { expected_revision: revision, group_id: null, text }, key)
+      ? (edit, revision, key) =>
+          operator.instruct(id, { expected_revision: revision, group_id: null, ...edit }, key)
       : undefined,
+    readReview: operator ? () => operator.read(id) : undefined,
     mediaRevision: media ? async () => (await media.snapshot(id)).revision : undefined,
     uploadLogo: media
       ? (file, label, revision, key) => media.upload(id, revision, label, file, key)
@@ -880,8 +881,8 @@ export function Batch({
               : undefined,
             unavailable: operatorReviewFailed,
             instruct: settingsPorts.instruct
-              ? async (text, revision, key) => {
-                  await settingsPorts.instruct?.(text, revision, key)
+              ? async (edit, revision, key) => {
+                  await settingsPorts.instruct?.(edit, revision, key)
                   void instructionDelivery.deliver?.()
                   await reloadSavedValues()
                 }

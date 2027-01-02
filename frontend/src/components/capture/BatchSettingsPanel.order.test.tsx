@@ -17,6 +17,7 @@ import type { SettingsPorts } from '#/capture/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope, render } from '#/test/render'
+import { changedValues, savedSettings } from '#/test/saved-settings'
 import { BatchSettingsPanel } from './BatchSettingsPanel'
 
 const DRAFT = 'd0000000-0000-4000-8000-000000000001'
@@ -103,17 +104,7 @@ function Host({
       new Promise((resolve, reject) =>
         saves.push({
           change,
-          accept: () =>
-            resolve({
-              ...current,
-              title: change.title,
-              revision: String(Number(revision) + 1),
-              settings_intent: { value: change.intent, default_location_draft: null } as never,
-              reference_drafts: change.drafts as never,
-              setting_notes: change.notes.order
-                ? ([{ scope: 'order', text: change.notes.order }] as never)
-                : [],
-            }),
+          accept: () => resolve(savedSettings({ ...current, revision }, change)),
           refuse: (code, fields) => reject(new IntakeRequestError(409, code, undefined, fields)),
         }),
       ),
@@ -175,7 +166,7 @@ test('turned on, the order receives its lots and links one without a number', as
 
   await user.click(toggle)
   const { change } = await saved(1)
-  expect(change.intent.purchase_order).toEqual({ ...ORDER, draft_id: expect.any(String) })
+  expect(change.settings.purchase_order?.value).toEqual({ ...ORDER, draft_id: expect.any(String) })
   expect(order.getByRole('radio', { name: 'Receive the lots on it' })).toBeChecked()
   expect(order.getByRole('radio', { name: 'Link without a line' })).toBeChecked()
   expect(order.getByText('The order needs a supplier. Choose one above.')).toBeVisible()
@@ -198,13 +189,15 @@ test('turned off, the order keeps every value, and turned on again is another or
 
   await user.click(toggle)
   const off = await saved(1)
-  expect(off.change.intent.purchase_order).toMatchObject({ draft_id: DRAFT, enabled: false })
-  expect(off.change).toMatchObject({ intent: { order: { reference: number } } })
-  expect(off.change.notes.order).toBe('Two parcels')
+  expect(off.change.settings.purchase_order?.value).toMatchObject({
+    draft_id: DRAFT,
+    enabled: false,
+  })
+  expect(Object.keys(off.change.settings)).toEqual(['purchase_order'])
   await accept(off)
 
   await user.click(toggle)
-  const on = (await saved(2)).change.intent.purchase_order!
+  const on = (await saved(2)).change.settings.purchase_order!.value!
   expect(on).toMatchObject({ enabled: true, receiving: 'link', missing_sku: 'ask' })
   expect(on.draft_id).not.toBe(DRAFT)
 })
@@ -212,7 +205,7 @@ test('turned off, the order keeps every value, and turned on again is another or
 test('an order that is on can be turned off where none can be made', async () => {
   const { user, toggle } = setup(settled({ purchase_order: ORDER }), rounds(), false)
   await user.click(toggle)
-  expect((await saved(1)).change.intent.purchase_order).toMatchObject({ enabled: false })
+  expect((await saved(1)).change.settings.purchase_order?.value).toMatchObject({ enabled: false })
   expect(await screen.findByText(/isn’t set up to make purchase orders/)).toBeInTheDocument()
 })
 
@@ -220,10 +213,10 @@ test('each choice is saved as it is made', async () => {
   const { user, order } = setup(settled({ purchase_order: ORDER }))
   await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
   const first = await saved(1)
-  expect(first.change.intent.purchase_order).toMatchObject({ receiving: 'link' })
+  expect(first.change.settings.purchase_order?.value).toMatchObject({ receiving: 'link' })
   await accept(first)
   await user.click(order.getByRole('radio', { name: 'Use a placeholder' }))
-  expect((await saved(2)).change.intent.purchase_order).toMatchObject({
+  expect((await saved(2)).change.settings.purchase_order?.value).toMatchObject({
     receiving: 'link',
     missing_sku: 'placeholder',
   })
@@ -279,7 +272,7 @@ test('a change refused because the order is already made names it and is put bac
   const { user, order } = setup(settled({ purchase_order: ORDER }))
   await user.click(screen.getByRole('checkbox', { name: 'No supplier' }))
   const save = await saved(1)
-  expect(save.change.intent.supplier.absent).toBe(true)
+  expect(save.change.settings.supplier?.value.absent).toBe(true)
   await user.type(screen.getByLabelText('Batch title'), '!')
   await act(async () => save.refuse('order_already_made', ['supplier']))
   expect(await order.findByRole('alert')).toHaveTextContent(
@@ -288,10 +281,7 @@ test('a change refused because the order is already made names it and is put bac
   expect(screen.getByRole('checkbox', { name: 'No supplier' })).not.toBeChecked()
   // The title changed with it is still sent.
   const again = await saved(2)
-  expect(again.change).toMatchObject({
-    title: 'Two packets!',
-    intent: { supplier: { absent: false } },
-  })
+  expect(changedValues(again.change)).toEqual({ title: 'Two packets!' })
 })
 
 test('an order that ended says how to start another', async () => {
@@ -307,7 +297,7 @@ test('an order that ended says how to start another', async () => {
   await user.click(toggle)
   await user.click(toggle)
   await accept(await saved(1))
-  const again = (await saved(2)).change.intent.purchase_order!
+  const again = (await saved(2)).change.settings.purchase_order!.value!
   expect(again.enabled).toBe(true)
   expect(again.draft_id).not.toBe(DRAFT)
 })
@@ -319,11 +309,11 @@ test('an order that ended unseen, turned off and on, is started anew once refuse
   await user.click(toggle)
   await accept(await saved(1))
   const same = await saved(2)
-  expect(same.change.intent.purchase_order!.draft_id).toBe(DRAFT)
+  expect(same.change.settings.purchase_order!.value!.draft_id).toBe(DRAFT)
   await act(async () => same.refuse('order_ended'))
   const { change } = await saved(3)
-  expect(change.intent.purchase_order).toMatchObject({ enabled: true })
-  expect(change.intent.purchase_order!.draft_id).not.toBe(DRAFT)
+  expect(change.settings.purchase_order?.value).toMatchObject({ enabled: true })
+  expect(change.settings.purchase_order!.value!.draft_id).not.toBe(DRAFT)
   expect(screen.queryByText(/Not saved/)).toBeNull()
 })
 
@@ -333,9 +323,8 @@ test('a refused order field leaves the other choices as they were made', async (
   const save = await saved(1)
   await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
   await act(async () => save.refuse('order_already_made', ['supplier']))
-  expect((await saved(2)).change.intent).toMatchObject({
-    supplier: { absent: false },
-    purchase_order: { draft_id: DRAFT, receiving: 'link' },
+  expect(changedValues((await saved(2)).change)).toEqual({
+    purchase_order: { ...ORDER, receiving: 'link' },
   })
 })
 
@@ -348,9 +337,8 @@ test('a number being typed when another window approves the round goes back', as
   await approve(rounds({}))
   expect(await order.findByText('R-771')).toBeVisible()
   await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
-  expect((await saved(1)).change.intent).toMatchObject({
-    order: { reference },
-    purchase_order: { receiving: 'link' },
+  expect(changedValues((await saved(1)).change)).toEqual({
+    purchase_order: { ...ORDER, receiving: 'link' },
   })
 })
 
@@ -362,8 +350,8 @@ test('a new supplier being edited when another window approves the round goes ba
   // A cleared name would hold every later setting back.
   await user.click(order.getByRole('radio', { name: 'Only link their stock' }))
   const { change } = await saved(1)
-  expect(change.intent.purchase_order).toMatchObject({ receiving: 'link' })
-  expect(change.drafts).toMatchObject([{ draft_id: SUPPLIER, value: { name: 'Rockby' } }])
+  expect(change.settings.purchase_order?.value).toMatchObject({ receiving: 'link' })
+  expect(change.drafts).toEqual([])
 })
 
 test('a rename the server refuses, sent before the round was read, goes back', async () => {

@@ -25,7 +25,7 @@ describe('a purchase order from the runner’s own process', () => {
       return readRun(fixture, dispatch.runId)
     }
 
-    await batch.accepted({ ...batch.ordered(), notes: { batch: null, order: 'Two bags' } })
+    await batch.accepted(await batch.ordered({}, { notes: { batch: null, order: 'Two bags' } }))
     await fake.fault('order_note_malformed')
     let run = await write(await startRun(fixture, await approved(await batch.prepared([a]))))
     await fake.fault('')

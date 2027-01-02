@@ -272,8 +272,11 @@ export class SaveQueue {
     this.pump()
   }
 
-  /** Explicit human decision to keep local drafts and send them against a newer revision. */
-  rebase(revision: string) {
+  /**
+   * Explicit human decision to keep local drafts and send them against a newer revision. `saved`
+   * gives the values read with it, for lanes that say what they replace.
+   */
+  rebase(revision: string, saved: Record<string, unknown> = {}) {
     if (this.inflight) {
       return
     }
@@ -281,7 +284,8 @@ export class SaveQueue {
     this.blocked = null
     this.failure = null
     this.uncertain = null
-    for (const lane of this.lanes.values()) {
+    for (const [id, lane] of this.lanes) {
+      lane.saved = id in saved ? saved[id] : lane.saved
       lane.rejected = null
       lane.ready = lane.draft !== null && !lane.invalid
     }

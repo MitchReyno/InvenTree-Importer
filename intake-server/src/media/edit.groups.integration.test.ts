@@ -148,6 +148,7 @@ describe('capture-groups', () => {
             expected_revision: capturedBeforeUngroup.revision,
             group_id: groupId,
             text: 'Unsaved stale group draft',
+            base: '',
           }
           await recordInstruction(client, scope, input)
           await scope.commit(input)

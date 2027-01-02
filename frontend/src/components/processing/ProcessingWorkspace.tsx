@@ -133,7 +133,7 @@ import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
-import type { CaptureEdit } from '#/capture/types'
+import type { CaptureEdit, InstructionText } from '#/capture/types'
 import { rawOutputReader } from '#/agents/raw-output'
 
 /** How a step works, behind the help button beside its page heading. */
@@ -175,7 +175,7 @@ interface Props {
   instructions?: {
     text: string | undefined
     unavailable?: boolean
-    instruct?: (text: string, revision: string, key: string) => Promise<unknown>
+    instruct?: (edit: InstructionText, revision: string, key: string) => Promise<unknown>
     /** Whether the saved instructions reached the agents, kept across Processing's remounts. */
     delivery?: InstructionDelivery
     /** Sends the saved instructions to the agents again. */
@@ -667,10 +667,10 @@ export function ProcessingWorkspace({
     send: (request, receiptOnly) => sendRequest(client.chat!, batch.id, request, receiptOnly),
   }
 
-  async function saveInstructions(text: string, revision: string, key: string) {
+  async function saveInstructions(edit: InstructionText, revision: string, key: string) {
     setSaving('instructions')
     try {
-      await instructions?.instruct?.(text, revision, key)
+      await instructions?.instruct?.(edit, revision, key)
     } finally {
       setSaving(null)
     }

@@ -1,0 +1,34 @@
+# Implementation notes
+
+## Departures, surprises and open items
+
+- 2027-01-02T11:38+11:00, task 1: the server composes the whole settings from what is saved and the edit, then runs its existing complete-state code. The purchase order hook composes them too before the lock, and reads nothing from InvenTree for a save that will be refused.
+
+- 2027-01-02T11:38+11:00, task 1: a draft whose kind a save changes is now refused as `setting_changed` while it is in use, because its base can't match. `reference_draft_kind_changed` still covers a retired one.
+
+- 2027-01-02T11:38+11:00, task 1: the main spec's "without silent rebasing" and "stays at its own save's revision" still hold, since the batch revision check stays. The delta only adds requirements.
+
+- 2027-01-02T15:05+11:00, plan: split into two PRs. The design said one was needed, because two would mean reading both shapes. That was wrong: the page can send the new shape first, with the values its save was going to replace anyway, and change its own logic afterwards.
+
+- 2027-01-02T15:05+11:00, plan: #1913 moved to #1925, because it is small and High. Its first review found that reading before the upload let the upload go by itself after access returned. `Introduced` there, and fixed before it merged. Any save that reads first needs the same check.
+
+- 2027-01-02T15:05+11:00, task 1: the rule moved to `contracts/src/replaced-value.ts`, which knows nothing about settings. Behaviour is the same. PR-A holds only what the server asks, whether a save may replace what is saved. How a form's value stands and what a permission allows come with the page, their only caller.
+
+- 2027-01-02T15:30+11:00, plan: notes on task 2 arrive with PR-B, which holds that work.
+
+- 2027-01-02T15:30+11:00, task 1.5: a save works out what it replaces as it is sent, from the batch at the queue's revision (`standsOn`). A settings draft can wait behind another save, so what it was queued from can be out of date. A retry gives the same request, because that batch can't move while an answer is missing.
+
+- 2027-01-02T15:30+11:00, task 1.5: Keep reads the review before the batch when instructions were changed here. Instructions saved between the two reads are then refused.
+
+- 2027-01-02T15:30+11:00, task 1.5: text composed while newer instructions arrived was queued over the newer ones, because it had no draft yet. Newer text now waits for composing to end. `Pre-existing`, and newly important because the text now says what it replaces.
+
+- 2027-01-02T15:30+11:00, task 1.5: [#1935](https://github.com/MitchReyno/InvenTree-Importer/issues/1935), [#1930](https://github.com/MitchReyno/InvenTree-Importer/issues/1930) (both introduced by #1925) and #1929 (`Pre-existing`, from #87) have their `TODO` markers here. `Pre-existing` for this change.
+
+## Review rounds
+
+- 2027-01-02T14:09+11:00, round 1, `gpt-6.3-astra` on 235b05e9a, before the split: 3 blocking, 3 not. All fixed. Two are about what PR-A holds, and PR-B's notes have the rest.
+  - `Introduced`: the server took a new record the settings start using without its base. It now refuses it, as it did for one they stop using.
+  - The design said an instruction retry gives its first answer. It gives the review as it is by then.
+- 2027-01-02T15:05+11:00: from the next round on, a fresh Claude Opus 5.6 reviews instead of `gpt-6.3-astra`.
+- 2027-01-02T15:48+11:00, impact check before PR-A's first round. Searched for every other use of `batch_settings`, the instructions route and `revision_conflict`. Only the Records fixture still reads the edit unchanged, for its stock defaults. A 412 is already a conflict on every page. Tried to break it with a lost reply then Retry, a draft waiting behind another save, a review older than this page's own save, and text composed over a newer save.
+  - Found: nothing checked that an edit is based on what Keep read, or on what the panel followed. Both have tests now, and each fails without its line.

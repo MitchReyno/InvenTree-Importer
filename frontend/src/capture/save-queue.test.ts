@@ -141,6 +141,21 @@ test('a revision conflict keeps drafts and sends nothing until an explicit rebas
   expect(sent[1]).toMatchObject({ payload: 'c', revision: '5' })
 })
 
+test('a rebase takes the saved values read with it, and keeps the others', async () => {
+  const q = queue()
+  q.register('title', lane('title'), 'kept')
+  q.update('instructions', 'mine', { immediate: true })
+  await settle()
+  replies[0].reject(new IntakeRequestError(412, 'instructions_changed'))
+  await settle()
+  expect(q.savedValue('instructions')).toBe('')
+  q.rebase('5', { instructions: 'theirs' })
+  await settle()
+  expect(q.savedValue('instructions')).toBe('theirs')
+  expect(q.savedValue('title')).toBe('kept')
+  expect(sent[1]).toMatchObject({ payload: 'mine', revision: '5' })
+})
+
 test('a definite rejection is not retried until the input changes', async () => {
   const q = queue()
   q.update('settings', 'b', { immediate: true })

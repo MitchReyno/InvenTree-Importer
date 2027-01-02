@@ -52,6 +52,7 @@ const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
 /** Refusals of an edit made on what the batch no longer shows. */
 const REFUSALS: Record<string, string> = {
   revision_conflict: 'Another client saved first. Your unsaved input has not been applied.',
+  setting_changed: 'A setting was changed by another save first. Nothing was saved.',
   region_changed: 'The region or its photos changed after it was chosen. Nothing was saved.',
   proposal_changed: 'What is proposed changed after it was shown. Nothing was saved.',
   proposed_values_unavailable: 'What is proposed can’t be read now. Nothing was saved.',
