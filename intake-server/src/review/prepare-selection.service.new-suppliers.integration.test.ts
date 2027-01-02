@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { BatchRecordDto, CapturePartSpecDto } from '@invimport/contracts'
@@ -18,7 +19,7 @@ async function suppliedBatch(
   const batch = await catalogueBatch(t, false, wrapMatchReader)
   const { capture, edit } = batch
   const rockby = { draft_id: randomUUID(), name: 'Rockby' }
-  await edit(supplierSettings([rockby]))
+  await edit(settingsSave(capture.batch, supplierSettings([rockby])))
   const company = { draft_id: rockby.draft_id, kind: 'company' as const }
   const supply = async (id: string, sku: string) => {
     const { choice } = capture.batch.parts.find((part) => part.id === id)!
@@ -41,7 +42,7 @@ describe('a new supplier through review, preparation and apply', () => {
     const { capture, rockby, edit, drafts, prepared, applied, sent, tree } = await suppliedBatch(t)
     // The settings send only what they use, so this save leaves the supplier out.
     const mouser = { draft_id: randomUUID(), name: 'Mouser' }
-    await edit(supplierSettings([mouser]))
+    await edit(settingsSave(capture.batch, supplierSettings([mouser])))
     assert.sameMembers(drafts(), [rockby.draft_id, mouser.draft_id])
 
     const preview = await prepared()
@@ -87,10 +88,10 @@ describe('a new supplier through review, preparation and apply', () => {
       })
     }
     await clear(capture.partId)
-    await edit(supplierSettings([mouser]))
+    await edit(settingsSave(capture.batch, supplierSettings([mouser])))
     assert.include(drafts(), rockby.draft_id, 'the other Part still names it')
     await clear(other)
-    await edit({ ...supplierSettings([mouser]), title: 'Two packets' })
+    await edit(settingsSave(capture.batch, { ...supplierSettings([mouser]), title: 'Two packets' }))
     assert.deepEqual(drafts(), [mouser.draft_id])
     let refused: unknown
     await supply(other, 'R-2').catch((error: unknown) => (refused = error))
@@ -98,8 +99,10 @@ describe('a new supplier through review, preparation and apply', () => {
   })
 
   test('two of one name are named before anything is prepared', async (t) => {
-    const { edit, issues } = await suppliedBatch(t)
-    await edit(supplierSettings([{ draft_id: randomUUID(), name: 'Rockby' }]))
+    const { capture, edit, issues } = await suppliedBatch(t)
+    await edit(
+      settingsSave(capture.batch, supplierSettings([{ draft_id: randomUUID(), name: 'Rockby' }])),
+    )
     assert.deepEqual(
       (await issues()).map(({ code }) => code),
       ['supplier_draft_repeated'],
@@ -121,11 +124,13 @@ describe('a new supplier through review, preparation and apply', () => {
     assert.deepEqual(await found(), [[exists, null, said(' in Batch settings and Parts')]])
 
     // Its name is compared as InvenTree would store it.
-    await edit(supplierSettings([{ ...rockby, name: 'Rock\u200eby' }]))
+    await edit(settingsSave(capture.batch, supplierSettings([{ ...rockby, name: 'Rock\u200eby' }])))
     assert.deepEqual(await found(), [[exists, null, said(' in Batch settings and Parts')]])
 
     // Once only Parts name it, the issue is on a lot that needs it.
-    await edit(supplierSettings([{ draft_id: randomUUID(), name: 'Mouser' }]))
+    await edit(
+      settingsSave(capture.batch, supplierSettings([{ draft_id: randomUUID(), name: 'Mouser' }])),
+    )
     assert.deepEqual(await found(), [[exists, capture.a.id, said('')]])
     assert.isEmpty(await sent('/api/company/'))
   })
@@ -133,17 +138,17 @@ describe('a new supplier through review, preparation and apply', () => {
   test('one with the name of a new manufacturer waits, and then finds the one a round made', async (t) => {
     const { capture, edit, rockby, issues, prepared, applied } = await suppliedBatch(t)
     // Capture refuses the name of A's new manufacturer as typed, not one InvenTree would store as it.
-    await edit(supplierSettings([{ ...rockby, name: 'Ac\u200eme' }]))
+    await edit(settingsSave(capture.batch, supplierSettings([{ ...rockby, name: 'Ac\u200eme' }])))
     const [both, ...others] = await issues()
     assert.isEmpty(others)
     assert.deepInclude(both, { code: 'catalogue_draft_repeated', lot_id: capture.a.id })
     assert.include(both!.message, 'Create it there as both')
 
-    await edit(supplierSettings([rockby]))
+    await edit(settingsSave(capture.batch, supplierSettings([rockby])))
     await applied(await prepared())
     const mouser = { draft_id: randomUUID(), name: 'Mouser' }
     const acme = { draft_id: randomUUID(), name: 'Ac\u200eme' }
-    await edit(supplierSettings([acme, rockby, mouser]))
+    await edit(settingsSave(capture.batch, supplierSettings([acme, rockby, mouser])))
     const later = await issues([capture.b.id])
     assert.deepEqual(
       later.map(({ code, lot_id }) => [code, lot_id]),
@@ -158,7 +163,7 @@ describe('a new supplier through review, preparation and apply', () => {
     await applied(await prepared())
     // With only its description changed, InvenTree has a company of its name: the one it made.
     for (const change of [{ description: 'Reels' }, { name: 'Rockby Electronics' }]) {
-      await edit(supplierSettings([{ ...rockby, ...change }]))
+      await edit(settingsSave(capture.batch, supplierSettings([{ ...rockby, ...change }])))
       assert.strictEqual((await review([capture.b.id])).status, 200)
       const { status, value } = await fixture.http(`/batches/${capture.batch.id}/preparations`, {
         expected_batch_revision: capture.batch.revision,
@@ -169,12 +174,17 @@ describe('a new supplier through review, preparation and apply', () => {
     // Once only Parts name it, the refusal is on a lot that needs it, and is the only one, though
     // the batch's own supplier has its name.
     const twin = { draft_id: randomUUID(), name: 'Rockby Electronic\u200es' }
-    await edit(supplierSettings([twin, { ...rockby, name: 'Rockby Electronics' }]))
+    await edit(
+      settingsSave(
+        capture.batch,
+        supplierSettings([twin, { ...rockby, name: 'Rockby Electronics' }]),
+      ),
+    )
     assert.deepEqual(
       (await issues([capture.b.id])).map(({ code, lot_id }) => [code, lot_id]),
       [['prior_record_spec_changed', capture.b.id]],
     )
-    await edit(supplierSettings([rockby]))
+    await edit(settingsSave(capture.batch, supplierSettings([rockby])))
     await prepared([capture.b.id])
   })
 
@@ -245,13 +255,13 @@ describe('a new supplier through review, preparation and apply', () => {
       number: 'R-1',
     }
     assert.strictEqual(await refused(companyPart('supplier', chosen)), 'company_draft_unavailable')
-    await accepted(supplierSettings([rockby]))
+    await accepted(await batch.settings(supplierSettings([rockby])))
     assert.strictEqual(
       await refused(companyPart('manufacturer', chosen)),
       'company_draft_unavailable',
     )
     await accepted(companyPart('supplier', chosen))
-    await accepted(supplierSettings([]))
+    await accepted(await batch.settings(supplierSettings([])))
     const { records } = (await fixture.http(`/batches/${batchId}/records`)).value
     const listed = records.filter(({ supplier_draft }: BatchRecordDto) => supplier_draft)
     assert.deepEqual(
@@ -279,7 +289,7 @@ describe('a new supplier through review, preparation and apply', () => {
 
     const mouser = await batch.company(PART_144.supplier)
     await accepted(companyPart('supplier', { company: mouser, number: 'S-1' }, { base: chosen }))
-    await accepted({ ...supplierSettings([]), title: 'Two packets' })
+    await accepted(await batch.settings({ ...supplierSettings([]), title: 'Two packets' }))
     assert.isEmpty((await snapshotOf(fixture, batchId)).reference_drafts)
   })
 })

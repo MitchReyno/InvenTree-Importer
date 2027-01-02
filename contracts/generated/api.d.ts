@@ -8584,14 +8584,181 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "batch_settings";
-                title: string;
-                default_location: components["schemas"]["CaptureDefaultLocationSetting"];
-                intent: components["schemas"]["CaptureSettingsIntent"];
-                notes: {
-                    batch: string | null;
-                    order: string | null;
+                settings: {
+                    title?: {
+                        base: string;
+                        value: string;
+                    };
+                    default_location?: {
+                        base: components["schemas"]["CaptureDefaultLocationSetting"];
+                        value: components["schemas"]["CaptureDefaultLocationSetting"];
+                    };
+                    supplier?: {
+                        base: {
+                            absent: boolean;
+                            selection: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "existing";
+                                reference: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    /** @constant */
+                                    model: "company";
+                                    /** Format: int64 */
+                                    pk: string;
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "draft";
+                                draft_id: string;
+                            };
+                        };
+                        value: {
+                            absent: boolean;
+                            selection: {
+                                /** @constant */
+                                mode: "unset";
+                            } | {
+                                /** @constant */
+                                mode: "existing";
+                                reference: {
+                                    observation_id: string;
+                                    target_context_id: string;
+                                    /** @constant */
+                                    model: "company";
+                                    /** Format: int64 */
+                                    pk: string;
+                                };
+                            } | {
+                                /** @constant */
+                                mode: "draft";
+                                draft_id: string;
+                            };
+                        };
+                    };
+                    order_number?: {
+                        base: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                        value: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                    };
+                    purchase_date?: {
+                        base: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                        value: {
+                            /** @constant */
+                            mode: "auto";
+                        } | {
+                            /** @constant */
+                            mode: "none";
+                        } | {
+                            /** @constant */
+                            mode: "manual";
+                            value: string;
+                        };
+                    };
+                    shared_tags?: {
+                        base: string[];
+                        value: string[];
+                    };
+                    auto_tags?: {
+                        base: boolean;
+                        value: boolean;
+                    };
+                    purchase_order?: {
+                        base: components["schemas"]["CapturePurchaseOrder"] | null;
+                        value: components["schemas"]["CapturePurchaseOrder"] | null;
+                    };
+                    batch_note?: {
+                        base: string | null;
+                        value: string | null;
+                    };
+                    order_note?: {
+                        base: string | null;
+                        value: string | null;
+                    };
                 };
-                drafts: components["schemas"]["CaptureReferenceDraft"][];
+                drafts: ({
+                    draft_id: string;
+                    /** @constant */
+                    kind: "location";
+                    value: {
+                        name: string;
+                        description: string;
+                        parent: null | {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "location";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                    } | null;
+                    base: {
+                        name: string;
+                        description: string;
+                        parent: null | {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "location";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                    } | null;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "company";
+                    value: {
+                        name: string;
+                        description: string;
+                        also_manufacturer: boolean;
+                        logo: null | {
+                            evidence_id: string;
+                            version_id: string;
+                        };
+                    } | null;
+                    base: {
+                        name: string;
+                        description: string;
+                        also_manufacturer: boolean;
+                        logo: null | {
+                            evidence_id: string;
+                            version_id: string;
+                        };
+                    } | null;
+                })[];
                 stock_defaults?: components["schemas"]["CaptureStockDefaultsEdit"];
             } | components["schemas"]["RecordChange"] | {
                 /** @constant */
@@ -13340,6 +13507,7 @@ export interface components {
             expected_revision: string;
             group_id: string | null;
             text: string;
+            base: string;
         };
         MediaRecipe: {
             /** @constant */

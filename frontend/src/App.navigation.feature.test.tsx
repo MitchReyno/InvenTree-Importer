@@ -316,7 +316,10 @@ test('a refreshed query cache cannot replace Capture input or its accepted edit 
   expect(edits()).toEqual([
     expect.objectContaining({
       expected_revision: '9007199254740993',
-      change: expect.objectContaining({ kind: 'batch_settings', title: 'Keep my human draft' }),
+      change: expect.objectContaining({
+        kind: 'batch_settings',
+        settings: { title: expect.objectContaining({ value: 'Keep my human draft' }) },
+      }),
     }),
   ])
   expect(screen.getByLabelText('Batch title')).toHaveValue('Keep my human draft')

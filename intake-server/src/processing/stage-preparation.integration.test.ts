@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
@@ -186,29 +187,30 @@ describe('stage-preparation', () => {
         { mode: 'set' }
       >
       const supplier = randomUUID()
-      await logoBatch.capture.edit({
-        kind: 'batch_settings',
-        title: current.title,
-        default_location: { mode: 'set', value: defaults.value },
-        intent: {
-          supplier: { absent: false, selection: { mode: 'draft', draft_id: supplier } },
-          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-          shared_tags: { manual: [], auto: false },
-        },
-        notes: { batch: null, order: null },
-        drafts: [
-          {
-            draft_id: supplier,
-            kind: 'company',
-            value: {
-              name: 'Acme Reels',
-              description: '',
-              also_manufacturer: false,
-              logo: { evidence_id: logo.evidence, version_id: logo.version },
-            },
+      await logoBatch.capture.edit(
+        settingsSave(current, {
+          title: current.title,
+          default_location: { mode: 'set', value: defaults.value },
+          intent: {
+            supplier: { absent: false, selection: { mode: 'draft', draft_id: supplier } },
+            order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+            shared_tags: { manual: [], auto: false },
           },
-        ],
-      } as never)
+          notes: { batch: null, order: null },
+          drafts: [
+            {
+              draft_id: supplier,
+              kind: 'company',
+              value: {
+                name: 'Acme Reels',
+                description: '',
+                also_manufacturer: false,
+                logo: { evidence_id: logo.evidence, version_id: logo.version },
+              },
+            },
+          ],
+        }),
+      )
       assert.deepEqual(await blockedCodes(fixture, logoBatch.batchId, logoBatch.lots), [
         'media_scope_limit',
       ])

@@ -6,7 +6,8 @@ import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
 import { approveOf } from './rounds.ts'
 import { confirmImages, crops } from './stage-images.ts'
 import { answer, decided, res0144, settle, stageFixture } from './stage-preparation.ts'
-import { snapshotOf, matchOf, observe, prepare, prepared } from './batch-routes.ts'
+import type { SettingsOverrides } from '@invimport/contracts/testing'
+import { snapshotOf, matchOf, observe, prepare, prepared, settingsOf } from './batch-routes.ts'
 import type { ManualFixture } from './manual.ts'
 
 /** Part 144 as InvenTree holds it: an image, two values, and room for two makers and a supplier. */
@@ -76,6 +77,8 @@ export async function existingPartBatch(
       expected_revision: (await snapshotOf(fixture, batchId)).revision,
       change,
     })
+  /** A save of these of the batch's settings, over the rest as they are. */
+  const settings = (changed: SettingsOverrides) => settingsOf(fixture, batchId, changed)
   const accepted = async (change: object) => {
     const { status, value } = await edit(change)
     assert.strictEqual(status, 200, JSON.stringify(value))
@@ -146,6 +149,7 @@ export async function existingPartBatch(
     lots,
     setValue,
     edit,
+    settings,
     accepted,
     refused,
     valueChange,

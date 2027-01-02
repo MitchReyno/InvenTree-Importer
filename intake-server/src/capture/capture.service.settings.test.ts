@@ -11,22 +11,23 @@ useSystemClock()
 
 describe('capture.service', () => {
   describe('batch settings', () => {
-    const settings = (change: object = {}): Change => ({
-      kind: 'batch_settings',
-      title: 'Drawer 4',
-      default_location: SHELF,
-      intent: emptySettingsIntent(),
-      notes: { batch: null, order: null },
-      drafts: [],
-      ...change,
-    })
+    /** Saves these over what the batch holds now. */
+    const save = async ({ edit, service }: ReturnType<typeof capture>, change: object = {}) =>
+      edit(
+        settingsSave((await service.read(BATCH)) as CaptureSnapshotDto, {
+          title: 'Drawer 4',
+          default_location: SHELF,
+          ...change,
+        }),
+      )
 
     test('keep the title, place and dates, writing only what changed', async () => {
-      const { edit, tables } = capture()
+      const world = capture()
+      const { tables } = world
       const intent = emptySettingsIntent()
       intent.order.purchase_date = { mode: 'manual', value: '2026-01-02' }
 
-      const after = await edit(settings({ intent }))
+      const after = await save(world, { intent })
       assert.strictEqual(after.title, 'Drawer 4')
       assert.deepEqual(after.defaults, { location: SHELF })
       assert.deepEqual(after.context[0]!.value.purchase_date, set('2026-01-02'))
@@ -36,32 +37,40 @@ describe('capture.service', () => {
         tables.capture_context!.length,
       ]
       const before = kept()
-      const renamed = await edit(settings({ intent, title: 'Drawer 5' }))
+      const renamed = await save(world, { intent, title: 'Drawer 5' })
       assert.strictEqual(renamed.title, 'Drawer 5')
       assert.deepEqual(kept(), before, 'the same place and context are not kept again')
     })
 
     test('write no context while nothing in it was given', async () => {
-      const after = await capture().edit(settings())
+      const after = await save(capture())
       assert.deepEqual(after.context, [])
     })
 
-    test('hold every stock default', async () => {
-      const { edit } = capture()
+    test('are refused over a value another client saved, and written over none of it', async () => {
+      const world = capture()
+      const shown = (await world.service.read(BATCH)) as CaptureSnapshotDto
+      await save(world, { notes: { batch: 'Theirs', order: null } })
 
-      const after = await edit(
-        settings({
-          stock_defaults: {
-            batch: set('B-1'),
-            base: {
-              batch: { mode: 'unset' },
-              tags: { mode: 'unset' },
-              packaging: { mode: 'unset' },
-              currency: { mode: 'unset' },
-            },
-          },
-        }),
+      await expect(
+        world.edit(settingsSave(shown, { title: 'Mine', notes: { batch: 'Mine', order: null } })),
+      ).rejects.toMatchObject({
+        code: 'setting_changed',
+        statusCode: 412,
+        fields: ['title', 'batch_note'],
+      })
+      const kept = (await world.service.read(BATCH)) as CaptureSnapshotDto
+      assert.strictEqual(kept.title, 'Drawer 4')
+
+      const after = await world.edit(settingsSave(shown, { notes: { batch: null, order: 'Mine' } }))
+      assert.deepEqual(
+        after.setting_notes.map(({ text }) => text),
+        ['Theirs', 'Mine'],
       )
+    })
+
+    test('hold every stock default', async () => {
+      const after = await save(capture(), { stock: { batch: set('B-1') } })
 
       assert.deepInclude(after.stock.defaults, { batch: set('B-1') })
     })

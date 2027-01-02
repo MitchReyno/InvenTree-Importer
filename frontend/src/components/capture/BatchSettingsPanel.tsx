@@ -18,6 +18,7 @@ import {
 import { TextField, SharedTagsInput, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import {
   stockDefaults,
+  type CaptureBatchSettingsChangeDto,
   type CaptureDefaultLocationSettingDto,
   type CaptureReferenceDraftDto,
   type MediaReceiptDto,
@@ -34,6 +35,7 @@ import {
   referenceLabel,
   changesOrder,
   settingsChange,
+  settingsSave,
   settingsValues,
   followedStockDefaults,
   orderProblems,
@@ -45,7 +47,6 @@ import {
   unsavableSettings,
   withOrder,
   withSavedOrder,
-  withStockBase,
   type SettingsPayload,
   type SettingsValues,
 } from '#/capture/settings-model'
@@ -132,6 +133,8 @@ export function BatchSettingsPanel({
   onDirty,
 }: Props) {
   const initial = useRef(settingsValues(batch))
+  // The batch at the queue's revision, which the next save replaces.
+  const standsOn = useRef(batch)
   const [queue, state] = useSaveQueue(batch.revision)
   const noAccess = useWritesBlocked() === 'no_access'
   useEffect(() => {
@@ -149,8 +152,15 @@ export function BatchSettingsPanel({
   // Remounting the tag input clears text typed but not yet added.
   const [tagInput, setTagInput] = useState(0)
   const textEdit = useRef(false)
-  const instructionsTouched = useRef(false)
   const files = useRef(new Map<string, File>())
+  // The last save as sent, by its key. What it replaces is added as it goes, and Retry repeats it.
+  const lastSave = useRef<{ key: string; change: CaptureBatchSettingsChangeDto }>(undefined)
+  // The text that kept instructions may replace, until they are put back, saved or discarded.
+  const keptOver = useRef<string>(undefined)
+  // By the save's key, so that sending one again repeats it exactly.
+  const instructionBases = useRef(new Map<string, string>())
+  // Keep's reads are under way, so another press is ignored.
+  const [keeping, setKeeping] = useState(false)
   // By the upload's key, so that sending one again repeats it exactly.
   const mediaRevisions = useRef(new Map<string, string>())
   const gate = useWriteGate()
@@ -212,13 +222,14 @@ export function BatchSettingsPanel({
     queue.register<SettingsPayload | null, Snapshot>(
       'settings',
       {
-        // The base is the one the fields hold as this is sent, after any save acknowledged since.
-        send: (change, revision, key) =>
-          latest.current.ports!.save(
-            withStockBase(change!, latest.current.stockBase()),
-            revision,
-            key,
-          ),
+        // What it replaces is worked out as this is first sent, after any save acknowledged since.
+        send: (payload, revision, key) => {
+          if (lastSave.current?.key !== key) {
+            const stock = latest.current.stockBase()
+            lastSave.current = { key, change: settingsSave(payload!, standsOn.current, stock) }
+          }
+          return latest.current.ports!.save(lastSave.current.change, revision, key)
+        },
         revisionOf: (snapshot) => snapshot.revision,
         onAcknowledged: (snapshot) => latest.current.savedSettings(snapshot),
         onRejected: () => void latest.current.refusedSettings(),
@@ -229,9 +240,19 @@ export function BatchSettingsPanel({
       queue.register<string, OperatorReviewDto>(
         'instructions',
         {
-          send: (text, revision, key) => latest.current.ports!.instruct!(text, revision, key),
+          send: (text, revision, key) => {
+            const base =
+              instructionBases.current.get(key) ??
+              keptOver.current ??
+              queue.savedValue<string>('instructions')!
+            instructionBases.current.set(key, base)
+            return latest.current.ports!.instruct!({ text, base }, revision, key)
+          },
           revisionOf: (_review, revision) => revisionAfter(revision),
-          onAcknowledged: (review) => void latest.current.adoptRead(review.revision),
+          onAcknowledged: (review) => {
+            keptOver.current = undefined
+            void latest.current.adoptRead(review.revision)
+          },
         },
         latest.current.instructionText,
       )
@@ -248,6 +269,7 @@ export function BatchSettingsPanel({
             if (!stillWanted()) {
               throw new Error('logo_no_longer_wanted')
             }
+            // TODO(#1930): Try again pressed before the read answers has to be pressed again.
             if (accessHeld?.() === false) {
               throw new WritesBlocked('no_access')
             }
@@ -260,6 +282,7 @@ export function BatchSettingsPanel({
           revisionOf: (_result, revision) => revision,
           onAcknowledged: (result) => latest.current.attachLogo(result),
           onRejected: () => {
+            // TODO(#1929): this also drops another logo chosen while this one was unconfirmed.
             setLogo({ state: 'failed', message: LOGO_REFUSED })
             queue.discard('logo')
           },
@@ -296,32 +319,28 @@ export function BatchSettingsPanel({
         ? { state: 'failed', message: LOGO_HELD }
         : logo
 
-  // Instructions can arrive after Capture. A new saved version becomes the lane's acknowledged
-  // baseline; the textbox follows it until the operator types, otherwise the draft is compared again.
-  const instructionVersion = instructionRecord?.version
-  const savedInstructions = operatorReview
-    ? (latestInstructions(operatorReview)?.text ?? '')
-    : undefined
+  // Instructions can arrive after Capture. With nothing typed here or unconfirmed, the text and what
+  // the next edit replaces follow a review at least as new as the last save from here.
+  const savedInstructions =
+    operatorReview && !newer(state.revision, operatorReview.revision)
+      ? (latestInstructions(operatorReview)?.text ?? '')
+      : undefined
+  const instructionsClean = (state.lanes.instructions ?? 'saved') === 'saved'
   useEffect(() => {
-    if (savedInstructions === undefined) {
+    // Composed text has no draft yet, and it was typed over the text saved before.
+    if (savedInstructions === undefined || composingText || !instructionsClean) {
       return
     }
-    const text = savedInstructions
-    // A clean lane (no draft, nothing unacknowledged) follows the newer saved text without sending;
-    // an outstanding draft or a composition in progress keeps the operator's text.
-    const clean = queue.adoptSaved('instructions', text)
-    if ((clean || !instructionsTouched.current) && !composing.current) {
-      instructionsTouched.current = false
-      setInstructions(text)
-    }
-    // Only a new saved version (or the projection's first arrival) is adopted.
-  }, [instructionVersion, savedInstructions, queue])
+    queue.adoptSaved('instructions', savedInstructions)
+    setInstructions(savedInstructions)
+  }, [composingText, instructionsClean, savedInstructions, queue])
 
   // A clean editor follows newer saved values; a dirty one keeps its draft for explicit handling.
   useEffect(() => {
     // Composed text has not reached the queue yet, so composition also keeps the draft.
     if (!state.dirty && !composingText && newer(batch.revision, state.revision)) {
       const next = settingsValues(batch)
+      standsOn.current = batch
       // Unavailable instructions are not confirmed empty: keep their baseline until a projection arrives.
       queue.reset(batch.revision, {
         settings: settingsChange(next, batch),
@@ -329,7 +348,6 @@ export function BatchSettingsPanel({
       })
       reset(next)
       if (operatorReview) {
-        instructionsTouched.current = false
         setInstructions(latestInstructions(operatorReview)?.text ?? '')
       }
     }
@@ -411,7 +429,6 @@ export function BatchSettingsPanel({
   }
 
   function updateInstructions(text: string) {
-    instructionsTouched.current = true
     setInstructions(text)
     reportEdited()
     if (composing.current) {
@@ -420,6 +437,9 @@ export function BatchSettingsPanel({
     if ([...text].length > MAX_INSTRUCTION_CHARACTERS) {
       queue.invalid('instructions')
     } else {
+      if (text === queue.savedValue('instructions')) {
+        keptOver.current = undefined
+      }
       queue.update('instructions', text)
     }
   }
@@ -434,6 +454,7 @@ export function BatchSettingsPanel({
   }
 
   function uploadLogo(file: File, draftId: string) {
+    // TODO(#1935): a file too large to upload should be refused here, before anything is read.
     const upload_id = crypto.randomUUID()
     files.current.set(upload_id, file)
     setLogo({ state: 'uploading' })
@@ -461,6 +482,7 @@ export function BatchSettingsPanel({
 
   /** The fields' stock defaults now stand on what this save left, which is their own values. */
   function savedSettings(snapshot: Snapshot) {
+    standsOn.current = snapshot
     setValue('stockBase', stockDefaults(snapshot.stock))
     ports!.accept(snapshot)
   }
@@ -576,15 +598,25 @@ export function BatchSettingsPanel({
   }
 
   async function keepEdits() {
+    setKeeping(true)
     try {
+      // Read first, so that text saved after it is refused and never replaced unseen.
+      const review =
+        (state.lanes.instructions ?? 'saved') === 'saved' ? undefined : await ports!.readReview?.()
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
+      standsOn.current = snapshot
       followDefaults(snapshot)
       // A default the operator changed that was saved since holds the draft until they choose.
       queueSettings(snapshot)
+      if (review) {
+        keptOver.current = latestInstructions(review)?.text ?? ''
+      }
       queue.rebase(snapshot.revision)
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
+    } finally {
+      setKeeping(false)
     }
   }
 
@@ -605,7 +637,7 @@ export function BatchSettingsPanel({
     }
     setTagInput((value) => value + 1)
     reset(settingsValues(batch))
-    instructionsTouched.current = false
+    keptOver.current = undefined
     // The queue's acknowledged text can be newer than the last projection read.
     setInstructions(
       queue.savedValue<string>('instructions') ?? latestInstructions(operatorReview)?.text ?? '',
@@ -719,7 +751,7 @@ export function BatchSettingsPanel({
         />
       )}
       {state.blocked === 'conflict' && (
-        <Button onClick={() => void keepEdits()}>
+        <Button disabled={keeping} onClick={() => void keepEdits()}>
           Keep my edits and save them over the newer version
         </Button>
       )}

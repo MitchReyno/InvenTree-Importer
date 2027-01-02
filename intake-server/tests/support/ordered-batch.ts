@@ -1,5 +1,6 @@
 import { assert, type TestContext } from 'vitest'
 import type { ManualPreparationResultDto, ManualPrepareScopeDto } from '@invimport/contracts'
+import type { SettingsOverrides } from '@invimport/contracts/testing'
 import { observe } from './batch-routes.ts'
 import { existingPartBatch, PART_144 } from './existing-part-batch.ts'
 import { orderedSettings, orderSetting } from './order-settings.ts'
@@ -14,7 +15,7 @@ export async function orderedBatch(
   extraLots = 0,
 ) {
   const batch = await existingPartBatch(t, { extraLots })
-  const { fixture, batchId, accepted, fake } = batch
+  const { fixture, batchId, accepted, settings, fake } = batch
   const { pk: supplier, name } = PART_144.supplier
   const sells = (rows: typeof parts) =>
     fake.seedMatch({
@@ -24,12 +25,20 @@ export async function orderedBatch(
   const mouser = await observe(fixture, batchId, 'company', String(supplier))
   const drawer = await observe(fixture, batchId, 'location', '43')
   const setting = orderSetting()
-  const number = { mode: 'manual', value: ' SO-77 ' } as const
-  const ordered = (fields: Partial<typeof setting> = {}) => ({
-    ...orderedSettings(mouser, { ...setting, ...fields }, { reference: number }),
-    default_location: { mode: 'set' as const, value: drawer },
-  })
-  await accepted(ordered())
+  const ordered = (
+    fields: Partial<typeof setting> = {},
+    { number = ' SO-77 ', ...others }: SettingsOverrides & { number?: string } = {},
+  ) =>
+    settings({
+      ...orderedSettings(
+        mouser,
+        { ...setting, ...fields },
+        { reference: { mode: 'manual', value: number } },
+      ),
+      default_location: { mode: 'set' as const, value: drawer },
+      ...others,
+    })
+  await accepted(await ordered())
   /** Prepares the lots again with one of the page's ticks for the order. */
   const ticking = async (
     ticks: Pick<ManualPrepareScopeDto, 'finishes_order' | 'attaches_archive'>,

@@ -12,7 +12,7 @@ import type {
   ManualRunCommandDto,
   ManualRunDto,
 } from '@invimport/contracts'
-import { emptySettingsIntent } from '@invimport/contracts'
+import { emptySettingsIntent, savedBatchSettings, settingsEdit } from '@invimport/contracts'
 import { atRevision, type AppApi } from './app-api.ts'
 import { until } from './wait.ts'
 
@@ -76,15 +76,26 @@ export async function openBatch(
   const partId = batch.parts[0]!.id
   const place = await observe('location', location)
 
-  const settings = (intent: CaptureSettingsIntentDto, orderNote: string | null = null) =>
-    edit({
-      kind: 'batch_settings',
-      title: batch.title,
-      default_location: { mode: 'set', value: place },
-      intent,
-      notes: { batch: null, order: orderNote },
-      drafts: [],
+  const settings = async (intent: CaptureSettingsIntentDto, orderNote: string | null = null) => {
+    const saved = savedBatchSettings(batch)
+    const change = settingsEdit(saved, {
+      settings: {
+        ...saved.settings,
+        default_location: { mode: 'set', value: place },
+        supplier: intent.supplier,
+        order_number: intent.order.reference,
+        purchase_date: intent.order.purchase_date,
+        shared_tags: intent.shared_tags.manual,
+        auto_tags: intent.shared_tags.auto,
+        purchase_order: intent.purchase_order ?? null,
+        order_note: orderNote,
+      },
+      drafts: saved.drafts,
     })
+    if (change) {
+      await edit(change)
+    }
+  }
 
   await settings(emptySettingsIntent())
   // In the order they were added, which the batch doesn't list them in.

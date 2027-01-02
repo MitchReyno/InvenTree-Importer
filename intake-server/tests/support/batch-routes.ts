@@ -3,8 +3,10 @@
  * an `http` function, so the Processing and manual fixtures share them.
  */
 import { assert } from 'vitest'
+import { settingsSave, type SettingsOverrides } from '@invimport/contracts/testing'
 import { chosenOn } from './shown-regions.ts'
 import {
+  emptySettingsIntent,
   validate,
   type BatchMatchDto,
   type CaptureObservationDto,
@@ -65,19 +67,18 @@ export async function edit(fixture: BatchHttp, batchId: string, change: Record<s
 
 /** Saves the batch's settings with only Auto tags chosen, as its checkbox does. */
 export async function setAutoTags(fixture: BatchHttp, batchId: string, auto: boolean) {
-  const { title } = await snapshotOf(fixture, batchId)
-  return edit(fixture, batchId, {
-    kind: 'batch_settings',
-    title,
-    default_location: { mode: 'unset' },
-    intent: {
-      supplier: { absent: false, selection: { mode: 'unset' } },
-      order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-      shared_tags: { manual: [], auto },
-    },
-    notes: { batch: null, order: null },
-    drafts: [],
-  })
+  return edit(
+    fixture,
+    batchId,
+    await settingsOf(fixture, batchId, {
+      intent: { ...emptySettingsIntent(), shared_tags: { manual: [], auto } },
+    }),
+  )
+}
+
+/** A save of these of the batch's settings, each over the value it has now. */
+export async function settingsOf(fixture: BatchHttp, batchId: string, changed: SettingsOverrides) {
+  return settingsSave(await snapshotOf(fixture, batchId), changed)
 }
 
 /** Observes an InvenTree record for the batch, as a choice that names it. */

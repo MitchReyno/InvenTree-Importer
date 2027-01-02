@@ -14,6 +14,7 @@ import type { SettingsPorts } from '#/capture/types'
 import { CaptureWorkspace } from './CaptureWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { savedSettings } from '#/test/saved-settings'
 
 const batch: CaptureSnapshotDto = {
   ...EMPTY_CAPTURE,
@@ -165,7 +166,7 @@ test('unacknowledged settings freeze file selection until their save is acknowle
     save: vi.fn(
       (change) =>
         new Promise<CaptureSnapshotDto>((resolve) => {
-          acknowledge = () => resolve({ ...batch, title: change.title, revision: '2' })
+          acknowledge = () => resolve(savedSettings(batch, change))
         }),
     ),
   })

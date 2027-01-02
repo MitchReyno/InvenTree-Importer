@@ -5,7 +5,8 @@ import {
   MAX_REFERENCE_DRAFTS,
   emptySettingsIntent,
   validate,
-  type CaptureBatchSettingsChangeDto,
+  settingsIntent,
+  type BatchSettingsState,
   type CaptureContextRecordDto,
   type CaptureReferenceDraftDto,
   type CaptureReferenceDraftRecordDto,
@@ -198,12 +199,12 @@ async function retainDraft(
 
 /**
  * Writes new, changed and retired draft versions; unchanged drafts keep their version. The settings
- * send only the drafts they use themselves, so one a Part still names (`namedByParts`) is kept.
+ * name only the drafts they use themselves, so one a Part still names (`namedByParts`) is kept.
  */
 async function applyDrafts(
   client: PoolClient,
   owner: SettingsOwner,
-  requested: CaptureBatchSettingsChangeDto['drafts'],
+  requested: BatchSettingsState['drafts'],
   namedByParts: ReadonlySet<string>,
   version: string,
 ) {
@@ -253,7 +254,7 @@ async function applyDrafts(
 async function refuseManufacturerTwins(
   client: PoolClient,
   batchId: string,
-  requested: CaptureBatchSettingsChangeDto['drafts'],
+  requested: BatchSettingsState['drafts'],
 ) {
   const manufacturers = new Set(
     (await readCatalogueDrafts(client, batchId)).flatMap((draft) =>
@@ -271,7 +272,7 @@ async function refuseManufacturerTwins(
 async function applyNotes(
   client: PoolClient,
   owner: SettingsOwner,
-  notes: CaptureBatchSettingsChangeDto['notes'],
+  notes: Record<CaptureSettingNoteScopeDto, string | null>,
   version: string,
 ) {
   const current = new Map(
@@ -296,39 +297,45 @@ async function applyNotes(
 async function validateIntentReferences(
   client: PoolClient,
   owner: SettingsOwner,
-  change: CaptureBatchSettingsChangeDto,
+  { settings }: BatchSettingsState,
   drafts: ReadonlyMap<string, CaptureReferenceDraftDto>,
 ) {
-  const selection = change.intent.supplier.selection
+  const selection = settings.supplier.selection
   if (selection.mode === 'existing') {
     await validateSupplierReference(client, owner, { mode: 'set', value: selection.reference })
   } else if (selection.mode === 'draft') {
     requireDraftKind(drafts, selection.draft_id, 'company', 'invalid_supplier_draft')
   }
-  if (change.default_location.mode === 'draft') {
-    requireDraftKind(drafts, change.default_location.draft_id, 'location', 'invalid_location_draft')
+  if (settings.default_location.mode === 'draft') {
+    requireDraftKind(
+      drafts,
+      settings.default_location.draft_id,
+      'location',
+      'invalid_location_draft',
+    )
   }
 }
 
 async function applyIntent(
   client: PoolClient,
   owner: SettingsOwner,
-  change: CaptureBatchSettingsChangeDto,
+  { settings }: BatchSettingsState,
   batchContext: CaptureContextRecordDto | undefined,
   version: string,
 ) {
   const defaultDraft =
-    change.default_location.mode === 'draft' ? change.default_location.draft_id : null
+    settings.default_location.mode === 'draft' ? settings.default_location.draft_id : null
+  const intent = settingsIntent(settings)
   const current = await readSettingsIntent(client, owner.batchId)
   const intentChanged =
     !current ||
-    canonical(current.value) !== canonical(change.intent) ||
+    canonical(current.value) !== canonical(intent) ||
     current.default_location_draft !== defaultDraft
   if (intentChanged) {
     await insertSettingsIntent(client, {
       batchId: owner.batchId,
       version: BigInt(version),
-      value: change.intent,
+      value: intent,
       defaultLocationDraftId: defaultDraft,
       defaultLocationDraftKind: defaultDraft === null ? null : 'location',
       actorId: owner.actorId,
@@ -337,28 +344,29 @@ async function applyIntent(
 
   // A batch with no context reads as the empty intent's, so only a change from that is kept.
   const kept = batchContext?.value ?? batchContextFromIntent(emptySettingsIntent())
-  const next = batchContextFromIntent(change.intent)
+  const next = batchContextFromIntent(intent)
   if (canonical(kept) !== canonical(next)) {
     await retainCaptureContext(client, owner, null, version, next)
   }
 }
 
 /**
- * Applies a complete-state batch_settings change inside the caller's locked edit transaction.
+ * Retains the batch's settings as `next` inside the caller's locked edit transaction.
  * Selection of the Default location remains the caller's responsibility.
  */
 export async function applyBatchSettingsIntent(
   client: PoolClient,
   owner: SettingsOwner,
-  change: CaptureBatchSettingsChangeDto,
+  next: BatchSettingsState,
   {
     batchContext,
     namedByParts,
   }: { batchContext: CaptureContextRecordDto | undefined; namedByParts: ReadonlySet<string> },
   version: string,
 ) {
-  const drafts = await applyDrafts(client, owner, change.drafts, namedByParts, version)
-  await validateIntentReferences(client, owner, change, drafts)
-  await applyIntent(client, owner, change, batchContext, version)
-  await applyNotes(client, owner, change.notes, version)
+  const drafts = await applyDrafts(client, owner, next.drafts, namedByParts, version)
+  await validateIntentReferences(client, owner, next, drafts)
+  await applyIntent(client, owner, next, batchContext, version)
+  const { batch_note: batch, order_note: order } = next.settings
+  await applyNotes(client, owner, { batch, order }, version)
 }

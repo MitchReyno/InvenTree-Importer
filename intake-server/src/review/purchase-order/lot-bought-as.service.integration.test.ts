@@ -211,7 +211,7 @@ describe('lot-bought-as.service', () => {
     assert.strictEqual((await read(b)).state, 'read')
     const other = await fixture.http(`/batches/${batchId}/lots/${batchId}/bought-as`)
     assert.deepEqual([other.status, other.value.code], [404, 'subject_not_found'])
-    await accepted(ordered({ enabled: false }))
+    await accepted(await ordered({ enabled: false }))
     assert.deepEqual(await read(), { state: 'not_ordered' })
   })
 

@@ -52,6 +52,15 @@ describe('order-settings.service', () => {
     assert.strictEqual((await named('Rockby', 'Surplus')).code, 'saved')
   })
 
+  test('a save over settings changed since is refused for that alone, and reads no order', async () => {
+    const { asked, change, edit, off } = await orderedRound('made', foundOrder('placed'))
+    const left = await change(off)
+    const shared_tags = { base: ['reel'], value: ['tray'] }
+    const late = { ...left, settings: { ...left.settings, shared_tags } }
+    assert.deepEqual(await edit(late), { code: 'setting_changed', fields: ['shared_tags'] })
+    assert.isEmpty(asked)
+  })
+
   test('one InvenTree refused holds nothing', async () => {
     const { save, turnOff, ELEMENT14 } = await orderedRound('refused')
     assert.strictEqual((await save(NUMBERED, ELEMENT14)).code, 'saved')

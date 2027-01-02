@@ -26,7 +26,7 @@ async function orderedRounds(t: TestContext) {
   const batch = await orderedBatch(t)
   const { fixture, fake } = batch
   await fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', false)
-  await batch.accepted({ ...batch.ordered(), notes: { batch: null, order: 'Two bags' } })
+  await batch.accepted(await batch.ordered({}, { notes: { batch: null, order: 'Two bags' } }))
   const rounds = importRounds(fixture, batch)
 
   const checked = new Set<string>()
