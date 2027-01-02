@@ -44,7 +44,7 @@ test('an answer quotes its question, and links it and the lot once each', () => 
   expect(container).toHaveTextContent('ATmega328P-AU')
   expect(container).toHaveTextContent('Research')
   expect(container).toHaveTextContent('Note added')
-  expect(container).not.toHaveTextContent('Not read yet')
+  expect(container).toHaveTextContent('✓✓ Read')
   const question = { tab: 'processing', step: 'research', questionId: H.question } as const
   expect(screen.getByRole('link', { name: 'Which variant?' })).toHaveAttribute(
     'href',
@@ -56,7 +56,7 @@ test('an answer quotes its question, and links it and the lot once each', () => 
 test('an unread answer says so, and one whose question has gone quotes that', () => {
   const container = answer([], { read: false, changed: false })
 
-  expect(container).toHaveTextContent('Not read yet')
+  expect(container).toHaveTextContent('✓ Sent')
   expect(container).toHaveTextContent('A question no longer listed')
   expect(container).not.toHaveTextContent('Note added')
   expect(screen.queryByRole('link')).toBeNull()

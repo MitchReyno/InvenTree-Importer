@@ -104,6 +104,7 @@ export function SessionPage(props: Props) {
       return
     }
     const target = document.getElementById(reveal)
+    openEnclosing(target)
     const focusable = target?.querySelector<HTMLElement>(':scope > summary') ?? target
     focusable?.scrollIntoView?.({ block: 'center' })
     focusable?.focus()
@@ -367,6 +368,15 @@ const Controls = styled.div`
   align-items: center;
   gap: ${space[3]};
 `
+
+/** Opens the groups an entry sits in, since a closed one can't be scrolled to or focused. */
+function openEnclosing(target: HTMLElement | null) {
+  let group = target?.parentElement?.closest('details')
+  while (group) {
+    group.open = true
+    group = group.parentElement?.closest('details')
+  }
+}
 
 /** The read as one session's: its attempt headers narrowed to that session's. */
 function onlySession<T extends { session: SessionHistoryDto['session'] }>(
