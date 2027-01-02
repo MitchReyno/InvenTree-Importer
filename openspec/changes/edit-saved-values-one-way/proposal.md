@@ -19,14 +19,14 @@ After this change:
 - Replaces the plan in [#1693](https://github.com/MitchReyno/InvenTree-Importer/pull/1693), `forms-keep-their-revision`, closed unmerged. [The design](design.md#why-the-last-plan-stopped-and-this-one-may-not) says what is different.
 - Planned fix for these, all `Pre-existing`:
 
-| Issue                                                                 | What is wrong                                                      | Fixed by   |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------- |
-| [#1426](https://github.com/MitchReyno/InvenTree-Importer/issues/1426) | A field goes on showing a value another tab put back               | PR-A, PR-B |
-| [#1900](https://github.com/MitchReyno/InvenTree-Importer/issues/1900) | The page asks to discard an edit that is already saved             | PR-A, PR-B |
-| [#1908](https://github.com/MitchReyno/InvenTree-Importer/issues/1908) | A choice goes blank when the new record it names is retired        | PR-B       |
-| [#1931](https://github.com/MitchReyno/InvenTree-Importer/issues/1931) | Some picks are never counted as unsaved                            | PR-C, PR-F |
-| [#1905](https://github.com/MitchReyno/InvenTree-Importer/issues/1905) | Unsaved work in a lot is lost when another tab retires the lot     | PR-E       |
-| [#1698](https://github.com/MitchReyno/InvenTree-Importer/issues/1698) | Saving one thing on Processing drops what is typed elsewhere there | PR-H       |
+| Issue                                                                 | What is wrong                                                      | Fixed by         |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------- |
+| [#1426](https://github.com/MitchReyno/InvenTree-Importer/issues/1426) | A field goes on showing a value another tab put back               | PR-A, PR-B       |
+| [#1900](https://github.com/MitchReyno/InvenTree-Importer/issues/1900) | The page asks to discard an edit that is already saved             | PR-A, PR-B       |
+| [#1908](https://github.com/MitchReyno/InvenTree-Importer/issues/1908) | A choice goes blank when the new record it names is retired        | PR-B             |
+| [#1931](https://github.com/MitchReyno/InvenTree-Importer/issues/1931) | Some picks are never counted as unsaved                            | PR-C, PR-E, PR-F |
+| [#1905](https://github.com/MitchReyno/InvenTree-Importer/issues/1905) | Unsaved work in a lot is lost when another tab retires the lot     | PR-E             |
+| [#1698](https://github.com/MitchReyno/InvenTree-Importer/issues/1698) | Saving one thing on Processing drops what is typed elsewhere there | PR-H             |
 
 \#1676 and #1694 belong to the trial. #1531, #1863, #1427 and #1476 are fixed, and their rules carry over.
 
@@ -100,7 +100,7 @@ The trial's first PR must merge first, since it adds the shared rule. The moves 
 The owner's choices, each with what the plan assumes:
 
 1. **When another tab changed the same value:** one notice on every form, "Saved as X since you began. **Keep mine** or **Use the saved one**". Assumed yes. Some forms now say "Save again to replace", without showing the newer value.
-2. **When another tab changed something else in the batch:** the save goes through by itself. Assumed yes, and it is so now on most forms. The batch settings ask, and would stop if their form moves in PR-I.
+2. **When another tab changed something else in the batch:** the save goes through by itself. Assumed yes. It is so now in Review's lots, on the Map and on Examine. Records, files and instructions refuse today, and would stop refusing. The batch settings ask, and would stop if their form moves in PR-I.
 3. **While something is unsaved:** the rest of the page shows the newest batch. Assumed yes. Now Processing and Review stay on the older one.
 4. **A form with several values, where one changed elsewhere:** nothing is saved until the operator answers for that one. Assumed yes. The other way saves the rest at once, and leaves the form half saved.
 5. **Leaving a lot or a record with something unsaved:** the page asks, as now. The store could keep the edit for later instead. Assumed no, because an edit nobody can see is easy to forget.

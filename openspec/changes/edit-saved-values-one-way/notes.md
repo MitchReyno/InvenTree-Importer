@@ -9,3 +9,7 @@
   - Both rounds found holders the search had missed. A list kept by hand also stopped `forms-keep-their-revision`. So the contract's own kinds of change are now the list, in one table that must answer for each to compile.
   - Files and instructions answer a repeated request with the state as it is by then. An answer is now taken as a read, and never as proof of what is saved.
   - A save whose values have no base is no longer sent again by itself. An attachment would have been replaced unseen that way.
+- 2027-01-02T16:09:29+11:00 Review round 3 of the plan (Claude Opus 5.6, `027d9f6fa`): three blocking, eight not. All fixed in the plan.
+  - Two were again a form or a page left out: a group's instructions hold newer files back after PR-G, and the field questions are also on Examine.
+  - The plan had one table of forms and another of what stops waiting, and nothing compared them. There is now one table of every page, made by following its imports. It also moved `ObservationMove` to PR-E and `TellExamine` to PR-F, which the review hadn't found.
+  - The owner was told most forms already save again by themselves. Records, files and instructions don't.

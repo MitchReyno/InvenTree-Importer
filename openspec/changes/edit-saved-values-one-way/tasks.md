@@ -67,7 +67,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.3 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
 
-- [ ] 1.4 Let input that replaces nothing join the store.
+- [ ] 1.4 Let input that replaces nothing join the store, and report the store's edits into each page's list as it is now.
 
 - [ ] 1.5 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
 
@@ -101,7 +101,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), and a read that lands meanwhile doesn't end it.
 
-- [ ] 2.5 Move `FieldQuestion` off `useDraft`.
+- [ ] 2.5 Move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave.
 
 - [ ] 2.6 Delete `useFieldDraft`, `useDraft` and `field-draft.ts`, and take these files off the lint list.
 
@@ -127,9 +127,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 Move stock details and new catalogue records.
 
-- [ ] 3.3 Let MPN and manufacturer answers, messages, flag reasons and the datasheet fetch join the list.
+- [ ] 3.3 Let MPN and manufacturer answers, messages, flag reasons and the datasheet fetch join the list. Test an MPN answer on Examine, and a flag reason in Lots.
 
-- [ ] 3.4 Take Records' unsaved work from the store, and remove the props that reported it.
+- [ ] 3.4 Take Records' unsaved work from the store, and remove the props that reported it there. Examine and Lots still report into their own lists.
 
 - [ ] 3.5 Read every `useState` in Records, and record each one left and why.
 
@@ -167,7 +167,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Move Review's lots, and keep one open while it has an edit.
 
-- Scope and approach: `ReviewWorkspace`, `DecisionPanel`, `QuickLotEdit`, `CaptureEditor`, `ExcludeLot` and `CompareMatches`. Bulk edit, Restructure and answers join the list.
+- Scope and approach: `ReviewWorkspace`, `DecisionPanel`, `QuickLotEdit`, `CaptureEditor`, `ExcludeLot`, `CompareMatches` and `ObservationMove`. Bulk edit, Restructure and answers join the list.
 
 - Prerequisites: Task 4.
 
@@ -179,7 +179,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: Lots remount on every save today, and something may count on it.
 
-- [ ] 5.1 RED: an edit in a lot that another tab retires is lost (#1905).
+- [ ] 5.1 RED: an edit in a lot that another tab retires is lost (#1905), and a lot picked to move a reading to doesn't count as unsaved (#1931).
 
 - [ ] 5.2 GREEN: move the forms, and keep a lot open while it has an edit.
 
@@ -195,7 +195,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: The Map and Examine name what they replace.
 
-- Scope and approach: `RegionStage`, `ReadingEdit`, `ObservationMove`, `ReviewMap`, and `evidence-observations.service.ts`.
+- Scope and approach: `RegionStage`, `ReadingEdit`, `ReviewMap`, `TellExamine`, and `evidence-observations.service.ts`.
 
 - Prerequisites: Task 5.
 
@@ -211,7 +211,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.2 Add bases for a region's place and readings, and raise the client level.
 
-- [ ] 6.3 Move the forms, stop holding a batch back on the Map, and delete `useReplan`, `Replan` and `useRegionChoice`. What others use from those files stays.
+- [ ] 6.3 Move the forms, stop holding a batch back on the Map, and delete `useReplan`, `Replan` and `useRegionChoice`. A file's lot joins the list. Test a reading on Examine: type, save something beside it, leave.
+
+- [ ] 6.4 `useIdentityAnswer` passes its plan as a `Replan`, in one save or two, and `answerField` has a rebase of its own. Send both again through the sender, and keep their checks of the question.
 
 ## 7. Groups and files
 
@@ -237,7 +239,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 7.3 Move the forms, and let a new group's name, page ranges, crops and uploads join the list.
 
-- [ ] 7.4 Then stop holding newer files back, and remove the frozen revision. A file selection keeps its own.
+- [ ] 7.4 Put the Map's `link()` behind the same sender.
+
+- [ ] 7.5 Then stop holding newer files back, except while a group's instructions are typed, and remove the frozen revision. A file selection keeps its own.
 
 ## 8. Processing
 
@@ -263,7 +267,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.3 Put the instructions' command behind the sender interface, keep its request and key in `useBatchStores`, and use one editor on Processing and for groups.
 
-- [ ] 8.4 Let answers, messages and image choices join the list, then stop holding a batch back.
+- [ ] 8.4 Let answers, messages, image choices and the images' redo request join the list. Then stop holding a batch back, and holding files back for a group's instructions. Test a group that another tab ungroups while its note is typed.
 
 - [ ] 8.5 Add the mounted sequence test.
 
@@ -287,7 +291,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 9.1 Decide with evidence whether the settings form's held values move, and record why.
 
-- [ ] 9.2 Remove `useReportDirty` and `useDirtySources` from the batch's pages, and the lint list. The settings pages keep `useReportDirty`.
+- [ ] 9.2 Stop holding a batch back on Capture. If the settings form stays and can't take a newer batch while it is edited, say so in the spec before the archive.
+
+- [ ] 9.3 Remove `useReportDirty` and `useDirtySources` from the batch's pages, and the lint list. The settings pages keep `useReportDirty`.
 
 ## 10. Sync specs and archive
 
