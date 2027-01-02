@@ -602,6 +602,8 @@ export function operatorLotStore(
           }
         : undefined
     },
+    /** Whether a search yet to settle could find the lot's Part inactive without the operator knowing. */
+    mayLearnInactive: () => match.pending() && !match.tookInactive(),
     /** As `onLeadIdentity` does: Examine identifies the lot, unless a correction of it stands. */
     examine: async (mpn: string, manufacturer = 'Yageo', alias?: string) => {
       const read = examineIdentity({

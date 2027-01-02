@@ -8,6 +8,7 @@ import {
   PROPOSAL,
 } from '#test/support/match-results.ts'
 import {
+  acceptedInactive,
   chosenImages,
   checksTarget,
   coveredOf,
@@ -17,6 +18,7 @@ import {
   IDENTIFY_MODES,
   nextStep,
   operatorsChoice,
+  partInactive,
   restsOnClaim,
   outcomeRecord,
   outcomeTarget,
@@ -52,19 +54,66 @@ describe('outcome', () => {
       assert.isTrue(operatorsChoice({ covered, targetPartPk: '144' }))
       const { outcome, ...lot } = decided('add_stock', covered)
       const standing = { ...lot, captureTarget: '144', outcome: { ...outcome!, chosen: true } }
+      const accepted = (inactiveAccepted: boolean) =>
+        nextStep(matchResult({ candidates, ...part('inactive') }), {
+          ...standing,
+          outcome: { ...standing.outcome, inactiveAccepted },
+        })
       const step = (state: 'active' | 'inactive' | 'gone', found = candidates) =>
         nextStep(matchResult({ candidates: found, ...part(state) }), standing)
       const questionKind = candidates.length ? 'candidates' : 'target_lost'
 
       assert.deepEqual(step('active'), { kind: 'keep' })
       assert.deepEqual(step('gone'), { kind: 'question', questionKind })
-      assert.deepEqual(step('inactive'), { kind: 'question', questionKind })
+      assert.deepEqual(accepted(false), { kind: 'question', questionKind })
+      assert.deepEqual(accepted(true), { kind: 'keep' }, 'they knew')
       const more = [...candidates, partCandidate()]
       assert.deepEqual(step('active', more), { kind: 'question', questionKind: 'candidates' })
     }
     const covered = coveredOf({ candidates: [partCandidate()] })
     assert.isFalse(operatorsChoice({ covered, targetPartPk: '144' }))
     assert.isFalse(operatorsChoice({ covered: '[]', targetPartPk: null }))
+  })
+
+  test('a found Part that became inactive since it was chosen is asked about once', () => {
+    const candidates = [partCandidate()]
+    const { outcome, ...lot } = decided('add_stock', coveredOf({ candidates }))
+    const step = (inactiveAccepted: boolean, inactive?: string[], captureTarget = '144') =>
+      nextStep(matchResult({ candidates, ...(inactive ? { inactive } : {}) }), {
+        ...{ ...lot, captureTarget, outcome: { ...outcome!, inactiveAccepted } },
+      })
+
+    assert.deepEqual(step(false), { kind: 'keep' })
+    assert.deepEqual(step(false, ['145']), { kind: 'keep' }, 'another Part')
+    assert.deepEqual(step(false, ['144']), { kind: 'question', questionKind: 'candidates' })
+    assert.deepEqual(step(true, ['144']), { kind: 'keep' })
+
+    const own = { pk: '200', name: 'Other', has_image: true, state: 'inactive' as const }
+    const asked = { inactive: ['144'], capture_part: own }
+    for (const [pk, inactive] of [
+      ['144', true],
+      ['200', true],
+      ['145', false],
+      [null, false],
+    ] as const) {
+      assert.strictEqual(partInactive(asked, pk), inactive, String(pk))
+      assert.strictEqual(acceptedInactive(asked, pk), inactive, String(pk))
+    }
+    assert.isTrue(acceptedInactive(undefined, '144'), 'chosen in Capture, with no question')
+    const shown = matchResult({ candidates })
+    assert.notStrictEqual(
+      questionCoveredOf({ ...shown, inactive: ['144'] }),
+      questionCoveredOf(shown),
+      'an open question is asked afresh, saying so',
+    )
+    // The lot is on the Part that was found, or no longer is.
+    const on = { pk: '144', name: 'RES-0144', has_image: true, state: 'inactive' as const }
+    const unplaced = { ...shown, inactive: ['144'] }
+    assert.notStrictEqual(
+      questionCoveredOf({ ...unplaced, capture_part: on }),
+      questionCoveredOf(unplaced),
+      'its first line says where the lot is',
+    )
   })
 
   test('a lot left out for a round’s claim is asked about once nothing claims it', () => {
@@ -151,12 +200,15 @@ describe('outcome', () => {
       const outcome = outcomeRecord(LOT, 2n, basis, { research, images })
       return { ...standing, outcome: { ...standing.outcome!, outcome, chosen } }
     }
-    const read = (present: boolean, pk = '144') => ({ pk, present })
+    const read = (has_image: boolean, pk = '144', state: 'inactive' | 'gone' = 'inactive') => ({
+      capture_part: { pk, name: '10k', has_image, state },
+    })
     assert.deepEqual(chosenImages(kept(waiting), read(true)), stock(false))
     assert.deepEqual(chosenImages(kept(waiting), read(false)), stock(true))
     assert.deepEqual(chosenImages(kept(stock(false)), read(false)), stock(true))
     assert.isUndefined(chosenImages(kept(stock(false)), read(true)), 'nothing changed')
-    assert.isUndefined(chosenImages(kept(waiting), undefined), 'it wasn’t read')
+    assert.isUndefined(chosenImages(kept(waiting), {}), 'it wasn’t read')
+    assert.isUndefined(chosenImages(kept(waiting), read(false, '144', 'gone')), 'it is gone')
     assert.isUndefined(chosenImages(kept(waiting), read(true, '145')), 'another Part')
     assert.isUndefined(chosenImages(kept(waiting, false), read(true)), 'an answer, not a choice')
   })

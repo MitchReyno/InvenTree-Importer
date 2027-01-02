@@ -113,7 +113,7 @@ describe('match read.service', () => {
       verdict: 'exact',
       keys: matchResult().keys,
       candidates: [PART],
-      target: { part_pk: PART.part.pk, name: PART.part.name },
+      target: { part_pk: PART.part.pk, name: 'RES-0144' },
       decided_at: '2026-01-01T00:00:00.000Z',
       searched_at: '2026-01-01T00:00:00.000Z',
     })

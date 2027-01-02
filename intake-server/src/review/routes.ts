@@ -7,6 +7,7 @@ import type { Pool } from 'pg'
 import {
   schemas,
   type CaptureListQueryDto,
+  type HandRecordCommandDto,
   type ManualRunCommandDto,
   type ManualPrepareScopeDto,
   type ManualScopeDto,
@@ -167,6 +168,18 @@ export function registerManual(
       '/api/v1/runs/:id/stop-record-files',
       runCommand,
       (request) => repository.stopRecordFiles(recordFiles(request)),
+    )
+    scope.post<{ Body: HandRecordCommandDto }>(
+      '/api/v1/runs/:id/hand-record',
+      {
+        schema: { body: schemas.HandRecordCommand, response: { 200: schemas.ManualAccepted } },
+      },
+      (request) =>
+        repository.recordByHand({
+          runId: pathId(request),
+          key: commandKey(request),
+          input: request.body,
+        }),
     )
     for (const action of ['start', 'cancel', 'recover'] as const) {
       scope.post<{

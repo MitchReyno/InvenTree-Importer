@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
-import type { EffectAnswerDto, SupportedEffectResultDto } from '@invimport/contracts'
+import type { EffectAnswerDto, HandAnswerDto, SupportedEffectResultDto } from '@invimport/contracts'
 import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { namedList, waitingText } from '#/changes/catalogue-holds'
 import {
@@ -26,6 +26,7 @@ import { FixLink, type Fix } from './FixLink'
 import { NEVER_AGAIN, goneEnding, isOrderStep, neverSentLead, sentAgain } from '#/changes/way-on'
 import { EventTime, Link, Paragraph, Small } from '#/components/ui'
 import { EffectAnswers } from './EffectAnswers'
+import { HandAnswers } from './HandAnswers'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 /** The conflicts that are the operator's own answer. */
@@ -363,6 +364,8 @@ interface Props {
   lost?: LostRecord
   /** Sends the operator's answer for an effect nothing else can settle. */
   answer?: (answer: EffectAnswerDto) => void
+  /** Sends what the operator says of a step no round can send, or null to take it back. */
+  answerByHand?: (answer: HandAnswerDto | null) => void
   /** Names a location by its InvenTree ID, when the batch has read it. */
   locationName?: (pk: string) => string | undefined
   targetUrl?: string | null
@@ -392,6 +395,7 @@ export function EffectOutcome({
   unstarted = false,
   lost,
   answer,
+  answerByHand,
   locationName,
   targetUrl = null,
   fix,
@@ -484,6 +488,9 @@ export function EffectOutcome({
         />
       )}
       <FixLink fix={fix} />
+      {answerByHand && (
+        <HandAnswers title={title} step={effect} busy={busy} answer={answerByHand} />
+      )}
     </EffectRow>
   )
 }

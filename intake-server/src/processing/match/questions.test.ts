@@ -48,7 +48,7 @@ describe('questions', () => {
     assert.notInclude(ids('candidates', [fillable(OWN.pk)]), 'add_stock_own')
   })
 
-  test('says of the lot’s Part in Capture what changed, and offers only one InvenTree has in use', () => {
+  test('says of the lot’s Part in Capture what changed, and offers it unless it is gone', () => {
     const keys: MatchKeyDto[] = [{ kind: 'mpn', mpn: 'ZZ-999', manufacturer: 'Yageo' }]
     const asked = (state: 'active' | 'inactive' | 'gone', searched = keys) => {
       const capture_part = { ...OWN, ipn: 'RES-1', state }
@@ -59,19 +59,49 @@ describe('questions', () => {
       return {
         ...content,
         labels: answer.kind === 'choice' ? answer.options.map(({ label }) => label) : [],
+        detail: answer.kind === 'choice' ? answer.options[0]!.detail : undefined,
       }
     }
 
     assert.include(asked('active').reason, 'RES-1 · Red LED in Capture, but what Match now knows')
     assert.include(asked('active', []).reason, 'no identifiers to search')
     assert.include(asked('active').labels, 'Add stock to RES-1')
-    for (const [state, says] of [
-      ['gone', 'no longer in InvenTree'],
-      ['inactive', 'marks as inactive'],
-    ] as const) {
-      assert.include(asked(state).reason, says)
-      assert.deepEqual(asked(state).labels, ["It's a new Part", 'Already imported'])
+    assert.include(asked('gone').reason, 'no longer in InvenTree')
+    assert.deepEqual(asked('gone').labels, ["It's a new Part", 'Already imported'])
+    assert.notInclude(asked('active').reason + asked('active').detail, 'nactive')
+    for (const searched of [keys, []]) {
+      const { title, reason, labels, detail } = asked('inactive', searched)
+      assert.strictEqual(title, 'Add this lot to RES-1?')
+      assert.include(reason, 'InvenTree marks that Part as inactive')
+      assert.include(labels, 'Add stock to RES-1')
+      assert.match(detail!, /^Inactive in InvenTree · /)
     }
+  })
+
+  test('says that a found Part is inactive wherever it is offered, and keeps it out of a batch answer', () => {
+    const lacks = { missing: [{ kind: 'datasheet' as const }] }
+    const other = partCandidate({ part: { pk: '145', name: 'Other', has_image: true } })
+    const candidates = [partCandidate(lacks), other]
+    const found = { keys: [], notes: [], candidates, inactive: ['144'] }
+    const details = Object.fromEntries(
+      questionOptions('candidates', found).map(({ id, detail }) => [id, detail]),
+    )
+    assert.match(details.add_stock_inactive_1!, /^Inactive in InvenTree · No research/)
+    assert.match(details.fill_gaps_1!, /^Inactive in InvenTree · Research only/)
+    assert.notInclude(details.add_stock_2, 'Inactive')
+
+    const asked = matchQuestion('candidates', 'Packet A', found)
+    validate('QuestionStep', asked.steps[0])
+    assert.deepEqual(asked.inactive, ['144'])
+    const [first, about, second] = asked.reason.split('\n')
+    assert.notInclude(first, 'inactive', 'the lot isn’t on it')
+    assert.include(about, 'InvenTree marks it as inactive.')
+    assert.notInclude(second, 'inactive')
+
+    // Once the lot is on it, the one line the page shows says so too.
+    const capture_part = { ...partCandidate().part, state: 'inactive' as const }
+    const { reason } = matchQuestion('candidates', 'Packet A', { ...found, capture_part })
+    assert.include(reason.split('\n')[0], 'InvenTree marks that Part as inactive')
   })
 
   test('a question about a lot the operator left out says first what changed', () => {

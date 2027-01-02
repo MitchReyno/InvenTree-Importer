@@ -5,7 +5,7 @@ import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.t
 
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { seedOriginal, seedPages } from '#test/support/stage-images.ts'
-import { selectDatasheet } from '#test/support/stage-preparation.ts'
+import { answer, selectDatasheet, settle } from '#test/support/stage-preparation.ts'
 import { observe } from '#test/support/batch-routes.ts'
 
 useSystemClock()
@@ -79,6 +79,23 @@ describe('changes to an existing Part through review, preparation and apply', ()
        JOIN fake_listed_manufacturer_part m ON m.pk = s.manufacturer_part`,
     )
     assert.deepEqual(links, [{ sku: 'SKU-1', mpn: 'MPN-1', manufacturer_name: 'Acme' }])
+  })
+
+  test('a Part made inactive since the answer blocks until the operator is asked, and Changes then says so', async (t) => {
+    const { fixture, batchId, a, codes, prepared } = await existingPartBatch(t)
+    const partDetail = async () => {
+      const { value } = await fixture.http(`/preparations/${(await prepared()).id}/tree`)
+      return value.nodes.find(({ key }: { key: string }) => key === 'part:pk:144').detail
+    }
+    assert.isNull(await partDetail())
+
+    await fixture.db.pool.query('UPDATE fake_part SET active = false WHERE pk = 144')
+    assert.deepEqual(await codes(), ['match_target_inactive'])
+    const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a] })
+    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
+    await settle(fixture)
+    await answer(fixture, batchId, a, 'add_stock_inactive_1')
+    assert.strictEqual(await partDetail(), 'Inactive in InvenTree')
   })
 
   test('what InvenTree now holds blocks a change, by what is wrong', async (t) => {
