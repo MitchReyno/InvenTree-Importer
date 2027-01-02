@@ -17,6 +17,7 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionSlotsToSpare } from '#/agents/session/slots.service.ts'
 import { transaction } from '#/db/database.ts'
+import { latestInstructions } from '#/capture/review-context.service.ts'
 import { lockCaptureForOperatorCommand } from '#/capture/capture.service.ts'
 import { recordInstruction } from '#/capture/operator-commands.service.ts'
 import { WORKER_CLAIM_PACING } from './lot-claim.service.ts'
@@ -150,9 +151,11 @@ describe('lot claim pacing', () => {
   async function instruct(fixture: Fixture, batchId: string, groupId: string, text: string) {
     const current = await fixture.http(`/batches/${batchId}`)
     const { revision } = current.value as CaptureSnapshotDto
-    const input = { expected_revision: revision, group_id: groupId, text }
     await transaction(fixture.api.pool, async (client) => {
       const scope = await lockCaptureForOperatorCommand(client, fixture.config, batchId, revision)
+      const latest = await latestInstructions(client, batchId)
+      const base = latest.find((record) => record.groupId === groupId)?.text ?? ''
+      const input = { expected_revision: revision, group_id: groupId, text, base }
       await recordInstruction(client, scope, input)
       await scope.commit(input)
     })

@@ -1,4 +1,9 @@
-import { MAX_REFERENCE_DRAFTS, type CaptureBatchSettingsChangeDto } from '@invimport/contracts'
+import {
+  MAX_REFERENCE_DRAFTS,
+  type BatchSettings,
+  type BatchSettingsState,
+  type CaptureReferenceDraftDto,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import type { PoolClient } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
@@ -30,8 +35,7 @@ const owner = {
 const COMPANY = testId('d', 1)
 const LOCATION = testId('d', 2)
 
-type Change = CaptureBatchSettingsChangeDto
-type Draft = Change['drafts'][number]
+type Draft = CaptureReferenceDraftDto
 type Stored = Record<string, unknown>
 
 const company = (name: string, logo: { evidence_id: string; version_id: string } | null = null) =>
@@ -70,29 +74,28 @@ const supplier = (pk: string) => ({
   },
 })
 
-function change(fields: Partial<Change> = {}): Change {
+/** The batch's settings with these of them changed. */
+function state(fields: Partial<BatchSettings> = {}, drafts: Draft[] = []): BatchSettingsState {
   return {
-    kind: 'batch_settings',
-    title: 'Batch',
-    default_location: { mode: 'unset' },
-    intent: {
+    settings: {
+      title: 'Batch',
+      default_location: { mode: 'unset' },
       supplier: { absent: false, selection: { mode: 'unset' } },
-      order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-      shared_tags: { manual: [], auto: false },
+      order_number: { mode: 'auto' },
+      purchase_date: { mode: 'auto' },
+      shared_tags: [],
+      auto_tags: false,
+      purchase_order: null,
+      batch_note: null,
+      order_note: null,
+      ...fields,
     },
-    notes: { batch: null, order: null },
-    drafts: [],
-    ...fields,
+    drafts,
   }
 }
 
-const withSupplier = (
-  selection: Change['intent']['supplier']['selection'],
-  drafts: Draft[] = [],
-) => {
-  const base = change({ drafts })
-  return { ...base, intent: { ...base.intent, supplier: { absent: false, selection } } }
-}
+const withSupplier = (selection: BatchSettings['supplier']['selection'], drafts: Draft[] = []) =>
+  state({ supplier: { absent: false, selection } }, drafts)
 
 /** Whether an observation read names this batch, target and context, and observation `id`. */
 const owned = (values: readonly unknown[], id: string) =>
@@ -185,7 +188,7 @@ function settings({ manufacturer }: { manufacturer?: string } = {}) {
     notes,
     intents,
     contexts,
-    apply: (value: Change, version: string, namedByParts: string[] = []) =>
+    apply: (value: BatchSettingsState, version: string, namedByParts: string[] = []) =>
       applyBatchSettingsIntent(
         client,
         owner,
@@ -200,11 +203,14 @@ describe('settings-intent.service', () => {
   test('a first save keeps the intent, drafts and notes, all at its version', async () => {
     const store = settings()
     await store.apply(
-      {
-        ...withSupplier({ mode: 'draft', draft_id: COMPANY }, [company('Acme'), location('5')]),
-        default_location: { mode: 'draft', draft_id: LOCATION },
-        notes: { batch: 'Check', order: null },
-      },
+      state(
+        {
+          supplier: { absent: false, selection: { mode: 'draft', draft_id: COMPANY } },
+          default_location: { mode: 'draft', draft_id: LOCATION },
+          batch_note: 'Check',
+        },
+        [company('Acme'), location('5')],
+      ),
       '2',
     )
     const intent = (await readSettingsIntent(store.client, BATCH))!
@@ -226,7 +232,7 @@ describe('settings-intent.service', () => {
 
   test('saving the same settings again writes nothing', async () => {
     const store = settings()
-    const value = change({ drafts: [company('Acme')], notes: { batch: 'Check', order: null } })
+    const value = state({ batch_note: 'Check' }, [company('Acme')])
     await store.apply(value, '2')
     const counts = () => [store.intents, store.drafts, store.notes].map((rows) => rows.length)
     const before = counts()
@@ -237,10 +243,10 @@ describe('settings-intent.service', () => {
 
   test('a draft left out is retired, and one sent again comes back', async () => {
     const store = settings()
-    await store.apply(change({ drafts: [company('Acme')] }), '2')
-    await store.apply(change(), '3')
+    await store.apply(state({}, [company('Acme')]), '2')
+    await store.apply(state(), '3')
     assert.deepEqual(await readReferenceDrafts(store.client, BATCH), [])
-    await store.apply(change({ drafts: [company('Acme')] }), '4')
+    await store.apply(state({}, [company('Acme')]), '4')
 
     const [draft] = await readReferenceDrafts(store.client, BATCH)
     assert.strictEqual(draft!.version, '4')
@@ -252,8 +258,8 @@ describe('settings-intent.service', () => {
 
   test('a supplier a Part names is kept while the settings leave it out, and retired after', async () => {
     const store = settings()
-    await store.apply(change({ drafts: [company('Acme')] }), '2')
-    await store.apply(change(), '3', [COMPANY])
+    await store.apply(state({}, [company('Acme')]), '2')
+    await store.apply(state(), '3', [COMPANY])
     assert.deepEqual(
       (await readReferenceDrafts(store.client, BATCH)).map((draft) => [draft.kind, draft.version]),
       [['company', '2']],
@@ -263,19 +269,19 @@ describe('settings-intent.service', () => {
       ...company(`Supplier ${n}`),
       draft_id: testId('d', 100 + n),
     }))
-    await expect(store.apply(change({ drafts: full }), '4', [COMPANY])).rejects.toMatchObject({
+    await expect(store.apply(state({}, full), '4', [COMPANY])).rejects.toMatchObject({
       code: 'capture_capacity',
     })
-    await store.apply(change({ drafts: full.slice(1) }), '4', [COMPANY])
+    await store.apply(state({}, full.slice(1)), '4', [COMPANY])
     assert.lengthOf(await readReferenceDrafts(store.client, BATCH), MAX_REFERENCE_DRAFTS)
-    await store.apply(change(), '5')
+    await store.apply(state(), '5')
     assert.isEmpty(await readReferenceDrafts(store.client, BATCH))
   })
 
   test('a removed note is a new version with no text', async () => {
     const store = settings()
-    await store.apply(change({ notes: { batch: 'Check', order: 'Late' } }), '2')
-    await store.apply(change({ notes: { batch: null, order: 'Late' } }), '3')
+    await store.apply(state({ batch_note: 'Check', order_note: 'Late' }), '2')
+    await store.apply(state({ order_note: 'Late' }), '3')
 
     assert.deepEqual(
       (await readSettingNotes(store.client, BATCH)).map((note) => [
@@ -292,7 +298,7 @@ describe('settings-intent.service', () => {
 
   test('a changed supplier also moves the batch context that older readers use', async () => {
     const store = settings()
-    await store.apply(change(), '2')
+    await store.apply(state(), '2')
     assert.deepEqual(store.contexts, [])
     await store.apply(withSupplier(supplier('7')), '3')
 
@@ -310,13 +316,13 @@ describe('settings-intent.service', () => {
     const elsewhere = { evidence_id: testId('c', 8), version_id: testId('c', 1) }
     const unseen = supplier('7')
     unseen.reference.observation_id = testId('f', 10)
-    const cases: [Change, string][] = [
+    const cases: [BatchSettingsState, string][] = [
       [withSupplier(unseen), 'invalid_supplier_reference'],
-      [change({ drafts: [company('Acme'), company('Beta')] }), 'duplicate_reference_draft'],
-      [change({ drafts: [location('6')] }), 'invalid_reference'],
-      [change({ drafts: [company('Acme', logo)] }), 'invalid_logo_reference'],
-      [change({ drafts: [company('Acme', elsewhere)] }), 'invalid_logo_reference'],
-      [change({ drafts: [company('Maker')] }), 'company_draft_name_taken'],
+      [state({}, [company('Acme'), company('Beta')]), 'duplicate_reference_draft'],
+      [state({}, [location('6')]), 'invalid_reference'],
+      [state({}, [company('Acme', logo)]), 'invalid_logo_reference'],
+      [state({}, [company('Acme', elsewhere)]), 'invalid_logo_reference'],
+      [state({}, [company('Maker')]), 'company_draft_name_taken'],
     ]
     for (const [value, code] of cases) {
       await expect(settings({ manufacturer: 'Maker' }).apply(value, '2')).rejects.toMatchObject({
@@ -324,8 +330,8 @@ describe('settings-intent.service', () => {
       })
     }
     const store = settings()
-    await store.apply(change({ drafts: [company('Acme')] }), '2')
-    await expect(store.apply(change({ drafts: [twin] }), '3')).rejects.toMatchObject({
+    await store.apply(state({}, [company('Acme')]), '2')
+    await expect(store.apply(state({}, [twin]), '3')).rejects.toMatchObject({
       code: 'reference_draft_kind_changed',
       statusCode: 409,
     })
@@ -334,7 +340,7 @@ describe('settings-intent.service', () => {
   test("a logo must be one of the batch's retained images", async () => {
     const logo = { evidence_id: testId('c', 9), version_id: testId('c', 1) }
     const store = settings()
-    await store.apply(change({ drafts: [company('Acme', logo)] }), '2')
+    await store.apply(state({}, [company('Acme', logo)]), '2')
 
     assert.include(store.drafts[0], {
       logoEvidenceId: logo.evidence_id,
@@ -344,17 +350,14 @@ describe('settings-intent.service', () => {
 
   test('the intent may name only a supplier and drafts of the right kind', async () => {
     const unknownDraft = { mode: 'draft' as const, draft_id: testId('d', 9) }
-    const cases: [Change, string][] = [
+    const cases: [BatchSettingsState, string][] = [
       [withSupplier(supplier('8')), 'invalid_supplier_reference'],
       [withSupplier(supplier('9')), 'invalid_supplier_reference'],
       [withSupplier(unknownDraft), 'invalid_supplier_draft'],
       [withSupplier({ mode: 'draft', draft_id: LOCATION }, [location()]), 'invalid_supplier_draft'],
-      [change({ default_location: unknownDraft }), 'invalid_location_draft'],
+      [state({ default_location: unknownDraft }), 'invalid_location_draft'],
       [
-        change({
-          default_location: { mode: 'draft', draft_id: COMPANY },
-          drafts: [company('Acme')],
-        }),
+        state({ default_location: { mode: 'draft', draft_id: COMPANY } }, [company('Acme')]),
         'invalid_location_draft',
       ],
     ]

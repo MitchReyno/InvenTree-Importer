@@ -76,7 +76,7 @@ describe('processing-fixture-lifetime', () => {
           })(value) === true,
       )
       assert.ok(bootstrapAllocation?.origin)
-      assert.strictEqual(bootstrapAllocation.roleNames.length, 4)
+      assert.strictEqual(bootstrapAllocation.roleNames.length, 3)
       assert.notStrictEqual(bootstrapAllocation.databaseName, sentinelAllocation.databaseName)
       assert.deepEqual(await allocationExists(audit, bootstrapAllocation), {
         database: false,

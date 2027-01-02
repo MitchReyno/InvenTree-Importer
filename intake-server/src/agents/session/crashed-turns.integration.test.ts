@@ -6,11 +6,10 @@ import type { SessionStateDto } from '@invimport/contracts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { recordingScheduler, readContinuation, send } from '#test/support/continuation.ts'
+import { sweptStarts, readContinuation, send } from '#test/support/continuation.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession } from '#test/support/sessions.ts'
 import { NativeSessionError, VmWorkerLost } from '#/agents/failures/failure-model.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { interruptSession, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { transaction } from '#/db/database.ts'
 
@@ -81,9 +80,8 @@ describe('crashed-turns', () => {
 
     /** One pass of the wake sweep: whether it queued this session. */
     async function sweep() {
-      const { enqueued, scheduler } = recordingScheduler()
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-      return enqueued.includes(attempt)
+      const starts = await sweptStarts(fixture)
+      return starts.includes(attempt)
     }
 
     async function state() {

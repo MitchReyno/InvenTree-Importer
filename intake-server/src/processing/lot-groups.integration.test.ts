@@ -99,8 +99,7 @@ describe('lot-groups', () => {
           (entry) => entry.kind === 'processing' && entry.id === lot.job_id,
         )
         assert.strictEqual(item?.kind === 'processing' && item.parked, true, JSON.stringify(item))
-        const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
-        await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
+        await wakePendingSessions(fixture.db.pool, fixture.config)
       }
       const resumed = await runSessionTurn(batch.deps, attempt, new AbortController().signal)
       assert.ok(['finished', 'waiting_input', 'queued'].includes(resumed), resumed)

@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import type { TestHooks } from '@invimport/test-kit'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
@@ -915,8 +916,7 @@ describe('stage-preparation', () => {
     // Answering the match moved the batch on, so the edit names the revision read just now.
     const edited = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: current.revision,
-      change: {
-        kind: 'batch_settings',
+      change: settingsSave(current, {
         title: current.title,
         default_location: { mode: 'set', value: defaults.value },
         intent: {
@@ -937,7 +937,7 @@ describe('stage-preparation', () => {
             },
           },
         ],
-      },
+      }),
     })
     assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
     const label = (

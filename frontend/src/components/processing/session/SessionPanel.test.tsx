@@ -104,6 +104,12 @@ test('a session’s history shows a skeleton, not a loading line, until it is re
   expect(screen.getByRole('link', { name: 'Open full session' })).toBeInTheDocument()
 })
 
+test('a full history with no older page links to where it can be checked', async () => {
+  mount(() => Promise.resolve(history([chat(1, 1, 'Count them')], { page_full: true })))
+  expect(await screen.findByRole('link', { name: 'Check older history' })).toBeInTheDocument()
+  expect(screen.queryByText('Older entries are on the full session page.')).toBeNull()
+})
+
 test('the drawer reads only the newest page and folds photo views and web reads into one line', async () => {
   const client = mount(() =>
     Promise.resolve(

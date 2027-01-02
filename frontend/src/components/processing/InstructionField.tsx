@@ -5,6 +5,7 @@ import { color, space, typeVar } from '#/theme/generated/tokens'
 import { AiMark, Button, HelpButton, Small, VisuallyHidden } from '#/components/ui'
 import { TextArea } from '#/forms'
 import { deliveryMessage, type InstructionDelivery } from '#/processing/instruction-delivery'
+import type { InstructionText } from '#/capture/types'
 import { useReportDirty } from '#/navigation/useReportDirty'
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
   text: string | undefined
   revision: string
   /** Absent where this setup cannot save instructions. */
-  instruct: ((text: string, revision: string, key: string) => Promise<unknown>) | undefined
+  instruct: ((edit: InstructionText, revision: string, key: string) => Promise<unknown>) | undefined
   /** Whether the last saved instructions reached the agents; kept by the caller across reloads. */
   delivery?: InstructionDelivery
   /** Sends the saved instructions to the agents again; absent where this setup has none. */
@@ -29,6 +30,8 @@ type Props = {
 }
 
 const MAX_CHARACTERS = 8192
+/** Refusals of instructions typed over what is no longer saved. */
+const CHANGED_SINCE = new Set(['revision_conflict', 'instructions_changed'])
 
 /** Instructions for every agent working on the batch, saved explicitly from Processing. */
 export function InstructionField({
@@ -45,6 +48,8 @@ export function InstructionField({
 }: Props) {
   // Null while the field follows the saved instructions, which can arrive after mount.
   const [draft, setDraft] = useState<string | null>(null)
+  // The saved text the draft was typed over, which a save may replace.
+  const [base, setBase] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const loaded = text !== undefined
@@ -77,12 +82,12 @@ export function InstructionField({
     setError('')
     try {
       // The caller resolves after reloading, so the saved text is already the new value.
-      await instruct(value, revision, crypto.randomUUID())
+      await instruct({ text: value, base }, revision, crypto.randomUUID())
       setDraft(null)
       onDirtyChange(false)
     } catch (caught) {
       setError(
-        caught instanceof IntakeRequestError && caught.code === 'revision_conflict'
+        caught instanceof IntakeRequestError && CHANGED_SINCE.has(caught.code)
           ? 'The batch changed since these instructions were loaded. Your draft is kept; reload to see the saved version.'
           : 'The instructions could not be saved. Your draft is kept.',
       )
@@ -111,6 +116,9 @@ export function InstructionField({
         onChange={(event) => {
           const next = event.target.value
           const differs = next !== text
+          if (draft === null) {
+            setBase(text ?? '')
+          }
           setDraft(differs ? next : null)
           onDirtyChange(differs)
         }}

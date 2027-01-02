@@ -17,11 +17,13 @@ function refuses(change: object) {
 /** A settings save with this purchase date or these tags, unchecked. */
 const dated = (value: string) => ({
   ...settingsSave(batch),
-  intent: { ...intent, order: { ...intent.order, purchase_date: { mode: 'manual', value } } },
+  settings: {
+    purchase_date: { base: intent.order.purchase_date, value: { mode: 'manual', value } },
+  },
 })
 const tagged = (manual: string[]) => ({
   ...settingsSave(batch),
-  intent: { ...intent, shared_tags: { manual, auto: false } },
+  settings: { shared_tags: { base: intent.shared_tags.manual, value: manual } },
 })
 
 test('a lot edit keeps each context mode', () => {
@@ -45,7 +47,15 @@ describe('a settings save', () => {
   test('refuses a quantity, purchase order intent and a default location that inherits', () => {
     refuses({ ...settingsSave(batch), quantity: { mode: 'set', value: '5' } })
     refuses({ ...settingsSave(batch), create_purchase_order: true })
-    refuses({ ...settingsSave(batch), default_location: { mode: 'inherit' } })
+    const base = { mode: 'unset' }
+    refuses({
+      ...settingsSave(batch),
+      settings: { default_location: { base, value: { mode: 'inherit' } } },
+    })
+    accepts({
+      ...settingsSave(batch),
+      settings: { default_location: { base, value: { mode: 'clear' } } },
+    })
   })
 
   test.each(['03/11/2026', '0000-01-01', '2026-11-03\n'])('refuses the date %j', (date) => {

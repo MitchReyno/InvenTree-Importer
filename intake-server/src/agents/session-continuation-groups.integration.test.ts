@@ -11,7 +11,6 @@ import {
 import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from './failures/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import {
   syntheticSessionDriver,
   type SessionDriver,
@@ -21,7 +20,7 @@ import {
   SEED,
   GROUP_CASES,
   generator,
-  recordingScheduler,
+  sweptStarts,
   setArchived,
   sessionState,
   send,
@@ -504,9 +503,8 @@ describe('session-continuation-groups', () => {
     assert.deepEqual(cleared.needs, ['resume_agents'])
     assert.strictEqual(cleared.lot, undefined)
     assert.strictEqual(cleared.waits_for, undefined)
-    const { enqueued, scheduler } = recordingScheduler()
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-    assert.strictEqual(enqueued.includes(attemptId), false)
+    const starts = await sweptStarts(fixture)
+    assert.strictEqual(starts.includes(attemptId), false)
     let ran = false
     // A paused claim leaves the session queued without a turn.
     assert.strictEqual(
@@ -520,9 +518,8 @@ describe('session-continuation-groups', () => {
 
     // Resume: the sweep wakes the group, and its turn reads the answer.
     await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
-    const resumed = recordingScheduler()
-    await wakePendingSessions(fixture.runner.pool, fixture.config, resumed.scheduler)
-    assert.strictEqual(resumed.enqueued.includes(attemptId), true)
+    const resumed = await sweptStarts(fixture)
+    assert.strictEqual(resumed.includes(attemptId), true)
     assert.strictEqual(await sessionState(fixture, attemptId), 'queued')
     await runner.claim(attemptId, syntheticSessionDriver)
     assert.strictEqual(await unread(), false)
@@ -562,9 +559,8 @@ describe('session-continuation-groups', () => {
     )
     // TODO(#542): the answering lot's continuation names only Resume, not the broken identity.
     await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
-    const { enqueued, scheduler } = recordingScheduler()
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-    assert.strictEqual(enqueued.includes(attemptId), true, 'Resume wakes the group')
+    const starts = await sweptStarts(fixture)
+    assert.strictEqual(starts.includes(attemptId), true, 'Resume wakes the group')
     const texts: string[] = []
     let ran = false
     await runner.claim(attemptId, async (session) => {

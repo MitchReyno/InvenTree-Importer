@@ -76,13 +76,12 @@ export function suppliedPlan(
   return { plan, keys }
 }
 
-/** A save of a batch's settings that chooses the first of `suppliers`, each an ID, a name and its text. */
+/** Settings that choose the first of `suppliers`, each an ID, a name and its text. */
 export function supplierSettings(
   suppliers: readonly { draft_id: string; name: string; description?: string }[],
   chosen = suppliers[0],
 ) {
   return {
-    kind: 'batch_settings' as const,
     title: 'One packet',
     default_location: { mode: 'clear' as const },
     intent: {

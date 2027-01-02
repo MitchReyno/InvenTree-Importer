@@ -385,8 +385,12 @@ function settledReads(
   const reads: HeldRead[] = []
   const prefix = serverQueryKey(scope, 'processing', batchId, 'history')
   for (const query of client.getQueryCache().findAll({ queryKey: prefix })) {
-    // `useSessionHistory`'s keys: the lot, `newest` or `page`, then the session or `all`.
-    const shown = query.queryKey[prefix.length + 2]
+    // `useSessionHistory`'s keys: the lot, `newest`, `page` or `range`, then the session or `all`.
+    const [view, shown] = query.queryKey.slice(prefix.length + 1)
+    // The range is older than the page read beside it, which is what shows the newest rows.
+    if (view === 'range') {
+      continue
+    }
     const pinned = shown !== undefined && shown !== 'all'
     if (pinned && shown !== attemptId) {
       continue

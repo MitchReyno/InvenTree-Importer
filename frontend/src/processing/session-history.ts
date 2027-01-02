@@ -16,6 +16,8 @@ export type HeldHistory = {
   /** Where the briefs of attempts the held pages carried sit, newest first. */
   briefs?: SessionHistoryBriefRefDto[]
   before?: string
+  /** Where to look below the oldest page held (`belowPage`), if anything can be there. */
+  below?: string
   /** The newest page's place in the history read order (`nextHistoryOrder`). */
   readOrder?: number
   /** The batch stream position the newest page was read at; an older page never replaces it. */
@@ -47,8 +49,18 @@ function isStoredRow(entry: Entry) {
   return entry.details.kind !== 'web_read'
 }
 
+/**
+ * Where to read on below a page: its next page, or its own end when it is full or empty. A page
+ * with room shows a row saved late itself, so nothing can lie below it.
+ */
+export function belowPage(page: SessionHistoryDto) {
+  const mayHide = page.page_full === true || page.entries.length === 0
+
+  return page.before ?? (mayHide ? page.bottom_cursor : undefined)
+}
+
 /** Every brief of both lists once, the first list's copy first, newest first. */
-function joinBriefs(
+export function joinBriefs(
   first: readonly SessionHistoryBriefRefDto[] | undefined,
   second: readonly SessionHistoryBriefRefDto[] | undefined,
 ) {
@@ -57,6 +69,20 @@ function joinBriefs(
   briefs.sort((a, b) => b.at.localeCompare(a.at))
   return briefs.length > 0 ? { briefs } : {}
 }
+
+/**
+ * The deepest held row the page also holds, or -1: held rows below it are older than the page, since
+ * the page holds every row from its own oldest up, a late commit included.
+ */
+function deepestShared(held: Pick<HeldHistory, 'entries'>, page: SessionHistoryDto) {
+  const storedOnPage = new Set(page.entries.filter(isStoredRow).map((entry) => entry.id))
+
+  return held.entries.findLastIndex((entry) => storedOnPage.has(entry.id))
+}
+
+/** Whether a page meets held entries, so the two join with no gap. */
+export const sharesRow = (held: Pick<HeldHistory, 'entries'>, page: SessionHistoryDto) =>
+  deepestShared(held, page) !== -1
 
 /**
  * Replaces the held newest page with a fresh read of it. Held entries older than the new page
@@ -73,53 +99,30 @@ export function mergeNewestPage(
     entries: page.entries,
     ...joinBriefs(page.briefs, undefined),
     ...(page.before ? { before: page.before } : {}),
+    ...(belowPage(page) ? { below: belowPage(page) } : {}),
     stream_cursor: page.stream_cursor,
   }
   if (!held || !page.before) {
     return fresh
   }
-  // The deepest held row the new page also holds: held rows below it are older than the page,
-  // since the page holds every row from its own oldest up, a late commit included.
-  const storedOnPage = new Set(page.entries.filter(isStoredRow).map((entry) => entry.id))
-  const overlapAt = held.entries.findLastIndex((entry) => storedOnPage.has(entry.id))
+  const overlapAt = deepestShared(held, page)
   if (overlapAt === -1) {
     return fresh
   }
   const onPage = new Set(page.entries.map((entry) => entry.id))
   const olderHeld = held.entries.slice(overlapAt + 1).filter((entry) => !onPage.has(entry.id))
+  // With nothing kept below it, the page's own end is where the history goes on.
+  if (olderHeld.length === 0) {
+    return fresh
+  }
 
   return {
     session: page.session,
     entries: [...page.entries, ...olderHeld],
     ...joinBriefs(page.briefs, held.briefs),
     ...(held.before ? { before: held.before } : {}),
+    ...(held.below ? { below: held.below } : {}),
     stream_cursor: page.stream_cursor,
-  }
-}
-
-/**
- * Adds the page read from `cursor` below the held entries. A page read from a cursor the held
- * entries no longer end at, because a refresh replaced them meanwhile, is dropped.
- */
-export function appendOlderPage(
-  held: HeldHistory,
-  page: SessionHistoryDto,
-  cursor: string,
-): HeldHistory {
-  if (held.before !== cursor) {
-    return held
-  }
-  const known = new Set(held.entries.map((entry) => entry.id))
-  const older = page.entries.filter((entry) => !known.has(entry.id))
-
-  return {
-    session: held.session,
-    entries: [...held.entries, ...older],
-    ...joinBriefs(held.briefs, page.briefs),
-    ...(page.before ? { before: page.before } : {}),
-    // An older page changes nothing about when the newest was read.
-    ...(held.readOrder !== undefined ? { readOrder: held.readOrder } : {}),
-    stream_cursor: held.stream_cursor,
   }
 }
 

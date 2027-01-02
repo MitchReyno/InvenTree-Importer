@@ -267,6 +267,7 @@ export function readsIdleGate(
 }
 
 /** The one decision of how a session continues, from one job's view of it. */
+// TODO(#1941): a session of another version or profile, which never starts, still reads as queued.
 export function decideContinuation(facts: ContinuationFacts): SessionContinuationDto {
   if (facts.sessionState === null) {
     return { action: 'none', needs: [] }
@@ -566,7 +567,7 @@ async function resumeFacts(client: PoolClient, fact: ViewFacts) {
   return { ...row, attemptId: fact.view.attemptId, turnCount: fact.turnCount }
 }
 
-/** The attempts the wake sweep's queued scan takes past Match (`attemptNotHeld`). */
+/** The attempts the start pass's scan (`selectStartableSessions`) takes past Match (`attemptNotHeld`). */
 async function queuedScanTakes(client: PoolClient, attemptIds: readonly string[]) {
   if (!attemptIds.length) {
     return new Set<string>()

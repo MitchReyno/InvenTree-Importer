@@ -73,6 +73,7 @@ test('Batch keeps an autosaved instruction draft after a foreign revision and re
   expect(vi.mocked(operator.instruct).mock.calls[0][1]).toEqual({
     expected_revision: batch.revision,
     group_id: null,
+    base: '',
     text: 'Retain instructions',
   })
   expect(await screen.findByRole('alert')).toHaveTextContent('another change was saved first')

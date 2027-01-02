@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  appendOlderPage,
   railMarks,
   citedSources,
   conversation,
@@ -10,6 +9,7 @@ import {
   shownUnder,
   viewedPhotos,
 } from './session-history'
+import { readRange } from './history-range'
 import {
   attemptHeader,
   at,
@@ -32,8 +32,7 @@ describe('refreshing the newest page', () => {
   const older = [status(3, 3, 'three'), status(2, 2, 'two'), status(1, 1, 'one')]
 
   it('keeps loaded older entries, replacing those the new page holds, without duplicates', () => {
-    const first = mergeNewestPage(undefined, history(older.slice(0, 2), { before: 'c2' }))
-    const loaded = appendOlderPage(first, history(older.slice(2)), 'c2')
+    const loaded = mergeNewestPage(undefined, history(older))
     const changed = status(3, 3, 'three, now resolved again')
     const refreshed = mergeNewestPage(
       loaded,
@@ -46,20 +45,10 @@ describe('refreshing the newest page', () => {
     expect(refreshed.before).toBeUndefined()
   })
 
-  it('keeps the newest page’s stream cursor through a refresh and Load older', () => {
+  it('takes the newest page’s stream cursor', () => {
     const cursor = (sequence: string) => ({ stream_id: H.batch, sequence })
 
-    const first = mergeNewestPage(
-      undefined,
-      history(older.slice(0, 2), { before: 'c2', stream_cursor: cursor('7') }),
-    )
-    const loaded = appendOlderPage(
-      first,
-      history(older.slice(2), { stream_cursor: cursor('5') }),
-      'c2',
-    )
-    expect(loaded.stream_cursor).toEqual(cursor('7'))
-
+    const loaded = mergeNewestPage(undefined, history(older, { stream_cursor: cursor('7') }))
     const refreshed = mergeNewestPage(
       loaded,
       history([status(4, 4, 'four'), older[0]], { before: 'c3', stream_cursor: cursor('9') }),
@@ -87,22 +76,15 @@ describe('refreshing the newest page', () => {
     expect(refreshed.before).toBe('c5')
   })
 
-  it('ignores an older page read from a cursor the held entries no longer end at', () => {
-    const first = mergeNewestPage(undefined, history(older.slice(0, 2), { before: 'c2' }))
-    const burst = mergeNewestPage(first, history([status(9, 9, 'nine')], { before: 'c9' }))
-
-    expect(appendOlderPage(burst, history(older.slice(2)), 'c2')).toBe(burst)
-  })
-
   it('keeps older entries when a late commit lands at the page boundary', () => {
-    const held = mergeNewestPage(
+    const loaded = mergeNewestPage(
       undefined,
-      history([status(10, 10, 'ten'), status(6, 6, 'six')], { before: 'c6' }),
-    )
-    const loaded = appendOlderPage(
-      held,
-      history([status(4, 4, 'four'), status(3, 3, 'three')]),
-      'c6',
+      history([
+        status(10, 10, 'ten'),
+        status(6, 6, 'six'),
+        status(4, 4, 'four'),
+        status(3, 3, 'three'),
+      ]),
     )
     const refreshed = mergeNewestPage(
       loaded,
@@ -366,7 +348,7 @@ describe('the brief a session started from', () => {
     expect(railMarks(conversation(held), false)[1].action).toBe(false)
   })
 
-  it('stays held across a refresh and Load older, from whichever page carried it', () => {
+  it('stays held across a refresh', async () => {
     // As the server pages: attempt 2's brief (queued at 10) lies inside the newest page's span,
     // which ends at a row at 9; attempt 1's (queued at 1) is on the older page.
     const newest = history(
@@ -380,7 +362,10 @@ describe('the brief a session started from', () => {
       attempts: [first, second],
       briefs: [briefRef(H.attempt, 1)],
     })
-    const loaded = appendOlderPage(mergeNewestPage(undefined, newest), older, 'c1')
+    const loaded = await readRange(async (before) => (before ? older : newest), 1, {
+      through: undefined,
+      further: true,
+    })
     expect(loaded.briefs?.map((item) => item.attempt_id)).toEqual([H.attempt2, H.attempt])
     expect(conversation(loaded).map((item) => item.kind)).toEqual([
       'attempt',

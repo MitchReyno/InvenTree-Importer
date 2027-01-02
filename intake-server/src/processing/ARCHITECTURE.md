@@ -23,7 +23,7 @@ A logical job is unique by batch, subject and stage. Its selected attempt is an 
 
 Browser commands use the existing server-bound development actor/target/context and origin/CSRF checks. Idempotency compares the full normalized payload and retains the original response. The deployment must explicitly configure a persistent private processing-channel secret; no ephemeral fallback is generated. Missing configuration permits retained inspection and cancellation while blocking new starts/answers.
 
-DBOS delivers immutable commands through the existing complete workflow-name/class/config/queue/version/argument comparison. `dispatchProcessingCommands` (`delivery.service.ts`) delivers only commands of the session handler version. The session worker takes the retained command row, not the delivered payload, as the authority: it rechecks the queue, handler version, account binding, attempt and exact command bytes before a turn (`executeSessionCommand` in `agents/session/session-execution.service.ts`). The per-actor lane row serializes Start, Cancel and Start fresh (`lockLane` in `scope.service.ts`).
+The session worker starts queued sessions from their own rows, as the [agent runtime](../agents/ARCHITECTURE.md#starting-queued-sessions) describes. The retained command stays the authority for a first turn. The per-actor lane row serializes Start, Cancel and Start fresh (`lockLane` in `scope.service.ts`).
 
 ## Questions and human edits
 

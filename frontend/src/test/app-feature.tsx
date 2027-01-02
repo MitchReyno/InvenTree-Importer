@@ -39,6 +39,7 @@ import {
   type FakePhase,
   type FakeRequest,
 } from './fake-intake'
+import { savedSettings } from './saved-settings'
 import { strictJson } from '@invimport/contracts/json'
 
 /** The revision behind a "<label>: Saved" status; the number is kept off the visible text. */
@@ -538,11 +539,9 @@ export function appServer(
       return updateRequired()
     }
     const body = request.body as CaptureEditDto
-    // Only the batch's title saves are modelled: the settings form sends its other fields as they
-    // stand. Any other change, such as a lot's, fails the test rather than be acknowledged unapplied.
-    const { kind, ...fields } = body.change
-    if (!['batch', 'settings', 'batch_settings'].includes(kind) || !('title' in fields)) {
-      throw new Error(`the fake models only title saves: ${JSON.stringify(body.change)}`)
+    const { change } = body
+    if (change.kind !== 'batch_settings') {
+      throw new Error(`the fake models only saves of the settings: ${JSON.stringify(change)}`)
     }
     await options.gate
     // The repository refuses a stale expected revision (`capture/capture.service.ts`).
@@ -559,8 +558,8 @@ export function appServer(
       )
     }
     app.accepted.push(request.path)
-    const { title } = fields as { title: string }
-    app.batch = editedRead(app.batch, (read) => ({ ...read, title }))
+    // The server answers 412 or 409 to a base that isn't saved. Here it throws, which fails the test.
+    app.batch = editedRead(app.batch, (read) => savedSettings(read, change, read.revision))
     return app.batch
   })
   return app

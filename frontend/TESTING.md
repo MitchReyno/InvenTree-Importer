@@ -69,7 +69,7 @@ Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an 
   Health is a fixed 200 body online too, so a handler there only times it unless it sends `raw(...)`; readiness is fixed only with no database.
   A request to an unrouted route fails the check. In every phase a bootstrap must name the history its server sends in the header and pass `bootstrapProblem`.
   A request keeps the route it reached when `fetch` was called.
-- `src/test/app-feature.tsx` runs the whole App against `fakeIntake`. `appServer()` serves the shared batch, built with the Capture step builders, with its reads and title saves, and refuses a save naming another history, as the server does.
+- `src/test/app-feature.tsx` runs the whole App against `fakeIntake`. `appServer()` serves the shared batch, built with the Capture step builders, with its reads and saves of its settings, and refuses a save naming another history, as the server does.
   It holds only that batch: a read or save of another batch's Capture is not found, and any other route for another batch fails the test rather than guess the server's reply; `setPhase` restarts it, and `legacy` makes it answer as a build from before database histories.
   `FakeSocket` is the browser socket: the test accepts it, sends it frames and closes it, and it records how many requests the server had received when the App opened it.
   With no database its upgrade is refused (`error`, then `close` with 1006), because the server registers its live route only with a database.
