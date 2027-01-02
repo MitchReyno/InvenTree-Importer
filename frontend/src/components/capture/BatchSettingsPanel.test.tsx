@@ -200,6 +200,23 @@ test('keeping edits leaves every setting the operator never changed as the other
   expect(screen.getByLabelText('Notes for the whole batch')).toHaveValue('Their note')
 })
 
+test('a kept title put back after its save failed shows the newer one it was to replace', async () => {
+  const { user, title } = setup({
+    read: async () => ({ ...batch, title: 'Their title', revision: '5' }),
+  })
+  await user.type(title, ' A')
+  await idle()
+  await refuse(saves[0])
+  await user.click(keepButton())
+  await settle()
+  await act(async () => saves[1].reject(new IntakeRequestError(409, 'stored_data_damaged')))
+  await user.type(title, 'B')
+  fireEvent.change(title, { target: { value: batch.title } })
+  await idle()
+  expect(title).toHaveValue('Their title')
+  expect(saves).toHaveLength(2)
+})
+
 test('a disconnected API disables fields, keeps drafts and reads before resuming', async () => {
   const read = vi.fn(async () => batch)
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })

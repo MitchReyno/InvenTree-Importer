@@ -25,13 +25,23 @@ export interface LaneSpec<P, R> {
   /** Runs once the sent draft is cleared, so the owner can restate what was changed since. */
   onAcknowledged?: (result: R, payload: P) => void
   /** The server definitely refused this payload; it is not resent until it changes. */
-  onRejected?: (payload: P) => void
+  onRejected?: (payload: P, failure: CommandFailure) => void
+  /**
+   * It replaces nothing that was saved, so it is sent during another lane's conflict and is never
+   * in one: a revision that moved on refuses it like any other reason.
+   */
+  independent?: boolean
 }
 
 export interface QueueState {
   revision: string
   connected: boolean
+  /** What the operator decides first. */
   blocked: QueueBlock | null
+  /** A refused save waits for the operator's choice, whatever else they decide before it. */
+  conflict: boolean
+  /** The lane whose last request may or may not have been saved. */
+  unconfirmed: string | null
   failure: CommandFailure | null
   /** Anything not yet acknowledged: drafts, invalid input, in-flight or blocked commands. */
   dirty: boolean
@@ -63,7 +73,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * One per-batch serialized owner for revision-checked commands. Each request freezes its
  * payload, expected revision and key; later edits wait for that acknowledgement and are sent
  * against the revision it produced. Uncertain outcomes block new commands until the exact
- * request is retried or the queue is explicitly reset; conflicts wait for an explicit rebase.
+ * request is retried or dropped; conflicts wait for an explicit rebase, and hold back every lane
+ * but an independent one.
  * Lost access holds every draft until the operator tries again, so none is sent by itself.
  * `held` says so: losing access or a refusal for it sets it, and trying again or having nothing
  * left to send, with access back, clears it.
@@ -76,7 +87,7 @@ export class SaveQueue {
   private connected = true
   private access = true
   private held = false
-  private blocked: QueueBlock | null = null
+  private conflict = false
   private failure: CommandFailure | null = null
   // Lane payload types differ; each lane keeps its own spec and payload together.
   private readonly lanes = new Map<string, Lane<unknown, unknown>>()
@@ -174,7 +185,7 @@ export class SaveQueue {
 
   /** Unsent drafts can be discarded locally; anything sent or unconfirmed needs its own recovery. */
   canDiscardLocally() {
-    return this.inflight === null && this.blocked === null && this.uncertain === null
+    return this.inflight === null && !this.conflict && this.uncertain === null
   }
 
   /** Drops every unsent draft, keeping the revision; needs no server read. */
@@ -190,13 +201,15 @@ export class SaveQueue {
       lane.ready = false
       lane.rejected = null
     }
-    this.blocked = null
     this.failure = null
     this.changed()
     return true
   }
 
-  /** Drops a definitely refused draft that the user chose not to correct, such as a logo file. */
+  /**
+   * Drops what a lane waits to send and a request of its whose answer was lost, such as a logo the
+   * operator gives up on. Whatever waited behind it goes.
+   */
   discard(id: string) {
     const lane = this.lane(id)
     if (this.isInflight(id)) {
@@ -207,7 +220,12 @@ export class SaveQueue {
     lane.rejected = null
     lane.invalid = false
     lane.ready = false
+    if (this.uncertain?.lane === id) {
+      this.uncertain = null
+      this.failure = null
+    }
     this.changed()
+    this.pump()
   }
 
   flush(id: string) {
@@ -246,19 +264,11 @@ export class SaveQueue {
 
   /** Resends the exact uncertain request: same payload, revision and key. */
   retry() {
-    if (
-      this.disposed ||
-      this.blocked !== 'unconfirmed' ||
-      !this.uncertain ||
-      this.inflight ||
-      !this.connected
-    ) {
+    if (this.disposed || !this.uncertain || this.inflight || !this.connected) {
       return
     }
-    const request = this.uncertain
-    this.blocked = null
     this.failure = null
-    this.dispatch(request)
+    this.dispatch(this.uncertain)
   }
 
   /** Explicit human decision to keep local drafts and send them against a newer revision. */
@@ -267,7 +277,7 @@ export class SaveQueue {
       return
     }
     this.revision = revision
-    this.blocked = null
+    this.conflict = false
     this.failure = null
     this.uncertain = null
     for (const lane of this.lanes.values()) {
@@ -283,7 +293,7 @@ export class SaveQueue {
     this.generation += 1
     this.inflight = null
     this.uncertain = null
-    this.blocked = null
+    this.conflict = false
     this.failure = null
     this.revision = revision
     for (const lane of this.lanes.values()) {
@@ -317,7 +327,7 @@ export class SaveQueue {
       return this.cached
     }
     const lanes: Record<string, LaneStatus> = {}
-    const blocked = this.blocked ?? (this.isHolding() ? 'no_access' : null)
+    const blocked = this.blockedBy()
     let dirty = this.inflight !== null || blocked !== null
     for (const [id, lane] of this.lanes) {
       lanes[id] = this.status(id, lane)
@@ -327,6 +337,8 @@ export class SaveQueue {
       revision: this.revision,
       connected: this.connected,
       blocked,
+      conflict: this.conflict,
+      unconfirmed: this.isUnconfirmed() ? this.uncertain!.lane : null,
       failure: this.failure,
       dirty,
       lanes,
@@ -374,6 +386,22 @@ export class SaveQueue {
     return [...this.lanes.values()].some((lane) => lane.draft !== null)
   }
 
+  private isUnconfirmed() {
+    return this.uncertain !== null && this.inflight === null
+  }
+
+  /** A held lane that a conflict doesn't stop comes first, because a choice there waits for it. */
+  private blockedBy(): QueueBlock | null {
+    if (this.isUnconfirmed()) {
+      return 'unconfirmed'
+    }
+    const independent = [...this.lanes.values()].some((lane) => lane.draft && lane.spec.independent)
+    if (this.isHolding() && (!this.conflict || independent)) {
+      return 'no_access'
+    }
+    return this.conflict ? 'conflict' : null
+  }
+
   private isHolding() {
     return this.held && this.hasDraft()
   }
@@ -383,13 +411,16 @@ export class SaveQueue {
   }
 
   private pump() {
-    const waiting = this.blocked !== null || this.held || !this.connected
+    const waiting = this.uncertain !== null || this.held || !this.connected
     if (this.disposed || this.suspended || this.inflight || waiting) {
       return
     }
     for (const [id, lane] of this.lanes) {
       const draft = lane.draft
       if (!draft || !lane.ready || lane.invalid) {
+        continue
+      }
+      if (this.conflict && !lane.spec.independent) {
         continue
       }
       if (lane.rejected && same(lane.rejected.payload, draft.payload)) {
@@ -440,23 +471,23 @@ export class SaveQueue {
         const unknown =
           failure.kind === 'uncertain' ||
           (this.uncertain !== null && !refusedForAccess(error) && leavesEarlierSendUnknown(error))
+        let refused = false
         if (unknown) {
           this.uncertain = request
-          this.blocked = 'unconfirmed'
         } else if (refusedForAccess(error)) {
           // A retry's first attempt may still have applied, so only that exact request may follow.
-          this.blocked = this.uncertain ? 'unconfirmed' : null
           this.held = true
-        } else if (failure.kind === 'conflict') {
-          this.blocked = 'conflict'
+        } else if (failure.kind === 'conflict' && !lane.spec.independent) {
+          this.conflict = true
           this.uncertain = null
         } else {
           this.uncertain = null
           lane.rejected = { payload: request.payload }
+          refused = failure.kind !== 'boundary'
         }
         this.changed()
-        if (!unknown && failure.kind === 'rejected' && !refusedForAccess(error)) {
-          lane.spec.onRejected?.(request.payload)
+        if (refused) {
+          lane.spec.onRejected?.(request.payload, failure)
         }
         this.pump()
       },
@@ -464,9 +495,11 @@ export class SaveQueue {
   }
 
   private changed() {
-    const undecided = [...this.lanes.values()].some((lane) => lane.draft !== null || lane.invalid)
-    if (this.blocked === 'conflict' && !undecided) {
-      this.blocked = null
+    const undecided = [...this.lanes.values()].some(
+      (lane) => !lane.spec.independent && (lane.draft !== null || lane.invalid),
+    )
+    if (this.conflict && !undecided) {
+      this.conflict = false
       this.failure = null
     }
     if (this.access && !this.inflight && !this.hasDraft()) {

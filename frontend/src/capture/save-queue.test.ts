@@ -362,7 +362,7 @@ test('onRejected hears a definite rejection once', async () => {
   replies[0].reject(new IntakeRequestError(415, 'unsupported_media'))
   await settle()
   expect(onRejected).toHaveBeenCalledOnce()
-  expect(onRejected).toHaveBeenCalledWith('two')
+  expect(onRejected).toHaveBeenCalledWith('two', { kind: 'rejected', code: 'unsupported_media' })
   await vi.advanceTimersByTimeAsync(5000)
   expect(onRejected).toHaveBeenCalledOnce()
 })
@@ -502,4 +502,110 @@ test('an unconfirmed save whose retry the server refused is settled, so its draf
   expect(value.state()).toMatchObject({ blocked: null, lanes: { settings: 'rejected' } })
   expect(value.discardDrafts()).toBe(true)
   expect(value.state().dirty).toBe(false)
+})
+
+/** A queue whose settings save was refused, and whose logo lane replaces nothing. */
+async function conflicted(onRejected = vi.fn()) {
+  const value = queue()
+  value.register('logo', { ...lane('logo'), independent: true, onRejected })
+  value.update('settings', 'b', { immediate: true })
+  replies[0].reject(new IntakeRequestError(412, 'setting_changed'))
+  await settle()
+  return { value, onRejected }
+}
+
+test('a lane that replaces nothing is sent during a conflict, which still waits for its choice', async () => {
+  const { value } = await conflicted()
+  value.update('instructions', 'x', { immediate: true })
+  value.update('logo', 'file', { immediate: true })
+  expect(sent.map(({ payload }) => payload)).toEqual(['b', 'file'])
+  expect(value.state()).toMatchObject({ blocked: 'conflict', conflict: true })
+  replies[1].resolve({ revision: '1' })
+  await settle()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(sent).toHaveLength(2)
+  expect(value.state()).toMatchObject({ blocked: 'conflict', lanes: { logo: 'saved' } })
+})
+
+test('an unconfirmed send during a conflict is retried exactly, and the conflict is still there', async () => {
+  const { value } = await conflicted()
+  value.update('logo', 'file', { immediate: true })
+  replies[1].reject(new TypeError('offline'))
+  await settle()
+  expect(value.state()).toMatchObject({
+    blocked: 'unconfirmed',
+    unconfirmed: 'logo',
+    conflict: true,
+  })
+  value.retry()
+  expect(sent[2]).toEqual(sent[1])
+  expect(value.state()).toMatchObject({ blocked: 'conflict', unconfirmed: null })
+  replies[2].resolve({ revision: '1' })
+  await settle()
+  expect(value.state()).toMatchObject({ blocked: 'conflict', lanes: { settings: 'pending' } })
+  expect(sent).toHaveLength(3)
+})
+
+test('an unconfirmed send can be dropped, which frees what waited for it', async () => {
+  const value = queue()
+  value.register('logo', { ...lane('logo'), independent: true })
+  value.update('logo', 'file', { immediate: true })
+  replies[0].reject(new TypeError('offline'))
+  await settle()
+  value.update('logo', 'another', { immediate: true })
+  value.update('settings', 'b', { immediate: true })
+  expect(sent).toHaveLength(1)
+  value.discard('logo')
+  expect(sent.map(({ payload }) => payload)).toEqual(['file', 'b'])
+  expect(value.state()).toMatchObject({ blocked: null, lanes: { logo: 'saved' } })
+})
+
+test('a send on its way can’t be dropped, nor what waits behind it', async () => {
+  const value = queue()
+  value.update('settings', 'a', { immediate: true })
+  value.update('settings', 'b', { immediate: true })
+  value.discard('settings')
+  replies[0].resolve({ revision: '2' })
+  await settle()
+  expect(sent.map(({ payload }) => payload)).toEqual(['a', 'b'])
+})
+
+test('dropping an unconfirmed send leaves a conflict as it was', async () => {
+  const { value } = await conflicted()
+  value.update('logo', 'file', { immediate: true })
+  replies[1].reject(new TypeError('offline'))
+  await settle()
+  value.discard('logo')
+  expect(value.state()).toMatchObject({ blocked: 'conflict', lanes: { settings: 'pending' } })
+  expect(sent).toHaveLength(2)
+})
+
+test('a lane that replaces nothing is refused, and makes no conflict, by a revision that moved on', async () => {
+  const value = queue()
+  const onRejected = vi.fn()
+  value.register('logo', { ...lane('logo'), independent: true, onRejected })
+  value.update('logo', 'file', { immediate: true })
+  replies[0].reject(new IntakeRequestError(412, 'revision_conflict'))
+  await settle()
+  expect(value.state()).toMatchObject({ blocked: null, conflict: false })
+  expect(onRejected).toHaveBeenCalledWith('file', { kind: 'conflict', code: 'revision_conflict' })
+})
+
+test('what lost access held back is offered before a conflict’s choices, if it can go first', async () => {
+  const { value } = await conflicted()
+  value.setAccess(false)
+  value.setAccess(true)
+  expect(value.state().blocked).toBe('conflict')
+  value.update('logo', 'file', { immediate: true })
+  expect(value.state()).toMatchObject({ blocked: 'no_access', conflict: true })
+  value.tryAgain()
+  expect(sent.map(({ payload }) => payload)).toEqual(['b', 'file'])
+  expect(value.state().blocked).toBe('conflict')
+})
+
+test('a conflict with only a logo left unsaved ends', async () => {
+  const { value } = await conflicted()
+  value.update('logo', 'file', { immediate: true })
+  value.update('settings', null)
+  expect(value.state()).toMatchObject({ blocked: null, conflict: false, dirty: true })
 })

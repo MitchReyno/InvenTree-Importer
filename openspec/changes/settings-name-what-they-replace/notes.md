@@ -63,9 +63,22 @@ Harder than planned:
 What wouldn't suit every form:
 
 - **Merging two edits of one record field by field.** It suits a record nobody else uses yet. A form whose fields depend on each other, such as a quantity and its unit, should treat them as one value.
+
 - **Values instead of versions.** It is right where a saved value means the same whoever wrote it. It can't tell that something was approved, counted or sent in between. A form that must notice that needs the version as well.
+
 - **Following newer values while open.** It suits a form that saves by itself. One with its own Save button may need to show what changed first.
+
 - **Exact text.** A quantity that can be written as 1 or 1.0 needs its own `same`, used on both the page and the server.
+
+- 2027-01-02T21:24+11:00, task 4: an unconfirmed upload used to replace a conflict in the queue, so dropping it lost the conflict. The queue now keeps both, and works out which the operator decides first.
+
+- 2027-01-02T21:24+11:00, task 4: #1925's test of a photo added elsewhere expected a press of Keep. The upload now sends itself again, so it expects none.
+
+- 2027-01-02T21:24+11:00, task 4: the seeded test drops logos too, and checks that Keep waits exactly while one is on its way. In the first 1,400 seeds it failed at three, all its own: it took an upload from a form since reloaded for one of the new form's.
+
+- 2027-01-02T22:14+11:00, task 4: a conflict over the supplier names both. It can come at the revision the page already has, once a permission has ended, so it compares whenever the batch read is not older than the page. It appears once the newer batch is read, which live updates and the poll do without a press.
+
+- 2027-01-02T22:14+11:00, task 4: broke 28 rules of the queue and the panel in turn. Three had no test that failed: dropping a send on its way, a logo that got no answer while Keep reads, and the field after a logo is dropped. Each has one now.
 
 ## Review rounds
 

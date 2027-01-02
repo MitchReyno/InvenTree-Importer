@@ -70,11 +70,12 @@ import { heldFields, orderRefusal, orderWords } from '#/capture/order-refusal'
 import type { QueueState } from '#/capture/save-queue'
 import { useBatchOrder } from '#/capture/useBatchOrder'
 import { revisionAfter } from '#/operator/revision-after'
+import { supplierQuestion } from '#/capture/supplier-question'
 import { useSaveQueue } from '#/capture/useSaveQueue'
 import { holdsSettings, orderSpent } from '#/changes/orders'
 import { useWriteGate, useWritesBlocked } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
-import { refusedForAccess } from '#/operator/command-failure'
+import { classifyFailure, refusedForAccess } from '#/operator/command-failure'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
 import { HeldSupplier } from './HeldSupplier'
@@ -109,6 +110,12 @@ const RECONCILE_RETRY_MS = 2000
 const LOGO_UNCONFIRMED = 'Logo upload not confirmed. Retry the same upload or reload saved values.'
 const LOGO_HELD = 'The logo isn’t uploaded yet. It goes with Try again, once you have access.'
 const LOGO_REFUSED = 'The logo was refused. Choose a PNG or JPEG image within the size limit.'
+const LOGO_CROWDED_OUT =
+  'The logo wasn’t uploaded, as other photos were being added to the batch. Choose it again.'
+const LOGO_UPLOAD_UNCONFIRMED = 'Not confirmed · it may or may not have been uploaded.'
+const KEEP_WAITS = 'Keep my edits waits for the supplier’s logo to finish uploading.'
+/** How often one upload is sent when other media added to the batch keeps refusing it. */
+const LOGO_SENDS = 3
 
 /** Reads what an upload is checked against. Nothing was sent if that fails, so it can be retried. */
 async function readMediaRevision(read: () => Promise<string>) {
@@ -199,7 +206,6 @@ export function BatchSettingsPanel({
   const latest = useRef({
     ports,
     attachLogo,
-    logoRefused,
     batch,
     savedInstructions,
     savedSettings,
@@ -209,7 +215,6 @@ export function BatchSettingsPanel({
     latest.current = {
       ports,
       attachLogo,
-      logoRefused,
       batch,
       savedInstructions,
       savedSettings,
@@ -240,33 +245,50 @@ export function BatchSettingsPanel({
     }
     if (logoLane) {
       queue.register<LogoPayload, LogoResult>('logo', {
-        send: async (payload, _revision, key, stillWanted) => {
+        send: async ({ upload_id, draft_id }, _revision, key, stillWanted) => {
           const { mediaRevision, uploadLogo } = latest.current.ports!
           const accessHeld = gate?.watchAccess()
-          const revision =
-            mediaRevisions.current.get(key) ?? (await readMediaRevision(mediaRevision!))
-          if (!stillWanted()) {
-            throw new Error('logo_no_longer_wanted')
+          const file = files.current.get(upload_id)!
+          for (let sends = 1; ; sends += 1) {
+            const revision =
+              mediaRevisions.current.get(key) ?? (await readMediaRevision(mediaRevision!))
+            if (!stillWanted()) {
+              throw new Error('logo_no_longer_wanted')
+            }
+            // TODO(#1930): Try again pressed before the read answers has to be pressed again.
+            if (accessHeld?.() === false) {
+              throw new WritesBlocked('no_access')
+            }
+            mediaRevisions.current.set(key, revision)
+            try {
+              const receipt = await uploadLogo!(file, 'Supplier logo', revision, key)
+              return { receipt, draftId: draft_id }
+            } catch (error) {
+              if (classifyFailure(error).kind !== 'conflict') {
+                throw error
+              }
+              // Refused for other media added since, so nothing was saved and it can go over that.
+              mediaRevisions.current.delete(key)
+              if (sends === LOGO_SENDS) {
+                throw error
+              }
+            }
           }
-          // TODO(#1930): Try again pressed before the read answers has to be pressed again.
-          if (accessHeld?.() === false) {
-            throw new WritesBlocked('no_access')
-          }
-          mediaRevisions.current.set(key, revision)
-          const file = files.current.get(payload.upload_id)!
-          const receipt = await uploadLogo!(file, 'Supplier logo', revision, key)
-          return { receipt, draftId: payload.draft_id }
         },
         // An upload leaves the batch's own revision as it was.
         revisionOf: (_result, revision) => revision,
         onAcknowledged: (result) => latest.current.attachLogo(result),
-        onRejected: ({ upload_id }) => {
+        onRejected: ({ upload_id }, { kind }) => {
           // One chosen since is still to be sent.
           if (queue.waiting<LogoPayload>('logo')?.upload_id === upload_id) {
             queue.discard('logo')
-            latest.current.logoRefused()
+            setLogo({
+              state: 'failed',
+              message: kind === 'conflict' ? LOGO_CROWDED_OUT : LOGO_REFUSED,
+            })
           }
         },
+        independent: true,
       })
     }
   }, [queue, gate, hasPorts, instructionLane, logoLane])
@@ -291,7 +313,7 @@ export function BatchSettingsPanel({
   }
 
   const shownLogo: LogoUpload =
-    state.blocked === 'unconfirmed' && state.lanes.logo === 'pending'
+    state.unconfirmed === 'logo'
       ? { state: 'failed', message: LOGO_UNCONFIRMED }
       : state.blocked === 'no_access' && logo.state === 'uploading'
         ? { state: 'failed', message: LOGO_HELD }
@@ -331,13 +353,26 @@ export function BatchSettingsPanel({
     }
   }, [composingText, operatorReview, queue, state])
 
-  // A clean editor follows newer saved values; a dirty one keeps its draft for explicit handling.
+  /** A field left as it is can still be based on a value from before what was saved since. */
+  const followSaved = useEffectEvent(() => {
+    const draft = currentDraft()
+    const saved = savedValues(batch, draft.base.instructions)
+    show(mergeSaved(draft, saved, { units: SETTINGS_UNITS, permitted: new Set() }).draft)
+    followDefaults(batch)
+  })
+
+  // A clean editor follows the saved values; a dirty one keeps its draft for explicit handling.
   useEffect(() => {
     // Composed text has not reached the queue yet, so composition also keeps the draft.
-    if (!state.dirty && !composingText && newer(batch.revision, state.revision)) {
+    if (state.dirty || composingText || newer(state.revision, batch.revision)) {
+      return
+    }
+    if (newer(batch.revision, state.revision)) {
       queue.reset(batch.revision)
       // The instructions follow their own read.
       reset(settingsForm(batch, getValues('base.instructions')))
+    } else {
+      followSaved()
     }
   }, [batch, composingText, getValues, queue, reset, state.dirty, state.revision])
 
@@ -416,7 +451,8 @@ export function BatchSettingsPanel({
   /** The lane stays once the review was read, though a newer batch leaves it unread for a while. */
   const hasInstructions = () => queue.state().lanes.instructions !== undefined
 
-  const waitingLogo = () => queue.waiting<LogoPayload>('logo')
+  /** A logo is waiting, being sent or unconfirmed, so its supplier is about to change by itself. */
+  const logoOnItsWay = () => (queue.state().lanes.logo ?? 'saved') !== 'saved'
 
   /** What saving the instructions would send, or null when they are as saved. */
   function instructionsEdit(): InstructionText | null | 'invalid' {
@@ -482,14 +518,12 @@ export function BatchSettingsPanel({
     schedule()
   }
 
-  /** A supplier kept only for this logo has nothing left to keep. */
-  function logoRefused() {
-    setLogo({ state: 'failed', message: LOGO_REFUSED })
-    // Once composing ends, the settings are compared again.
-    if (!composing.current) {
-      show(afterChange(currentDraft()))
-      restateSettings(batch)
-    }
+  /** Gives up on a logo that isn't uploading, so that nothing waits for it. */
+  function dropLogo() {
+    queue.discard('logo')
+    setLogo({ state: 'idle' })
+    // The button that was pressed leaves.
+    ;(keepButton.current ?? heading.current ?? foldButton.current)?.focus()
   }
 
   /** Says again what the settings would change; when that is sent stays as it was. */
@@ -616,14 +650,15 @@ export function BatchSettingsPanel({
   async function keepEdits() {
     setKeeping(true)
     try {
-      const pressed = { ...withPermissionsEnded(currentDraft()), logo: waitingLogo() }
+      const pressed = withPermissionsEnded(currentDraft())
       // Read first, so that the batch is at least as new as the instructions.
       const review = sameUnit('instructions', pressed.values, pressed.base)
         ? undefined
         : await ports!.readReview?.()
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
-      if (queue.state().blocked === 'conflict' && !composing.current) {
+      // A logo chosen since would change a draft allowed here.
+      if (queue.state().conflict && !composing.current && !logoOnItsWay()) {
         replaceSaved(pressed, snapshot, review)
       }
     } catch {
@@ -634,7 +669,7 @@ export function BatchSettingsPanel({
   }
 
   function replaceSaved(
-    pressed: SettingsDraft & { logo: LogoPayload | null },
+    pressed: SettingsDraft,
     snapshot: Snapshot,
     review: OperatorReviewDto | undefined,
   ) {
@@ -645,9 +680,7 @@ export function BatchSettingsPanel({
       permitted: new Set(units),
     })
     // A draft changed since the press wasn't the one allowed, so the conflict stays.
-    const changed = conflicts.some((unit) => !sameUnit(unit, now.values, pressed.values))
-    const choseLogo = waitingLogo()?.upload_id !== pressed.logo?.upload_id
-    if (changed || (choseLogo && conflicts.includes('supplier'))) {
+    if (conflicts.some((unit) => !sameUnit(unit, now.values, pressed.values))) {
       return
     }
     show(draft)
@@ -693,6 +726,8 @@ export function BatchSettingsPanel({
   const [open, setOpen] = useState(false)
   const fields = useRef<HTMLFormElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const foldButton = useRef<HTMLButtonElement>(null)
+  const keepButton = useRef<HTMLButtonElement>(null)
   const foldFocused = useRef(false)
   // Folding at the breakpoint must not hide the field being edited, so the fold opens instead.
   useEffect(() => {
@@ -718,6 +753,13 @@ export function BatchSettingsPanel({
       ? supplierClash(batch, values.drafts)
       : undefined
   const refused = nameTaken ?? orderWords(state.failure)
+  const keepWaits = logoOnItsWay()
+  // Another client's save can be refused before the batch it made is read.
+  const suppliersDiffer =
+    state.conflict && !newer(state.revision, batch.revision) && supplierQuestion(batch, values)
+  // One being sent has a time limit. One that can't go by itself waits for the operator.
+  const logoStuck =
+    state.lanes.logo === 'pending' && (state.unconfirmed || heldForAccess || !state.connected)
 
   return (
     <Settings role="region" aria-labelledby="batch-settings-title" data-area="settings">
@@ -725,6 +767,7 @@ export function BatchSettingsPanel({
         {collapsible ? (
           <Heading id="batch-settings-title">
             <Fold
+              ref={foldButton}
               type="button"
               onFocus={() => {
                 foldFocused.current = true
@@ -777,7 +820,7 @@ export function BatchSettingsPanel({
           </Banner>
         </div>
       )}
-      {state.blocked === 'conflict' && (
+      {state.conflict && (
         <AutosaveStatus
           label="Batch settings"
           state="conflict"
@@ -785,20 +828,32 @@ export function BatchSettingsPanel({
           onReload={reload}
         />
       )}
-      {state.blocked === 'conflict' && (
-        <Button busy={keeping} onClick={() => void keepEdits()}>
+      {state.conflict && <Small role="status">{suppliersDiffer}</Small>}
+      {state.conflict && (
+        <Button
+          ref={keepButton}
+          busy={keeping}
+          disabledReason={keepWaits ? KEEP_WAITS : undefined}
+          reasonDisplay="quiet"
+          onClick={() => void keepEdits()}
+        >
           Keep my edits and save them over the newer version
         </Button>
       )}
-      {state.blocked === 'unconfirmed' && (
+      {state.conflict && <Small role="status">{keepWaits && KEEP_WAITS}</Small>}
+      {state.unconfirmed && (
         <AutosaveStatus
-          label="Batch settings"
+          label={state.unconfirmed === 'logo' ? 'Supplier logo' : 'Batch settings'}
           state="unconfirmed"
           revision={state.revision}
+          messages={
+            state.unconfirmed === 'logo' ? { unconfirmed: LOGO_UPLOAD_UNCONFIRMED } : undefined
+          }
           onRetry={state.connected ? () => queue.retry() : undefined}
-          onReload={reload}
+          onReload={state.conflict ? undefined : reload}
         />
       )}
+      {logoStuck && <Button onClick={dropLogo}>Don’t use this logo</Button>}
       {ports && !connected && (state.dirty || tagPending) && queue.canDiscardLocally() && (
         <Button onClick={discardUnsent}>Discard unsent settings edits</Button>
       )}

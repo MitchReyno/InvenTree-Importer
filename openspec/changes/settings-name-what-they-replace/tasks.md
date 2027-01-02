@@ -131,13 +131,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.4 RED then GREEN: a second logo survives the refusal of an unconfirmed first (#1929).
 
-- [ ] 4.5 RED then GREEN: Keep waits for a logo and says so, an upload goes during a conflict, and one that hangs can be retried or dropped.
+- [x] 4.5 RED then GREEN: Keep waits for a logo and says so, an upload goes during a conflict, and one that hangs can be retried or dropped.
 
-- [ ] 4.6 RED then GREEN: an upload refused for other photos sends itself again, and lost access is offered before a conflict's choices.
+- [x] 4.6 RED then GREEN: an upload refused for other photos sends itself again, and lost access is offered before a conflict's choices.
 
-- [ ] 4.7 Follow the saved values whenever nothing is unsaved, at the same revision too.
+- [x] 4.7 Follow the saved values whenever nothing is unsaved, at the same revision too.
 
-- [ ] 4.8 RED then GREEN: a conflict over the supplier names the operator's and the saved one, and keeps what was typed.
+- [x] 4.8 RED then GREEN: a conflict over the supplier names the operator's and the saved one, and keeps what was typed.
 
 ## 5. Sync specs and archive
 

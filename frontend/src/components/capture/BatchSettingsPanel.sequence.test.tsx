@@ -18,14 +18,15 @@ import { BatchSettingsPanel } from './BatchSettingsPanel'
 
 /*
  * Two clients change one batch's settings, in random orders of typing, composing, putting back,
- * Keep, Discard, reads in any order, and saves that are confirmed, refused, or lost before or after
- * they were taken. Checked after every step:
+ * Keep, Discard, dropping a logo, reads in any order, and saves and uploads that hang, or are
+ * confirmed, refused, or lost before or after they were taken. Checked after every step:
  *
  * 1. A save replaces only a value its field showed, or one the operator kept that draft over.
  * 2. It changes only what the operator changed.
  * 3. What the operator typed, and the logo they chose, stays until it is saved or discarded.
  * 4. With no other client, nothing is ever a conflict.
- * 5. Once everything is answered and read, the page shows what is saved, with nothing unsaved.
+ * 5. Keep my edits waits exactly while a logo is on its way.
+ * 6. Once everything is answered and read, the page shows what is saved, with nothing unsaved.
  */
 
 const HARNESS = 'frontend/capture-settings-order'
@@ -35,7 +36,7 @@ const RUN_MS = 3000
 /** Every fourth seed has no other client. */
 const ALONE = 4
 /** And every fourth, from the first, is mostly logos and composing, which are rare otherwise. */
-const LOGOS = ['logo', 'logo', 'logo', 'logo', 'their logo', 'their logo', 'compose', 'compose']
+const LOGOS = ['logo', 'logo', 'logo', 'drop', 'their logo', 'their logo', 'compose', 'compose']
 /** Those open by turns with a logo chosen in Keep's read, and one uploaded while text is composed. */
 const OPENINGS = [
   [
@@ -228,10 +229,14 @@ async function sequence(seed: number, seen: Record<string, number>) {
   /** The instructions Keep read, which it allows once it has read the batch too. */
   let reviewed: string | null = null
   let letters = 0
-  // The logo chosen and not saved yet, which counts as a change to the supplier.
+  // The logo chosen and not saved yet.
   let logo = 0
-  /** The last one uploaded and not saved yet, which is left when a newer choice is refused. */
-  let uploaded = 0
+  /** The one on the supplier and not saved yet, left when a newer choice is refused or dropped. */
+  let joined = 0
+  /** How often other media has refused the upload being sent, which goes again by itself twice. */
+  let crowded = 0
+  /** Counts the forms, as an upload a reload left behind changes nothing in the next one. */
+  let form = 0
   /** The saved logo the operator's supplier was kept over, until that supplier changes. */
   let logoOver: string | null | undefined
   /** The saved logos the page took while the operator had none of their own waiting. */
@@ -389,7 +394,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
     }
 
     function taken() {
-      // `lockCaptureForInputs` in `intake-server/src/db/authority.ts`.
+      // `lockCaptureForEdit` in `intake-server/src/capture/capture.service.ts`, and the media
+      // revision's own check in `upload` (`intake-server/src/media/media.service.ts`).
       if (expected !== current()) {
         refuse(412, 'revision_conflict')
       }
@@ -429,7 +435,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   /** What Keep reads now may be replaced by the drafts that are still as they were at the press. */
   function permit() {
-    if (!pressed || composing) {
+    if (!pressed || composing || logo !== joined) {
       return
     }
     const read = { ...stored(), instructions: reviewed }
@@ -456,7 +462,9 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   function forget() {
     logo = 0
-    uploaded = 0
+    joined = 0
+    crowded = 0
+    form += 1
     logoOver = undefined
     unanswered = []
     FIELDS.forEach((name) => {
@@ -492,7 +500,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
             sent.some((value) => value && value.evidence_id === uuid('7', each))
 
           logo = saves(logo) ? 0 : logo
-          uploaded = saves(uploaded) ? 0 : uploaded
+          joined = saves(joined) ? 0 : joined
           return capture()
         })
       },
@@ -525,25 +533,46 @@ async function sequence(seed: number, seen: Record<string, number>) {
           return review()
         }),
       // `retainOriginal` in `intake-server/src/media/media.service.ts` raises only media's revision.
-      mediaRevision: () => answered(() => String(mediaRevision)),
-      uploadLogo: (file, _title, expected, key) => {
+      mediaRevision: () =>
+        answered(() => String(mediaRevision)).catch((error: unknown) => {
+          crowded = 0
+          throw error
+        }),
+      uploadLogo: async (file, _title, expected, key) => {
         const chosen = Number((file as File).name)
+        const from = form
 
         const retain = () => {
           mediaRevision += 1
-          uploaded = chosen
           return reply<MediaReceiptDto>('MediaReceipt', logoReceipt(chosen))
         }
 
         const current = () => String(mediaRevision)
 
-        return take(key, expected, { chosen }, retain, { current }).catch((error: unknown) => {
-          // A refused file is dropped, for the operator to choose another.
-          if (error instanceof IntakeRequestError && error.status === 409 && chosen === logo) {
-            logo = uploaded
+        try {
+          const receipt = await take(key, expected, { chosen }, retain, { current })
+          if (from !== form) {
+            return receipt
           }
+          crowded = 0
+          joined = chosen
+          // It changes the supplier, which ends what was kept of that.
+          logoOver = undefined
+          SUPPLIER.forEach((each) => delete permitted[each])
+          return receipt
+        } catch (error) {
+          if (from !== form) {
+            throw error
+          }
+          const status = error instanceof IntakeRequestError ? error.status : 0
+          crowded = status === 412 ? crowded + 1 : 0
+          // A refused file is dropped, for the operator to choose another.
+          if ((status === 409 || crowded === 3) && chosen === logo) {
+            logo = joined
+          }
+          crowded %= 3
           throw error
-        })
+        }
       },
     }
     return (
@@ -586,7 +615,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   function press(name: string) {
     const button = screen.queryByRole<HTMLButtonElement>('button', { name })
-    if (button && !button.matches(':disabled, [aria-busy=true]')) {
+    if (button && !button.matches(':disabled, [aria-busy=true], [aria-disabled=true]')) {
       fireEvent.click(button)
       return true
     }
@@ -684,9 +713,12 @@ async function sequence(seed: number, seen: Record<string, number>) {
         const file = new File(['png'], String((letters += 1)), { type: 'image/png' })
         fireEvent.change(field, { target: { files: [file] } })
         logo = letters
-        logoOver = undefined
         chosenLogos.add(uuid('7', logo))
-        SUPPLIER.forEach((each) => delete permitted[each])
+      }
+    },
+    drop() {
+      if (press('Don’t use this logo')) {
+        logo = joined
       }
     },
     async idle() {
@@ -770,6 +802,9 @@ async function sequence(seed: number, seen: Record<string, number>) {
     if (keep?.getAttribute('aria-busy') !== 'true') {
       pressed = null
     }
+    if (keep) {
+      expect(keep.getAttribute('aria-disabled') === 'true').toBe(logo !== joined)
+    }
     seen[name] = (seen[name] ?? 0) + 1
     expect(faults).toEqual([])
     for (const each of FIELDS) {
@@ -848,7 +883,7 @@ test(
       executed.report()
     }
     if (fullCorpus()) {
-      expect(Object.keys(seen)).toHaveLength(24)
+      expect(Object.keys(seen)).toHaveLength(25)
     }
   },
 )
