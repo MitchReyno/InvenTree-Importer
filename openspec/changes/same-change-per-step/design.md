@@ -51,7 +51,7 @@ DR-1 to DR-4 don't apply to an order's steps or to made-up supplier parts. DR-5 
   - The bytes of a crop that isn't made yet.
   - Whose file counts for a lot that moved to another Part, because preparation only plans for the Part a lot is on now.
 - **A later round is looked for among those of any lot this round had,** whether or not that lot wanted the step, and of the new Part, record or file the step makes. A record the operator kept as found is never offered again, but a later round can still take its step up.
-- **A later round that never made the change takes up less** (`takesUp`). It ends the step only when it planned it under the same operation key, for a lot the step was planned for, as before this change. Nobody may answer for the step in that later round, so otherwise this round goes on by its own lots and records, and both can ask. Matching more changes must not let more failed rounds end a step. A stock file of a lot split or merged since is the exception (`lotsSentFile`): the later round judges it by those same lots, so it asks whenever this one would.
+- **A later round that never made the change takes up less** (`takesUp`). It ends the step only for a lot the step was planned for, and only where the rule before this change did (`plansAgain`, kept unchanged): it planned the same operation key, or the same version of a file for the same Part of the batch. The key alone isn't enough, because a new Part's file has its draft in the key, and a datasheet its manufacturer part. Nobody may answer for the step in that later round, so otherwise this round goes on by its own lots and records, and both can ask. Matching more changes must not let more failed rounds end a step. A stock file of a lot split or merged since is the exception (`lotsSentFile`): the later round judges it by those same lots, so it asks whenever this one would.
 - **A new Part's field leaves its value out**, because a draft has one value at a time and the field goes again with its Part.
 - **Once a new Part is made, its steps are also those of a Part InvenTree has.** A lot can then use it as an existing one, and a later round sends the same thing under another kind: a parameter as a fill or change, a manufacturer or supplier part as an added one, and its PDF as the datasheet. So each new Part's step also matches that kind, with the value planned. Images and manufacturer part datasheets have one kind for both.
 
@@ -90,7 +90,7 @@ Rejected: matching by operation key, which is #1717. Also rejected: matching by 
 2. No lot wants it: it ends.
 3. It needed a record the operator kept: it ends.
 4. It was to go on something its round made: it asks, since no round can send it while the lot still has the new Part.
-5. Otherwise it ends once every lot that wants it is excluded, or went into a later round without it.
+5. Otherwise it ends once every lot that wants it is excluded, or went into a later round that was approved without it, or that failed at it too and asks for it itself.
 
 A later round counts as going without a value or company part only if it was approved after that choice was last confirmed. Nothing records when a file was chosen, so a later round without the file ends nothing. Clearing or replacing the file does. A lot made by a split or merge that chose none of what the step was for went in without it, since it has no choice to clear.
 
@@ -109,7 +109,7 @@ A lot made by a split or merge is never offered a step of the round it came from
 
 Added made those offers before this change too. Reading the two here was rejected, because it would be another copy of preparation's rules. #1874 is to have both ask one function.
 
-Only a lot the round had is offered a step, and only while no other round has the new Part, record or file it is for, as before this change. Nor is one offered once the plan of a later round of this round's lots has the same operation key, or the same file for the same Part of the batch (`plansSameStep`). That is what counted as taking the step up before this change, so every offer is one that was made before.
+Only a lot the round had is offered a step, and only while no other round has the new Part, record or file it is for, as before this change. Nor is one offered once the plan of a later round of this round's lots has the same operation key, or the same file for the same Part of the batch (`plansSameStep`). That covers all that counted as taking the step up before this change (`plansAgain`, which compares a file's version and not its bytes), so every offer is one that was made before.
 
 That check doesn't read what InvenTree has, so it is wrong in both directions at times, as it was before (#1874). The later round may have failed, or its image may have been removed since, and then preparation sends the step though Added doesn't offer it. Or one place may have two keys, and then Added offers what preparation won't send. A fill and a change of one parameter have two, and so do a new company and its record once it is made, and two of the batch's Parts that are one in InvenTree. So the spec lets Added leave an offer out, and doesn't say when it must.
 

@@ -328,8 +328,8 @@ export const SupportedEffectResult = object({
   may_prepare_again: Type.Optional(Type.Literal(true)),
   /**
    * This round never made it, and nobody has anything left to do about it: no lot wants it any
-   * more, it needed a record the operator kept, or each lot that wants it is excluded or went into a
-   * later round without it.
+   * more, it needed a record the operator kept, or each lot that wants it is excluded, or went into a
+   * later round without it or into one that asks for it itself.
    */
   needs_nobody: Type.Optional(Type.Literal(true)),
   /**

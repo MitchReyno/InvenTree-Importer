@@ -18,6 +18,7 @@ import { planDrafts } from '#/execution/effects/catalogue-plan.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { type EffectKind, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { isStockStepKind, stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
@@ -483,14 +484,54 @@ function laterClaims(runId: string, chains: readonly ClaimChain[]) {
 }
 
 /**
+ * Whether a later plan has the same step. An upload's key also names the Part's spec, which may
+ * change, and a datasheet's names its manufacturer part, which InvenTree may have by then.
+ */
+function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan']) {
+  const { operationKey } = state
+  if ([...later.effects, ...later.operations].some((item) => item.operationKey === operationKey)) {
+    return true
+  }
+  const datasheet = datasheetStep(plan, state)
+  if (datasheet) {
+    const sameFile = (item: ManufacturerDatasheet) =>
+      item.partSubjectId === datasheet.partSubjectId &&
+      item.document === datasheet.document &&
+      item.version.versionId === datasheet.version.versionId
+
+    return later.manufacturerDatasheets.some(sameFile)
+  }
+  const upload = plan.effects.find(
+    (item) => item.kind === 'part_attachment' && item.operationKey === operationKey,
+  )
+  return Boolean(
+    upload &&
+    later.effects.some(
+      (item) =>
+        item.kind === 'part_attachment' &&
+        item.partSubjectId === upload.partSubjectId &&
+        item.input.version_id === upload.input.version_id,
+    ),
+  )
+}
+
+/**
  * Whether a later round that plans the same change ends it in this one. One that never made it does
- * so only for the same step of a lot it was planned for, since nobody may answer for it there.
+ * so only for a lot the step was planned for and by `plansAgain`, since nobody may answer for it there.
  */
 // TODO(#1952): even then it ends here, though nobody may answer for it there.
-function takesUp(claim: Claim, laterKey: string, operationKey: string, ofOwnLots: boolean) {
-  const later = claim.states.find((item) => item.operationKey === laterKey)
-  const isLost = !later || neverMade(later)
-  return !isLost || (ofOwnLots && laterKey === operationKey)
+function takesUp(run: OwnRound, state: SupportedState, later: LaterStep) {
+  const step = later.claim.states.find((item) => item.operationKey === later.operationKey)
+  const isMadeOrOpen = step !== undefined && !neverMade(step)
+  return isMadeOrOpen || (later.hasOwnLot && plansAgain(run.plan, state, later.claim.plan))
+}
+
+/** A step of a later round that plans the same change. */
+interface LaterStep {
+  claim: Claim
+  operationKey: string
+  /** Whether that round has a lot the earlier step was planned for, or what the step makes. */
+  hasOwnLot: boolean
 }
 
 /**
@@ -704,7 +745,11 @@ export async function preparedAgain(
               writesOf(claim).some(
                 (one) =>
                   sameChange(write, one) &&
-                  takesUp(claim, one.operationKey, state.operationKey, ofOwnLots.has(claim.runId)),
+                  takesUp(run, state, {
+                    claim,
+                    operationKey: one.operationKey,
+                    hasOwnLot: ofOwnLots.has(claim.runId),
+                  }),
               ),
           )
           .map((claim) => claim.runId),

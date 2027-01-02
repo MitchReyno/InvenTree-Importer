@@ -639,6 +639,35 @@ describe('when a round stops asking for somebody', () => {
     assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
   })
 
+  test('a new Part’s file was prepared again by a round that failed too, though the draft changed', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a, partId } = batch.capture
+    const { fixture } = batch
+    const page = pages(fixture, snapshot.id, a.id)
+    const pdf = await seedOriginal(fixture, snapshot.id, 'application/pdf')
+    await selectDatasheet(fixture, snapshot.id, a.id, pdf)
+    const rounds = importRounds(fixture, batch)
+    const losing = async () => {
+      const runId = await rounds.approved(await batch.prepared([a.id]))
+      await loseSends(fixture.db.pool, rounds, runId, (kind) => kind === 'create_part')
+      return runId
+    }
+    const file = async (runId: string) =>
+      (await page.effects(runId)).find(({ kind }) => kind === 'part_attachment')!
+    const first = await losing()
+    const { choice } = batch.capture.batch.parts.find(({ id }) => id === partId)!
+    assert(choice.mode === 'create')
+    const spec = { ...choice.spec, description: 'Erasable memory' }
+    await batch.edit({ kind: 'part', id: partId, choice: { mode: 'create', spec } })
+    const second = await losing()
+
+    // The key of a new Part's file has a digest of the draft in it.
+    assert.notStrictEqual((await file(first)).operation_key, (await file(second)).operation_key)
+    assert.deepEqual((await file(first)).prepared_again, { round_number: '2', run_id: second })
+    assert.isTrue((await file(second)).may_prepare_again)
+    assert.isNull(roundNeed(await page.run(first)))
+  })
+
   test('a new Part’s file is taken up by the round that sends it, though another made the Part', async (t) => {
     const batch = await catalogueBatch(t)
     const { batch: snapshot, a } = batch.capture
