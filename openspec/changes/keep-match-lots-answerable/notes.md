@@ -287,6 +287,8 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 8, before round 2:** `requestNow` now passes on the question an add stock decision answered. Searched for its callers (Check again, the sweep and a Capture edit) and for `recordOperatorChoice`'s (`requestNow`, and a Part chosen in Capture, which answers no question). Readers of an outcome's question are settlement and validation, and validation reads no quantities for a choice, as it covers none. Traced the photos leaving before and after the Part turned inactive, coming back, and leaving again. The seeded sequence carries this too, and passed 4,000 new orders.
 
+- **2027-01-03, task 8, before round 3:** an open question's comparison now includes an inactive Part the lot is on even when an option offers it. `questionCoveredOf` has two callers, `standingOf` and `nextStep`, which compare an open question with a new search's result, and both sides keep `capture_part`, so equal searches still compare equal and nothing is asked twice. Every other fact the first line gives was checked: an active Part is named there only when no option offers it, and is compared then.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -467,3 +469,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced, fixed: the design's invariant for `target.inactive` left out validations that block, and the Match guide didn't say that settlement can search again.
   - Fixed: `TODO`s for #1987, #1997 and #1998 at their sites.
   - Not a defect: a lot whose Part and photos both moved during a search could be searched again with Examine's identity, and then wait. Only a Capture edit takes the photos off a lot the operator added and leaves the lot, as a split or merge in Review retires it. That edit requests a search at once, so the running one no longer settles. A PostgreSQL case shows it.
+- **Task 8, round 2 (`4c29efc55`), Claude Opus 5.6, none blocking, three others:**
+  - Introduced, fixed: a question left open while the lot moved off its inactive Part, or onto it, kept its old first line.
+  - Introduced, fixed: the design's readers of `capture_part`, and two sentences of the Match guide.
+  - Pre-existing, filed as #2007: Decide again can leave out the lot's own Part, when it moved away and back during a Check again that kept the decision.

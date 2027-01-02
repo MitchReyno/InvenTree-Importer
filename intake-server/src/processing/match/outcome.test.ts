@@ -106,6 +106,14 @@ describe('outcome', () => {
       questionCoveredOf(shown),
       'an open question is asked afresh, saying so',
     )
+    // The lot is on the Part that was found, or no longer is.
+    const on = { pk: '144', name: 'RES-0144', has_image: true, state: 'inactive' as const }
+    const unplaced = { ...shown, inactive: ['144'] }
+    assert.notStrictEqual(
+      questionCoveredOf({ ...unplaced, capture_part: on }),
+      questionCoveredOf(unplaced),
+      'its first line says where the lot is',
+    )
   })
 
   test('a lot left out for a round’s claim is asked about once nothing claims it', () => {

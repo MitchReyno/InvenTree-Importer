@@ -558,6 +558,7 @@ export async function settleInTransaction(
   const step = nextStep(found, standing)
   // The lot left its Part and came back while this search read Capture. Each search reads the Part
   // the lot is on then, so only another move during the next one asks for one more.
+  // TODO(#2007): a kept decision's result can miss the Part too, and Decide again asks from that.
   if (step.kind === 'question' && partPk && !found.capture_part && !found.contribution) {
     await recordSettlement(client, request, 'discarded', result)
     await requestSearch(client, {

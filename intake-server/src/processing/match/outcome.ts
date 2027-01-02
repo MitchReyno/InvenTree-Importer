@@ -211,7 +211,9 @@ export function questionCoveredOf(
         : { lot_id: candidate.lot_id, matched_by: candidate.matched_by },
     ),
   )
-  const own = partInCapture(result)
+  // One the options offer already is named only when it is inactive.
+  const { capture_part: part } = result
+  const own = part?.state === 'inactive' ? part : partInCapture(result)
   return canonicalRecord([coveredOf(result), ...quoted.sort(), ...(own ? [{ ...own }] : [])])
 }
 
