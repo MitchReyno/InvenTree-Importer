@@ -75,6 +75,7 @@ None.
 
 - `changes-commit`: what every page says of a lot's next round, which rounds still ask, what Ready to add counts, and files chosen after a lot was added.
 - `review-workspace`: what Lots says would stop a lot, and what it says of a lot a round has.
+- `approval-preparation`: which stops hold review, and which hold only preparation and approval. This follows the recommended answer to the third open decision.
 
 ## Impact and dependencies
 

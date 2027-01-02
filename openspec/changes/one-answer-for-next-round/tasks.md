@@ -4,7 +4,7 @@
 
 - Change name: `one-answer-for-next-round` (appears in every delivering branch and commit/PR subject).
 - Related changes: [`bi-049-match-outcome-levels`](../bi-049-match-outcome-levels/), [`bi-050-match-provisional-answers`](../bi-050-match-provisional-answers/) and [`keep-match-lots-answerable`](../keep-match-lots-answerable/).
-- Artifacts: [`proposal.md`](proposal.md), [`design.md`](design.md), and the deltas for [`changes-commit`](specs/changes-commit/spec.md) and [`review-workspace`](specs/review-workspace/spec.md).
+- Artifacts: [`proposal.md`](proposal.md), [`design.md`](design.md), and the deltas for [`approval-preparation`](specs/approval-preparation/spec.md), [`changes-commit`](specs/changes-commit/spec.md) and [`review-workspace`](specs/review-workspace/spec.md).
 - Reuse decision: take preparation's own rules out as one pure function. No new package.
 
 Nothing here starts until the owner has read the plan. Recommended answers to the [open decisions](proposal.md#open-decisions-and-assumptions) are assumed below. A different answer changes only the task named there.
@@ -91,7 +91,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - [ ] 2.1 List every refusal code preparation can give, with the fact behind it and the test that covers it.
 
-- [ ] 2.2 Add characterisation tests for the codes that have none.
+- [ ] 2.2 Add characterisation tests for the codes that have none. Put every code in DR-4's record, with a test that checks its review column against `checkedSelection`.
 
 - [ ] 2.3 Move the reads to the loader and the rules to the function, one group at a time, with the tests green after each.
 
@@ -141,7 +141,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Prerequisites: Task 3, for Match's facts, and decision 3.
 
-- Acceptance: The scenarios under "One answer for a lot's next round", "Which lots count as ready to add", "What isn't known about InvenTree", "A lot stopped by an older look at InvenTree", "Lots says what would stop a lot", "Lots says which round has a lot" and "Lot details".
+- Acceptance: The scenarios under "One answer for a lot's next round", "Which lots count as ready to add", "What isn't known about InvenTree", "A lot stopped by an older look at InvenTree", "Lots says what would stop a lot", "Lots says which round has a lot", "Lot details" and "Preparation warning and blocking-issue gate".
 
 - TDD approach: #1492's example: a reviewed lot with no stock image counts as ready today.
 
@@ -169,7 +169,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Prerequisites: Task 4, and decision 2.
 
-- Acceptance: The scenarios "Stopped by a value that moved", "InvenTree didn't answer" and "Stopped lot edited".
+- Acceptance: The scenarios "Stopped by a value that moved", "InvenTree didn't answer", "Stopped lot edited", "Same value confirmed again", "No attachment chosen after the stop" and "Two ticked lots clashed".
 
 - TDD approach: #1437's example shows "Ready to add 1" today.
 
@@ -177,7 +177,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: A stop that InvenTree no longer has stays shown until the lot is prepared again, and the page says so.
 
-- [ ] 5.1 RED: add the three scenarios, one where Match searches again and one where the batch's settings are saved.
+- [ ] 5.1 RED: add the six scenarios, one where Match searches again and one where the batch's settings are saved.
 
 - [ ] 5.2 GREEN: read the last stopped preparation and its time, and leave its lots out of the count.
 
@@ -193,7 +193,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Prerequisites: Tasks 1 and 3.
 
-- Acceptance: The scenario "Picture chosen instead of the pages", and every file scenario already in the spec.
+- Acceptance: The scenarios "Picture chosen instead of the pages" and "Made manufacturer part without its whole PDF", and every file scenario already in the spec.
 
 - TDD approach: #1859's example asks for the PDF today.
 

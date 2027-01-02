@@ -4,13 +4,25 @@
 
 ### Requirement: Lots says what would stop a lot
 
-Lots SHALL show, for each lot no round has, everything known that would stop preparing it, including a missing image or datasheet choice and what Match still needs. Each SHALL link to where it is settled. Marking a lot reviewed SHALL NOT be refused for a missing image or datasheet choice or for what Match still needs. The lot SHALL then say that it is reviewed and what it still needs.
+Lots SHALL show, for each lot no round has, everything known that would stop preparing it, including a missing image or datasheet choice and what Match still needs. Each SHALL link to where it is settled. Marking a lot reviewed SHALL NOT be refused for an image, datasheet or value still to be chosen or cleared, or for what Match still needs. The lot SHALL then say that it is reviewed and what it still needs.
 
 #### Scenario: Datasheet found but not chosen
 
 - **GIVEN** a new Part whose datasheet Research found, and no file chosen for it
 - **WHEN** the operator opens the lot in Lots
 - **THEN** it says that a datasheet has to be chosen or declined, in the words preparing would use, and links to where that is done.
+
+#### Scenario: Photo still being made ready
+
+- **GIVEN** a lot whose photo was just uploaded and isn't ready yet
+- **WHEN** the operator opens it in Lots
+- **THEN** it says it is waiting for the photo, isn't in the Blocking group, and Mark reviewed is disabled until the photo is ready.
+
+#### Scenario: Lot left out
+
+- **GIVEN** an excluded lot
+- **WHEN** the operator opens Lots and Batches
+- **THEN** it is shown as excluded, and counts as neither blocked nor ready.
 
 #### Scenario: Reviewed first
 
@@ -38,7 +50,7 @@ A lot that a round has SHALL say so by the round's number, with a link to it whe
 
 ### Requirement: Lot details
 
-The Workspace SHALL have three panes: a lot list grouped by state, the lot's evidence, and details. Details SHALL show the record chain, problems, values with source chips, the lot's agent line, Exclude, and Mark reviewed, which is disabled with a stated reason while blocking problems with the lot's own facts, or warnings nobody has dismissed, remain, or while a round has the lot or isn't settled. What "Lots says what would stop a lot" allows a lot to be reviewed without SHALL be listed with the problems and SHALL NOT disable it.
+The Workspace SHALL have three panes: a lot list grouped by state, the lot's evidence, and details. Details SHALL show the record chain, problems, values with source chips, the lot's agent line, Exclude, and Mark reviewed, which is disabled with a stated reason while blocking problems with the lot's own facts, or warnings nobody has dismissed, remain, while its photos or files are still being made ready, or while it is excluded, a round has it or its source's last round isn't settled. What "Lots says what would stop a lot" allows a lot to be reviewed without SHALL be listed with the problems and SHALL NOT disable it.
 
 #### Scenario: Blocked lot
 

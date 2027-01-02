@@ -94,6 +94,12 @@ When no round will send a file chosen for a lot that a round has added, or for i
 - **WHEN** Added renders
 - **THEN** neither round asks for the second image, and the second lot says that the Part already has an image.
 
+#### Scenario: Part already has a datasheet
+
+- **GIVEN** a round that added a lot and filled its Part's missing datasheet
+- **WHEN** the operator chooses another PDF for the Part
+- **THEN** no round asks for it, and the lot says that the Part already has a datasheet.
+
 #### Scenario: Nothing else left
 
 - **GIVEN** a round that made everything it was approved for, and a PDF chosen for its Part since
@@ -124,7 +130,7 @@ When no round will send a file chosen for a lot that a round has added, or for i
 
 Changes › Ready to add SHALL list the lots "Which lots count as ready to add" gives, each with a tick (the shown preparation's lots, or up to 10 ready lots before one is prepared), lots left out with links to the matching Review filter, and “What will change in InvenTree”. The approval action SHALL name its scope (“Approve 5 lots and add to InvenTree”) and freeze exactly the shown preparation, as the current approval does. When the target is a designated server, the action SHALL also name that server ("Approve 5 lots and add to Workshop InvenTree"). Until the server has said where approvals write, the action SHALL read "InvenTree" and stay disabled, and while a preparation is shown the page SHALL say approval waits for the connection check. Values SHALL NOT be edited here; in By type, each Part, stock item, attachment or parameter row SHALL link to its Part record or lot in Review.
 
-A lot that the last preparation stopped SHALL stay listed and can be ticked again, with what stopped it and when. When the reason names the lot or its Part, the count of lots ready to add SHALL leave it out until its facts, its Match answer or the batch's settings change, Match searches for it again, or a newer preparation has it. A reason that stopped the whole preparation SHALL be shown once and change no count. When the reason is something in InvenTree, the page SHALL say that preparing again checks it.
+A lot that the last preparation stopped SHALL stay listed and can be ticked again, with what stopped it and when. When only preparing can find the reason and it names the lot or its Part, the count of lots ready to add SHALL leave it out until its facts, its Match answer or the batch's settings change, a value or company part is confirmed or cleared for it, Match searches for it again, or a newer preparation has it. Any other reason SHALL hold only while what the app knows now still gives it. A reason that stopped the whole preparation, or a clash between ticked lots that could each go alone, SHALL be shown once and change no count. When the reason is something in InvenTree, the page SHALL say that preparing again checks it.
 
 #### Scenario: Stopped by a value that moved
 
@@ -143,6 +149,24 @@ A lot that the last preparation stopped SHALL stay listed and can be ticked agai
 - **GIVEN** a lot that the last preparation stopped
 - **WHEN** the operator confirms the value again in Records and reviews the lot
 - **THEN** it counts as ready to add, and the old reason is gone.
+
+#### Scenario: Same value confirmed again
+
+- **GIVEN** a lot that the last preparation stopped because a value an earlier round set is gone from InvenTree
+- **WHEN** the operator confirms the same value again in Records
+- **THEN** the old reason is gone, and the lot counts as ready to add.
+
+#### Scenario: No attachment chosen after the stop
+
+- **GIVEN** a lot that the last preparation stopped for a datasheet still to be chosen
+- **WHEN** the operator chooses "No attachment for this Part"
+- **THEN** the old reason is gone, and the lot counts as ready to add.
+
+#### Scenario: Two ticked lots clashed
+
+- **GIVEN** two ready lots of one Part that chose different images, and a preparation of both that stopped for it
+- **WHEN** the operator reloads Ready to add
+- **THEN** the count is still 2, and the page says once which lots clash.
 
 #### Scenario: Untick a lot
 
@@ -211,7 +235,7 @@ A later round SHALL take a step up only when it was approved to write the same t
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
 - a parameter's value, or a manufacturer or supplier part, on a Part InvenTree has, only while it is the last the lot confirmed there, and the lot doesn't use another Part, a new one included. A lot with no Part for now still wants it;
-- a file, only while it is chosen: a Part's image by the lot, its datasheet or other file for the Part as the batch has it, and a lot's own file or photo by that lot. A lot's file that is also one of its photos is wanted while either is chosen, and a photo that isn't ready yet counts as chosen. A whole document sent beside its pages is wanted while preparing the chosen file would send it too, and on a new Part also while it is chosen itself. Two of the batch's Parts that are one in InvenTree each choose. A lot moved to another Part still wants the file while the Part it was for has it;
+- a file, only while it is chosen: a Part's image by the lot, its datasheet or other file for the Part as the batch has it, and a lot's own file or photo by that lot. A lot's file that is also one of its photos is wanted while either is chosen, and a photo that isn't ready yet counts as chosen. A whole document sent beside its pages is wanted while the chosen file is pages cut from it, also when no round can send it any more, and on a new Part also while it is chosen itself. Two of the batch's Parts that are one in InvenTree each choose. A lot moved to another Part still wants the file while the Part it was for has it;
 - a datasheet for a manufacturer part on a Part InvenTree has, only while the lot has chosen a manufacturer part there too, and that same one if this round was to add it;
 - any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, until a lot uses the made Part as an existing one and clears or replaces the field there.
@@ -363,6 +387,12 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a round that attached pages cut from a PDF but not the whole PDF
 - **WHEN** the operator chooses a picture cropped from one of those pages as the Part's file instead
 - **THEN** the round stops asking for the PDF.
+
+#### Scenario: Made manufacturer part without its whole PDF
+
+- **GIVEN** a round that made a new Part and its manufacturer part, and attached pages cut from a PDF there but not the whole PDF
+- **WHEN** the lot still has those pages chosen
+- **THEN** the round asks for the whole PDF, and Added doesn't say it can be prepared again.
 
 #### Scenario: Order finished by another lot's round
 

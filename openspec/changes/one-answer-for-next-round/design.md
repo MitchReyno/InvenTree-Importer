@@ -91,7 +91,13 @@ type Answer =
   | { kind: 'not_known' }
 ```
 
-`left_out` covers what preparation quietly doesn't send: an image for a Part that has another one, or a fill once Match's answer is add stock. Such a step is never offered again, and it still counts as wanted, so its round goes on asking.
+`left_out` covers everything the lot wants that preparing it wouldn't send, and says why:
+
+- what preparation quietly doesn't send, such as an image for a Part that has another one, or a fill once Match's answer is add stock;
+- what it would stop on, such as a PDF for a Part that has another datasheet (`datasheet_present`). The stop is given too, for a lot no round has;
+- what no round can send any more, such as the datasheet of a manufacturer part that an earlier round made with a new Part (`newPartMakers`).
+
+Such a step is never offered again, and it still counts as wanted, so its round goes on asking. The lot shows the reason, also when a round has it.
 
 `asks` is given whatever stops the lot, and for a lot that a round already has. That is what lets Added ask "does this lot still want the step?" (DR-5). `PlannedWrite` is the type #1827 added to say what a step writes and where.
 
@@ -108,6 +114,8 @@ Only preparation reads InvenTree, as now. Every fact about InvenTree says where 
 | Preparation                                | Its own read, now                                       | The lot is stopped, as now                                 | Can't be                                                                                |
 | Approval                                   | What the preparation kept                               | There is no preparation to approve                         | As now: approval trusts the preparation, and the executor reads again before each write |
 | Lots, Ready to add, counts, Batches, Added | Match's last finished search for the lot, with its time | The facts are `not_known`. The search before it isn't used | Used, with the time shown. Preparing reads again and has the last word                  |
+
+A preparation that stopped after that search may have seen something newer. DR-8 says when a page uses it.
 
 Five rules follow for the pages:
 
@@ -144,16 +152,39 @@ Preparation is asked about the lots that are ticked. A page is asked about each 
 
 One case needs more. Two lots share a Part that has no image, and only one of them chose one. Alone, the other is stopped. Together, they go. So a `Stop` names the lots that would clear it (`clearedWith`). A lot whose only stops can be cleared by another ready lot counts as ready, and says which lot it has to go with. Sharing a Part means the same Part in InvenTree, as preparation has it, even when the batch has it twice.
 
-A `Stop` also says who clears it. Most wait for the operator. Some clear by themselves, such as a search that Match is still making. A lot waiting on one of those isn't ready, but it isn't a problem either. Lots shows it as waiting, and Batches doesn't count it as blocked. Otherwise every lot of a new batch would count as blocked while Match works.
+Two lots can also clash: each chose a different image, datasheet, value or company part for the same Part. Each can go alone, so a page says nothing of it.
 
-Last, a `Stop` says whether it also holds review. Those that hold it today go on doing so: what is wrong with the lot's own facts, a warning nobody has dismissed, and a round that has the lot or isn't settled. A missing image or datasheet and what Match needs don't.
+A `Stop` carries four facts about itself, each given separately. Pages read these and decide nothing from the code:
 
-| The `Stop`                                      | Mark reviewed | Lots' Blocking filter and group | Batches' blocked count | Counted ready |
-| ----------------------------------------------- | ------------- | ------------------------------- | ---------------------- | ------------- |
-| Wrong facts, or an open warning                 | Disabled      | Yes                             | Yes                    | No            |
-| Waits for the operator, and doesn't hold review | Allowed       | Yes                             | Yes                    | No            |
-| Clears by itself                                | Allowed       | No, shown as waiting            | No                     | No            |
-| A round has the lot, or isn't settled           | Disabled      | No, shown with the round        | No                     | No            |
+- **Who clears it:** the operator, the app by itself, or nobody, because a round has the lot or the operator left it out.
+- **Whether it holds review.** It does exactly when `checkedSelection` raises it, as now. Everything else may still be open when a lot is marked reviewed.
+- **What it rests on:** the app's own facts, Match's last search, or a read only preparation makes.
+- **Whether it is about the lot,** or about the whole round or app.
+
+| What stops it                                | Codes today                                                                                                                                                                                            | Cleared by   | Holds review | Rests on                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ | ------------ | -------------------------------------------------------------- |
+| The lot's own facts, or a warning still open | Those of `materialize` and `stock-details.ts`, such as `quantity_required`; `warning_unresolved`; `media_scope_limit`, `media_storage_unavailable` and `company_logo_unavailable` from the lot's media | The operator | Yes          | The app                                                        |
+| A photo or file still being made ready       | `media_not_ready`                                                                                                                                                                                      | Itself       | Yes          | The app                                                        |
+| A chosen image still being cropped           | `image_not_ready`                                                                                                                                                                                      | Itself       | No           | The app                                                        |
+| An image, file or value to choose or clear   | `stock_image_required`, `stock_image_limit`, `image_derivation_failed`, `image_source_outside_lot`, `invalid_parameter_fill`                                                                           | The operator | No           | The app                                                        |
+| The same, going by what InvenTree has        | `part_image_required`, `datasheet_file_required`, `datasheet_present`, `parameter_fill_no_longer_missing`                                                                                              | The operator | No           | Match's search for a Part InvenTree has, the app for a new one |
+| Match waits for the operator                 | `match_question_open`, `match_not_searched`, `match_outcome_unsettled`, `match_already_imported`, `match_target_disagrees`                                                                             | The operator | No           | The app                                                        |
+| Match is at work                             | `match_search_pending`, `match_identity_work_pending`, `match_identity_stale`, `match_binding_changed`                                                                                                 | Itself       | No           | The app                                                        |
+| The lot is left out                          | `lot_excluded`                                                                                                                                                                                         | Nobody       | Yes          | The app                                                        |
+| A round has the lot, or isn't settled        | `original_contribution_already_approved`, `source_history_unsettled`                                                                                                                                   | Nobody       | Yes          | The app                                                        |
+| The app can't add stock at all               | `unsupported_capability`                                                                                                                                                                               | Setup        | Yes          | The app, and not one lot                                       |
+| Ticked lots clash                            | `part_image_choice_required`, `datasheet_choice_required`, `parameter_choice_required`, `company_part_choice_required`                                                                                 | The operator | No           | The selection, and not one lot                                 |
+| Found only by preparing                      | DR-3's list                                                                                                                                                                                            | The operator | No           | Preparation's own read                                         |
+
+What each page does follows from those facts:
+
+- **Mark reviewed** is disabled while any stop holds review.
+- **Lots' Blocking group and Batches' blocked count** have the lots with a stop that the operator clears and that is about the lot. A lot with only stops that clear by themselves is shown as waiting. A lot left out is shown as left out, and no longer counts as blocked on Batches. A lot a round has is shown with the round.
+- **Ready** needs no stop at all, and the lot and its Part reviewed.
+- **The tick** is taken away by every stop but one that rests on Match's search or on an earlier preparation.
+- **A stop that isn't about one lot** is shown once for the page. With no way to add stock, no lot counts as ready and none as blocked.
+
+The table is kept in code as one record with a row for every code, so a new code doesn't compile until it has one. PR-B fills in the codes that the table above gives by their file, from the list task 2.1 makes, and its test checks each row's review column against `checkedSelection`. Where a code and the table disagree then, the code's row is settled in that PR by the rules above.
 
 ### DR-5. Four questions, kept apart
 
@@ -215,7 +246,18 @@ Commit `3de1b8e7e` on `feat/same-change-per-step-2` has the earlier attempt and 
 
 ### DR-8. A lot that preparing stopped (#1437)
 
-What stopped a lot is already kept: `manual_prepare_command` has the exact facts it was prepared from, and `manual_prepare_outcome` has the answer. Ready to add shows the newest stopped one that covers a lot, with its time, while all of these hold: no newer preparation has the lot, the facts of the lot and its Part are still the ones it was prepared with, Match's answer for it is the same one, Match hasn't searched for it since, and the batch's settings haven't been saved since. The command doesn't keep what the batch asked of its order, so any later save of the settings clears the reason. The command keeps the facts of the whole selection, so they are compared for each lot and Part, and editing one lot doesn't clear another's reason.
+What stopped a lot is already kept: `manual_prepare_command` has the exact facts it was prepared from, and `manual_prepare_outcome` has the answer. Ready to add uses the newest stopped preparation that covers a lot. What its reason may do depends on what it rests on (DR-4):
+
+- **The app's own facts.** It is never used. The function gives the stop itself, from the facts as they are now. So choosing "No attachment for this Part", or a crop that finishes, clears it at once.
+- **What InvenTree has, where Match's search says too.** A preparation newer than that search looked later. The function takes the fact it found, such as that the Part has no image, in place of the older one, and decides again. So the lot is ready once its image is chosen, on it or on another ready lot.
+- **Ticked lots that clash.** It is shown once, with the lots it names, and takes none of them out of the count. Each can go alone.
+- **What only preparing finds.** It is shown on the lot, with its time, and takes it out of the count.
+
+The last two are dropped when a newer preparation has the lot, its facts or its Part's change, Match's answer for it changes, Match searches for it again, or the batch's settings are saved. The facts don't say when a value or a company part was confirmed, and confirming the same one again is how `made_change_undone` is cleared. So they are also dropped once the operator has confirmed or cleared anything for the lot since (`confirmationTimes`).
+
+Dropping a reason too early only means that preparing finds it again. Keeping it too long tells the operator that what they did didn't work. So when in doubt it is dropped.
+
+The command doesn't keep what the batch asked of its order, which is why any later save of the settings counts. It keeps the facts of the whole selection, so they are compared for each lot and Part, and editing one lot doesn't clear another's reason.
 
 A preparation that is stopped before it reads InvenTree keeps nothing. Everything that stops one there is the app's own fact, such as Match's state or a file sent earlier, so the function gives it by itself. A reason found both ways is shown once. A preparation stopped for more than 100 reasons keeps them in pages, and the reader follows those, or each lot past the first page would count as ready again.
 
@@ -315,6 +357,7 @@ Core flows touched:
 | Added offers a step that the next round won't send, or doesn't offer one it will | The offer matches what preparing does, as far as InvenTree was last read | C  |
 | A lot with no stock image is ready, then preparing stops it                      | Lots says what is missing, and Ready to add leaves it out                | D  |
 | A lot with an open Match question can count as ready, then preparing stops it    | The same                                                                 | D  |
+| An excluded lot counts as blocked on Batches                                     | It counts as neither blocked nor ready                                   | D  |
 | "Inspect the earlier original run before approving more stock."                  | "Approved in round 2", with a link to the round                          | D  |
 | "Ready to add 1" beside "1 lot can't be approved yet"                            | "Ready to add 0". The lot is still listed, with what stopped it and when | E  |
 | A round asks for a whole PDF that no round would send                            | It stops asking                                                          | F  |
