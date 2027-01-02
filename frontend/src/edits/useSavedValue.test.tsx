@@ -105,6 +105,19 @@ test('a field that is turned off shows its value as it is saved', () => {
   expect(result.current.text).toBe('Mine')
 })
 
+test('a value that changes under a space just typed is asked about, and counts as unsaved', () => {
+  const { report, show, theirs } = draw()
+  const { result } = show()
+  act(() => result.current.type(`${ORIGINAL} `))
+  expect(result.current.standing).toBe('resting')
+  expect(report).not.toHaveBeenCalledWith(true, expect.anything())
+  act(() => theirs('Theirs'))
+  expect(result.current).toMatchObject({ text: `${ORIGINAL} `, standing: 'clash' })
+  expect(report).toHaveBeenLastCalledWith(true, [expect.objectContaining({ label: 'Film · name' })])
+  act(() => result.current.takeSaved())
+  expect(result.current).toMatchObject({ text: 'Theirs', standing: 'resting' })
+})
+
 test('a save that saved nothing says so until the next one', async () => {
   const { show, editOrUnknown } = draw(false)
   const { result } = show()

@@ -73,7 +73,7 @@ test('a pick of what another client has just saved leaves nothing unsaved', () =
   const { edits, look, others } = page()
   const token = edits.pick(name, ORIGINAL)
   others('Theirs')
-  edits.picked(name, token, 'Theirs')
+  edits.picked(name, token, () => 'Theirs')
   expect(edits.unsaved(name.key)).toBe(false)
   expect(look().standing).toBe('resting')
 })
@@ -83,7 +83,7 @@ test('a failed pick does not bring back an edit that was saved meanwhile', () =>
   type('Theirs')
   const token = edits.pick(name, ORIGINAL)
   others('Theirs')
-  edits.picked(name, token, undefined)
+  edits.picked(name, token)
   expect(edits.unsaved(name.key)).toBe(false)
   others('Later')
   expect(look()).toMatchObject({ value: 'Later', standing: 'resting' })
@@ -97,7 +97,7 @@ test('a save finishing keeps a pick still being read', async () => {
   await saving
   expect(name.read(server.read())).toBe('Mine')
   expect(look().standing).toBe('reading')
-  edits.picked(name, token, 'Picked')
+  edits.picked(name, token, () => 'Picked')
   expect(look()).toMatchObject({ value: 'Picked', standing: 'edited', canSave: true })
 })
 
@@ -209,7 +209,7 @@ test('what was refused is forgotten with its edit, once answered, on a load and 
   await refuse()
   const token = edits.pick(name, 'Mine too')
   edits.loaded(server.read())
-  edits.picked(name, token, undefined)
+  edits.picked(name, token)
   expect(look()).toMatchObject({ refused: false, value: 'Mine too' })
   await refuse()
   type('Theirs')
@@ -292,6 +292,79 @@ test('a field left while a pick was read shows its value as saved once the pick 
   type('Mine ')
   const token = edits.pick(name, ORIGINAL)
   edits.leave(name.key)
-  edits.picked(name, token, undefined)
+  edits.picked(name, token)
   expect(look()).toMatchObject({ text: 'Mine', standing: 'edited' })
+})
+
+test('a saved value that changes under typed text is asked about at once', () => {
+  const { edits, type, look, others } = page()
+  type(`${ORIGINAL} `)
+  expect(edits.unsaved(name.key)).toBe(false)
+  others('Theirs')
+  expect(look()).toMatchObject({ text: `${ORIGINAL} `, saved: 'Theirs', standing: 'clash' })
+  type(`${ORIGINAL} 5%`)
+  expect(look()).toMatchObject({ standing: 'clash', canSave: false })
+  edits.leave(name.key)
+  expect(look(), 'leaving the field answers nothing').toMatchObject({ standing: 'clash' })
+  edits.discard(name.key)
+  expect(look()).toMatchObject({ text: 'Theirs', standing: 'resting' })
+})
+
+test('so is one that changes while what was just saved is still shown as typed', async () => {
+  const { edits, sender, type, look, others } = page()
+  type('Mine ')
+  await edits.save(name, sender)
+  expect(look()).toMatchObject({ text: 'Mine ', standing: 'resting' })
+  others('Theirs')
+  expect(look()).toMatchObject({ text: 'Mine ', value: 'Mine', standing: 'clash' })
+  edits.keepMine(name)
+  expect(look()).toMatchObject({ value: 'Mine', standing: 'edited', canSave: true })
+})
+
+test('a field keeps what it showed while a record is read, which replaces no newer value', () => {
+  const { edits, look, others } = page()
+  const failed = edits.pick(name, ORIGINAL)
+  const read = edits.pick(name, ORIGINAL)
+  others('Theirs')
+  expect(look()).toMatchObject({ value: ORIGINAL, standing: 'reading' })
+  edits.picked(name, failed)
+  edits.picked(name, read, (was) => `${was} picked`)
+  expect(look()).toMatchObject({ value: `${ORIGINAL} picked`, standing: 'clash', canSave: false })
+})
+
+test('a read whose edit was dropped gives nothing, in a later edit either', () => {
+  const { edits, type, look } = page()
+  const token = edits.pick(name, ORIGINAL)
+  edits.discard(name.key)
+  type('Mine')
+  edits.pick(name, ORIGINAL)
+  edits.picked(name, token, () => 'Late')
+  expect(look()).toMatchObject({ value: 'Mine', standing: 'reading' })
+})
+
+test('an older answer doesn’t bring back what the field showed before', async () => {
+  const { edits, server, type, look, others } = page()
+  type('Mine')
+  await edits.save(name, {
+    send: async (change, revision) => {
+      const answer = server.edit({ expected_revision: revision, change }, 'slow')
+      others('Theirs')
+      type('Theirs')
+      type('Theirs too')
+      return answer
+    },
+    forget: () => {},
+  })
+  expect(look()).toMatchObject({ value: 'Theirs too', standing: 'edited', canSave: true })
+})
+
+test('a field that goes with its Part keeps only what wasn’t saved', () => {
+  const { edits, server, type } = page()
+  const description = partDescription(partA)
+  type(`${ORIGINAL} `)
+  edits.type(description, 'Axial', null)
+  server.takePart()
+  edits.read(server.read())
+  expect(edits.unsaved(name.key)).toBe(false)
+  expect(edits.unsaved(description.key)).toBe(true)
 })

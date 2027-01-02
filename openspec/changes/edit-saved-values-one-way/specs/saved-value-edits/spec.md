@@ -33,6 +33,12 @@ Every save of an edit SHALL name the saved value it replaces. The server SHALL c
 
 When a value the operator edited has changed since, the page SHALL show the newer value and offer to keep theirs or use it. Keeping theirs SHALL allow that value to replace only the newer value shown.
 
+#### Scenario: Only a space was typed
+
+- **GIVEN** a field that shows the saved name with a space typed after it
+- **WHEN** another tab saves a different name
+- **THEN** the page asks at once, and what is typed next can't be saved until the operator answers
+
 #### Scenario: Keep mine
 
 - **GIVEN** a typed 12, and a newer 15 the page has shown
