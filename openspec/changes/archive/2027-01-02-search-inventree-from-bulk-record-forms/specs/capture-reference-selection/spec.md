@@ -40,7 +40,7 @@ Once the page has read that it would now replace something else, and the pick's 
 
 - **GIVEN** a form with nothing chosen and no Part left out, and a pick being read
 - **WHEN** another Part joins, and the read then fails
-- **THEN** the form has nothing to save and asks nothing, and the next pick is made over the Parts listed by then
+- **THEN** the form has nothing to save and asks nothing, and the next pick is made over the Parts it would replace by then
 
 ### Requirement: A refused value isn't the form's own
 
