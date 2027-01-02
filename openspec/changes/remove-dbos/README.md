@@ -25,7 +25,7 @@ Sessions would need a version check and an error handler. Apply would also need 
 - `deliverCommand` reads each workflow back and compares it, and `wakePendingSessions` asks after up to three workflow IDs for each session.
 - A second schema, login, connection URL and up to nine connections. Backup and restore check that both URLs name one database, and the development wipe handles the schema.
 - [BI-033](../bi-033-provision-grants-once/design.md) plans a scheduler login kind, checks that one login owns the schema, and a restore step that hands it over. None of that is needed without DBOS.
-- A failure DBOS records is invisible to the app. A dispatch whose attempt throws before its claim stays `queued` and is never tried again. Until someone cancels it, it also holds back every provenance file for that deployment and target.
+- A failure DBOS records is invisible to the app. A dispatch whose attempt throws before its claim stays `queued` and is never tried again. Unless it can be cancelled, it also holds back every provenance file for that deployment and target.
 
 Two defects sit beside DBOS and **could be fixed without removing it**: a dispatch that stays `running` after a failed inspection ([#1352](https://github.com/MitchReyno/InvenTree-Importer/issues/1352)), and a second runner that takes over a dispatch the first is still applying ([#1916](https://github.com/MitchReyno/InvenTree-Importer/issues/1916)).
 
@@ -45,7 +45,7 @@ Keeping it with the two fixes is the real alternative. Removal wins on the secon
 
 DBOS takes no part in stopping a double write. The request journal, the host claim and the writer's advisory lock do, and they don't change.
 
-If the new apply loop is wrong, a run can wait, stop part way, or ask for an inspection it didn't need. Inspecting a run that is still going releases its source, and its next step is then refused. The run can be recovered, and nothing is sent twice.
+If the new apply loop is wrong, a run can wait, stop part way, or ask for an inspection it didn't need. Inspecting a run that is still going can release its source, and its next step is then refused. The run can be recovered, and nothing is sent twice.
 
 No batch counts as real yet, so the tables can change without carrying old rows over. That gets harder later.
 
@@ -53,14 +53,14 @@ No batch counts as real yet, so the tables can change without carrying old rows 
 
 **Sessions.** Each pass starts a turn for queued sessions, skipping those this worker is already driving, up to the free slots.
 
-- It reads in claim order, and only the profiles and handler version this worker runs. That settles the scan half of [#753](https://github.com/MitchReyno/InvenTree-Importer/issues/753). A first turn still goes through `executeSessionCommand`'s checks.
+- It reads in claim order, and only the profiles this worker runs. That settles the scan half of [#753](https://github.com/MitchReyno/InvenTree-Importer/issues/753). A first turn also needs this worker's handler version, and still goes through `executeSessionCommand`'s checks. Later turns don't, as now.
 - A session whose turn ends without a claim, for any reason, isn't tried again for up to a minute, and doesn't count against the free slots meanwhile. Otherwise sessions that can't start would keep later ones out.
 - A turn that throws is caught and logged, and the worker carries on.
 
 **Apply.** The runner:
 
 1. Takes an advisory lock for its deployment, and refuses to start without it. If it loses the lock, it claims nothing more and stops its apply child.
-2. Inspects any dispatch left `running`, once the deployment's writer lock is free, so no apply child is still sending. It can't wait on the host claim, which outlives a crash on purpose.
+2. Inspects any dispatch left `running`, holding the deployment's writer lock while it does, so no apply child is still sending. It can't wait on the host claim, which outlives a crash on purpose.
 3. Takes the oldest queued dispatch and tries it until it is decided, pausing 2 s to 1 min between tries. Settling cancelled dispatches and sending provenance files carry on beside this, as now.
 4. Settles a dispatch whose attempt throws for good: a queued one as `finished` with a reason, and a `running` one as `interrupted` unless its journal says the run is over. `attemptManualDispatch` has to change for this, because its writer check throws before it reads the dispatch.
 
