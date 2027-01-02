@@ -10,6 +10,8 @@ None.
 
 - **2027-01-03T14:00+11:00, PR-A, round 1 (GPT-6.2 Sol on 445c46842):** Two blocking, one not, all fixed. A cut-off list gave partial counts for other tabs as totals. The progress card's "waiting for you" tally counted sessions whose question can no longer be answered, so it is gone; Needs you lists the questions that can be. Two links' touch areas overlapped. Impact: everything the card says from the list's length was checked against a cut-off list, which also stops it saying nothing here needs the operator.
 
+- **2027-01-03T14:40+11:00, PR-A, round 2 (GPT-6.2 Sol on 512c4afd1):** Two blocking, one not, all fixed. The renamed work picker promised one step and can queue two, so it names both. A cut-off list said "Showing the first 200" on a card that shows fewer. This is round 1's class again: text taken from a batch-wide response for a card that shows part of it. The rule is now that the card says a number only for a complete list, and only for rows it counts itself; each of its five texts was checked against that. On a phone, "Full session" overlapped the row above it.
+
 ## Open items
 
 None.

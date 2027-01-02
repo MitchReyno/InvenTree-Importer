@@ -62,7 +62,7 @@ export function NeedsYouCard({
           </More>
         ))}
         {attention.items_truncated && (
-          <Muted>{`Showing the first ${attention.items.length}. Each tab shows the rest.`}</Muted>
+          <Muted>Not everything is listed here. Each tab shows its own.</Muted>
         )}
       </>
     )

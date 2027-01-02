@@ -1272,7 +1272,7 @@ export function ProcessingWorkspace({
       : undefined
   const queue = snapshot && (
     <details>
-      <Summary>Run a step on chosen lots</Summary>
+      <Summary>Run Research and Images on chosen lots</Summary>
       <Selection
         disabled={archived}
         aria-label="Select saved subjects for a new processing attempt"

@@ -229,11 +229,11 @@ describe('ProcessingOverview', () => {
     expect(within(first).getByText('Assuming ATmega328P')).toBeInTheDocument()
   })
 
-  it('says when Needs you shows only the first items, as the header popover does', () => {
+  it('says when Needs you can’t list everything, without a number it doesn’t show', () => {
     overview({ attention: { ...attention, items_truncated: true } })
 
     expect(screen.getByRole('region', { name: 'Needs you' })).toHaveTextContent(
-      'Showing the first 2. Each tab shows the rest.',
+      'Not everything is listed here. Each tab shows its own.',
     )
   })
 

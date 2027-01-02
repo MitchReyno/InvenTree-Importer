@@ -188,6 +188,13 @@ const PageLink = styled.a`
   font-size: ${typeVar.small.size};
   color: ${color.accent};
   ${linkTouchArea}
+  /* Its touch area is its own row, clear of the session row above. */
+  ${media.compact} {
+    display: inline-flex;
+    align-items: center;
+    min-height: ${size.touch};
+    margin-bottom: 0;
+  }
 `
 
 // The whole row opens the session drawer, as on the canvas.

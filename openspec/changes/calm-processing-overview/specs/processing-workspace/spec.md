@@ -41,7 +41,7 @@ It SHALL NOT list lots as an editing surface, and it SHALL NOT repeat the Review
 
 - **GIVEN** more items need the operator than the attention read lists
 - **WHEN** Overview's Needs you renders
-- **THEN** it says "Showing the first N", as the header popover does, rather than implying the list is complete. It shows no count, opens another tab as "Open Review", and does not say nothing here needs the operator.
+- **THEN** it says not everything is listed here, rather than implying the list is complete. It shows no count, opens another tab as "Open Review", and does not say nothing here needs the operator.
 
 #### Scenario: Items on two tabs
 
