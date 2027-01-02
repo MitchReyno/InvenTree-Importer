@@ -35,3 +35,4 @@
   - \#1850: a lot's own pickers in Capture.
   - \#1900: Records can ask to discard an edit that another tab's matching save already made.
   - \#1901: three test fixtures give states the server would not.
+- 2027-01-02T17:00:00+11:00 The archive's second review round found two more of the same kind: a listed Part whose template is a draft isn't reached, and a value equal to what is typed is passed over. Both requirements now state the rule the code follows instead of listing cases.

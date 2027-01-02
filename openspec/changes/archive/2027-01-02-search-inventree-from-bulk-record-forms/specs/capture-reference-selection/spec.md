@@ -20,9 +20,9 @@ The forms that replace a company, or a parameter template, on the Parts using it
 
 ### Requirement: A pick replaces only what was on screen
 
-In the Records forms that replace a company or template on several Parts, a Part's category, or a new category's parent, a change SHALL be taken to replace what the form showed when the operator began it, however long the read of a pick takes and whatever they pick next. For several Parts, that is the Parts the record listed.
+In the Records forms that replace a company or template on several Parts, a Part's category or a new category's parent, a change SHALL stand on what it would have replaced, as the form showed it, when the operator began it. How long a pick takes to read SHALL NOT alter that.
 
-Once the page has read that another Part joined, or that another category or parent was saved, and the pick's read has ended, the form SHALL show it. It SHALL NOT save over it until the operator keeps their change.
+Once the page has read that it would now replace something else, and the pick's read has ended, the form SHALL show what. It SHALL NOT save over it until the operator keeps their change.
 
 #### Scenario: Part joins during the read
 
@@ -44,7 +44,7 @@ Once the page has read that another Part joined, or that another category or par
 
 ### Requirement: A refused value isn't the form's own
 
-A Records form SHALL take a value saved elsewhere for its own only when its own save of that value may have gone through. It SHALL ask about one it tried to save and was refused, as about any other.
+A Records form that asks about values saved elsewhere SHALL ask about one it tried to save and was refused. It SHALL pass over only a value that its own save may have stored, or that is the same as what the operator has entered.
 
 #### Scenario: Another operator saves what was refused here
 
