@@ -3,6 +3,7 @@ import { assert, expect, test, describe } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
+import { startableSessions } from '#/agents/session/session-starts.service.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
 import { acquireAgentSupervisor } from '#/agents/worker.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -78,14 +79,11 @@ describe('session-slots', () => {
     const fixture = await processingFixture()
     try {
       const [a, b, c, d] = await fourQueuedSessions(fixture)
-      await limit(fixture, 2)
-      assert.strictEqual(await claim(fixture, a.attempt), true)
-      // One slot left: the newest queued session cannot take it ahead of the older ones.
-      assert.strictEqual(await claim(fixture, d.attempt), false)
-      assert.strictEqual(await claim(fixture, b.attempt), true)
-      await release(fixture, a.attempt)
-      assert.strictEqual(await claim(fixture, d.attempt), false)
-      assert.strictEqual(await claim(fixture, c.attempt), true)
+      const queued = await startableSessions(fixture.runner.pool, fixture.config)
+      assert.deepEqual(
+        queued.map((session) => session.attemptId),
+        [a.attempt, b.attempt, c.attempt, d.attempt],
+      )
     } finally {
       await fixture.dispose()
     }
@@ -150,8 +148,9 @@ describe('session-slots', () => {
       const [a, b] = await fourQueuedSessions(fixture)
       await limit(fixture, 1)
       const results = await Promise.all([claim(fixture, a.attempt), claim(fixture, b.attempt)])
-      assert.deepEqual(results, [true, false])
-      assert.deepEqual(await occupied(fixture), [a.attempt])
+      // Either may win: the order is the worker's, which claims one at a time.
+      assert.deepEqual([...results].sort(), [false, true])
+      assert.deepEqual(await occupied(fixture), [results[0] ? a.attempt : b.attempt])
     } finally {
       await fixture.dispose()
     }

@@ -8,7 +8,6 @@ import { leadSession, storedSessionQuestion } from '#test/support/sessions.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { SessionResumeUnavailable } from './turn/turn-error.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
@@ -20,7 +19,7 @@ import {
   OUTCOMES,
   CANCELLABLE,
   REPLACEABLE,
-  recordingScheduler,
+  sweptStarts,
   setArchived,
   jobRevision,
   send,
@@ -434,9 +433,8 @@ describe('session-continuation', () => {
       const settled = await runner.claim(session.attempt, async () => {
         during = await readContinuation(fixture, batchId, session.job, session.attempt, 'running')
         sent = await send(fixture, batchId, session.job, session.attempt)
-        const { enqueued, scheduler } = recordingScheduler()
-        await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-        woke = enqueued.includes(session.attempt)
+        const starts = await sweptStarts(fixture)
+        woke = starts.includes(session.attempt)
       })
       assert.deepEqual(during, { action: 'running', needs: [] })
       assert.strictEqual(sent, 'accepted')

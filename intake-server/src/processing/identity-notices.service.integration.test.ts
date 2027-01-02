@@ -17,8 +17,7 @@ import {
   tools,
 } from '#test/support/stage-outputs.ts'
 import { inputOf, running } from '#test/support/stage-sessions.ts'
-import { recordingScheduler } from '#test/support/continuation.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
+import { sweptStarts } from '#test/support/continuation.ts'
 import { transaction } from '#/db/database.ts'
 import { HOLD_OVER } from './identity-notices.service.ts'
 import { applyPendingIdentityWork } from './match/identity-work.service.ts'
@@ -288,9 +287,8 @@ describe('what a group is told while its lot’s identity changes', () => {
       research.attemptId,
     ])
     const woken = async () => {
-      const { enqueued, scheduler } = recordingScheduler()
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
-      return enqueued.includes(research.attemptId)
+      const starts = await sweptStarts(fixture)
+      return starts.includes(research.attemptId)
     }
     assert.isFalse(await woken(), 'with nothing to tell it')
     await correct()

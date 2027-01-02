@@ -42,6 +42,7 @@ export const CI_COUNTS = {
   'intake/brief-inbox-reads': 30,
   'intake/attempt-watch': 60,
   'intake/lot-claim': 4,
+  'intake/session-starts': 400,
   'intake/chat-handover': 6,
   'intake/examine-lead-evidence': 4,
   'intake/header-questions': 2,

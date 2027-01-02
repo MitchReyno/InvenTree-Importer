@@ -1,5 +1,5 @@
-import { commands, outbox } from '#/db/schema.ts'
-import { and, eq, exists, inArray, isNull, sql } from 'drizzle-orm'
+import { commands } from '#/db/schema.ts'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -152,6 +152,28 @@ export function selectAttemptedJobs(client: PoolClient, batchId: string) {
   )
 }
 
+/** Which of these attempts wait for a first turn that another handler version queued. */
+export function selectFirstTurnsOfOtherVersion(
+  client: PoolClient,
+  attemptIds: string[],
+  handlerVersion: string,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ attemptId: processingAttempts.id })
+      .from(processingAttempts)
+      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
+      .innerJoin(agentSessions, eq(agentSessions.attemptId, processingAttempts.id))
+      .where(
+        and(
+          inArray(processingAttempts.id, attemptIds),
+          eq(agentSessions.turnCount, 0n),
+          ne(commands.handlerVersion, handlerVersion),
+        ),
+      ),
+  )
+}
+
 export function lockQueuedSuccessorJobs(
   client: PoolClient,
   subjectId: string,
@@ -275,43 +297,5 @@ export function selectJobLiveAttempts(
           OR EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)))
      ORDER BY 1`,
     [jobId, [...liveAttemptStates]],
-  )
-}
-
-/** The commands of queued current attempts that are still to be dispatched, oldest first. */
-export function selectDispatchableCommands(
-  client: PoolClient,
-  actorId: string,
-  targetId: string,
-  targetContextId: string,
-  handlerVersion: string,
-  limit: number,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ commandId: processingAttempts.commandId })
-      .from(processingAttempts)
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .innerJoin(outbox, eq(outbox.commandId, commands.id))
-      .where(
-        and(
-          eq(commands.actorId, actorId),
-          eq(commands.targetId, targetId),
-          eq(commands.targetContextId, targetContextId),
-          eq(commands.handlerVersion, handlerVersion),
-          eq(processingAttempts.state, 'queued'),
-          isNull(outbox.ackedAt),
-          isNull(outbox.conflictCode),
-          // Every lot of a group points at its one attempt, whose command counts once in the limit.
-          exists(
-            queryDatabase(client)
-              .select({ id: processingJobs.id })
-              .from(processingJobs)
-              .where(eq(processingJobs.currentAttemptId, processingAttempts.id)),
-          ),
-        ),
-      )
-      .orderBy(commands.createdAt, commands.id)
-      .limit(limit),
   )
 }

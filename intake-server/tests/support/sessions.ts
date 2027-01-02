@@ -307,6 +307,8 @@ export async function leadSession(
   options: {
     state?: 'running' | 'queued'
     profile?: FixtureProfile
+    /** The handler version that queued it, if not this build's. */
+    handlerVersion?: string
   } = {},
 ) {
   const state = options.state ?? 'running'
@@ -327,7 +329,7 @@ export async function leadSession(
     await storeInputPages(client, ids.input, input.pages)
     await client.query(
       `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,
+       VALUES($1,$2,$3,$4,'process',$8,$5,'bench-sessions',$6,$7)`,
       [
         ids.command,
         fixture.identity.actor,
@@ -336,6 +338,7 @@ export async function leadSession(
         `processing:${ids.attempt}`,
         command.bytes,
         command.digest,
+        options.handlerVersion ?? 'processing/5',
       ],
     )
     await client.query(

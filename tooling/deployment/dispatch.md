@@ -33,7 +33,7 @@ tooling/deployment/bridge/turn-keeper.sh "$vm" /var/tmp/bench-qualification benc
 limactl shell --workdir=/ "$vm" sudo bench-turn open "$digest"
 ```
 
-The smoke script starts disposable PostgreSQL and issues disposable pairing certificates. It calls the application's Processing HTTP route, lets DBOS deliver each command, and checks retained provider session IDs and MCP status events for Claude and Codex.
+The smoke script starts disposable PostgreSQL and issues disposable pairing certificates. It calls the application's Processing HTTP route, lets the worker start each session, and checks retained provider session IDs and MCP status events for Claude and Codex.
 When testing from the checkout, it requires the pinned Node runtime and installed pnpm workspace dependencies.
 
 For a relay, run `node tooling/deployment/bridge/relay.mjs VM PORT GUEST_DIRECTORY IMAGE` where the coordinator's loopback listener is reachable, with one route flag: `INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, `INTAKE_VM_CODEX_SUBSCRIPTION=1` or `INTAKE_VM_API_KEY_PROVIDER=<claude|codex>`. A relay with no route flag refuses to start.
@@ -123,9 +123,9 @@ A build that changes the guest's or keeper's routes needs both replaced: rebuild
 
 For an already provisioned installation, layer `host-runner.compose.yaml` over `host.compose.yaml` with Docker Compose's two `-f` arguments.
 Supply the existing API's private runtime settings in `INTAKE_API_RUNTIME_ENV` and the session coordinator's separately provisioned runtime settings in `INTAKE_COORDINATOR_ENV`.
-Both need the same actor, target, target context and processing channel secret. The coordinator requires its restricted `INTAKE_AGENT_DATABASE_URL` and its DBOS `INTAKE_AGENT_SCHEDULER_DATABASE_URL`.
+Both need the same actor, target, target context and processing channel secret. The coordinator requires its restricted `INTAKE_AGENT_DATABASE_URL`.
 Set `INTAKE_AGENT_WRITER_DATABASE_URL` to the dedicated Examine writer role for lot formation. The base fixture provisioner creates the API login.
-Supply pre-provisioned coordinator and scheduler roles and authenticated UI ingress for a personal installation. These are prerequisites for the overlay.
+Supply a pre-provisioned coordinator role and authenticated UI ingress for a personal installation. These are prerequisites for the overlay.
 
 Set `INTAKE_COORDINATOR_PAIR` to a directory readable by UID 1000 containing only the coordinator's three pairing files.
 Run the relay against the coordinator container on port 14313. PostgreSQL and the bridge stay on namespace-local loopback.
@@ -190,7 +190,7 @@ A disconnect before greeting holds new starts on every route for 30 seconds. Tha
 Cancellation requires proof of removal. After an intake worker restart, the worker uses each held slot's recorded command to check removal through a relay.
 It releases the slot on confirmation and marks the session interrupted. An unconfirmed slot blocks startup with `agent_reap_confirmation_required` and logs the attempt and reason.
 
-Stop the coordinator before its relays, so a stopping coordinator can still confirm its turns' removal through a relay's next connection. It waits up to 30 s for that, then for its scheduler, which the packaged service's 60 s `stop_grace_period` covers.
+Stop the coordinator before its relays, so a stopping coordinator can still confirm its turns' removal through a relay's next connection. It waits up to 30 s for that, which the packaged service's 60 s `stop_grace_period` covers.
 
 ## Evidence delivery mode
 

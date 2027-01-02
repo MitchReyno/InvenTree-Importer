@@ -107,7 +107,7 @@ import {
 } from './turn/turn-opening.service.ts'
 import { readAttempt, watchAttempt } from './turn/attempt-watch.ts'
 import { automationRequested } from '#/capture/context-input.ts'
-import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.ts'
+import { claimTurn, isStartedTurn, isIdleClaim, type TurnClaim } from './turn/turn-claim.service.ts'
 
 /** Tools every session gets. */
 const SESSION_TOOLS = [
@@ -585,22 +585,18 @@ export async function runSessionTurn(
   deps: SessionRunnerDeps,
   attemptId: string,
   signal: AbortSignal,
+  claim: Promise<TurnClaim> = claimTurn(deps, attemptId),
 ) {
   const { pool, config, host } = deps
 
-  const claimed = await waitForClaim(() => claimTurn(deps, attemptId), signal)
+  const claimed = await claim
   if (claimed === 'cancelled') {
     return 'cancelled' as const
   }
   if (isIdleClaim(claimed)) {
     return claimed[1]
   }
-  if (
-    claimed === 'queued' ||
-    claimed === 'archived' ||
-    claimed === 'paused' ||
-    claimed === 'waiting'
-  ) {
+  if (!isStartedTurn(claimed)) {
     return 'queued' as const
   }
   const current = claimed

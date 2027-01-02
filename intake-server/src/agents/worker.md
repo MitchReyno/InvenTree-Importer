@@ -11,7 +11,7 @@ Every profile seals version 7 inputs. The VM worker (`shared-vm-agent/4`) and th
 
 ## Host configuration
 
-Provision a separate runner role with `grantProcessing(..., 'runner')`, and a scheduler role on the owned local PostgreSQL database.
+Provision a separate runner role with `grantProcessing(..., 'runner')` on the owned local PostgreSQL database.
 Apply reviewed migrations explicitly. The API role receives settings write/session insert access; the runner can read settings and update only session progress metadata.
 Neither role can rewrite a sealed native selection.
 
@@ -19,7 +19,7 @@ Set the following on the separate worker; do not load the original inventory env
 
 - `INTAKE_PROCESSING_PROFILE` on both web and worker: `native-agent/3` for [stage sessions](stages.md#the-host-stage-profile-native-agent3) (version 7 inputs, no web access).
 - Matching actor, target, target-context and Processing channel-secret configuration.
-- `INTAKE_AGENT_DATABASE_URL` and `INTAKE_AGENT_SCHEDULER_DATABASE_URL`, both explicit local databases.
+- `INTAKE_AGENT_DATABASE_URL`, an explicit local database.
 - `INTAKE_AGENT_WRITER_DATABASE_URL`: an `agent_writer` login for the Examine lead session's lot-forming tools, which refuse with `tool_not_allowed` without it.
   The worker also queues leads and groups lots with it, so no lot session starts without it.
 - `INTAKE_AGENT_STATE_ROOT`, an absolute, private directory owned by the worker user. Session directories are retained.
@@ -62,7 +62,7 @@ After an intake worker restart, only removal is checked and the session interrup
 A journal check after a lost connection gets 45 s across all probes and ends when the bridge closes. If a probe disconnects before greeting, the 30 s relay cleanup hold consumes that same budget.
 A replacement starts only if time remains after the hold, otherwise the reap stays pending. The guest still writes `bench-turn-claimed` (`turns/turn-claimed.ts`) to its standard error on its first packet; the relay keeps it out of its log and uses it only to space out a lane that ended unused.
 The coordinator admits `2 * MAX_SESSION_SLOTS` turn connections, apart from status, catalogue and credential command ones (`shared-vm/bridge/limits.ts` holds every allowance). A turn waits up to 45 s for an idle connection of its route.
-If one of the route's connections or offers was open during the wait, all connections busy, the driver throws `SessionCapacityUnavailable` before recording anything (unless a guest started for the route during the wait failed or was still starting at its end, with none of the route's guests admitted meanwhile and none busy: such a relay can't run turns now, and the turn fails as an absent relay does), and the runner puts the session back to `queued` with the turn count it had before the claim and at the back of the queue, no diagnostic, its capability revoked and its slot released, in the fenced settlement; the wake sweep starts it again, at most once a minute.
+If one of the route's connections or offers was open during the wait, all connections busy, the driver throws `SessionCapacityUnavailable` before recording anything (unless a guest started for the route during the wait failed or was still starting at its end, with none of the route's guests admitted meanwhile and none busy: such a relay can't run turns now, and the turn fails as an absent relay does), and the runner puts the session back to `queued` with the turn count it had before the claim and at the back of the queue, no diagnostic, its capability revoked and its slot released, in the fenced settlement; the worker starts it again at once, and after a second time running, a minute after that claim.
 Recording the turn's child refuses (`TurnAttemptNotRunning`) once its attempt is no longer its job's current running one, which the runner settles as the cancellation, and a republished identity replaces a first turn that has recorded no child and reported no provider session, as it does a queued one.
 If none was open, the turn fails with `agent_vm_unavailable` (the agent VM had no connection for the provider).
 A claimed connection that has closed by the time the turn's command is recorded fails with `agent_vm_unavailable` on any route, a subscription one included, before anything is sent.
