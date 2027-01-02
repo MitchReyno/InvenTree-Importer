@@ -302,6 +302,30 @@ test('a template whose draft is retired elsewhere is still named, with what was 
   expect(report).toHaveBeenLastCalledWith(false)
 })
 
+test('a template still being read doesn’t come back once the parameter is discarded', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const { edits, report, user } = show(readBatch, {
+    inventree: [tolerance],
+    read: () => slow.promise,
+  })
+  await fill(user, 'Film')
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  act(() => edits.discard(added.key))
+  await act(async () => slow.resolve(observationOf(tolerance, readBatch)))
+  expect(report).toHaveBeenLastCalledWith(false)
+  expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
+})
+
+test('a template picked again after a discard is used, whatever became of the first read', async () => {
+  const never = new Promise<CaptureObservationDto | null>(() => {})
+  const reads = [never, Promise.resolve(observationOf(tolerance, readBatch))]
+  const { edits, user } = show(readBatch, { inventree: [tolerance], read: () => reads.shift()! })
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  act(() => edits.discard(added.key))
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  expect(await screen.findByRole('textbox', { name: 'Value' })).toBeEnabled()
+})
+
 test('a parameter for a retired template can be discarded', async () => {
   const drafted = withDrafts(
     readBatch,

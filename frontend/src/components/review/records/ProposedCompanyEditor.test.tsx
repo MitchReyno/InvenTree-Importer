@@ -311,3 +311,14 @@ test.each([
   await user.click(button(press)!)
   expect(report).toHaveBeenLastCalledWith(false)
 })
+
+test('nothing else can be used while a picked company is being saved', async () => {
+  const { hold, server, user } = show(supplier)
+  await pickOption(user, 'Use another supplier', 'Yageo (#12)')
+  const answer = deferred<void>()
+  hold(answer.promise)
+  await user.click(button('Use this supplier')!)
+  expect(button('Use DigiKey (#602)')).toBeDisabled()
+  await act(async () => answer.resolve())
+  expect(server.read().revision).not.toBe(open.revision)
+})

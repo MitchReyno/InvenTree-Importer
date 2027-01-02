@@ -66,6 +66,7 @@ export function NewParameter({ batch, partId, spec, disabled, report }: Props) {
   return (
     <>
       <RecordPicker
+        key={held.drops}
         batch={batch}
         kind="parameter_template"
         label="Add a parameter"
@@ -104,7 +105,7 @@ export function NewParameter({ batch, partId, spec, disabled, report }: Props) {
       {template && (
         <>
           <MappingPicker
-            key={`${existingPk(spec.category)}:${existingPk(template.reference)}`}
+            key={`${held.drops}:${existingPk(spec.category)}:${existingPk(template.reference)}`}
             batch={batch}
             category={existingPk(spec.category)}
             template={existingPk(template.reference)}

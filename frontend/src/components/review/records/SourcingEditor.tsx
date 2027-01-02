@@ -35,6 +35,7 @@ export function SourcingEditor({ batch, partId, role, shown, disabled, report }:
   return (
     <>
       <RecordPicker
+        key={held.drops}
         batch={batch}
         kind={role}
         label={role === 'manufacturer' ? 'Manufacturer' : 'Supplier'}

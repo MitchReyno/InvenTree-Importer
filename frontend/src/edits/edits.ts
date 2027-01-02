@@ -38,6 +38,8 @@ export interface EditView<Value> {
   /** Its last save saved nothing, and nothing was loaded since. The page says why. */
   refused: boolean
   canSave: boolean
+  /** How often its edit was dropped. A picker drawn anew for each forgets what it was reading. */
+  drops: number
 }
 
 interface Edit {
@@ -75,6 +77,7 @@ interface Sent {
  */
 export function createEdits() {
   const edits = new Map<string, Edit>()
+  const drops = new Map<string, number>()
   const definitions = new Map<string, Definition>()
   const listeners = new Set<() => void>()
   let latest: CaptureSnapshotDto | undefined
@@ -96,6 +99,11 @@ export function createEdits() {
   const sameSubject = (key: string, left: unknown, right: unknown) => {
     const subject = definitions.get(key)?.subject
     return !subject || subject(left) === subject(right)
+  }
+
+  function drop(key: string) {
+    edits.delete(key)
+    drops.set(key, (drops.get(key) ?? 0) + 1)
   }
 
   const inFlight = (key: string) => sent?.key === key
@@ -273,6 +281,7 @@ export function createEdits() {
         refused: edit?.open === true && edit.refused === true,
         ...(sent?.key === key ? { sending: sent.state } : {}),
         canSave: standing === 'edited' && sent === undefined && latest !== undefined,
+        drops: drops.get(key) ?? 0,
       }
     },
 
@@ -377,7 +386,7 @@ export function createEdits() {
     /** Drops an edit. One whose save has no answer stays, or that answer would surprise. */
     discard(key: string) {
       if (edits.has(key) && !inFlight(key)) {
-        edits.delete(key)
+        drop(key)
         changed()
       }
     },
@@ -385,7 +394,7 @@ export function createEdits() {
     /** Drops every edit but one whose save waits. */
     clear() {
       for (const key of [...edits.keys()].filter((held) => !inFlight(held))) {
-        edits.delete(key)
+        drop(key)
       }
       changed()
     },

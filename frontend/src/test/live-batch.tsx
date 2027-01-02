@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode, type Dispatch, type SetStateAction
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { CaptureEditOrUnknown } from '#/capture/types'
 import type { RecordSave } from '#/components/review/records/draft'
-import { useEdits } from '#/context'
+import { SavingContext, useEdits } from '#/context'
 import { createEdits } from '#/edits/edits'
 import type { SavedValue } from '#/edits/saved-value'
 import { createEditServer, Refused, withRead } from './edit-server'
@@ -35,6 +35,7 @@ export function drawLive(
   const answers: Answer[] = []
   let intent: { asked: string; request: CaptureEditDto; key: string } | null = null
   let keys = 0
+  let held: Promise<void> | undefined
 
   let show: Dispatch<SetStateAction<CaptureSnapshotDto>> = () => {}
 
@@ -47,6 +48,7 @@ export function drawLive(
     let rebased = 0
     for (;;) {
       sent.push(intent.request)
+      await held
       const answer = answers.shift()
       try {
         const reply = answer === 'lost unsaved' ? null : server.edit(intent.request, intent.key)
@@ -85,12 +87,13 @@ export function drawLive(
 
   function Page() {
     const [batch, setBatch] = useState(start)
+    const [saving, setSaving] = useState(false)
     show = setBatch
     return (
-      <>
+      <SavingContext.Provider value={{ saving, setSaving }}>
         <ReadsBatch batch={batch} />
         {form(batch, save)}
-      </>
+      </SavingContext.Provider>
     )
   }
 
@@ -119,6 +122,10 @@ export function drawLive(
     observe,
     /** What each save sent, in order. */
     changes: () => sent.map(({ change }) => change),
+    /** Keeps each save on its way until `until` ends. */
+    hold: (until: Promise<void>) => {
+      held = until
+    },
     /** The next save's answer is lost, with or without its being saved. */
     lose: (answer: Answer = 'lost') => void answers.push(answer),
     /** Another client saves a value, and the page reads it. */

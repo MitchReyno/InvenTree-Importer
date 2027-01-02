@@ -85,10 +85,11 @@ Nothing is persisted. The store lives as long as the page shows the batch, above
 
 Beside the edits, for the whole page:
 
-| Field                                                         | Meaning                                                                                      | Set by     | Cleared by                                                                                   | Read by                 | Invariant                                               |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------- |
-| The save on its way                                           | Its request, key, the edits it carries, and for each the value and the saved one it replaces | The send   | Its answer, a refusal that proves it saved nothing, or the operator loading the saved values | The form, the next save | Sent again exactly as it was                            |
-| `savedAt` for a value that only Records or another read holds | What a batch edit sent, and the revision its first answer gave                               | The answer | A read at that revision or later                                                             | The value to draw       | An older read never puts back what this page just saved |
+| Field                                                         | Meaning                                                                                      | Set by                         | Cleared by                                                                                   | Read by                 | Invariant                                                      |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------- |
+| The save on its way                                           | Its request, key, the edits it carries, and for each the value and the saved one it replaces | The send                       | Its answer, a refusal that proves it saved nothing, or the operator loading the saved values | The form, the next save | Sent again exactly as it was                                   |
+| `drops`                                                       | How often a value's edit was dropped by the operator                                         | Discard, **Use the saved one** | Never, as it only counts                                                                     | The key of its pickers  | A record being read for an edit that was dropped gives nothing |
+| `savedAt` for a value that only Records or another read holds | What a batch edit sent, and the revision its first answer gave                               | The answer                     | A read at that revision or later                                                             | The value to draw       | An older read never puts back what this page just saved        |
 
 A form that opens with a proposed value, such as the Part decision, has an edit only once it is changed. Saving it unchanged is a press, with the saved value as its base.
 
@@ -137,7 +138,7 @@ A form that opens with a proposed value, such as the Part decision, has an edit 
 **What PR-B1 settled:**
 
 - A value with parts, such as a company and its number, is changed from what it is at that moment and not from what was last drawn. So typing just after a record was read keeps both.
-- The form of a new parameter chooses what it is about. Its base, and what answers its save, are read for the template the save was for. Choosing another template starts from what the Part has for that one, and the form is empty once it is saved.
+- The form of a new parameter chooses what it is about. Its base, and what answers its save, are read for the template the save was for. Choosing another template starts from the Part having none, as only those are offered, so one added meanwhile is asked about, and the form is empty once it is saved.
 - The value of a parameter the Part has is held alone. Its mapping goes with the Part's category, so the save takes the one the batch has now.
 - A company picked for a proposed one is an edit of its own over the same saved value, so it isn't drawn with a number typed on the Part.
 - A field that still shows typed text, and whose value is saved, shows the rest of its value as it is saved. An edit that starts there replaces that, and not what was saved before.

@@ -13,7 +13,7 @@ import {
 import { partName, specOf } from '#/records/model'
 import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
 import { Small } from '#/components/ui'
-import { useEdits } from '#/context'
+import { useEdits, useRecordSaving } from '#/context'
 import { NO_SOURCING, proposedSourcing, sourcingChange, sourcingText } from '#/edits/part-sourcing'
 import { useSavedValue } from '#/edits/useSavedValue'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
@@ -79,6 +79,7 @@ export function ProposedCompanyEditor({
     }
   }
 
+  const { saving } = useRecordSaving()
   const blocked = disabled || busy || !number || !partId
   const reading = held.standing === 'reading'
   const chosen = companyChoiceValue(held.value.company)
@@ -124,7 +125,7 @@ export function ProposedCompanyEditor({
             : null
         }
         scope={scope}
-        disabled={blocked || reading || !pressable}
+        disabled={blocked || reading || saving || !pressable}
         onUseLikely={() => use(proposed.likely!.reference)}
         note={
           clash ??
@@ -141,6 +142,7 @@ export function ProposedCompanyEditor({
         </Small>
       )}
       <RecordPicker
+        key={held.drops}
         batch={batch}
         kind={proposed.role}
         label={`Use another ${proposed.role}`}
