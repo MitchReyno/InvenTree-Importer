@@ -11,6 +11,8 @@ export type HistoryContext = {
   step: ProcessingStep
   /** The one session the view shows, which its links to the session page name. */
   attemptId?: string
+  /** The list shows each day once, so its rows show only the time of day. */
+  daysShown?: true
   /** Shows and focuses another loaded entry, such as the proposal citing a web read. */
   showEntry?: (entryId: string) => void
   /** The loaded entry that published an output, if it is loaded. */
@@ -81,11 +83,15 @@ function noteHref(link: Extract<SessionHistoryLinkDto, { kind: 'note' }>, batchI
 export function HistoryLink({
   link,
   context,
+  labelOnly = false,
 }: {
   link: SessionHistoryLinkDto
   context: HistoryContext
+  /** Names the target alone, in a list whose heading says what its links are. */
+  labelOnly?: boolean
 }) {
-  const target = linkTarget(link, context)
+  const named = linkTarget(link, context)
+  const target = labelOnly && 'label' in link ? { ...named, text: link.label } : named
   if (target.href === undefined) {
     return <Gone>{target.text}</Gone>
   }
@@ -94,9 +100,12 @@ export function HistoryLink({
       return <span>{target.text}</span>
     }
     return (
-      <Link href={target.href} target="_blank" rel="noopener noreferrer">
-        {target.text} ↗ <Reported>agent-reported</Reported>
-      </Link>
+      <span>
+        <Link href={target.href} target="_blank" rel="noopener noreferrer">
+          {target.text} ↗
+        </Link>{' '}
+        <Reported>agent-reported</Reported>
+      </span>
     )
   }
   return <Link href={target.href}>{target.text}</Link>

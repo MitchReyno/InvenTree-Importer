@@ -2,9 +2,10 @@ import styled from 'styled-components'
 import type { SessionHistoryAttemptDto } from '@invimport/contracts'
 import {
   SessionFailureDetails,
-  FAILED_SESSION_STATES,
   type FailureLoader,
 } from '#/components/agents/SessionFailureDetails'
+import { attemptFailed, FAILED_SESSION_STATES } from '#/agents/failed-session'
+import { attemptUnderWay } from '#/processing/shown-session'
 import { Button, EventTime } from '#/components/ui'
 import { RawOutputButton } from '#/components/agents/RawOutputButton'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
@@ -48,6 +49,7 @@ export type FreshAction = {
 export function AttemptDivider({
   attempt,
   jobId,
+  clockOnly,
   loadFailure,
   rawOutput,
   startFresh,
@@ -55,27 +57,31 @@ export function AttemptDivider({
   attempt: SessionHistoryAttemptDto
   /** The lot whose history shows it. */
   jobId?: string
+  /** The list shows the day, so the time alone is enough. */
+  clockOnly?: boolean
   loadFailure?: FailureLoader
   rawOutput?: RawOutputReader
   startFresh?: FreshAction
 }) {
   const title = attemptTitle(attempt)
-  const failed = attempt.failure || FAILED_SESSION_STATES.has(attempt.session_state ?? '')
+  const failed = attemptFailed(attempt)
   return (
     <Divider>
       <hr aria-label={title} />
       <span>
-        {title} · queued <EventTime at={attempt.queued_at} />
+        {title} · queued <EventTime at={attempt.queued_at} clockOnly={clockOnly} />
       </span>
-      <Outcome>
-        {OUTCOME[attempt.state]}
-        {attempt.ended && (
-          <>
-            {attempt.ended.source === 'transition' ? ' · ended ' : ' · last activity '}
-            <EventTime at={attempt.ended.at} />
-          </>
-        )}
-      </Outcome>
+      {!attemptUnderWay(attempt) && (
+        <Outcome>
+          {OUTCOME[attempt.state]}
+          {attempt.ended && (
+            <>
+              {attempt.ended.source === 'transition' ? ' · ended ' : ' · last activity '}
+              <EventTime at={attempt.ended.at} />
+            </>
+          )}
+        </Outcome>
+      )}
       {failed && (
         <SessionFailureDetails
           attemptId={attempt.id}

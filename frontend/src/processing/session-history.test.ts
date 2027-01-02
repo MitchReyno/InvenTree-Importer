@@ -1,8 +1,11 @@
+import type { SessionHistoryEntryDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   railMarks,
   citedSources,
   conversation,
+  dayStarts,
+  type ConversationItem,
   drawerItems,
   earlierAttemptsOf,
   groupEntries,
@@ -524,14 +527,14 @@ describe('the brief a session started from', () => {
       undefined,
       history([status(1, 2, 'Started')], { briefs: [briefRef()] }),
     )
-    const [, brief] = conversation(held)
+    const [brief] = conversation(held)
 
     expect(brief.kind).toBe('brief')
     expect(shownUnder(brief, 'all')).toBe(true)
     for (const filter of ['messages', 'inputs', 'photos', 'web'] as const) {
       expect(shownUnder(brief, filter)).toBe(false)
     }
-    expect(railMarks(conversation(held), false)[1].action).toBe(false)
+    expect(railMarks(conversation(held), false)[0].action).toBe(false)
   })
 
   it('stays held across a refresh', async () => {
@@ -615,5 +618,40 @@ describe('earlierAttemptsOf', () => {
     expect(
       earlierAttemptsOf(read(attempts[2].id), attempts[1].id).map((attempt) => attempt.number),
     ).toEqual([1])
+  })
+})
+
+describe('the dividers and days of a conversation', () => {
+  const kinds = (attempts: Parameters<typeof attemptHeader>[0][]) =>
+    conversation(
+      mergeNewestPage(
+        undefined,
+        history([status(1, 2, 'Started')], { attempts: attempts.map((a) => attemptHeader(a)) }),
+      ),
+    ).map(({ kind }) => kind)
+
+  it('gives a lone attempt no divider unless it failed', () => {
+    expect(kinds([{}])).toEqual(['entry'])
+    expect(kinds([{ state: 'failed', session_state: 'failed' }])).toEqual(['attempt', 'entry'])
+    // A page of one retry says which attempt it is, and why it started.
+    expect(kinds([{ number: 2, started_because: 'after_failure' }])[0]).toBe('attempt')
+  })
+
+  it('marks the first row of each local day', () => {
+    const onDay = (seq: number, day: number, hour: number): SessionHistoryEntryDto => ({
+      ...status(seq, seq, `Step ${seq}`),
+      at: new Date(2026, 10, day, hour).toISOString(),
+    })
+
+    const rows = [onDay(1, 6, 9), onDay(2, 6, 23), onDay(3, 7, 0), onDay(4, 9, 12)].map(
+      (entry): ConversationItem => ({
+        kind: 'entry',
+        id: entry.id,
+        summary: entry.summary,
+        entry,
+      }),
+    )
+
+    expect([...dayStarts(rows).keys()]).toEqual([0, 2, 3])
   })
 })
