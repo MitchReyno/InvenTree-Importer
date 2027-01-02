@@ -127,3 +127,52 @@ The full tiers failed on tests only.
 - **The `dbos` schema in a restored backup.** A recovery test expected it. Nothing makes that schema any more.
 
 **Round 4**, the same reviewer on `dd41362cc`, the test fixes and the merge of `main`: nothing blocking. Two gaps the change had left in the tests are closed: an attempt reads a designated writer before it claims, and a child refuses files no runner has taken up.
+
+## PR-C: the leftovers
+
+### Surprises
+
+- **A mock app's runner configuration is compared exactly.** `app.json` and the runner's own file must agree, the retired scheduler URL included. Both readers now accept the URL and ignore it, and the comparison is unchanged, so an app set up earlier still starts as long as neither copy is edited alone.
+- **Tests of earlier migrations need the old columns.** Their databases stop before migration `0135`, so the shared job rows still fill `workflow_id`, `queue_name` and `outbox` there.
+- **A lock wait was read from every database.** `runner-main.functional.test.ts` waited for any ungranted lock on the server, so another test's wait could make it kill the runner too early. It failed once beside other files, and passed twice on its own database. It now looks only at its own database's `fake_stock`.
+
+### Decisions
+
+- **The packaged Apply service still has no restart policy.** Starting it is what allows writes, so a person does it. It ends with its database, since its lock is there, and the deployment guide now says to start it again.
+- **The `dbos` schema stays until an operator drops it.** Its owner is the scheduler's login, which the migration role may not be. The operations guide gives the commands.
+
+### Impact check before review
+
+- **Readers of the removed columns and table:** found by typecheck after the schema lost them, then by searching for `outbox`, `workflow_id`, `queue_name` and `scheduler`. Raw SQL in the tests and the grants was found by the search and by the tests. One grant over two lines was missed at first, and a test caught it.
+- **Siblings:** every reader of a dispatch or an attempt's command now uses the command's ID. `agent_session_outbox` is another table and stays.
+- **Order:** an older process fails on a database with migration `0135`, as with any migration.
+- **State:** two columns and one table go, and no field is added. Existing commands keep their rows.
+- **Retained files:** both configuration readers and all three `app.json` versions are tested with the URL present.
+- **Mutations:** refusing the URL, accepting a `/1` archive and keeping `workflow_id` each fail a test.
+
+### Where each old rule went
+
+| Rule                                                                                      | Was tested in                                                 | Now                                                                     |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A killed child's unknown create isn't sent again, and a confirmed one survives            | `executor-dbos.functional.test.ts`                            | `supervisor.host-claim.functional.test.ts`, unchanged                   |
+| A held host claim refuses a second child, whatever ended the connection or the supervisor | `executor-dbos.functional.test.ts`                            | `supervisor.host-claim.functional.test.ts`, unchanged                   |
+| A create whose commit is never acknowledged isn't sent, and is unknown                    | `executor-dbos.integration.test.ts`                           | `executor.integration.test.ts`                                          |
+| An approval whose commit is never acknowledged adopts the original run                    | `executor-dbos.integration.test.ts`                           | `approve-preparation.service.integration.test.ts`, which already had it |
+| A command is delivered once, with its full payload and version                            | `delivery.service` tests, `executor-dbos.integration.test.ts` | Gone. An attempt still checks the command against its run               |
+| A recovery's workflow is named for its dispatch                                           | `recovery-command.test.ts`                                    | Gone, with the workflow ID                                              |
+| Migration `0134` settles the dispatches DBOS took                                         | `dispatches-dbos-took-migration.integration.test.ts`          | Gone. Its statements can't run again after `0135`, and it can't change  |
+
+### Review
+
+**Round 1**, an independent reviewer on `88cdaf266`: the code, migration and grants are sound. Two blocking findings, both introduced here and fixed.
+
+- `executor-dbos.functional.test.ts` was deleted for its name. It uses nothing of DBOS, and it alone, among the suites run, failed when a supervisor was made to steal a held claim. It is back under its subject's name, with the lost acknowledgement case.
+- BI-033 still counted eight role kinds.
+
+Three small corrections to guides and notes went with them.
+
+**Round 2**, the same reviewer on `7452fd1bf`: closed, nothing blocking. Every other deleted test file was compared with the table above. Two wording nits in these notes are corrected.
+
+### CI after round 2
+
+The full tiers failed on one test. `effects-fixture.integration.test.ts` counted the four logins a fixture makes, and the scheduler's has gone.

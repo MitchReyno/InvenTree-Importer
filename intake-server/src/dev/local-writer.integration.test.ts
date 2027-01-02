@@ -70,21 +70,20 @@ describe('local-writer', () => {
     try {
       await mkdir(join(root, 'retained'), { mode: 0o700 })
       const identity = await seedAuthority(db.pool, { profile: 'protected-read-only' })
-      const scheduler = `intake_${randomUUID().replaceAll('-', '')}`
-      roles.push(scheduler)
-      await db.pool.query(`CREATE ROLE ${scheduler} LOGIN PASSWORD '${randomUUID()}'`)
-      const schedulerUrl = new URL(db.url)
-      schedulerUrl.username = scheduler
+      const api = `intake_${randomUUID().replaceAll('-', '')}`
+      roles.push(api)
+      await db.pool.query(`CREATE ROLE ${api} LOGIN PASSWORD '${randomUUID()}'`)
+      const apiUrl = new URL(db.url)
+      apiUrl.username = api
       const state = {
         version: 3,
         instanceId: '1'.repeat(32),
         databaseName: db.name,
         identity,
         target: { kind: 'local-inventree', origin: LOCAL, credentialRef: 'local_inventree_dev' },
-        apiUrl: db.url,
+        apiUrl: apiUrl.toString(),
         processingUrl: db.url,
         mediaUrl: db.url,
-        schedulerUrl: schedulerUrl.toString(),
         blobRoot: join(root, 'retained/blobs'),
         channelSecret: 'f'.repeat(64),
       } as LocalDevState
@@ -150,8 +149,8 @@ describe('local-writer', () => {
       )
 
       // The qualification takes what setup leaves, under the names a real namespace has.
-      const apiUrl = writable.schedulerUrl
-      const named = JSON.stringify({ ...writable, apiUrl, processingUrl: apiUrl, mediaUrl: apiUrl })
+      const { apiUrl } = writable
+      const named = JSON.stringify({ ...writable, processingUrl: apiUrl, mediaUrl: apiUrl })
         .replaceAll(db.name, `intake_dev_${'a'.repeat(32)}`)
         .replaceAll('@localhost:', '@127.0.0.1:')
       await saveDevState(root, JSON.parse(named) as LocalDevState)

@@ -7,7 +7,7 @@ import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { BATCH, dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
-import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from './recovery-command.ts'
+import { RECOVERY_KIND } from './recovery-command.ts'
 import { manualRunSnapshot } from './runs.service.ts'
 import { runCommand } from './run-commands.service.ts'
 
@@ -162,15 +162,12 @@ describe('run-commands.service', () => {
       assert.deepInclude(sent, {
         id: queued.command_id,
         kind: RECOVERY_KIND,
-        queue_name: DISPATCH_QUEUE,
-        workflow_id: recoveryWorkflowId(queued.id as string),
       })
       assert.deepInclude(JSON.parse(String(sent.payload_bytes)), {
         runId: RUN.runId,
         dispatchId: queued.id,
         recoveryIds: [recovery!.id],
       })
-      assert.strictEqual(tables.outbox!.at(-1)!.command_id, sent.id)
     })
 
     test('is refused unless every chosen line is offered', async () => {

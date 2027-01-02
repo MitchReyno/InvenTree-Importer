@@ -7,7 +7,7 @@ const { subjectPlacement } = rules
 const MESSAGE =
   'A unit or policy test must not start this. Move the test to integration, or fake the seam. See TESTING.md, "Placement".'
 
-const RESTRICTED = ['node:child_process', 'child_process', 'pg', '@dbos-inc/dbos-sdk']
+const RESTRICTED = ['node:child_process', 'child_process', 'pg']
 
 function importRule(names, extra = { paths: [], patterns: [] }) {
   const paths = names.map((name) => ({ name, message: MESSAGE, allowTypeImports: true }))

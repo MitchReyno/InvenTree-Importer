@@ -69,7 +69,6 @@ describe('operations', () => {
         await disabled(fixture.gateRoot)
         const config = {
           databaseUrl: fixture.db.url,
-          schedulerDatabaseUrl: fixture.scheduler.url,
           gateRoot: fixture.gateRoot,
           blobRoot: join(fixture.root, 'blobs'),
           archive: join(root, 'archive'),
@@ -99,7 +98,6 @@ describe('operations', () => {
           {
             ...config,
             databaseUrl: restored.url,
-            schedulerDatabaseUrl: restored.url,
             blobRoot: join(root, 'restored-blobs'),
           },
           {
@@ -191,7 +189,6 @@ describe('operations', () => {
             {
               ...config,
               databaseUrl: restored.url,
-              schedulerDatabaseUrl: restored.url,
               blobRoot: join(root, 'another-root'),
             },
             ownedPgTools,
@@ -221,7 +218,7 @@ describe('operations', () => {
   }
 
   test(
-    'archive refuses active gates, split scheduler history and corrupt bytes without activating or overwriting',
+    'archive refuses active gates, another database and corrupt bytes without activating or overwriting',
     { timeout: 30000 },
     async () => {
       const fixture = await manualFixture()
@@ -231,7 +228,6 @@ describe('operations', () => {
       try {
         const config = {
           databaseUrl: fixture.db.url,
-          schedulerDatabaseUrl: fixture.scheduler.url,
           gateRoot: fixture.gateRoot,
           archive: join(root, 'archive'),
         }
@@ -240,14 +236,7 @@ describe('operations', () => {
         )
         await disabled(fixture.gateRoot)
         await expect(
-          backupArchive(fixture.db.pool, { ...config, schedulerDatabaseUrl: restored.url }, tools),
-        ).rejects.toThrow(/coherent_scheduler_database_required/)
-        await expect(
-          backupArchive(
-            fixture.db.pool,
-            { ...config, databaseUrl: restored.url, schedulerDatabaseUrl: restored.url },
-            tools,
-          ),
+          backupArchive(fixture.db.pool, { ...config, databaseUrl: restored.url }, tools),
         ).rejects.toThrow(/operational_database_mismatch/)
         await backupArchive(fixture.db.pool, config, tools)
         // The packaged database may be backed up, never restored over.
@@ -261,7 +250,6 @@ describe('operations', () => {
             {
               ...config,
               databaseUrl: packagedUrl,
-              schedulerDatabaseUrl: packagedUrl,
               blobRoot: join(root, 'packaged-root'),
             },
             tools,
@@ -280,7 +268,6 @@ describe('operations', () => {
             {
               ...config,
               databaseUrl: restored.url,
-              schedulerDatabaseUrl: restored.url,
               blobRoot: join(root, 'wrong-identity-root'),
             },
             tools,
@@ -294,7 +281,6 @@ describe('operations', () => {
             {
               ...config,
               databaseUrl: restored.url,
-              schedulerDatabaseUrl: restored.url,
               blobRoot: join(root, 'restore-root'),
             },
             tools,
@@ -340,7 +326,6 @@ describe('operations', () => {
         await disabled(fixture.gateRoot)
         const config = {
           databaseUrl: fixture.db.url,
-          schedulerDatabaseUrl: fixture.scheduler.url,
           gateRoot: fixture.gateRoot,
           blobRoot: join(fixture.root, 'blobs'),
           archive: join(root, 'archive'),
@@ -373,7 +358,6 @@ describe('operations', () => {
             {
               ...config,
               databaseUrl: restored.url,
-              schedulerDatabaseUrl: restored.url,
               blobRoot: join(root, 'restored-blobs'),
             },
             tools,

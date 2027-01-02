@@ -113,7 +113,7 @@ A lot with no remote reads binds an empty journal. A preparation journals its [c
 
 A batch that asks for a [purchase order](src/review/purchase-order/README.md) has it planned by the same preparation, from the same read budget and journal. Approval plans it again from the kept reading, not a new one.
 
-New approval, executor reservation/run, command/outbox, semantic idempotency and event commit together. Exact replay recalls the original approval/run even after later draft edits or fake stock deletion.
+New approval, executor reservation/run, command, semantic idempotency and event commit together. Exact replay recalls the original approval/run even after later draft edits or fake stock deletion.
 Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and an approved contribution can be approved again only when its run is over and never made it ([claims](src/execution/claims.md)).
 
 Start, cancellation and selected safe recovery are durable original-run commands. Only the explicit `review/runner/runner-main.ts` process receives private runner configuration.

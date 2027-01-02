@@ -253,6 +253,7 @@ function filesFor(
   if (partSubjectId === null) {
     return [files.get(lotId)]
   }
+  // TODO(#1988): a lot moved to another Part goes on wanting the first one's file.
   const planned = files.get(partSubjectId)
   const now = subjects.get(lotId)
   const own = now ? files.get(now) : undefined

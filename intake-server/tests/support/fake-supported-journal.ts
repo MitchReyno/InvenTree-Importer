@@ -373,8 +373,6 @@ function authorityRoutes(plan: EffectsPlan): Route[] {
     handler_version: plan.build,
     target_context_id: plan.contextId,
     kind: 'apply',
-    workflow_id: `stock:${RUN}`,
-    queue_name: 'bench-apply',
   }
   const deployment = {
     id: plan.deploymentId,
