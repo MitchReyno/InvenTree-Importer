@@ -68,16 +68,19 @@ export type ReplacePermission<Value> = {
 }
 
 /**
- * What a form's value now makes of a permission: it lasts for its own draft and no other. A change
- * still on its way doesn't end it.
+ * What a form's value now makes of a permission, which is for its own draft and no other.
+ * - `lasts`: still that draft, whether or not a change is on its way.
+ * - `put back`: as it was before, with nothing on its way, so it follows what is saved.
+ * - `ended`: anything else, so it is compared with `before` again.
  */
 export function permissionStanding<Value>(
   value: Value,
   { draft, before }: ReplacePermission<Value>,
   { same = sameSaved, pending = false }: Comparison<Value> = {},
 ): 'lasts' | 'put back' | 'ended' {
-  if (same(value, draft)) {
-    return 'lasts'
+  // Asked first: a permission given for a change on its way can have these two equal.
+  if (!pending && same(value, before)) {
+    return 'put back'
   }
-  return !pending && same(value, before) ? 'put back' : 'ended'
+  return same(value, draft) ? 'lasts' : 'ended'
 }

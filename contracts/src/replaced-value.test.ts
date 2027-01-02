@@ -45,6 +45,7 @@ describe('a value saved over another', () => {
     const edited = { base: 'Old', value: 'Mine' }
     assert.equal(valueStanding(edited, 'Old', { pending: true }), 'edited')
     assert.equal(valueStanding(edited, 'Mine', { pending: true }), 'agreed')
+    assert.equal(valueStanding(edited, 'Theirs', { pending: true }), 'clash')
   })
 
   test('uses the caller’s own comparison', () => {
@@ -54,6 +55,8 @@ describe('a value saved over another', () => {
     assert.isTrue(mayReplace('OLD', edited, same))
     assert.equal(valueStanding(edited, 'MINE', { same }), 'agreed')
     assert.equal(valueStanding(edited, 'OLD', { same }), 'edited')
+    const waiting = { base: 'old', value: 'OLD' }
+    assert.equal(valueStanding(waiting, 'Theirs', { same, pending: true }), 'clash')
     const permission = { draft: 'mine', before: 'old' }
     assert.equal(permissionStanding('MINE', permission, { same }), 'lasts')
     assert.equal(permissionStanding('OLD', permission, { same }), 'put back')
@@ -65,6 +68,9 @@ describe('a value saved over another', () => {
     assert.equal(permissionStanding('Old', permission), 'put back')
     assert.equal(permissionStanding('Mine!', permission), 'ended')
     assert.equal(permissionStanding('Mine', permission, { pending: true }), 'lasts')
+    const forUpload = { draft: 'Old', before: 'Old' }
+    assert.equal(permissionStanding('Old', forUpload, { pending: true }), 'lasts')
+    assert.equal(permissionStanding('Old', forUpload), 'put back')
     assert.equal(permissionStanding('Old', permission, { pending: true }), 'ended')
   })
 })

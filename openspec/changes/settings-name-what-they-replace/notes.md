@@ -49,8 +49,12 @@
   - `Pre-existing`, left for PR-B under #1676: instructions put back while the conflict waits, or while Keep reads, are still sent over the newer ones by Keep. The queue keeps any draft during a conflict. PR-B needs a regression for both moments.
   - `Introduced`, all fixed: two guides named the wrong scope or owner, the tests' stand-in for the server gave unchanged records a new version, and some panel tests showed a review at a revision the page would never pass.
 - 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are a pull request of their own, from `main`, because `edit-saved-values-one-way` needs `valueStanding` before PR-B is ready. `permissionStanding` goes with it, to keep the rule in one place.
-- 2027-01-02T18:06+11:00, round 1 on 52732cb5e, a fresh Claude Opus 5.6: both functions are right for every combination. All findings are `Introduced`.
+- 2027-01-02T18:06+11:00, round 1 on 52732cb5e, a fresh Claude Opus 5.6: nothing wrong in normal use, and a test gap that had to be closed. All findings are `Introduced`.
   - The tests missed six ways to break them, mostly a caller's own comparison being ignored. Covered now.
   - The comments didn't say what a change still on its way, a looser comparison or an unanswered save means. They do now.
-  - For PR-B: a permission given while only an upload waits has a draft equal to its earlier value, so it lasts after that upload fails. Then the page could send a value nobody changed here.
+  - A permission given while only an upload waits has a draft equal to its earlier value, so it lasted after that upload failed. Left for PR-B at first.
 - 2027-01-02T18:06+11:00, impact check before round 2: only comments and tests changed. Nothing calls either function yet, and the server's comparison is as it was. Broke the functions in 13 ways, and a test failed each time.
+- 2027-01-02T18:14+11:00, round 2 on 45350c165, a fresh Claude Opus 5.6: nothing blocking, 4 smaller. All `Introduced`, and fixed.
+  - The permission above is now put back once nothing waits, by asking that before whether it lasts.
+  - Two more faults in `valueStanding` passed the tests, both with a change on its way. The comment on a permission didn't explain its three results. Round 1's entry claimed too much.
+- 2027-01-02T18:14+11:00, impact check before round 3: asking in the other order changes an answer only when a permission's draft equals its earlier value. Nothing calls it yet. Broke the functions in 16 ways, and a test failed each time.
