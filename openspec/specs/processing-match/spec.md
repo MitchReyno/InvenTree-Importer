@@ -435,7 +435,7 @@ For an evidence-free operator lot, the Capture edit selecting an existing Part S
 
 ### Requirement: Stage work is sealed with the binding
 
-Each queued `/7` Research or Images attempt SHALL seal the lot's Capture binding with its Match outcome. An attempt sealed under another binding or outcome revision, or without a Match outcome, SHALL NOT start or resume and SHALL NOT hold a place in the slot queue. When Match's search settles, each stage whose current work was sealed under another binding SHALL be queued again under the outcome left in force.
+Each queued `/7` Research or Images attempt SHALL seal the lot's Capture binding with its Match outcome. An attempt sealed without a Match outcome SHALL NOT start or resume and SHALL NOT hold a place in the slot queue. The same holds for one sealed under another binding or outcome revision, unless its binding can continue and its session has a `match` item waiting that gives it the lot's current outcome. When Match's search settles, each stage whose current work was sealed under another binding SHALL be queued again under the outcome left in force.
 
 #### Scenario: Operator lot moved between drafts
 

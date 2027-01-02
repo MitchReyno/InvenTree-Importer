@@ -754,6 +754,11 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - Three requirements in the delta predated changes to the main specs, so each took the newer text first: the lot's Capture binding among the pins in "Evidence-based currentness", "each once in a row" in "Lots leave a group only for these causes", and the more exact conditions in "A lot waits until it is matched without its stale amendment".
   - `keep-match-lots-answerable` also modifies that last requirement. This change went first, since its behaviour is merged and the other still has open tasks. The other's copy now has this change's scenario about finished Research, with its own additions kept.
   - The overlap check's other warnings name changes that touch the same capabilities but none of the same requirements, so their order doesn't matter.
+- **2027-01-02, PR-Z review round 1 (Opus 5.6, `368613734`): two blocking spec errors and two small points, all fixed.**
+  - Introduced: "Sessions work under an identity revision" left out a revision the session's own merged amendment made, which design D3 and `worksUnder` allow.
+  - Introduced, in part: "Stage work is sealed with the binding" still refused work sealed under an earlier outcome even when a `match` item was waiting to move it on. The delta now modifies it. For sessions that had already started, this was wrong before this change.
+  - Pre-existing: a scenario said that Match queues any finished lot again. It now leaves out a lot that a session still holds.
+  - Introduced: blank lines added between older notes of `keep-match-lots-answerable` are gone.
 
 ## Open items
 

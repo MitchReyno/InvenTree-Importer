@@ -54,6 +54,28 @@ A lot's identity revision SHALL advance only when what its identity says changes
 
 ## MODIFIED Requirements
 
+### Requirement: Stage work is sealed with the binding
+
+Each queued `/7` Research or Images attempt SHALL seal the lot's Capture binding with its Match outcome. An attempt sealed without a Match outcome SHALL NOT start or resume and SHALL NOT hold a place in the slot queue. The same holds for one sealed under another binding or outcome revision, unless its binding can continue and its session has a `match` item waiting that gives it the lot's current outcome. When Match's search settles, each stage whose current work was sealed under another binding SHALL be queued again under the outcome left in force.
+
+#### Scenario: Operator lot moved between drafts
+
+- **GIVEN** an operator lot on draft A confirming MPN A, cleared by Match, with Research queued
+- **WHEN** it is moved to draft B confirming MPN B with its maker, by Review or any other path
+- **THEN** Research does not start from the old outcome; Match searches MPN B, and the stages are queued again under the result, sealed with draft B.
+
+#### Scenario: Moved to a draft with the same identifiers
+
+- **GIVEN** an operator lot on a draft, cleared by Match, with Research queued
+- **WHEN** it is moved to another draft confirming the same identifiers
+- **THEN** the search keeps the outcome and its revision, and Research is queued again sealed with the new draft; the attempt sealed with the old one never resumes.
+
+#### Scenario: New Part that could not be queued
+
+- **GIVEN** a lot decided as add stock, with Images queued, in a batch at its job limit
+- **WHEN** the operator answers New Part, whose new Research job doesn't fit
+- **THEN** the decision is recorded, the Images attempt sealed under add stock neither starts nor holds a place ahead of other lots' sessions, and the operator can Start the stages once the batch has room.
+
 ### Requirement: A lot waits until it is matched without its stale amendment
 
 From when a merged amendment goes stale until the lot has been matched again without it, the lot's Research and Images SHALL wait, its match question SHALL NOT be answered and validation SHALL refuse it. Where the new match lets Research run, it SHALL then be able to amend the identity again.

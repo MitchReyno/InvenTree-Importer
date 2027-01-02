@@ -3419,7 +3419,7 @@ A lot that a failed session had finished SHALL stay Done and keep its output. On
 
 - **GIVEN** a lot left Done by its first session, which finished it and then failed
 - **WHEN** Examine names the lot as something else, and its photos can be used
-- **THEN** Match queues its stages under the new identity as for any finished lot, once, and the session that starts reads every notice waiting for the lot.
+- **THEN** Match queues its stages under the new identity as for any finished lot that no session still holds, once, and the session that starts reads every notice waiting for the lot.
 
 ### Requirement: A finished lot's output is in force until Processing shows it as stale
 
@@ -3770,7 +3770,7 @@ An identity change SHALL close no question. A `/7` session SHALL be able to clos
 
 ### Requirement: Sessions work under an identity revision
 
-A `/7` Research or Images session SHALL work under the identity revision it was sealed with until it acknowledges a `match` item carrying a later one. It SHALL NOT publish or keep an output for a lot, ask about it or flag it unless the lot's identity is current at that revision.
+A `/7` Research or Images session SHALL work under the identity revision it was sealed with until it acknowledges a `match` item carrying a later one, and also under a revision that its own merged amendment made. It SHALL NOT publish or keep an output for a lot, ask about it or flag it unless the lot's identity is current at a revision it works under.
 
 #### Scenario: Changed between a read and a publish
 
