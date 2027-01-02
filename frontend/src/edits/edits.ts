@@ -34,6 +34,8 @@ export interface EditView<Value> {
   gone: boolean
   /** Its own save: on its way, or sent without an answer. */
   sending?: 'sending' | 'unknown'
+  /** Its last save saved nothing, and nothing was loaded since. The page says why. */
+  refused: boolean
   canSave: boolean
 }
 
@@ -45,6 +47,8 @@ interface Edit {
   text?: string
   /** False once the value is what is saved, while its field still shows what was typed. */
   open: boolean
+  /** Its last save saved nothing. Goes with the edit, the next save, or a load. */
+  refused?: boolean
   /** The pick being read. Only the read holding this token may end it. */
   pick?: { token: number; before: Edit | undefined }
 }
@@ -114,7 +118,7 @@ export function createEdits() {
     if (edit.pick) {
       return { ...edit, pick: { ...edit.pick, before: undefined } }
     }
-    return edit.text === undefined ? undefined : { ...edit, open: false }
+    return edit.text === undefined ? undefined : { ...edit, open: false, refused: false }
   }
 
   /** The save is known to have landed, whatever was saved since. */
@@ -167,6 +171,13 @@ export function createEdits() {
     return edits.get(definition.key) ?? { value: shown, base: shown, open: false }
   }
 
+  function markRefused(key: string, refused: boolean) {
+    const edit = edits.get(key)
+    if (edit?.open) {
+      edits.set(key, { ...edit, refused })
+    }
+  }
+
   function deliver(sender: Sender) {
     const delivery = sendWaiting(sender)
     running = delivery
@@ -176,6 +187,7 @@ export function createEdits() {
   async function sendWaiting(sender: Sender) {
     const save = sent!
     save.state = 'sending'
+    markRefused(save.key, false)
     changed()
     const outcome = await sender.send(save.change, save.revision, save.replan)
     if (outcome === null) {
@@ -191,6 +203,9 @@ export function createEdits() {
       givenUp(save)
     }
     settle(save.key)
+    if (outcome === false) {
+      markRefused(save.key, true)
+    }
     changed()
     return outcome
   }
@@ -230,6 +245,7 @@ export function createEdits() {
         saved,
         standing,
         gone,
+        refused: edit?.open === true && edit.refused === true,
         ...(sent?.key === key ? { sending: sent.state } : {}),
         canSave: standing === 'edited' && sent === undefined && latest !== undefined,
       }
@@ -243,7 +259,7 @@ export function createEdits() {
         (value) => value !== undefined && definition.text(value as Value) === text,
       )
       const value = known === undefined ? definition.parse(text) : known
-      put(definition.key, { value, base: edit.base, text, open: true })
+      put(definition.key, { value, base: edit.base, text, open: true, refused: edit.refused })
       settle(definition.key)
       changed()
     },
@@ -277,7 +293,7 @@ export function createEdits() {
       if (value !== undefined) {
         put(key, { value, base: edit.base, open: true })
       } else {
-        put(key, before && { ...before, base: edit.base })
+        put(key, before && { ...before, base: edit.base, refused: edit.refused })
       }
       settle(key)
       changed()
@@ -360,6 +376,7 @@ export function createEdits() {
       if (sent?.state === 'unknown') {
         givenUp(sent)
       }
+      edits.forEach((_, key) => markRefused(key, false))
       changed()
     },
   }

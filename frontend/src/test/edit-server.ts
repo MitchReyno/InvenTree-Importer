@@ -1,6 +1,7 @@
 import {
   applyRecordChange,
   RecordEditError,
+  validate,
   type CaptureEditDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
@@ -34,7 +35,10 @@ export function createEditServer(partId: string, start: CaptureSnapshotDto) {
     try {
       spec = applyRecordChange(batch, change).specs.get(partId)!
     } catch (error) {
-      throw new Refused((error as RecordEditError).code === 'record_field_changed' ? 409 : 422)
+      if (!(error instanceof RecordEditError)) {
+        throw error
+      }
+      throw new Refused(error.code === 'record_field_changed' ? 409 : 422)
     }
     batch = chooses(batch, partId, { mode: 'create', spec })
   }
@@ -42,6 +46,7 @@ export function createEditServer(partId: string, start: CaptureSnapshotDto) {
   return {
     read: () => batch,
     edit(request: CaptureEditDto, key: string) {
+      validate('CaptureEdit', request)
       const payload = JSON.stringify(request)
       // `idempotent` (db/authority.ts): a known key gives its first reply, and another payload
       // for it is refused. It looks before anything is compared.

@@ -54,7 +54,10 @@ export function drawLive(
         return reply!
       } catch (error) {
         intent = null
-        if (!(error instanceof Refused) || error.status !== 412) {
+        if (!(error instanceof Refused)) {
+          throw error
+        }
+        if (error.status !== 412) {
           return false
         }
         const latest = server.read()

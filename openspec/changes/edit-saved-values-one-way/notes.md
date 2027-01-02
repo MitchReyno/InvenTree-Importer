@@ -40,3 +40,9 @@
   - Input that replaces nothing joins the store in PR-B, because no form PR-A moves has any.
   - The list of files still using an old hook is a policy test and not a lint rule. Two lint blocks already set `no-restricted-imports`, and the later one wins.
   - Sending several values in one save comes with PR-C, the first form that needs it.
+- 2027-01-02T20:07:56+11:00 Review round 1 of PR-A (Claude Opus 5.6, `b85f12375`): nothing blocking, six not. All fixed.
+  - The offer to load current values after a refused save never went away, because the form kept it. The store now keeps it with the edit.
+  - A new record's `then` was a way for a form to send a value the store holds. The types now close it, which PR-B depends on.
+  - The two simulated servers took any fault for a refusal, or a refusal for a lost answer, and one didn't raise the Part's revision.
+  - The design said "unsaved" is never kept. It is, as `open`, and the table now says why.
+  - Impact: `refused` is read by `SavedField` alone. It is set when a save answers that nothing was saved, and cleared by the next save, a load and the end of the edit. `settle`, `landed`, `givenUp` and a failed pick were each checked for carrying it over.

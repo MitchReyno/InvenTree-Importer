@@ -3,6 +3,7 @@ import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
   applyRecordChange,
+  RecordEditError,
   validate,
   type BulkEditDto,
   type CaptureEditDto,
@@ -132,9 +133,12 @@ export function mountFollowed(
     next: (read: CaptureSnapshotDto) => CaptureSnapshotDto,
     ...edited: readonly string[]
   ) => {
+    const raised = (subjects: readonly { id: string }[]) =>
+      Object.fromEntries(subjects.filter(({ id }) => edited.includes(id)).map(({ id }) => [id, 1]))
+
     current = nextCapture(
       current,
-      { events: 1, batch: 1, lots: Object.fromEntries(edited.map((id) => [id, 1])) },
+      { events: 1, batch: 1, lots: raised(current.lots), parts: raised(current.parts) },
       next,
     )
     review = {
@@ -312,6 +316,7 @@ export function mountFollowed(
     const reply = change(
       (read) => applied(read, input.change),
       ...(input.change.kind === 'lot' ? [input.change.id] : []),
+      ...(input.change.kind === 'record' ? rewritten(current, input.change).keys() : []),
     )
     replies.set(key, { request: canonicalRecord(input), reply })
     return reply
@@ -519,6 +524,25 @@ export function mountFollowed(
 }
 
 /**
+ * The Parts a record edit rewrites, with what each becomes. `applyRecordEdit` runs the same
+ * function, answers 409 for a value that changed and 422 for anything else, and raises each Part
+ * (`touchSubject`, `intake-server/src/capture/capture.service.ts`).
+ */
+function rewritten(
+  read: CaptureSnapshotDto,
+  change: Extract<CaptureEditDto['change'], { kind: 'record' }>,
+) {
+  try {
+    return applyRecordChange(read, change).specs
+  } catch (error) {
+    if (error instanceof RecordEditError) {
+      throw new IntakeRequestError(error.code === 'record_field_changed' ? 409 : 422, error.code)
+    }
+    throw error
+  }
+}
+
+/**
  * A lot's values as `applyEdit` in `intake-server/src/capture/capture.service.ts` saves them, and a
  * corrected reading as `evidence-observations.service.ts` beside it does.
  */
@@ -552,8 +576,7 @@ export function applied(
     }
   }
   if (change.kind === 'record') {
-    // `applyRecordEdit` runs this same function.
-    const { specs } = applyRecordChange(read, change)
+    const specs = rewritten(read, change)
     return {
       ...read,
       parts: read.parts.map((part) => {

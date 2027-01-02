@@ -179,7 +179,40 @@ test('a refused save keeps the edit, which can be saved again', async () => {
   const { edits, refused, type, look } = page()
   type('Mine')
   expect(await edits.save(name, refused)).toBe(false)
-  expect(look()).toMatchObject({ value: 'Mine', standing: 'edited', canSave: true })
+  expect(look()).toMatchObject({ value: 'Mine', standing: 'edited', canSave: true, refused: true })
+})
+
+test('what was refused is forgotten with its edit, on a load and on the next save', async () => {
+  const { edits, server, sender, refused, never, type, look } = page()
+
+  const refuse = async () => {
+    type('Mine')
+    await edits.save(name, refused)
+    type('Mine too')
+    expect(look().refused, 'typing on settles nothing').toBe(true)
+  }
+
+  await refuse()
+  edits.discard(name.key)
+  type('Another')
+  expect(look().refused).toBe(false)
+  await refuse()
+  edits.loaded(server.read())
+  expect(look()).toMatchObject({ refused: false, value: 'Mine too' })
+  await refuse()
+  const token = edits.pick(name, 'Mine too')
+  edits.loaded(server.read())
+  edits.picked(name, token, undefined)
+  expect(look()).toMatchObject({ refused: false, value: 'Mine too' })
+  await refuse()
+  type(ORIGINAL)
+  type('Another')
+  expect(look().refused).toBe(false)
+  await refuse()
+  await edits.save(name, never)
+  expect(look()).toMatchObject({ refused: false, sending: 'unknown' })
+  await edits.again(sender)
+  expect(look().refused).toBe(false)
 })
 
 test('before the batch is read, a field shows what it was given and saves nothing', async () => {

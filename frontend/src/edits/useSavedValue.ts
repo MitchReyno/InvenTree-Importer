@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { useBatchCommands, useEdits, useRecordSaving } from '#/context'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
 import type { Sender } from './edits'
@@ -25,7 +25,6 @@ export function useSavedValue<Value>(
   const edits = useEdits()
   const { editOrUnknown, forgetUnanswered } = useBatchCommands()
   const { setSaving } = useRecordSaving()
-  const [refused, setRefused] = useState(false)
   useSyncExternalStore(edits.subscribe, edits.version)
   const view = edits.look(definition, shown)
   const { key, label } = definition
@@ -71,10 +70,9 @@ export function useSavedValue<Value>(
   }
 
   async function deliver(send: () => ReturnType<typeof edits.again>) {
-    setRefused(false)
     setSaving(true)
     try {
-      setRefused((await send()) === false)
+      await send()
     } finally {
       setSaving(false)
     }
@@ -82,8 +80,6 @@ export function useSavedValue<Value>(
 
   return {
     ...view,
-    /** The last save saved nothing. The page says why. */
-    refused,
     type: (text: string) => edits.type(definition, text, shown),
     leave: () => edits.leave(key),
     keepMine: () => edits.keepMine(definition),

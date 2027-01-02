@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { partName } from '#/edits/part-text'
 import { deferred } from '#/test/deferred'
 import { applied, mountFollowed } from '#/test/followed-batch'
@@ -31,7 +32,7 @@ async function typing(typed: string) {
 
   /** Another client saves the name, unread until the page asks. */
   const theirs = (value: string) =>
-    page.change((read) => applied(read, name.change(value, name.read(read)!)))
+    page.change((read) => applied(read, name.change(value, name.read(read)!)), partA)
 
   const reads = async () => {
     await page.readAgain('capture')
@@ -78,6 +79,8 @@ test('a save over a name changed elsewhere, unread, is refused and then asked ab
   expect(savedName()).toBe('Theirs')
   await user.click(button('Use the saved one'))
   expect(field()).toHaveValue('Theirs')
+  await user.type(field(), ' too')
+  expect(screen.queryByRole('button', { name: /^Load current values/ })).toBeNull()
 })
 
 test('a save whose answer was lost can be tried again, and is saved once', async () => {
@@ -163,4 +166,16 @@ test('the notice for values that can’t be read names the edit, and drops it', 
   expect(within(notice).getByText(`${ORIGINAL} · name`)).toBeVisible()
   await user.click(button('Discard my changes'))
   await waitFor(() => expect(field()).toHaveValue(ORIGINAL))
+})
+
+test('a save refused for another reason offers the current values once', async () => {
+  const { page, user, save } = await typing('Mine')
+  page.client.edit.mockRejectedValueOnce(new IntakeRequestError(409, 'capture_capacity'))
+  await save()
+  await user.click(await screen.findByRole('button', { name: /^Load current values/ }))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /^Load current values/ })).toBeNull(),
+  )
+  expect(field()).toHaveValue('Mine')
+  expect(button('Save name')).toBeEnabled()
 })

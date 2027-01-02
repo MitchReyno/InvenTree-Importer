@@ -12,6 +12,7 @@ import type { CaptureEditDto, RecordChangeDto } from '@invimport/contracts'
 type Answer = 'held' | 'form' | 'revision' | 'adds'
 
 type Change = CaptureEditDto['change']
+type DraftCreate = Extract<Change, { kind: 'catalogue_draft'; op: 'create' }>
 type Operation = RecordChangeDto['operation']
 
 export const RECORD_OPERATIONS = {
@@ -64,4 +65,8 @@ export type FormRecordChange = Omit<RecordChangeDto, 'operation'> & {
 }
 
 /** A change its own form still sends. */
-export type FormChange = Exclude<Change, { kind: 'record' }> | FormRecordChange
+export type FormChange =
+  | Exclude<Change, { kind: 'record' } | DraftCreate>
+  // A new record can carry the edit that chooses it, which is no way round the store either.
+  | (Omit<DraftCreate, 'then'> & { then?: FormRecordChange })
+  | FormRecordChange
