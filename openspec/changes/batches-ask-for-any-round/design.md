@@ -19,6 +19,10 @@ The workflow gets one `round_need`, the most pressing of its rounds. The latest 
 
 `mostPressingNeed` in the contracts says it, in this order: `recover`, `check`, `queue`, `not_made`. A doubt about what InvenTree has comes first. A round nobody queued comes before changes an earlier one left out, as nothing of it has been sent yet, and the list already promised to say so.
 
+### Before Processing
+
+What a stopped round needs is said before Processing, since agents can work on the batch's other lots for a long time. The row's stage line still says what they do. A round that only waits to be queued stays after Processing, as the main spec has it.
+
 ### Reading every round
 
 Each round is read in full, as the batch's own pages do, because what a round needs depends on later rounds and on what its lots want now. A cheaper query could tell most finished rounds apart, but it would be a second version of that rule.

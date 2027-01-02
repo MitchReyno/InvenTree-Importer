@@ -2,6 +2,7 @@ import { edit, observe, prepared, snapshotOf } from '#test/support/batch-routes.
 import { settingsSave } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
+  mostPressingNeed,
   roundNeed,
   type BatchAttentionDto,
   type BatchRecordsDto,
@@ -76,9 +77,8 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
       const config = fixture.config as unknown as HeaderReadConfig
       const { work } = await headerWork(fixture.api.pool, config, batchId)
       const needs = work.flatMap((item) => (item.kind === 'import' ? (item.round_need ?? []) : []))
-      // The Batches page names one of these rounds' needs, whichever round it is.
-      const { round_need: need } = await inbox()
-      assert.isTrue(need ? needs.includes(need) : needs.length === 0, `${need} of ${needs}`)
+      // The Batches page names the most pressing of these rounds' needs, whichever round it is.
+      assert.strictEqual((await inbox()).round_need ?? null, mostPressingNeed(needs))
       return {
         failed: changes.failed,
         uncertain: changes.uncertain,

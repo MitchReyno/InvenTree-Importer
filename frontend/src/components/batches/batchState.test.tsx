@@ -115,6 +115,23 @@ describe('BatchState of several rounds', () => {
   })
 })
 
+describe('BatchState while agents work', () => {
+  it('says what a round that stopped needs first, and Processing before a round to queue', () => {
+    const says = (need: RoundNeedDto | undefined, text: string) => {
+      const workflow = { ...approved, active_jobs: 1, ...rounds('settled_complete', need) }
+      const { unmount } = render(<BatchState workflow={workflow} />)
+      expect(screen.getByText(text)).toBeInTheDocument()
+      unmount()
+    }
+
+    says('recover', 'Needs recovery')
+    says('check', 'Needs recovery')
+    says('not_made', 'Some changes weren’t made')
+    says('queue', 'Processing')
+    says(undefined, 'Processing')
+  })
+})
+
 describe('BatchState with a question left open', () => {
   it('says how the round went once every lot is approved, or when it needs recovery', () => {
     const asking = { ...approved, open_questions: 1 }

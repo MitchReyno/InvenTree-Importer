@@ -33,25 +33,25 @@ export function BatchState({ workflow }: Pick<InboxBatch, 'workflow'>) {
   if (!workflow) {
     return null
   }
+  const need = workflow.round_need
+  const stopped = need && STOPPED[need]
+  if (stopped) {
+    // Before Processing: the row's stage line still says what the agents are doing.
+    return stopped
+  }
   // The batch-level Examine can run or ask before any lot exists, so work outranks Draft.
   if (workflow.active_jobs > 0) {
     // `active_jobs` counts queued jobs too, so this does not claim an agent has started.
     return <Pill status="processing">Processing</Pill>
   }
   const round = workflow.latest_round
-  const need = workflow.round_need
-  const stopped = need && STOPPED[need]
   const added = workflow.lots > 0 && workflow.approved >= workflow.lots
   // A question may be left when its lot is approved, so it never hides how its rounds went.
-  const outranked = added || stopped
-  if (workflow.open_questions > 0 && !outranked) {
+  if (workflow.open_questions > 0 && !added) {
     return <Pill status="needs-answer">{workflow.open_questions} need you</Pill>
   }
   if (workflow.lots === 0) {
     return <Pill status="draft">Draft</Pill>
-  }
-  if (stopped) {
-    return stopped
   }
   if (need === 'queue') {
     return <Pill status="needs-answer">Waiting to be queued</Pill>
