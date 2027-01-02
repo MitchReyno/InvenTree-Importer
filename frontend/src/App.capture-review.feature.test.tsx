@@ -155,6 +155,18 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
         kind: 'batch_settings',
         settings: { title: { base: 'Separate packets', value: 'My unsaved title' } },
         drafts: [],
+        stock_defaults: {
+          batch: { mode: 'unset' },
+          tags: { mode: 'unset' },
+          packaging: { mode: 'unset' },
+          currency: { mode: 'unset' },
+          base: {
+            batch: { mode: 'unset' },
+            tags: { mode: 'unset' },
+            packaging: { mode: 'unset' },
+            currency: { mode: 'unset' },
+          },
+        },
       },
     },
   ])
