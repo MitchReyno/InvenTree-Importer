@@ -122,6 +122,11 @@ export function SessionPanel(props: Props) {
           )}
           <History>
             {history.data.before && <Small>Older entries are on the full session page.</Small>}
+            {!history.data.before && history.data.page_full && (
+              <Small>
+                <Link href={fullSession}>Check older history</Link> on the full session page.
+              </Small>
+            )}
             {(entries.length > 0 || shownPending.length > 0) && (
               <SessionConversation
                 label="Session history"

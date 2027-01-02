@@ -1,9 +1,12 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import type { SessionHistoryBriefDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { RetainedPollIntervalContext } from '#/context'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
+import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { H, briefRef, historyBrief, researchBriefEntries } from '#/test/session-history'
@@ -20,10 +23,12 @@ const context = { batchId: H.batch, jobId: H.job, step: 'research' as const }
 function mount(load: BriefLoader) {
   const cache = createServerQueryClient()
   render(
-    <ServerStateProvider scope={scope} client={cache}>
-      <BriefCard reference={briefRef()} context={context} load={load} />
-      <button type="button">Elsewhere</button>
-    </ServerStateProvider>,
+    <RetainedPollIntervalContext.Provider value={false}>
+      <ServerStateProvider scope={scope} client={cache}>
+        <BriefCard reference={briefRef()} context={context} load={load} />
+        <button type="button">Elsewhere</button>
+      </ServerStateProvider>
+    </RetainedPollIntervalContext.Provider>,
   )
   const card = screen.getByRole('group', { name: /^Brief at start/ })
   const summary = card.querySelector('summary')!
@@ -31,7 +36,7 @@ function mount(load: BriefLoader) {
   return { cache, card, summary }
 }
 
-test('live updates neither cancel nor read an opened brief again', async () => {
+test('reading the scope again neither cancels nor reads an opened brief', async () => {
   const user = userEvent.setup()
   const read = deferred<SessionHistoryBriefDto>()
   const load = vi.fn<BriefLoader>().mockReturnValue(read.promise)
@@ -47,6 +52,31 @@ test('live updates neither cancel nor read an opened brief again', async () => {
   await act(async () => read.resolve(historyBrief()))
   await within(card).findByRole('heading', { name: 'Observations' })
   expect(load).toHaveBeenCalledTimes(1)
+})
+
+test('an open brief a media change overtakes says so, and recovers by itself after a failure', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const load = vi
+    .fn<BriefLoader>()
+    .mockResolvedValueOnce(historyBrief())
+    .mockRejectedValueOnce(new Error('down'))
+    .mockResolvedValue(historyBrief())
+  const { cache, card, summary } = mount(load)
+  await user.click(summary)
+  await within(card).findByRole('heading', { name: 'Observations' })
+  expect(within(card).queryByRole('status')).toBeNull()
+
+  act(() => void freshReads(cache).noteHint())
+  expect(within(card).getByRole('status')).toHaveTextContent('Updating…')
+  await act(() => cache.invalidateQueries({ queryKey: ['session-brief'] }))
+  expect(within(card).getByRole('status')).toHaveTextContent('couldn’t be read again')
+  expect(within(card).getByRole('heading', { name: 'Observations' })).toBeVisible()
+
+  await act(() => vi.advanceTimersByTimeAsync(FAILED_READ_RECOVERY_MS + 100))
+  expect(within(card).queryByRole('status')).toBeNull()
+  expect(load).toHaveBeenCalledTimes(3)
 })
 
 test('opening it again shows only what that opening reads, never the earlier copy', async () => {

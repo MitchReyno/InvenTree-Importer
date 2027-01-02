@@ -845,3 +845,13 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - The server only adds fields every client already decodes, so the client level stays as it is.
   - Suppressing the activity note of a cancelled, superseded or cancelling attempt was already done (`sessionJobs` in `activity.service.ts`) and tested, so nothing is left of that item.
   - Impact check: searched every caller of `readSessionHistory` and every use of the two fields. Adversarial pass: a session with no rows; an empty page below the last; a page of exactly 200 rows with nothing older; a late row below a page's end; equal times across both streams; one session's pages and a whole job's.
+  - Round 1 (`fcf92b98b`): nothing. Merged as #1940 (`2ccfb8287`).
+- PR-B5f2 decisions:
+  - The plan tracked freshness per older page, with fences, re-anchored boundaries and a cursor handed from the drawer. One read of the whole range replaces all of it (design.md, "As built (PR-B5f2)"). `appendOlderPage` and the read registry's `merge`, which only Load older used, are gone.
+  - The range never follows a hint directly: each would restart a read of every page. It sets `liveReconcile: false` and paces itself.
+  - Sends settle by the newest page alone, as before; the range is left out of `settledReads`, or its slow read would hold them back.
+  - Check older history stays offered after it finds nothing, since a row can still be saved late below a full page.
+  - An open brief is a tracked read, so it says when a media change has overtaken it, and when it couldn't be read again, with a way to retry (Fixes #521). `ready` and reset already reread open briefs (`scopeReads` in `LiveUpdates.tsx`), and media frames already did (`live-relevance.ts`).
+  - State: nothing is stored beyond the two queries. `further` (a ref) is set for one Load older read and cleared when it ends.
+  - Impact check: searched every reader of the history keys (`settledReads`, live relevance, the drawer, the composer's `history`), every use of `merge` and every `briefQueryKey`. Adversarial pass: rows added, saved late and removed between any two pages of one read; a hint during Load older; a failure of either read; a remount with both cached; more than a page of new rows since the range was read; one session's page and a whole job's; an empty session.
+  - Also fixed here: a test added in #1926 (`Batch.reload.test.tsx`) failed when a slow run let the title's autosave fire, as its client had no `edit`.
