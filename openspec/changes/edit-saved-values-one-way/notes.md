@@ -82,3 +82,10 @@
 - 2027-01-02T22:42:59+11:00 PR-B1, own attempt to break it before review, on `8bbdbcb00`. Tried: two pickers ending in either order, a picker that goes while it reads, another template chosen while a save waits or is lost, a parameter added elsewhere first, a category moved elsewhere while a value is typed, a retired template, a clash in a closed form, and typing between a read and its render. The one fault found is the old base above.
   - In a browser on an isolated server: a supplier read from InvenTree with its SKU typed meanwhile, a parameter added, a save whose answer was dropped, and a value kept over another tab's. All were saved as shown.
   - A retired manufacturer chosen here still goes blank. #1908 stays open for PR-B2, which gives the company and category pickers the same notice.
+- 2027-01-02T22:55:21+11:00 Review round 1 of PR-B1 (Claude Opus 5.6, `b99189a0a`): two blocking, four not. All are `Introduced`, and all are fixed.
+  - Blocking: the number of a proposed company was kept from the pick, so one proposed later was named on the form and not saved. It is now set when the button is pressed.
+  - Blocking: a new parameter was read with the operator's own reference to the template. When another tab had added it from another read of the same template, the server refused every save. It is now read with the saved reference, and the random orders have a template that was read twice. They find the old fault.
+  - Using the likely company or a new one left an earlier pick unsaved. It now drops it.
+  - The notice had no words for a parameter that went, an old refusal stayed beside a later save, and three rows of the delivery map were incomplete.
+  - The simulated page gave up on a 409, where the real one plans again, and it showed more than the record just read. Both follow `Batch` now.
+  - Impact: every value's `read` was checked for a part that isn't the saved one. Only the new parameter had one, and its label is now the only thing kept. Every copy an edit keeps of something another owner can change was checked too: a mapping is checked against the batch before each save, and a company is compared whole.

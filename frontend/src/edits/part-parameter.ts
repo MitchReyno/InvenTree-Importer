@@ -77,8 +77,14 @@ export const addedParameter = (partId: string): SavedValue<AddedParameter> => ({
       return undefined
     }
     const own = held?.template && parameterOf(batch, partId, templateKey(held))
+    // The saved one's own reference, which the server compares whole. The same template can be read
+    // into a batch more than once.
     return own
-      ? { template: held.template, mapping: own.category_mapping, value: own.value }
+      ? {
+          template: { ...held.template!, reference: own.template },
+          mapping: own.category_mapping,
+          value: own.value,
+        }
       : NO_PARAMETER
   },
   text: ({ value }) => value,

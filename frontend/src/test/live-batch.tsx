@@ -1,12 +1,12 @@
 import { act } from '@testing-library/react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { CaptureEditOrUnknown } from '#/capture/types'
 import type { RecordSave } from '#/components/review/records/draft'
 import { useEdits } from '#/context'
 import { createEdits } from '#/edits/edits'
 import type { SavedValue } from '#/edits/saved-value'
-import { createEditServer, Refused } from './edit-server'
+import { createEditServer, Refused, withRead } from './edit-server'
 import { inventreeReads } from './inventree-picks'
 import { partA, readBatch } from './records-stage'
 import { render } from './render'
@@ -36,7 +36,7 @@ export function drawLive(
   let intent: { asked: string; request: CaptureEditDto; key: string } | null = null
   let keys = 0
 
-  let show: (batch: CaptureSnapshotDto) => void = () => {}
+  let show: Dispatch<SetStateAction<CaptureSnapshotDto>> = () => {}
 
   const editOrUnknown: CaptureEditOrUnknown = async (change, revision, _basis, replan) => {
     const first = { expected_revision: revision!, change }
@@ -44,6 +44,7 @@ export function drawLive(
     if (intent.asked !== JSON.stringify(first)) {
       return false
     }
+    let rebased = 0
     for (;;) {
       sent.push(intent.request)
       const answer = answers.shift()
@@ -60,11 +61,13 @@ export function drawLive(
         if (!(error instanceof Refused)) {
           throw error
         }
-        if (error.status !== 412) {
+        // Either answer applied nothing. `commit` in `Batch` reads again and plans at most three
+        // times.
+        if (!replan || ![409, 412].includes(error.status) || (rebased += 1) > 3) {
           return false
         }
         const latest = server.read()
-        const next = replan!(latest)
+        const next = replan(latest)
         if ('problem' in next) {
           return false
         }
@@ -97,7 +100,8 @@ export function drawLive(
 
   const { clients, observe } = inventreeReads({ batch: start, ...inventree }, (observation) => {
     server.observe(observation)
-    show(server.read())
+    // The page adds the record alone, and sees nothing else that changed.
+    show((now) => withRead(now, observation))
   })
 
   render(<Page />, {

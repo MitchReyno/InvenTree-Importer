@@ -144,7 +144,7 @@ export function NewParameter({ batch, partId, spec, disabled, report }: Props) {
         held={held}
         label={template?.label ?? 'New parameter'}
         name="new parameter"
-        now={held.saved.value}
+        now={held.saved.value || 'not on this Part'}
         save="Add parameter"
         disabled={disabled}
         valid={

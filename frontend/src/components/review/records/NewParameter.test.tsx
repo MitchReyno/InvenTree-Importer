@@ -1,10 +1,11 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureObservationDto } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureObservationDto } from '@invimport/contracts'
 import { addedParameter, type AddedParameter } from '#/edits/part-parameter'
 import { specOf } from '#/records/model'
 import { deferred } from '#/test/deferred'
+import { withRead } from '#/test/edit-server'
 import {
   mappingObservation,
   observationOf,
@@ -115,6 +116,39 @@ test('one added elsewhere meanwhile isn’t replaced unseen', async () => {
   expect(changes()).toEqual([
     change('202', { ...kind, value: 'Film', base: { ...kind, value: 'Wirewound' } }),
   ])
+})
+
+test('mine is kept over one added from another read of the same template', async () => {
+  const start = withRead(readBatch, {
+    ...readBatch.observations.find((item) => item.id === kind.template.observation_id)!,
+    id: id(950),
+  })
+  // The form offers the newest read, and the other tab has the older.
+  const mine = { ...kind.template, observation_id: id(950) }
+  const { changes, savedElsewhere, server, user } = show(start)
+  await fill(user, 'Film')
+  savedElsewhere(added, ofKind('Wirewound'))
+  await user.click(button('Keep mine'))
+  await user.click(button('Add parameter'))
+  const saved = { ...kind, template: mine, value: 'Film' }
+  expect(changes()).toEqual([change('202', { ...saved, base: { ...kind, value: 'Wirewound' } })])
+  expect(specOf(server.read(), partA)!.parameters).toContainEqual(saved)
+})
+
+test('one kept over another that is then removed says the Part has none', async () => {
+  const { read, savedElsewhere, server, user } = show()
+  await fill(user, 'Film')
+  savedElsewhere(added, ofKind('Wirewound'))
+  await user.click(button('Keep mine'))
+  const { operation: _, ...target } = change('202', {})
+  server.record({
+    ...target,
+    operation: { op: 'remove_parameter', base: { ...kind, value: 'Wirewound' } },
+  } as CaptureEditDto['change'])
+  read()
+  expect(screen.getByRole('group', { name: /^Resistor type changed/ })).toHaveTextContent(
+    'now not on this Part.',
+  )
 })
 
 test('and one added elsewhere just the same leaves nothing to save', async () => {

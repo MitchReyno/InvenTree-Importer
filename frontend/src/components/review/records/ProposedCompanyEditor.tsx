@@ -13,6 +13,7 @@ import {
 import { partName, specOf } from '#/records/model'
 import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
 import { Small } from '#/components/ui'
+import { useEdits } from '#/context'
 import { NO_SOURCING, proposedSourcing, sourcingChange, sourcingText } from '#/edits/part-sourcing'
 import { useSavedValue } from '#/edits/useSavedValue'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
@@ -46,7 +47,8 @@ export function ProposedCompanyEditor({
   pressable?: boolean
   report: DirtyReport
 }) {
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
+  const edits = useEdits()
+  const { send, problem, busy, retry, forget } = useRecordSave(batch, save)
   // One record per Part: the projection asks only about a Part being created.
   const partId = record.part_ids.find((id) => specOf(batch, id) !== null)
   const spec = partId ? specOf(batch, partId) : null
@@ -63,10 +65,17 @@ export function ProposedCompanyEditor({
     ? `Sets the ${proposed.role} of ${partName(batch, partId)} to the chosen company${number ? `, with ${noun} ${number}` : ''}.`
     : 'The Part it was proposed for is no longer being created.'
 
+  /** A button's choice is used in place of one picked below it. */
+  async function press(change: Parameters<typeof send>[0]) {
+    if (await send(change)) {
+      edits.discard(definition.key)
+    }
+  }
+
   /** Uses `company`. Proposed only while the Part has none, so one saved meanwhile is refused. */
   function use(company: CompanyReference) {
     if (partId && number) {
-      void send(sourcingChange(partId, proposed.role, { company, code: number }, NO_SOURCING))
+      void press(sourcingChange(partId, proposed.role, { company, code: number }, NO_SOURCING))
     }
   }
 
@@ -93,7 +102,7 @@ export function ProposedCompanyEditor({
             ? `This batch already drafts ${reusedLabel}, so the Part uses that draft.`
             : 'It is kept with this batch as a draft until it is created.',
           onClick: () =>
-            void send(
+            void press(
               makerChange(batch, spec, partId, proposed.name, number, () => crypto.randomUUID()),
             ),
         }
@@ -156,6 +165,11 @@ export function ProposedCompanyEditor({
         valid={companies.some((item) => item.value === chosen)}
         problem={problem}
         retry={retry}
+        onSave={() => {
+          forget()
+          // The number the form names now, which can be newer than the pick.
+          held.change((now) => ({ ...now, code: number ?? now.code }))
+        }}
       />
     </>
   )

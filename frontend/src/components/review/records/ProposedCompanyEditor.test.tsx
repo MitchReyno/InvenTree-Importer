@@ -58,6 +58,7 @@ function show(
   inventree?: Parameters<typeof drawLive>[2],
 ) {
   const report = vi.fn()
+  let now = proposed
   const page = drawLive(
     (batch, save) => (
       <ProposedCompanyEditor
@@ -69,7 +70,7 @@ function show(
           state: 'choose',
           part_ids: partIds,
         })}
-        proposed={proposed}
+        proposed={now}
         save={save}
         disabled={false}
         report={report}
@@ -78,7 +79,17 @@ function show(
     start,
     inventree,
   )
-  return { ...page, report, user: userEvent.setup() }
+  return {
+    ...page,
+    report,
+    user: userEvent.setup(),
+    /** An agent's later result, which another client's edit of the batch brings in. */
+    proposes: (next: Partial<Proposed>) => {
+      now = { ...now, ...next }
+      page.server.unrelated()
+      page.read()
+    },
+  }
 }
 
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
@@ -268,5 +279,35 @@ test('a company saved though its answer was lost is no longer unsaved once it is
   expect(report).toHaveBeenLastCalledWith(true, expect.anything())
   read()
   expect(button('Try again')).toBeNull()
+  expect(report).toHaveBeenLastCalledWith(false)
+})
+
+test('a number proposed after the pick is the one named and saved', async () => {
+  const { changes, proposes, user } = show(maker)
+  await pickOption(user, 'Use another manufacturer', 'Vishay (#601)')
+  proposes({ number: 'C0805-X7R' })
+  expect(screen.getByText(/with part number C0805-X7R\./)).toBeVisible()
+  await user.click(button('Use this manufacturer')!)
+  expect(changes()).toMatchObject([{ operation: { company: { pk: '601' }, mpn: 'C0805-X7R' } }])
+})
+
+test.each([
+  ['the likely match', supplier, 'supplier', 'Yageo (#12)', 'Use DigiKey (#602)'],
+  [
+    'a new company',
+    { ...maker, can_create: true },
+    'manufacturer',
+    'Vishay (#601)',
+    'Create Kemet as a new manufacturer',
+  ],
+] as const)('using %s drops another company picked first', async (_, given, role, other, press) => {
+  const { report, server, user } = show(given)
+  await pickOption(user, `Use another ${role}`, other)
+  expect(report).toHaveBeenLastCalledWith(true, expect.anything())
+  if (press.startsWith('Create')) {
+    // The simulated server drafts nothing, so only the answer is given.
+    vi.spyOn(server, 'edit').mockImplementation(() => server.read())
+  }
+  await user.click(button(press)!)
   expect(report).toHaveBeenLastCalledWith(false)
 })

@@ -1,8 +1,8 @@
 import { sameSaved, type CaptureEditDto, type CaptureSnapshotDto } from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { expect, test } from 'vitest'
-import { createEditServer, Refused } from '#/test/edit-server'
-import { partA, readBatch, ref } from '#/test/records-stage'
+import { createEditServer, Refused, withRead } from '#/test/edit-server'
+import { id, partA, readBatch, ref } from '#/test/records-stage'
 import { createEdits, type Edits, type Sender } from './edits'
 import { addedParameter, NO_PARAMETER, type AddedParameter } from './part-parameter'
 import { partSourcing, type Sourcing } from './part-sourcing'
@@ -38,11 +38,26 @@ const VALUES = [
   added,
 ] as SavedValue<unknown>[]
 
+const AGAIN = id(950)
+
+const START = withRead(readBatch, {
+  ...readBatch.observations.find((item) => item.id === id(904))!,
+  id: AGAIN,
+})
+
 /** What can be chosen in a form that holds more than what is typed. */
 const COMPANIES = [ref(909, 'company'), ref(911, 'company'), null]
 const TEMPLATES = [
   {
     template: { reference: ref(904, 'parameter_template'), label: 'Resistor type' },
+    mapping: ref(906, 'category_parameter'),
+  },
+  // The same template read into the batch again, as another tab can have it.
+  {
+    template: {
+      reference: { ...ref(904, 'parameter_template'), observation_id: AGAIN },
+      label: 'Resistor type',
+    },
     mapping: ref(906, 'category_parameter'),
   },
   // The Part has this one already, as when another client added it since the form was drawn.
@@ -95,7 +110,7 @@ async function run(seed: number) {
   const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!
 
   const trace: string[] = []
-  const server = createEditServer(partA, readBatch)
+  const server = createEditServer(partA, START)
   const edits: Edits = createEdits()
   edits.read(server.read())
   const reads: CaptureSnapshotDto[] = [server.read()]
@@ -104,7 +119,7 @@ async function run(seed: number) {
   const typed = new Map<string, unknown>()
   /** Fields whose text was last typed in a way of its own, and so stays until they are left. */
   const ownText = new Set<string>()
-  const shown = new Map(VALUES.map((value) => [value.key, [value.read(readBatch)]]))
+  const shown = new Map(VALUES.map((value) => [value.key, [value.read(START)]]))
   const tokens = new Map<string, number[]>()
   /** The saved value each edit may replace: the one it was started from, kept over or saved here. */
   const replaces = new Map<string, unknown>()
@@ -119,7 +134,7 @@ async function run(seed: number) {
   const savedFor = (value: SavedValue<unknown>, batch = edits.latest()!) =>
     value.read(batch, view(value).value)
 
-  const view = (value: SavedValue<unknown>) => edits.look(value, value.read(readBatch))
+  const view = (value: SavedValue<unknown>) => edits.look(value, value.read(START))
 
   const settled = () => {
     open = null
