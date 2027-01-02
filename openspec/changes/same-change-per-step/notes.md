@@ -244,6 +244,11 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Every other difference is one this change is for.** A step is quieter than on `main` only where a later round made the change (82), or where nobody has wanted it since a choice changed (162). It asks, or names another round, where the round `main` names wrote something else (75, #1717). In 6 more both are quiet, and this names the round that made the change. The exception for a split or merged lot's own photo never came up in those seeds. It has its own tests.
   - **Not blocking, fixed in the wording:** a lot in a later round that failed at the change under another key leaves the earlier round with nobody to ask. The spec, design and contract comment said that round went without it. It asks for the change itself.
 
+- **2027-01-02T20:50+11:00, round 33 (`f72e2f810`, a new agent on Claude Opus 5.6), clean.** It left out the changes to the `released-sequence` test and the later half of `round-outcomes.service.test.ts`, so a second new agent read those on the same commit. That one found nothing blocking and six faults in the tests, all Introduced and all fixed in the tests alone:
+  - Two let a fault through. The test of a book whose pages were attached passed without the rule it is for. The sequence test's model accepted a change going quiet after it was chosen again. Each now fails when its rule is taken out.
+  - Four were weaker than they looked: a change chosen again that InvenTree already had, a test that compared a plan with its own copy, an exclusion left on for the next part of a test, and a title that said more than its test.
+  - **The 244 answers quieter than on `main` were first sorted with this change's own code, which proves little.** A separate script sorted them again without it, from what InvenTree held before and after each round, the requests sent, each round's plan and what each lot chooses now. All 244 held, over 39 steps of 7 kinds: 82 times InvenTree got that exact thing in the round named, and 162 times no lot of the step chose it any more. Given spoiled records, the script refused all but 6 of the 197 it had by then. Those 6 are datasheets whose manufacturer part was still cleared.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

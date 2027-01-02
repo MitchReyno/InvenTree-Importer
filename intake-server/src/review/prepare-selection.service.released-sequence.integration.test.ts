@@ -54,7 +54,7 @@ describe('released-sequence', () => {
     confirmChange: (() => Promise<void>) | null
     undoChange: (() => Promise<void>) | null
     /** Clears that change or chooses it again, over what InvenTree has now; null without one. */
-    chooseChange: ((value: string | null) => Promise<void>) | null
+    chooseChange: ((value: string | null) => Promise<boolean>) | null
     /** Whether the lot it was chosen for has it cleared. */
     cleared: boolean
     edit: (change: CaptureEditDto['change']) => Promise<void>
@@ -116,7 +116,12 @@ describe('released-sequence', () => {
               [pk],
             )
             const now = { ...PART_144.tolerance, data: held[0].data as string }
+            // Review refuses a change to what InvenTree has (`parameter_not_changed`).
+            if (now.data === value) {
+              return false
+            }
             await accepted(valueChange(now, value, { base: value === null ? '1%' : null }))
+            return true
           }
         : null,
       rename: null,
@@ -327,8 +332,8 @@ describe('released-sequence', () => {
         assert.isNotNull(need, `${says}, with an unknown result`)
       }
       assertChangeWanted(world, run, (key) => {
-        const chain = lots.find((lot) => lot.key === key)?.chain
-        return Boolean(chain?.live && chain.live.runId !== runId)
+        const holder = lots.find((lot) => lot.key === key)?.chain.live?.runId
+        return world.rounds.find((round) => round.runId === holder && round.runId !== runId)
       })
       const free = lots.filter(
         ({ key, chain }) => chain.last.runId === runId && !chain.live && !world.excluded.has(key),
@@ -353,12 +358,13 @@ describe('released-sequence', () => {
 
   /**
    * A change its round never made needs nobody once the lot that chose it clears it. While that lot
-   * still wants it, only leaving the lot out or adding it in a later round settles it.
+   * still wants it, only leaving the lot out settles it, a later round that plans it, or one that
+   * took the lot after the change was last chosen.
    */
   function assertChangeWanted(
     world: World,
     run: ManualRunDto,
-    isInLaterRound: (lot: string) => boolean,
+    laterRoundOf: (lot: string) => Round | undefined,
   ) {
     const lot = world.lots[0]!
     const change = run.supported_effects!.find(({ kind }) => kind === 'parameter_change')
@@ -371,7 +377,12 @@ describe('released-sequence', () => {
       assert.isTrue(isSettled, 'a cleared change needs nobody')
       world.reached.add('change_cleared')
     } else if (change.needs_nobody) {
-      assert.ok(world.excluded.has(lot) || isInLaterRound(lot), 'a wanted change is settled')
+      const isLeftOut = laterRoundOf(lot)?.confirmations === world.confirmations
+      assert.ok(world.excluded.has(lot) || isLeftOut, 'a wanted change is settled')
+    } else if (change.prepared_again) {
+      const later = world.rounds.find(({ runId }) => runId === change.prepared_again!.run_id)
+      const planned = later?.plan.effects.some(({ kind }) => kind === 'parameter_change')
+      assert.ok(planned, 'a later round that plans the change took it up')
     } else {
       world.reached.add('change_wanted')
     }
@@ -722,7 +733,10 @@ describe('released-sequence', () => {
     if (!world.chooseChange) {
       return
     }
-    await world.chooseChange(world.cleared ? '1%' : null)
+    if (!(await world.chooseChange(world.cleared ? '1%' : null))) {
+      world.log.push('    InvenTree has the change already')
+      return
+    }
     world.confirmations += world.cleared ? 1 : 0
     world.cleared = !world.cleared
     world.log.push(`    the change is ${world.cleared ? 'cleared' : 'chosen again'}`)
@@ -931,6 +945,22 @@ describe('released-sequence', () => {
           await chooseOrClear(world)
           await invariants(world)
         }
+      },
+    },
+    {
+      name: 'a change chosen again after its lot went in without it is asked for',
+      parts: 'existing',
+      reaches: ['change_wanted', 'change_cleared'],
+      run: async (world, random) => {
+        const { batch } = world
+        assert('setValue' in batch)
+        const lot = world.lots[0]!
+        const beforehand = () => batch.setValue(PART_144.tolerance, '2%')
+        await round(world, random, { ...calm(lot), beforehand, taken: false })
+        await chooseOrClear(world)
+        await round(world, random, calm(lot))
+        await chooseOrClear(world)
+        await invariants(world)
       },
     },
     {

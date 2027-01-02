@@ -39,11 +39,7 @@ const reader = { actorId: RUN.actorId, targetContextId: testId('b', 1) }
 const REFUSED = caseNamed('stock_create_currency_unsupported').response
 
 /** What a batch's lots chose for their Parts: nothing, here. */
-const CHOICES = [
-  /JOIN LATERAL/,
-  /media_image_selection/,
-  /SELECT id, part_subject_id FROM public.capture_lot/,
-]
+const CHOICES = [/media_image_selection/]
 
 /** The batch's rounds 1 and 2, with the runs the reader may open and the lots split since. */
 function batchRoutes({
@@ -51,6 +47,8 @@ function batchRoutes({
   split = [] as [from: string, to: string][],
   excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
+  /** The lots that use Part 144, which InvenTree has, and the batch's Part each is of. */
+  held = [] as [lot: string, subject: string][],
   makers = [] as string[],
   files = [] as [subject: string, digest: string, source: string][],
 } = {}): Route[] {
@@ -99,6 +97,11 @@ function batchRoutes({
           supplier_draft_id: null,
           number: 'MPN-1',
         })),
+    },
+    { match: /JOIN LATERAL/, reply: () => held.map(([lot_id]) => ({ lot_id, part_pk: '144' })) },
+    {
+      match: /SELECT id, part_subject_id FROM public.capture_lot/,
+      reply: () => held.map(([id, part_subject_id]) => ({ id, part_subject_id })),
     },
     ...CHOICES.map((match) => ({ match, reply: () => [] })),
     {
@@ -156,7 +159,8 @@ describe('round-outcomes.service', () => {
     const { plan: change } = changesPlan([parameterChange()])
     const [{ kind, operationKey }] = change.effects
     const { plan: others } = changesPlan([supplierPartAddition()])
-    assert.isTrue(plansSameStep(change, { kind, operationKey }, structuredClone(change)))
+    const { plan: another } = changesPlan([parameterChange({ value: '5.1 kΩ' })])
+    assert.isTrue(plansSameStep(change, { kind, operationKey }, another))
     assert.isFalse(plansSameStep(change, { kind, operationKey }, others))
 
     const { plan: sheets } = datasheetPlan('held')
@@ -284,11 +288,13 @@ describe('round-outcomes.service', () => {
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {
     const { partSubjectId } = ON.held
     const files: [string, string, string][] = [[partSubjectId, PAGES.blobDigest, BOOK.blobDigest]]
+    const held: [string, string][] = []
     const makers: string[] = []
     const run = await startDatasheets('held', PAGES, {
-      routes: batchRoutes({ files, makers }),
+      routes: batchRoutes({ files, held, makers }),
     })
     const line = run.plan.operations[0]!.operationKey
+    held.push([line, partSubjectId])
     makers.push(line)
     run.answer(([method, kind]) => {
       if (method === 'sendSupported' && kind === 'create_stock') {
@@ -312,7 +318,7 @@ describe('round-outcomes.service', () => {
     assert.deepEqual(again.get(book), wanted)
   })
 
-  test('a step of an order goes by every lot on it, and asks while its round made the order', async () => {
+  test('a step of an order asks for its lot while its round made the order', async () => {
     const excluded: string[] = []
     const order = { autoComplete: true, finishes: true }
     const run = await orderRun(order, undefined, { routes: batchRoutes({ excluded }) })
@@ -337,6 +343,7 @@ describe('round-outcomes.service', () => {
     assert.deepEqual(await said(), open)
     excluded.push(stock)
     assert.deepEqual(await said(), open)
+    excluded.length = 0
 
     const made = (await run.states()).find(({ kind }) => kind === 'create_order')!
     const prior = { runId: RUN.runId, intentId: made.createIntentId!, pk: made.remotePks[0]! }
