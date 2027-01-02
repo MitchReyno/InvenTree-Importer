@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { assert, expect, test, describe } from 'vitest'
@@ -597,9 +598,8 @@ describe('capture-catalogue-drafts', () => {
   })
 
   /** A batch settings save holding one supplier company draft. */
-  function supplierDraft(name: string) {
-    return {
-      kind: 'batch_settings',
+  function supplierDraft(batch: CaptureSnapshotDto, name: string) {
+    return settingsSave(batch, {
       title: 'Catalogue drafts',
       default_location: { mode: 'unset' },
       intent: {
@@ -615,14 +615,14 @@ describe('capture-catalogue-drafts', () => {
           value: { name, description: '', also_manufacturer: false, logo: null },
         },
       ],
-    }
+    })
   }
 
   test('a manufacturer draft and a supplier draft can’t share a name, whichever is drafted first', async () => {
     const { db, repo, batch } = await setup()
     try {
       // Recorded in tests/fixtures/inventree-1.5.0/manufacturer_create_clashes_with_supplier.json.
-      let current = await edit(repo, batch, supplierDraft('Acme'))
+      let current = await edit(repo, batch, supplierDraft(batch, 'Acme'))
       await refused(
         edit(repo, current, {
           kind: 'catalogue_draft',
@@ -637,7 +637,11 @@ describe('capture-catalogue-drafts', () => {
         op: 'create',
         drafts: [{ draft_id: randomUUID(), kind: 'manufacturer', value: { name: 'Bolt' } }],
       })
-      await refused(edit(repo, current, supplierDraft('Bolt')), 'company_draft_name_taken', 422)
+      await refused(
+        edit(repo, current, supplierDraft(current, 'Bolt')),
+        'company_draft_name_taken',
+        422,
+      )
       // Renaming a manufacturer draft onto the supplier's name is refused too.
       const bolt = current.catalogue_drafts.find((item) => item.kind === 'manufacturer')!
       await refused(

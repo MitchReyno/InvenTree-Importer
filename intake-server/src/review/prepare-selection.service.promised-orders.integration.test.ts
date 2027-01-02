@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { ORDER_PROMISES, type OrderPromise } from '@invimport/contracts'
@@ -86,8 +87,8 @@ async function orderRounds(t: TestContext) {
   /** The order turned off, then on, as the page does it, whose next round of `lot` makes another. */
   const startsAnother = async (lot: string) => {
     const before = (await orders()).length
-    await batch.accepted(batch.ordered({ enabled: false }))
-    await batch.accepted(batch.ordered({ draft_id: randomUUID() }))
+    await batch.accepted(await batch.ordered({ enabled: false }))
+    await batch.accepted(await batch.ordered({ draft_id: randomUUID() }))
     const { result } = await rounds.round([lot])
     assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
     const all = await orders()
@@ -208,7 +209,9 @@ async function placeholderRound(t: TestContext) {
     },
   }
   const purchase_order = orderSetting({ missing_sku: 'placeholder' })
-  await edit({ ...settings, intent: { ...settings.intent, purchase_order } })
+  await edit(
+    settingsSave(capture.batch, { ...settings, intent: { ...settings.intent, purchase_order } }),
+  )
   const rounds = importRounds(fixture, batch)
   return {
     ...rounds,

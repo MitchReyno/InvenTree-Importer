@@ -13,6 +13,7 @@ import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import { batchCommands } from '#/test/batch-commands'
+import { savedSettings } from '#/test/saved-settings'
 import { BatchCommandsProvider } from '#/context'
 
 const scope = {
@@ -115,6 +116,11 @@ const searchAll = async (model: CatalogueModelDto, q: string) => ({
 const catalogue = {
   candidates: (_id: string, model: CatalogueModelDto) => candidatesAll(model),
   search: (_id: string, model: CatalogueModelDto, q: string) => searchAll(model, q),
+  categoryMappings: async (_id: string, category_pk: string) => ({
+    target_context_id: scope.targetContextId,
+    category_pk,
+    mappings: [],
+  }),
   candidatesAll,
   searchAll,
 } as CatalogueClient
@@ -155,14 +161,12 @@ export function CaptureSettingsProof() {
         throw new Error('fixture_revision_conflict')
       }
       saved.current = {
-        ...saved.current,
+        ...savedSettings(saved.current, change),
         observations: batch.observations,
-        title: change.title,
-        revision: (BigInt(revision) + 1n).toString(),
       }
       setLog((items) => [
         ...items,
-        `${saved.current.revision}: ${change.title} (${key.slice(0, 8)})`,
+        `${saved.current.revision}: ${Object.keys(change.settings).join(', ')} (${key.slice(0, 8)})`,
       ])
       return saved.current
     },

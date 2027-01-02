@@ -416,7 +416,13 @@ function findingIssue(lotId: string, finding: ValidationFinding): ManualIssueDto
     case 'target_not_found':
       return issue(
         'match_target_not_found',
-        'Match no longer finds the Part this lot was decided for under its identifiers. Decide again in the Match step.',
+        'Match no longer finds the Part this lot was decided for. Check again in the Match step.',
+        lotId,
+      )
+    case 'target_inactive':
+      return issue(
+        'match_target_inactive',
+        'InvenTree now marks the Part this lot was decided for as inactive. Check again in the Match step.',
         lotId,
       )
     case 'contribution':

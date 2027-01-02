@@ -6,7 +6,7 @@ import { createServer as createHttpServer, type Server } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { CaptureObservationDto } from '@invimport/contracts'
+import { effectiveSettingsIntent, type CaptureObservationDto } from '@invimport/contracts'
 import { settingsSave } from '@invimport/contracts/testing'
 import { settlesWithin } from '@invimport/test-kit/owned'
 import { transaction } from '#/db/database.ts'
@@ -205,9 +205,12 @@ async function seedSupplied(fixture: Awaited<ReturnType<typeof manualProcess>>) 
   }
   const { id: observation_id, target_context_id, pk } = value as CaptureObservationDto
   const reference = { observation_id, target_context_id, model: 'company' as const, pk }
-  const saved = settingsSave(capture.batch)
   const bought = { absent: false, selection: { mode: 'existing' as const, reference } }
-  await capture.edit({ ...saved, intent: { ...saved.intent, supplier: bought } })
+  await capture.edit(
+    settingsSave(capture.batch, {
+      intent: { ...effectiveSettingsIntent(capture.batch), supplier: bought },
+    }),
+  )
   return capture
 }
 

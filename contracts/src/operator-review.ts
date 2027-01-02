@@ -198,6 +198,8 @@ export const InstructionEdit = object({
   expected_revision: Revision,
   group_id: Type.Union([Id, Type.Null()]),
   text: instructionText,
+  /** The text this was typed over, empty when there was none; other text saved since refuses it. */
+  base: instructionText,
 })
 
 export const operatorReviewSchemas = {

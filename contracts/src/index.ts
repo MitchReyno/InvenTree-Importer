@@ -90,6 +90,8 @@ export {
 } from './records-sources.ts'
 export * from './catalogue-assessment.ts'
 export * from './capture-intent.ts'
+export * from './batch-settings.ts'
+export * from './replaced-value.ts'
 export * from './catalogue.ts'
 export * from './manual.ts'
 export * from './run-outcome.ts'

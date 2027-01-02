@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import { type TestContext } from 'vitest'
 import type { EffectKind } from '#/execution/effects/effects-plan.ts'
@@ -5,7 +6,7 @@ import type { OrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
 import { PART_144 } from './existing-part-batch.ts'
 import { confirmImages, crops, seedOriginal } from './stage-images.ts'
 import { decided, res0144, selectDatasheet, settle, stageFixture } from './stage-preparation.ts'
-import { observe, edit } from './batch-routes.ts'
+import { observe, edit, snapshotOf } from './batch-routes.ts'
 import type { ManualFixture } from './manual.ts'
 
 /** An order's own steps aren't here: neither batch asks for one. */
@@ -57,29 +58,32 @@ export interface KindsBatch {
 /** Gives the batch a new location and a new supplier, and the lot's stock a tag. */
 async function draftRecords(fixture: ManualFixture, batchId: string, lotId: string) {
   const [location, supplier] = [randomUUID(), randomUUID()]
-  await edit(fixture, batchId, {
-    kind: 'batch_settings',
-    title: 'One packet',
-    default_location: { mode: 'draft', draft_id: location },
-    intent: {
-      supplier: { absent: false, selection: { mode: 'draft', draft_id: supplier } },
-      order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-      shared_tags: { manual: [], auto: false },
-    },
-    notes: { batch: null, order: null },
-    drafts: [
-      {
-        draft_id: location,
-        kind: 'location',
-        value: { name: 'Shelf', description: '', parent: null },
+  await edit(
+    fixture,
+    batchId,
+    settingsSave(await snapshotOf(fixture, batchId), {
+      title: 'One packet',
+      default_location: { mode: 'draft', draft_id: location },
+      intent: {
+        supplier: { absent: false, selection: { mode: 'draft', draft_id: supplier } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
       },
-      {
-        draft_id: supplier,
-        kind: 'company',
-        value: { name: 'Acme Reels', description: '', also_manufacturer: false, logo: null },
-      },
-    ],
-  })
+      notes: { batch: null, order: null },
+      drafts: [
+        {
+          draft_id: location,
+          kind: 'location',
+          value: { name: 'Shelf', description: '', parent: null },
+        },
+        {
+          draft_id: supplier,
+          kind: 'company',
+          value: { name: 'Acme Reels', description: '', also_manufacturer: false, logo: null },
+        },
+      ],
+    }),
+  )
   const tags = { mode: 'set', value: ['surplus'] }
   const notes = { mode: 'set', value: 'Bent lead' }
   const inherit = { mode: 'inherit' }

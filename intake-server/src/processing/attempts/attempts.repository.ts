@@ -1,3 +1,4 @@
+import type { Statements } from '#/db/statements.ts'
 import type { CategoryCheckDto, ProcessingQuestionDto } from '@invimport/contracts'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -432,5 +433,17 @@ export function selectJobsHoldingSlots(client: PoolClient, jobIds: readonly stri
       WHERE a.job_id=ANY($1::uuid[])
         AND NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)`,
     [jobIds],
+  )
+}
+
+/** Which of these attempts belong to the batch. */
+export function selectAttemptsOfBatch(
+  db: Statements,
+  batchId: string,
+  attemptIds: readonly string[],
+) {
+  return db.query<{ id: string }>(
+    'SELECT id FROM public.processing_attempt WHERE batch_id=$1 AND id=ANY($2::uuid[])',
+    [batchId, attemptIds],
   )
 }

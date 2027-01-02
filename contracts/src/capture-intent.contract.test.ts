@@ -28,26 +28,26 @@ const intent = {
   },
   shared_tags: { manual: ['incoming'], auto: true },
 }
+const companyDraft = {
+  draft_id: draftId,
+  kind: 'company',
+  value: { name: 'New Supplier Pty', description: '', also_manufacturer: true, logo: null },
+}
 const batchSettings = {
   expected_revision: '9007199254740995',
   change: {
     kind: 'batch_settings',
-    title: 'Reel intake',
-    default_location: { mode: 'unset' },
-    intent,
-    notes: { batch: 'Line one\nLine two', order: null },
-    drafts: [
-      {
-        draft_id: draftId,
-        kind: 'company',
-        value: {
-          name: 'New Supplier Pty',
-          description: '',
-          also_manufacturer: true,
-          logo: null,
-        },
+    settings: {
+      title: { base: 'Inspection batch', value: 'Reel intake' },
+      supplier: {
+        base: { absent: false, selection: { mode: 'unset' } },
+        value: intent.supplier,
       },
-    ],
+      order_number: { base: { mode: 'auto' }, value: intent.order.reference },
+      auto_tags: { base: false, value: true },
+      batch_note: { base: null, value: 'Line one\nLine two' },
+    },
+    drafts: [{ ...companyDraft, base: null }],
   },
 }
 
@@ -89,86 +89,79 @@ test('the derived batch context keeps Processing inputs for every intent choice'
   })
 })
 
-test('complete batch settings accept new intent and retain exact manual text', () => {
+test('batch settings take any of the settings, over none or a saved record, as exact text', () => {
   validate('CaptureEdit', batchSettings)
   validate('CaptureEdit', {
     ...batchSettings,
+    change: { kind: 'batch_settings', settings: {}, drafts: [] },
+  })
+  const drawer = {
+    name: 'Incoming inspection drawer',
+    description: 'Top shelf',
+    parent: {
+      observation_id: '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e21',
+      target_context_id: '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03',
+      model: 'location',
+      pk: '9007199254740994',
+    },
+  }
+  validate('CaptureEdit', {
+    ...batchSettings,
     change: {
-      ...batchSettings.change,
-      default_location: { mode: 'draft', draft_id: draftId },
+      kind: 'batch_settings',
+      settings: {
+        default_location: { base: { mode: 'unset' }, value: { mode: 'draft', draft_id: draftId } },
+      },
       drafts: [
-        {
-          draft_id: draftId,
-          kind: 'location',
-          value: {
-            name: 'Incoming inspection drawer',
-            description: 'Top shelf',
-            parent: {
-              observation_id: '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e21',
-              target_context_id: '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03',
-              model: 'location',
-              pk: '9007199254740994',
-            },
-          },
-        },
+        { draft_id: draftId, kind: 'location', base: drawer, value: { ...drawer, parent: null } },
+        { ...companyDraft, base: companyDraft.value, value: null },
       ],
     },
   })
 })
 
-test('batch settings refuse quantity mode, PO intent and malformed or cross-kind drafts', () => {
-  const company = batchSettings.change.drafts[0]
+test('batch settings refuse other fields, a value without what it replaces and malformed drafts', () => {
+  const { change: valid } = batchSettings
+  const setting = (name: string, value: unknown, base: unknown = value) => ({
+    ...valid,
+    settings: { ...valid.settings, [name]: { base, value } },
+  })
+  const draft = (fields: object) => ({
+    ...valid,
+    drafts: [{ ...companyDraft, base: null, ...fields }],
+  })
+  const company = (fields: object) => draft({ value: { ...companyDraft.value, ...fields } })
   const invalid = [
-    { ...batchSettings.change, quantity: { mode: 'set', value: '1' } },
-    { ...batchSettings.change, create_purchase_order: true },
-    { ...batchSettings.change, default_location: { mode: 'inherit' } },
-    { ...batchSettings.change, notes: { batch: '', order: null } },
-    { ...batchSettings.change, notes: { batch: 'x'.repeat(8193), order: null } },
-    {
-      ...batchSettings.change,
-      intent: { ...intent, order: { ...intent.order, reference: { mode: 'manual', value: '' } } },
-    },
-    {
-      ...batchSettings.change,
-      intent: {
-        ...intent,
-        order: { ...intent.order, reference: { mode: 'manual', value: 'x'.repeat(129) } },
+    { ...valid, quantity: { mode: 'set', value: '1' } },
+    { ...valid, title: 'Reel intake' },
+    setting('create_purchase_order', true),
+    { ...valid, settings: { title: { value: 'Reel intake' } } },
+    { ...valid, settings: { title: 'Reel intake' } },
+    setting('default_location', { mode: 'inherit' }, { mode: 'unset' }),
+    setting('batch_note', '', null),
+    setting('batch_note', 'x'.repeat(8193), null),
+    setting('order_number', { mode: 'manual', value: '' }, { mode: 'auto' }),
+    setting('order_number', { mode: 'manual', value: 'x'.repeat(129) }, { mode: 'auto' }),
+    setting('purchase_date', { mode: 'manual', value: '2026-11-3' }, { mode: 'auto' }),
+    setting('auto_tags', 'yes', false),
+    setting(
+      'supplier',
+      {
+        absent: false,
+        selection: { mode: 'existing', reference: { ...supplierRef, model: 'location' } },
       },
-    },
+      { absent: false, selection: { mode: 'unset' } },
+    ),
+    draft({ base: undefined }),
+    draft({ base: { name: 'Drawer', description: '', parent: null } }),
+    company({ parent: null }),
+    company({ name: '' }),
+    company({ description: 'x'.repeat(251) }),
     {
-      ...batchSettings.change,
-      intent: {
-        ...intent,
-        order: { ...intent.order, purchase_date: { mode: 'manual', value: '2026-11-3' } },
-      },
-    },
-    { ...batchSettings.change, intent: { ...intent, shared_tags: { manual: [], auto: 'yes' } } },
-    {
-      ...batchSettings.change,
-      intent: {
-        ...intent,
-        supplier: {
-          absent: false,
-          selection: { mode: 'existing', reference: { ...supplierRef, model: 'location' } },
-        },
-      },
-    },
-    {
-      ...batchSettings.change,
-      drafts: [{ ...company, value: { ...company.value, parent: null } }],
-    },
-    {
-      ...batchSettings.change,
-      drafts: [{ ...company, value: { ...company.value, name: '' } }],
-    },
-    {
-      ...batchSettings.change,
-      drafts: [{ ...company, value: { ...company.value, description: 'x'.repeat(251) } }],
-    },
-    {
-      ...batchSettings.change,
+      ...valid,
       drafts: Array.from({ length: 17 }, (_, index) => ({
-        ...company,
+        ...companyDraft,
+        base: null,
         draft_id: `7d1c3e9a-8b2f-4c6d-9e0a-1b2c3d4e5f${String(index).padStart(2, '0')}`,
       })),
     },
@@ -200,7 +193,7 @@ test('a snapshot carries saved intent, current notes and drafts, and is refused 
     ],
     reference_drafts: [
       {
-        ...batchSettings.change.drafts[0],
+        ...companyDraft,
         version: '9007199254740996',
         actor_id: actor,
         created_at: '2026-11-04T00:00:00.000Z',

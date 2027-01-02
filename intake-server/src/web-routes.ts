@@ -8,6 +8,7 @@ import { registerAgents } from '#/agents/routes.ts'
 import { attentionReader } from '#/attention/reader.service.ts'
 import { registerAttention } from '#/attention/routes.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { categoryMappings } from '#/capture/category-mappings.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import type { DevConfig } from '#/config.ts'
@@ -106,12 +107,20 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
   const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
     deployed: effectsDeployed(manualConfig),
   })
-  registerCapture(app, pool, config, reads.capture, reads.catalogue, {
-    ...matchCaptureHooks(processing),
-    ...fieldQuestionHooks(processing),
-    checkProposed: readRecords.checkProposed,
-    orderSettings: orderSettings(pool, config, reads.orders),
-  })
+  registerCapture(
+    app,
+    pool,
+    config,
+    reads.capture,
+    reads.catalogue,
+    {
+      ...matchCaptureHooks(processing),
+      ...fieldQuestionHooks(processing),
+      checkProposed: readRecords.checkProposed,
+      orderSettings: orderSettings(pool, config, reads.orders),
+    },
+    reads.match && categoryMappings(reads.match),
+  )
   registerProcessing(app, pool, processing, lockCaptureForEdit, readRecords.subjectsOf)
   registerAgents(app, pool, processing, undefined, parts.credentials)
 

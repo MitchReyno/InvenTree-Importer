@@ -27,9 +27,9 @@ import { followCorrections, identityNow } from './identity-now.service.ts'
 import { answerRefusal } from './answers.service.ts'
 import { contributionReleased } from './local-reads.service.ts'
 import { searchKeysOf } from './identity.service.ts'
-import { operatorLot } from './keys.ts'
+import { operatorLot, selectedPartPk } from './keys.ts'
 import { operatorIdentity, operatorKeysNow } from './operator-identity.service.ts'
-import type { MatchResult } from './outcome.ts'
+import { foundFor, type MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
 import { driftedLots } from './match.repository.ts'
 import { streamHeads } from '#/db/stream.repository.ts'
@@ -184,18 +184,21 @@ export async function reopenMatch(
         if (searchPending(row) || row.state === 'question') {
           fail('match_waiting', 409)
         }
-        const result = await settledResult(client, row)
-        if (!result || result.searched === 'unavailable') {
+        const settled = await settledResult(client, row)
+        if (!settled || settled.searched === 'unavailable') {
           return fail('match_waiting', 409)
         }
+        const onPart = selectedPartPk(capture.snapshot, lot, config.targetContextId)
+        const result = foundFor(settled, onPart)
         const standing = await standingOf(client, row)
         const basis = standing.outcome?.outcome.basis
         const kind = result.contribution
           ? 'contribution'
           : result.candidates.length
             ? 'candidates'
-            : basis?.kind === 'decision' &&
-                (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
+            : result.capture_part ||
+                (basis?.kind === 'decision' &&
+                  (basis.decision === 'add_stock' || basis.decision === 'fill_gaps'))
               ? 'target_lost'
               : 'unresolved'
         const question = matchQuestion(kind, lot.label, result)

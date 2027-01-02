@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import {
   stageInput,
   successorOf,
@@ -491,19 +492,23 @@ describe('brief.service', () => {
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       const sealed = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
-      const settings = (notes: { batch: string | null; order: string | null }) => ({
-        kind: 'batch_settings',
-        title: 'Synthetic manual processing',
-        default_location: { mode: 'unset' },
-        intent: {
-          supplier: { absent: false, selection: { mode: 'unset' } },
-          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-          shared_tags: { manual: [], auto: false },
-        },
-        notes,
-        drafts: [],
-      })
-      await edit(fixture, batchId, settings({ batch: 'Use the blue reels', order: 'Order 4471' }))
+      const settings = async (notes: { batch: string | null; order: string | null }) =>
+        settingsSave(await snapshotOf(fixture, batchId), {
+          title: 'Synthetic manual processing',
+          default_location: { mode: 'unset' },
+          intent: {
+            supplier: { absent: false, selection: { mode: 'unset' } },
+            order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+            shared_tags: { manual: [], auto: false },
+          },
+          notes,
+          drafts: [],
+        })
+      await edit(
+        fixture,
+        batchId,
+        await settings({ batch: 'Use the blue reels', order: 'Order 4471' }),
+      )
       await withClients(async (open) => {
         const session = await open(batch.deps.toolUrl, await running(fixture, row.attempt_id))
         const notes = async (first: Record<string, unknown>) =>
@@ -521,7 +526,7 @@ describe('brief.service', () => {
         )
         assert.deepEqual(await notes({ revision: sealed.brief.revision }), [])
         // Removing a note leaves only the other.
-        await edit(fixture, batchId, settings({ batch: null, order: 'Order 4471' }))
+        await edit(fixture, batchId, await settings({ batch: null, order: 'Order 4471' }))
         assert.deepEqual(
           (await notes({})).map((note) => note.scope),
           ['order'],

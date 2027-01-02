@@ -71,8 +71,9 @@ The narrowed worker envelope supports only progress/running or terminal/complete
 These examples must not be mistaken for a complete provider protocol or approval grant. `RunSnapshot` is the minimum polling/certainty contract; operation/effect detail and recovery actions are extended with T03/T04 through the coordinator, preserving version compatibility rather than silently interpreting unknown fields.
 Follow the server's [boundary-focused testing guidelines](../intake-server/TESTING.md) when changing these schemas. The `.cjs` generator runs directly on pinned Node and consumes this runtime TypeScript schema source through Node's native type stripping, not an application/bundler loader.
 
-`src/capture-intent.ts` owns the batch settings intent DTOs and the complete-state `batch_settings` edit, with shared building blocks in `src/capture-primitives.ts` to avoid import cycles.
+`src/capture-intent.ts` owns the batch settings intent DTOs and the `batch_settings` edit, which names each changed setting with the saved value it replaces, with shared building blocks in `src/capture-primitives.ts` to avoid import cycles.
 Browser and server share its pure `effectiveSettingsIntent` (the saved intent, or the empty one) and `batchContextFromIntent` (the batch context a save keeps for its readers).
+`src/replaced-value.ts` holds the one comparison both sides use, for settings and instructions alike. It also says how a form's value stands against what is saved (`valueStanding`) and how long leave to replace it lasts (`permissionStanding`). `src/batch-settings.ts` applies the comparison to the settings: `settingsEdit` says what a save changes, and `settingsAfter` applies it or names the settings changed since.
 Auto, None and Manual are distinct values; Manual strings are exact. Quantity mode is deliberately absent from `batch_settings`; per-lot exact quantities stay on lot edits.
 
 `src/catalogue.ts` owns the read-only catalogue search and candidate DTOs; `catalogueClient` is a separate facade so capture command doubles stay unchanged; its `search` takes an optional AbortSignal so an abandoned search ends its request.

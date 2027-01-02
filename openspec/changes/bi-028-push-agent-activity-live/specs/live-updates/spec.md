@@ -333,13 +333,13 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 - **GIVEN** a session page with an older history page loaded and a Load older request in flight
 - **WHEN** a complete `status`-only frame arrives whose `min_sort` falls below the newest page's boundary, because a status row committed late
-- **THEN** the affected older page is shown as retained and reread, and the in-flight Load older response, requested before the hint, isn't merged.
+- **THEN** the older entries show as updating and are reread with every page above them, in one read; an in-flight Load older read still lands, and its entries show as updating until that reread.
 
 #### Scenario: Mixed window with a late status row
 
 - **GIVEN** a session page with an older history page loaded
 - **WHEN** a window names `review` and `status`, and its status row committed below the newest page's boundary
-- **THEN** the `status` part is judged as in a `status`-only frame (by `min_sort` if progress is complete, otherwise as `sessions`), so the older page is retained and reread, alongside the `review` refetches.
+- **THEN** the `status` part is judged as in a `status`-only frame (by `min_sort` if progress is complete, otherwise as `sessions`), so the older entries show as updating and are reread, alongside the `review` refetches.
 
 #### Scenario: Count matches but a session was left out
 
@@ -495,7 +495,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a session page holding exactly one full newest page and no older page
 - **WHEN** a relevant frame arrives with no usable progress for the transcript (for example a late reply whose summary was omitted), and the newest-page refresh fails
-- **THEN** the page offers Check older history from its bottom-of-page cursor, and the drawer link carries that cursor to the full page, with no entry ID needed.
+- **THEN** the page still offers Check older history, and the drawer links to the full page for it, with no entry ID or cursor needed.
 
 #### Scenario: Snapshot trails a steady stream of status
 

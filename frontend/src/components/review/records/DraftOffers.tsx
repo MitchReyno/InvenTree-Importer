@@ -18,8 +18,8 @@ import {
   manufacturerClash,
   offerChange,
   offerReuses,
+  referenceChoice,
 } from '#/records/catalogue-drafts'
-import { referenceChoice } from '#/capture/editor-model'
 import { useRecordSave, type Save } from './draft'
 
 type Offer = NonNullable<BatchRecordDto['draft_offers']>[number]

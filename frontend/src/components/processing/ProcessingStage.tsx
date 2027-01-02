@@ -1,4 +1,5 @@
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { InstructionText } from '#/capture/types'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import type { ProcessingClient } from '#/processing/types'
 import { ProcessingWorkspace } from './ProcessingWorkspace'
@@ -33,7 +34,7 @@ interface Props {
   instructions?: {
     text: string | undefined
     unavailable?: boolean
-    instruct?: (text: string, revision: string, key: string) => Promise<unknown>
+    instruct?: (edit: InstructionText, revision: string, key: string) => Promise<unknown>
     /** Whether the saved instructions reached the agents, kept across Processing's remounts. */
     delivery?: InstructionDelivery
     /** Sends the saved instructions to the agents again. */

@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { expect, assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -48,38 +49,38 @@ describe('batch-settings-journey', () => {
         )!
         const locationDraft = randomUUID()
         const companyDraft = randomUUID()
-        const settings = (current: CaptureSnapshotDto) => ({
-          kind: 'batch_settings',
-          title: current.title,
-          default_location: { mode: 'draft', draft_id: locationDraft },
-          intent: {
-            supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
-            order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-            shared_tags: { manual: [], auto: false },
-          },
-          notes: { batch: null, order: null },
-          drafts: [
-            {
-              draft_id: locationDraft,
-              kind: 'location',
-              value: {
-                name: 'Reel shelf',
-                description: 'Opened reels',
-                parent: {
-                  observation_id: parent.id,
-                  target_context_id: parent.target_context_id,
-                  model: 'location',
-                  pk: '43',
+        const settings = (current: CaptureSnapshotDto) =>
+          settingsSave(current, {
+            title: current.title,
+            default_location: { mode: 'draft', draft_id: locationDraft },
+            intent: {
+              supplier: { absent: false, selection: { mode: 'draft', draft_id: companyDraft } },
+              order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+              shared_tags: { manual: [], auto: false },
+            },
+            notes: { batch: null, order: null },
+            drafts: [
+              {
+                draft_id: locationDraft,
+                kind: 'location',
+                value: {
+                  name: 'Reel shelf',
+                  description: 'Opened reels',
+                  parent: {
+                    observation_id: parent.id,
+                    target_context_id: parent.target_context_id,
+                    model: 'location',
+                    pk: '43',
+                  },
                 },
               },
-            },
-            {
-              draft_id: companyDraft,
-              kind: 'company',
-              value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
-            },
-          ],
-        })
+              {
+                draft_id: companyDraft,
+                kind: 'company',
+                value: { name: 'Acme Reels', description: '', also_manufacturer: true, logo: null },
+              },
+            ],
+          })
         const conflict = await fixture.http(`/batches/${batchId}/edits`, {
           expected_revision: stale,
           change: settings(capture.batch),

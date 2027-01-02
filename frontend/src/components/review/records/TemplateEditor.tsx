@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   isDraftReference,
   parameterNamesDraft,
@@ -5,17 +6,12 @@ import {
   specReferenceLabel,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import {
-  mappingsFor,
-  observed,
-  partName,
-  partTemplates,
-  referenceTo,
-  specOf,
-} from '#/records/model'
+import { mappingsFor, partName, partTemplates, referenceTo, specOf } from '#/records/model'
+import { useReadCount } from '#/capture/useReadCount'
 import { Small } from '#/components/ui'
+import { MappingPicker } from '#/components/capture/MappingPicker'
 import { RecordPicker } from '#/components/capture/RecordPicker'
-import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
+import { CheckboxLabel, Fieldset } from '#/forms'
 import { PartsJoined } from './PartsJoined'
 import { SaveRow, useDraft, useRecordSave, useShownAtPick, type Save } from './draft'
 
@@ -37,7 +33,7 @@ type Draft = {
 
 /** Maps a template to another across every Part using it, with a mapping per category. */
 export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<Draft>(
+  const [draft, setDraft, , reset, { reading, setReading, amend }] = useDraft<Draft>(
     { template: '', mappings: {}, exclude: [] },
     report,
   )
@@ -60,7 +56,12 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   })
   const leftOut = [...inDraftCategory, ...onDraftLink]
   const reached = partIds.filter((id) => !leftOut.includes(id))
-  const [shown, onReading] = useShownAtPick(reached, setReading)
+  const [readingTemplate, setReadingTemplate] = useState(false)
+  const onReading = useReadCount(setReading)
+  const [shown, onTemplate] = useShownAtPick(reached, (now) => {
+    setReadingTemplate(now)
+    onReading(now)
+  })
   const seen = draft.parts ?? shown
 
   // An emptied choice is no draft; any other keeps the Parts it was shown as reaching.
@@ -86,22 +87,24 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   ]
   const templates = partTemplates(batch).filter((item) => item.pk !== pk)
   const template = templates.find((item) => item.id === draft.template)
-  const mappingObservations = observed(batch, 'category_parameter')
+  const mapped = categories.map(([category, label]) => {
+    const choices = template ? mappingsFor(batch, category, template.pk) : []
+    const value = draft.mappings[category] ?? ''
+    return { category, label, choices, value, chosen: choices.find((item) => item.id === value) }
+  })
+  const outdated = mapped.some(({ value, chosen }) => value && !chosen)
 
   function submit() {
     if (!template) {
       return
     }
-    const chosen = Object.values(draft.mappings)
-      .map((idValue) => mappingObservations.find((item) => item.id === idValue))
-      .filter((item) => item !== undefined)
     void send({
       kind: 'record',
       target,
       operation: {
         op: 'map_template',
         template: referenceTo(template),
-        category_mappings: chosen.map(referenceTo),
+        category_mappings: mapped.flatMap(({ chosen }) => (chosen ? [referenceTo(chosen)] : [])),
         exclude_parts: [...new Set([...draft.exclude, ...leftOut])],
         base_parts: seen,
       },
@@ -120,27 +123,35 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         exclude={[pk]}
         value={draft.template}
         disabled={disabled || busy}
-        onReading={onReading}
+        onReading={onTemplate}
         onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
-        categories.map(([category, label]) => (
-          <ChoicePicker
-            key={category}
+        mapped.map(({ category, label, choices, value }) => (
+          <MappingPicker
+            key={`${category}:${template.pk}`}
+            batch={batch}
+            category={category}
+            template={template.pk}
             label={`Mapping in ${label}`}
-            noun="mappings"
             placeholder="Choose a mapping…"
             choices={[
               { value: '', label: `No mapping in ${label}` },
-              ...mappingsFor(batch, category, template.pk).map((item) => ({
+              ...choices.map((item) => ({
                 value: item.id,
                 label: item.label,
               })),
             ]}
-            value={draft.mappings[category] ?? ''}
-            disabled={disabled || busy || reading}
-            onChange={(value) =>
-              setDraft({ ...draft, mappings: { ...draft.mappings, [category]: value } })
+            value={value}
+            disabled={disabled || busy || readingTemplate}
+            onReading={onReading}
+            onChange={(next) =>
+              // A read can end after another template is chosen.
+              amend((now) =>
+                now.template === draft.template
+                  ? { ...now, mappings: { ...now.mappings, [category]: next } }
+                  : now,
+              )
             }
           />
         ))}
@@ -153,6 +164,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               aria-label={`Exclude ${partName(batch, id)}`}
               checked={draft.exclude.includes(id) || leftOut.includes(id)}
               disabled={disabled || busy || leftOut.includes(id)}
+              // TODO(#1968): drops a mapping read since this was drawn.
               onChange={(event) =>
                 edit({
                   ...draft,
@@ -186,7 +198,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         </Small>
       )}
       <SaveRow
-        disabled={disabled || reading || !template || joined.length > 0}
+        disabled={disabled || reading || !template || outdated || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

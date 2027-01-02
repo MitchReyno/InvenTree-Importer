@@ -393,6 +393,8 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - [x] 7.0l PR-B5f1: each session history page says where it ends and whether it is full (server, tests).
 
+- [x] 7.0m PR-B5f2: older session history is reread as one range and says how it stands, as does an open brief (tests, code, docs).
+
 - [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
 
 - [ ] 7.2 GREEN: the qualification, the contract and server changes, and the audits.
@@ -446,7 +448,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] 8.1 RED: progress projection, bound, failure, rollback and frame-order tests; parity between the HTTP `latest_status.seq` and the progress frame's sequence.
 
 - [ ] 8.2 GREEN: outbox references on events, `live/progress.ts`, the summarizer, and route ordering.
-  - [ ] 8.2.1 Status lines for every subscribed stream.
+  - [x] 8.2.1 Status lines for every subscribed stream (PR-C1).
   - [ ] 8.2.2 Transcript summaries for each subscribed stream, eight per window in total.
 
 - [ ] 8.3 Regenerate contracts; confirm progress frames and HTTP reads agree on the status sequence.
@@ -464,10 +466,10 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
   - Clear the overlay through the shared expiry transition (the same one PR-A runs on foreground, before gated dispatch and before accepting a frame).
   - Keep a display-only per-attempt sequence floor when the overlay clears, checked independently against each reader's own read. An older line shows as updating in that view until its own read reaches the floor. `ready` or reset clears pushed content at once but keeps the floor, except a restored-history boundary from PR-B2, which clears the affected batch's floors.
   - Resolve each eligible attempt's line before the Capture and header projections; compare sequences only within an attempt, treat a missing HTTP line as no baseline, and rank across attempts by time with an attempt-ID tie-break. Owner freshness and attempt eligibility override sequence ordering.
-  - Normalize the `status` contribution of every window before relevance, including mixed windows such as `review` + `status` (other topics are kept). Test `review` + a late `status` row below the newest page, with progress delivered and discarded: the older page is retained and reread, and a pre-hint Load older isn't merged.
-  - Older pages and in-flight Load older requests: a `status` frame leaves them alone only when its `min_sort` sorts above the loaded newest-page boundary; otherwise mark the affected pages retained, reread them, and fence the in-flight request. Without `min_sort`, treat the frame as `sessions`.
+  - Normalize the `status` contribution of every window before relevance, including mixed windows such as `review` + `status` (other topics are kept). Test `review` + a late `status` row below the newest page, with progress delivered and discarded: the older entries show as updating and are reread.
+  - Older entries (one range read since PR-B5f2): a `status` frame leaves them alone only when its `min_sort` sorts above the newest page's boundary; otherwise mark the range updating, so its owner rereads it at its own pace. Without `min_sort`, treat the frame as `sessions`.
   - `useLiveStatus`: orders by `seq`, HTTP wins a tie, and it shows nothing while the owning read is not adopted after its last relevant hint.
-  - In the drawer, a pending row below the boundary shows an "older entry pending" link to the full page with a handoff of the entry's ID and the drawer's bottom-of-page cursor, held in memory, bound to scope and history, and exempt from unmount cleanup. The full page uses the handoff cursor even with an empty cache.
+  - In the drawer, a pending row below the boundary shows an "older entry pending" link to the full page, which reads from the top down to the entry. Carry only the entry's ID, in memory, bound to scope and history and exempt from unmount cleanup.
   - A pending row sorting below the newest-page boundary isn't confirmed by the newest GET; with no older page loaded it stays as a non-current entry with Load older, fetched within a bound.
   - `useLiveTail`: entries keyed `outbox:<session>:<seq>`, published only to mounted transcripts, cleared on unmount, after the owning transcript's first newest-page read that started after the frame, or whose same-history `stream_cursor` covers it, succeeds for the entries its range covers (`ready`, reset and coverage loss still need a read started after them) (a failed read confirms nothing; the row stays non-current, subject to expiry) (never by an older-page reread that doesn't contain them; an entry below the returned boundary stays non-current until a qualifying older-page response replaces it by ID), or after 60 s.
   - Stage each window's progress, compute relevance, stamp, then expose, so no renderer sees a line before its stamp.
@@ -504,9 +506,9 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [x] PR-B2: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#369](https://github.com/MitchReyno/InvenTree-Importer/pull/369).
 - [x] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#376](https://github.com/MitchReyno/InvenTree-Importer/pull/376).
 - [x] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#1763](https://github.com/MitchReyno/InvenTree-Importer/pull/1763).
-- [ ] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 
 Keep `notes.md` current. Update BI-028's status in `.openspec.yaml` as PRs land; it is Done only after PR-A, PR-B1 to PR-B5 and PR-C are merged and accepted. Before syncing or archiving, run `pnpm openspec:overlap --change bi-028-push-agent-activity-live` and update the `live-updates` Purpose by hand to mention display-only progress.

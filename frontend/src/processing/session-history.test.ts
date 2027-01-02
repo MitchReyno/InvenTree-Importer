@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
-  appendOlderPage,
   railMarks,
   citedSources,
   conversation,
   drawerItems,
   earlierAttemptsOf,
+  groupEntries,
   mergeNewestPage,
   shownUnder,
   viewedPhotos,
 } from './session-history'
+import { readRange } from './history-range'
 import {
+  agent,
   attemptHeader,
   at,
   chat,
@@ -26,14 +28,15 @@ import {
   status,
 } from '#/test/session-history'
 
+const summaries = (items: { summary: string }[]) => items.map((item) => item.summary)
+
 const ids = (items: { id: string }[]) => items.map((item) => item.id)
 
 describe('refreshing the newest page', () => {
   const older = [status(3, 3, 'three'), status(2, 2, 'two'), status(1, 1, 'one')]
 
   it('keeps loaded older entries, replacing those the new page holds, without duplicates', () => {
-    const first = mergeNewestPage(undefined, history(older.slice(0, 2), { before: 'c2' }))
-    const loaded = appendOlderPage(first, history(older.slice(2)), 'c2')
+    const loaded = mergeNewestPage(undefined, history(older))
     const changed = status(3, 3, 'three, now resolved again')
     const refreshed = mergeNewestPage(
       loaded,
@@ -46,20 +49,10 @@ describe('refreshing the newest page', () => {
     expect(refreshed.before).toBeUndefined()
   })
 
-  it('keeps the newest page’s stream cursor through a refresh and Load older', () => {
+  it('takes the newest page’s stream cursor', () => {
     const cursor = (sequence: string) => ({ stream_id: H.batch, sequence })
 
-    const first = mergeNewestPage(
-      undefined,
-      history(older.slice(0, 2), { before: 'c2', stream_cursor: cursor('7') }),
-    )
-    const loaded = appendOlderPage(
-      first,
-      history(older.slice(2), { stream_cursor: cursor('5') }),
-      'c2',
-    )
-    expect(loaded.stream_cursor).toEqual(cursor('7'))
-
+    const loaded = mergeNewestPage(undefined, history(older, { stream_cursor: cursor('7') }))
     const refreshed = mergeNewestPage(
       loaded,
       history([status(4, 4, 'four'), older[0]], { before: 'c3', stream_cursor: cursor('9') }),
@@ -87,22 +80,15 @@ describe('refreshing the newest page', () => {
     expect(refreshed.before).toBe('c5')
   })
 
-  it('ignores an older page read from a cursor the held entries no longer end at', () => {
-    const first = mergeNewestPage(undefined, history(older.slice(0, 2), { before: 'c2' }))
-    const burst = mergeNewestPage(first, history([status(9, 9, 'nine')], { before: 'c9' }))
-
-    expect(appendOlderPage(burst, history(older.slice(2)), 'c2')).toBe(burst)
-  })
-
   it('keeps older entries when a late commit lands at the page boundary', () => {
-    const held = mergeNewestPage(
+    const loaded = mergeNewestPage(
       undefined,
-      history([status(10, 10, 'ten'), status(6, 6, 'six')], { before: 'c6' }),
-    )
-    const loaded = appendOlderPage(
-      held,
-      history([status(4, 4, 'four'), status(3, 3, 'three')]),
-      'c6',
+      history([
+        status(10, 10, 'ten'),
+        status(6, 6, 'six'),
+        status(4, 4, 'four'),
+        status(3, 3, 'three'),
+      ]),
     )
     const refreshed = mergeNewestPage(
       loaded,
@@ -140,20 +126,24 @@ describe('refreshing the newest page', () => {
 })
 
 describe('the drawer', () => {
-  it('groups consecutive observations in one photo, and keeps other photos apart', () => {
-    const entries = [
-      observation(4, 4, { id: H.proposal, evidence: H.evidence2, version: H.version2 }),
+  it('groups observations, naming the photo when they share one', () => {
+    const inOnePhoto = [
       observation(3, 3, { id: H.part, text: 'LED' }),
       observation(2, 2, { id: H.failure, text: '16.000' }),
       observation(1, 1),
     ]
-    const items = drawerItems(entries)
+    const inAnother = observation(4, 4, {
+      id: H.proposal,
+      evidence: H.evidence2,
+      version: H.version2,
+    })
 
-    expect(items.map((item) => item.summary)).toEqual([
+    expect(summaries(drawerItems(inOnePhoto))).toEqual([
       'Recorded 3 observations in Bench bag spill',
-      'Recorded an observation in Bench bag spill',
     ])
-    expect(items[0].kind === 'group' && items[0].entries).toHaveLength(3)
+    expect(summaries(drawerItems([inAnother, ...inOnePhoto]))).toEqual([
+      'Recorded 4 observations in 2 photos',
+    ])
   })
 
   it('folds a run of photo views and web reads into one line, and keeps chat in its place', () => {
@@ -169,10 +159,10 @@ describe('the drawer', () => {
     const items = drawerItems(entries)
 
     expect(items.map((item) => item.summary)).toEqual([
-      'Proposed ATmega328P-AU',
+      'Researched ATmega328P-AU',
       'Check the PB datasheet',
       'Read 3 web pages · viewed 2 photos',
-      'Proposed ATmega328P-AU',
+      'Researched ATmega328P-AU',
     ])
     expect(items[2].kind).toBe('elided')
   })
@@ -181,6 +171,184 @@ describe('the drawer', () => {
     const items = drawerItems([photoView(2, 2), ...proposal(1, 1).slice(1)])
 
     expect(items.map((item) => item.summary)).toEqual(['Read 1 web page · viewed 1 photo'])
+  })
+})
+
+describe('grouping what an agent did', () => {
+  const uuid = (n: number) => `30000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+
+  /** One photo's view, observation and proposal, as an agent working photo by photo sends them. */
+  function photoOf(n: number) {
+    const photo = { evidence: uuid(100 + n), version: uuid(200 + n) }
+    const [published] = proposal(3 * n + 3, n, { pages: [] })
+    if (published.details.kind !== 'proposal') {
+      throw new Error('expected a proposal')
+    }
+    const forLot = {
+      ...published,
+      details: {
+        ...published.details,
+        proposal: { ...published.details.proposal, subject_id: uuid(300 + n) },
+      },
+    } as typeof published
+    return [
+      photoView(3 * n + 1, n, photo),
+      observation(3 * n + 2, n, { id: uuid(400 + n), ...photo }),
+      forLot,
+    ]
+  }
+
+  const photos = (count: number) => Array.from({ length: count }, (_, n) => photoOf(n)).flat()
+
+  it('gives a 12-photo batch one row for each thing done, though the actions alternate', () => {
+    expect(summaries(groupEntries(photos(12)))).toEqual([
+      'Prepared 12 photos for the agent',
+      'Recorded 12 observations in 12 photos',
+      'Researched 12 lots',
+    ])
+  })
+
+  it('keeps questions and status lines apart without ending a group, and a message ends it', () => {
+    const [view, seen, published] = photoOf(0)
+    const entries = [
+      view,
+      status(50, 1, 'Reading the labels'),
+      seen,
+      question(51, 2),
+      ...photoOf(1),
+      published,
+      chat(1, 3, 'Check the date code'),
+      ...photoOf(2),
+    ]
+
+    expect(summaries(groupEntries(entries))).toEqual([
+      'Reading the labels',
+      'Asked: Which ATmega328P variant is this?',
+      'Prepared 2 photos for the agent',
+      'Recorded 2 observations in 2 photos',
+      'Researched 2 lots',
+      'Check the date code',
+      ...summaries(photoOf(2)),
+    ])
+  })
+
+  it.each([
+    [['formed', 'formed'], 'Formed 2 lots'],
+    [['extended', 'extended'], 'Extended 2 lots'],
+    [['unchanged', 'unchanged'], 'Proposed no change to 2 lots'],
+    [['formed', 'unchanged'], 'Worked on 2 lots'],
+    [[null, null], 'Proposed 2 lots'],
+  ] as const)('says what became of a group’s lots: %j', (outcomes, expected) => {
+    const entries = outcomes.map((outcome, n) =>
+      agent(n + 1, n, {
+        kind: 'lot',
+        lot: {
+          id: uuid(500 + n),
+          label: `Packet ${n}`,
+          retired: false,
+          operator_edited: false,
+          observations: [],
+          selected_quantity: { mode: 'inherit' },
+          estimate: null,
+          part_subject_id: null,
+        },
+        current: true,
+        outcome,
+        separation_reason: null,
+        not_retained: ['separation_reason'],
+      }),
+    )
+
+    expect(summaries(groupEntries(entries))).toEqual([expected])
+  })
+
+  it.each([
+    [[[{ mpn: 'BC547B' }], [{ type: 'Diode' }]], 'Identified 2 lots'],
+    [[[{ mpn: 'BC547B' }], []], 'Examined 2 lots'],
+    [[[{ mpn: 'BC547B' }], [{ mpn: 'BC557', confidence: 'low' }]], 'Examined 2 lots'],
+  ])('says it identified lots only when each got a name: %j', (given, expected) => {
+    const entries = given.map((candidates, n) => {
+      const identity = { schema_version: 'examine-identity/2', subject_id: uuid(600 + n) }
+      // The grouping reads only these fields of an identity.
+      const details = {
+        kind: 'proposal',
+        proposal: { ...identity, candidates },
+        currentness: { state: 'current' },
+      } as unknown as Parameters<typeof agent>[2]
+      return agent(n + 1, n, details)
+    })
+
+    expect(summaries(groupEntries(entries))).toEqual([expected])
+  })
+
+  it('says how many lots in a group wait on a question', () => {
+    const waiting = photoOf(1)[2]
+    if (waiting.details.kind !== 'proposal') {
+      throw new Error('expected a proposal')
+    }
+    const provisional = {
+      ...waiting,
+      details: {
+        ...waiting.details,
+        currentness: { state: 'provisional', question_ids: [H.question] },
+      },
+    } as typeof waiting
+
+    expect(summaries(groupEntries([photoOf(0)[2], provisional, photoOf(2)[2]]))).toEqual([
+      'Researched 3 lots · 1 provisional',
+    ])
+  })
+
+  it('shows one lot’s newest proposal with how many it replaced', () => {
+    const entries = [...proposal(1, 1, { pages: [] }), ...proposal(2, 2, { pages: [] })]
+
+    expect(summaries(groupEntries(entries))).toEqual([
+      'Researched ATmega328P-AU · 1 earlier version',
+    ])
+  })
+
+  it('keeps every entry once, in order, and never across a message, whatever the order', () => {
+    for (let seed = 1; seed <= 200; seed += 1) {
+      let state = seed
+
+      const next = (below: number) => {
+        state = (state * 48271) % 2147483647
+        return state % below
+      }
+
+      const entries = Array.from({ length: 30 }, (_, n) => {
+        const seq = n + 1
+        const photo = { evidence: uuid(100 + next(4)), version: uuid(200 + next(4)) }
+        const made = [
+          () => photoView(seq, n, photo),
+          () => observation(seq, n, { id: uuid(400 + n), ...photo }),
+          () => proposal(seq, n, { pages: [] })[0],
+          () => status(seq, n, `Status ${n}`),
+          () => question(seq, n),
+          () => chat(seq, n, `Message ${n}`),
+        ]
+        return made[next(made.length)]()
+      })
+      const rows = groupEntries(entries).map((row) =>
+        (row.kind === 'group' ? row.entries : [row.entry]).map((entry) => entries.indexOf(entry)),
+      )
+      const where = `seed ${seed}: ${entries.map((entry) => entry.details.kind).join(' ')}`
+
+      const ascending = (values: number[]) => [...values].sort((a, b) => a - b)
+
+      expect(ascending(rows.flat()), where).toEqual(entries.map((_, index) => index))
+      expect(
+        rows.every((row) => row.join() === ascending(row).join()),
+        where,
+      ).toBe(true)
+      const latest = rows.map((row) => row[row.length - 1])
+      expect(latest, where).toEqual(ascending(latest))
+      const messages = entries.flatMap((entry, n) => (entry.details.kind === 'chat' ? [n] : []))
+      for (const row of rows) {
+        const crossed = messages.filter((n) => row[0] < n && n < row[row.length - 1])
+        expect(crossed, where).toEqual([])
+      }
+    }
   })
 })
 
@@ -366,7 +534,7 @@ describe('the brief a session started from', () => {
     expect(railMarks(conversation(held), false)[1].action).toBe(false)
   })
 
-  it('stays held across a refresh and Load older, from whichever page carried it', () => {
+  it('stays held across a refresh', async () => {
     // As the server pages: attempt 2's brief (queued at 10) lies inside the newest page's span,
     // which ends at a row at 9; attempt 1's (queued at 1) is on the older page.
     const newest = history(
@@ -380,7 +548,10 @@ describe('the brief a session started from', () => {
       attempts: [first, second],
       briefs: [briefRef(H.attempt, 1)],
     })
-    const loaded = appendOlderPage(mergeNewestPage(undefined, newest), older, 'c1')
+    const loaded = await readRange(async (before) => (before ? older : newest), 1, {
+      through: undefined,
+      further: true,
+    })
     expect(loaded.briefs?.map((item) => item.attempt_id)).toEqual([H.attempt2, H.attempt])
     expect(conversation(loaded).map((item) => item.kind)).toEqual([
       'attempt',

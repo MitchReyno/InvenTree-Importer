@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { composerGate } from '#/test/composer'
@@ -163,6 +164,33 @@ test('older entries are loaded on request, and a failure can be tried again', as
   expect(await screen.findByText('Use the reel')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
   expect(reads).toHaveBeenLastCalledWith(H.batch, H.job, '100')
+})
+
+test('a full history offers to look below it, and says when nothing is there', async () => {
+  show(async (_batch, _job, before) =>
+    before
+      ? history([], { bottom_cursor: before, page_full: false })
+      : history([reading], { bottom_cursor: '100', page_full: true }),
+  )
+  await loaded()
+  expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Check older history' }))
+  expect(await screen.findByText('Nothing older was found.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Check older history' })).toBeEnabled()
+})
+
+test('loaded older entries say when they wait to be read again', async () => {
+  const { cache } = show(async (_batch, _job, before) =>
+    before ? history([chat]) : history([reading], { before: '100' }),
+  )
+  await loaded()
+  await userEvent.click(screen.getByRole('button', { name: 'Load older' }))
+  expect(await screen.findByText('Use the reel')).toBeVisible()
+  // Live updates are off here, so the time shows though nothing has changed.
+  expect(screen.getByText(/Older entries:/)).toHaveTextContent(/Last checked at .*[^…]$/)
+
+  act(() => void freshReads(cache).noteHint())
+  expect(await screen.findByText(/Older entries:/)).toHaveTextContent(/Last checked at .*Updating…/)
 })
 
 test('a message goes to the session shown', async () => {
