@@ -1,6 +1,8 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+import { withRemapped } from '#/test/inventree-picks'
+import { partA, readBatch } from '#/test/records-stage'
 import { captureEditorChange, captureEditorDefaults } from './editor-model'
 
 const context = '40000000-0000-4000-8000-000000000004'
@@ -73,5 +75,16 @@ describe('captureEditorChange', () => {
     expect(() =>
       captureEditorChange({ ...supplied, reference_drafts: [] }, partId, values, ['choice']),
     ).toThrow(/was retired/)
+  })
+  it('refuses a mapping the batch has since read for another template', () => {
+    const values = captureEditorDefaults(readBatch, partA)
+    expect(captureEditorChange(readBatch, partA, values, ['choice'])).toMatchObject({
+      choice: { spec: { parameters: [{ category_mapping: { pk: '301' } }] } },
+    })
+    const since = withRemapped(readBatch, '301', '299')
+    expect(() => captureEditorChange(since, partA, values, ['choice'])).toThrow(
+      /mapping isn’t for its category and template now/,
+    )
+    expect(captureEditorChange(since, partA, values, ['label'])).toMatchObject({ kind: 'part' })
   })
 })

@@ -1,0 +1,11 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Fix
+  priority: Medium
+  size: M
+  decision: In progress
+  prerequisites: []
+  conditions: None.
+  intent: A new parameter needs a mapping between its category and template, which has to be read by its ID first. List InvenTree's own instead.
+  evidence: "Known issue #1849."
