@@ -135,4 +135,4 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Verification: `pnpm openspec:overlap --change remove-dbos`, strict validation, no unchecked box in the PR head's `tasks.md`. After the merge, follow `openspec/schemas/bench-intake/guides/archive.md` for cleanup.
 
-- [ ] 4.1 Reconcile `tasks.md`, run the overlap check, sync the specs, record final open items in `notes.md`, archive the change and repair links.
+- [x] 4.1 Reconcile `tasks.md`, run the overlap check, sync the specs, record final open items in `notes.md`, archive the change and repair links.

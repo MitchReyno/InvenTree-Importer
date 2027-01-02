@@ -176,3 +176,20 @@ Three small corrections to guides and notes went with them.
 ### CI after round 2
 
 The full tiers failed on one test. `effects-fixture.integration.test.ts` counted the four logins a fixture makes, and the scheduler's has gone.
+
+## PR-Z: sync and archive
+
+The overlap check warned about five active changes that share a spec with this one. Only BI-068 changes a requirement this one does, the lot group one. Its copy has this change's correction, so syncing it later keeps both.
+
+The plan missed six requirements, and each has a delta added here. The second review round searched all 40 main specs for the rest.
+
+- "Exact approval command" in approval-preparation still said an approval commits an outbox row.
+- "Apply single physical writer" in apply-execution still said a held host claim refuses a dispatched check. Since PR-B it waits. The review of this PR found it, and that the purpose of processing-coordination still named command dispatch.
+- Three in processing-agent-sessions. Since PR-A, a queued session that can't start doesn't keep lots from being sealed or later sessions from starting, and the worker's step is called start, not dispatch. BI-068's copy of the lot group requirement has the same correction.
+- "Provider web process never launches inference" in provider-runtime said a worker claims the command. It claims the queued work.
+
+"Sessions that can't start hold nothing back" now also says that a turn put back twice running waits up to a minute.
+
+## Open items
+
+None left by this change. #607 was there before it: a host claim left by a crash is still cleared by hand, and queued runs now wait for that instead of failing.

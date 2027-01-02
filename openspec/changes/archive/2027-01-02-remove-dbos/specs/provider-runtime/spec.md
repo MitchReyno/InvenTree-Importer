@@ -21,3 +21,19 @@ Each agent worker SHALL be a separately started process that refuses to start un
 - **GIVEN** a database whose schema version the worker does not support
 - **WHEN** the worker starts
 - **THEN** it stops with `database_version_quarantined` and claims no work.
+
+### Requirement: Provider web process never launches inference
+
+The web process SHALL only register Agent settings, session history and Processing routes and queue durable commands. In an enabled personal VM deployment it MAY relay authenticated operator credential-management requests to the paired runner without starting inference. It MUST NOT import or launch an agent worker, a provider CLI or the session tool server, whether on startup, page load, settings save or a Processing start.
+
+#### Scenario: Save an agent default
+
+- **GIVEN** the web process running with a native profile and no agent worker
+- **WHEN** the operator saves a provider, authentication and model default
+- **THEN** the settings are stored and no provider process is started.
+
+#### Scenario: Start work with no worker running
+
+- **GIVEN** no agent worker running
+- **WHEN** the operator starts Processing for a lot
+- **THEN** the lot's work is queued and stays queued; no inference happens until a separately started worker claims it.
