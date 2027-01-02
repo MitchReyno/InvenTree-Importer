@@ -161,20 +161,30 @@ Not built. It takes away questions, so it waits for the operator's agreement.
   - The search by those keys finds no other Part, no lot in another batch and no stock with the lot's batch code.
   - The reading isn't one that Match holds for the operator to settle first, such as a value of low confidence.
 - **The reading is compared also where Match doesn't search with it.** A lot with an MPN of the operator's keeps it, and Examine's reading isn't searched. Today the early question hides a reading that contradicts it. So when Examine publishes, its reading is compared with their Part by the same rule. Without this the first point isn't safe and mustn't ship.
-- **Nothing is prepared before Examine has read the photos.** The early question holds the lot today. In its place, preparation has to wait while photos that the lot gained are still to be read. If Examine fails, is cancelled or never runs for them, Match asks as it does today, so no lot waits with nothing to move it on.
+- **Nothing is prepared before Examine has read the photos.** The early question holds the lot today. In its place, preparation has to wait while photos that the lot gained are still to be read. When no Examine work that covers them is queued or running, because it failed, was cancelled or was never started, Match asks as it does today. So no lot waits with nothing to move it on.
 - **A New Part decision** is confirmed when a search by Examine's keys, read in full, finds nothing. If it finds anything, or Examine reads nothing to search with, Match asks.
 
-### DA-9. Already imported holds while what it was answered for does
+### DA-9. A lot left out is never worked on without asking
 
-The operator can leave a lot out for two reasons. An import round has claimed it, or they know it is in InvenTree. Match kept both for good.
+The operator can leave a lot out as Already imported because an import round has claimed it, or because they know InvenTree has it. Match kept the answer when its reason had gone (#1764, #1817). It also forgot the answer once it was no longer in force, and a search that found nothing then started Research and Images.
 
-- **Answered for a round's claim:** it holds while a round claims the lot. Once that round is over without adding it, the sweep searches the lot again and Match asks, saying that the round never added it (#1764). Match always asks here, also when nothing is found, as the operator had said to leave the lot out.
-- **Answered for photos the lot no longer has:** Match asks once the lot is the operator's alone. Examine's identity and theirs can both have nothing to search with, and then nothing else tells them apart (#1817).
-- **Any other** stays until the operator decides again, or a search finds more.
+So while the last decision recorded for a lot is to leave it out, Match either keeps that answer or asks again. It never goes on by itself. `leftOutChange` says which, and the question says first what changed:
 
-`restsOnClaim` works the first out from what the decision covers, so nothing new is stored. An open question isn't a decision, so settlement asks the same of the last one recorded, and the question stays when the lot is searched again. Like a question, a decision is searched once while InvenTree is away: the lot is then `unavailable`, and the sweep looks only at decided ones.
+| What changed                                                               | The answer                  |
+| -------------------------------------------------------------------------- | --------------------------- |
+| A round claims the lot                                                     | Holds, whatever its stock   |
+| The round it was answered for is over and never added the lot              | Asked again                 |
+| It was answered for Examine's identity, and all the photos have left       | Asked again                 |
+| What identifies the lot is different                                       | Asked again                 |
+| A search finds candidates other than those it was answered for             | Asked again                 |
+| The operator chose Decide again, or held the lot, and hasn't decided since | Asked while still undecided |
+| None of these                                                              | Holds                       |
 
-**Rejected:** going on as if the lot had never been left out. With nothing found, Research and Images would start on a lot the operator had said was imported.
+Leaving the lot out again answers for what is known then, so it holds until something else changes. No decision is carried to another identity: the lot is asked about, where it would have been cleared or identified.
+
+`restsOnClaim` works out from what the decision covers that it was for a round. Nothing new is stored. The sweep finds these lots, as nothing else about them changes when a round ends. Like a question, a decision is searched once while InvenTree is away: the lot is then `unavailable`, and the sweep looks only at decided ones.
+
+**Rejected:** a rule for each case, looking only at a decision in force. Asking takes the decision out of force, so Check again then started work on the lot.
 
 ## State, authority and failure behavior
 

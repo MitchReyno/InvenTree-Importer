@@ -270,16 +270,22 @@ export interface MatchStanding {
     targetPartPk: string | null
     /** The operator's own choice of an existing Part, which no search had found (`operatorsChoice`). */
     chosen?: boolean
-    /** Left out because a round claimed the lot (`restsOnClaim`). */
-    claimed?: boolean
-    /** Whose identity it was decided for; omitted when its search isn't known. */
-    decidedFor?: MatchIdentityDto['kind'] | undefined
   }
   /**
    * The latest outcome recorded, in force or not: a question opened after an add stock decision
    * leaves that decision here, so a later clear search still can't drop its target.
    */
-  recorded?: { outcome: MatchOutcomeDto; chosen?: boolean; claimed?: boolean }
+  recorded?: {
+    outcome: MatchOutcomeDto
+    covered: string
+    chosen?: boolean
+    /** Whose identity it was decided for; omitted when its search isn't known. */
+    decidedFor?: MatchIdentityDto['kind'] | undefined
+    /** Whether it was decided for the lot's current identity revision and key set. */
+    pinned?: boolean
+  }
+  /** Whether the operator added the lot and it has no photos, under the binding Match searched. */
+  withoutPhotos?: boolean
   /** The open question, with what it shows (`questionCoveredOf`) and the identity it asked of. */
   openQuestion?: {
     kind: MatchQuestionKindDto
@@ -337,13 +343,16 @@ export function decidedTarget(
     : { kind: 'clear' }
 }
 
+/** What has changed since the operator left a lot out, which Match then asks about again. */
+export type LeftOutChange =
+  'round_over' | 'photos_left' | 'identity_changed' | 'found_changed' | 'reopened'
+
 /** What settling a search does to the lot. */
 export type MatchStep =
   | { kind: 'unavailable' }
   | { kind: 'keep' }
   | { kind: 'keep_question' }
-  /** `claimOver`: the lot was left out for a round's claim, which ended without adding it. */
-  | { kind: 'question'; questionKind: MatchQuestionKindDto; claimOver?: true }
+  | { kind: 'question'; questionKind: MatchQuestionKindDto; leftOut?: LeftOutChange }
   | { kind: 'clear' }
   /** Nothing to search with yet: Research identifies the lot first, and Images waits. */
   | { kind: 'identify' }
@@ -400,16 +409,31 @@ export function chosenImages(
 }
 
 /**
- * Whether leaving the lot out was answered for photos it no longer has. With no identifiers, what
- * the identity says is the same once it is the operator's, so the decision still counts as in force.
+ * Why a lot the operator last left out is asked about again, once no round claims it; undefined
+ * while that answer holds, or when it wasn't their last. They are always asked, so work never
+ * starts on a lot they left out.
  */
-function photosLeft({ outcome, identity }: MatchStanding) {
-  return (
-    outcome !== undefined &&
-    leavesOut(outcome.outcome) &&
-    outcome.decidedFor === 'examine' &&
-    identity.kind === 'operator'
-  )
+function leftOutChange(
+  { recorded, outcome, withoutPhotos }: MatchStanding,
+  result: MatchResult,
+): LeftOutChange | undefined {
+  if (!recorded || !leavesOut(recorded.outcome)) {
+    return undefined
+  }
+  if (restsOnClaim(recorded)) {
+    return 'round_over'
+  }
+  // With no identifiers, Examine's identity and the operator's say the same, so it is still pinned.
+  if (withoutPhotos && recorded.decidedFor === 'examine') {
+    return 'photos_left'
+  }
+  if (recorded.pinned === false) {
+    return 'identity_changed'
+  }
+  if (result.candidates.length && recorded.covered !== coveredOf(result)) {
+    return 'found_changed'
+  }
+  return outcome ? undefined : 'reopened'
 }
 
 /**
@@ -454,21 +478,17 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
     return { kind: 'keep_question' }
   }
   if (result.contribution) {
-    if (
-      standing.outcome &&
-      leavesOut(standing.outcome.outcome) &&
-      standing.outcome.covered === covered
-    ) {
+    // What became of its stock since doesn't change the answer.
+    if (standing.outcome && restsOnClaim(standing.outcome)) {
       return { kind: 'keep' }
     }
     return asking('contribution')
   }
-  // Recorded too: once it is asked about, the decision isn't in force, and is still why.
-  const claimOver = (standing.outcome ?? standing.recorded)?.claimed === true
-  if (claimOver || photosLeft(standing)) {
+  const leftOut = leftOutChange(standing, result)
+  if (leftOut) {
     const unfound = result.capture_part ? 'target_lost' : 'unresolved'
     const step = asking(result.candidates.length ? 'candidates' : unfound)
-    return claimOver && step.kind === 'question' ? { ...step, claimOver } : step
+    return step.kind === 'question' ? { ...step, leftOut } : step
   }
   // Capture binds the lot to another Part than its outcome did, or to an existing Part with none
   // decided yet: it is decided afresh rather than researched as found.

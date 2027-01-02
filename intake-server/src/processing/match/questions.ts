@@ -10,7 +10,7 @@ import type {
 } from '@invimport/contracts'
 
 import { searchable } from './keys.ts'
-import { offeredParts, partInCapture, type CapturePart } from './outcome.ts'
+import { offeredParts, partInCapture, type CapturePart, type LeftOutChange } from './outcome.ts'
 
 /** The question's one step; its options name what each answer does. */
 export const MATCH_STEP_ID = 'decision'
@@ -259,8 +259,18 @@ function titleOf(
   }
 }
 
-const CLAIM_OVER =
-  'You answered that this lot was already imported, but the import round that had it is over and never added it.'
+/** What is said first of a lot the operator left out, by what has changed since. */
+const LEFT_OUT: Record<LeftOutChange, string> = {
+  round_over:
+    'You left this lot out as already imported, but the import round that had it is over and never added it.',
+  photos_left:
+    'You left this lot out as already imported, but the photos that answer was for have since moved away.',
+  identity_changed:
+    'You left this lot out as already imported, but what identifies it has changed since.',
+  found_changed:
+    'You left this lot out as already imported, but what Match finds for it has changed since.',
+  reopened: 'You last left this lot out as already imported.',
+}
 
 const NOTHING_TO_SEARCH =
   'Match has no identifiers to search InvenTree with for this lot, for example because its photos were moved away or show no part number.'
@@ -338,24 +348,24 @@ export function matchQuestion(
     contribution?: MatchContributionHitDto
     capture_part?: CapturePart
   },
-  /** Asked again because the round the lot was left out for never added it. */
-  claimOver = false,
+  /** Set for a lot the operator had left out: what changed since. */
+  leftOut?: LeftOutChange,
 ): MatchQuestionContent {
   const options = questionOptions(kind, found)
   const searched = searchable(found.keys)
   const own = partInCapture(found)
-  const unresolved = kind === 'unresolved'
+  const unfound = searched ? 'Match found nothing in InvenTree for it.' : NOTHING_TO_SEARCH
   const reason =
-    claimOver && unresolved
-      ? 'Research and Images wait for your answer.'
+    leftOut && kind === 'unresolved'
+      ? `${unfound} Research and Images wait for your answer.`
       : reasonOf(kind, found.candidates, found.contribution, searched, own)
   return {
     kind,
     title:
-      claimOver && unresolved
+      leftOut === 'round_over' && kind === 'unresolved'
         ? `${lotLabel} was never added`.slice(0, 120)
         : titleOf(kind, found.candidates, lotLabel, searched, own),
-    reason: (claimOver ? `${CLAIM_OVER} ${reason}` : reason).slice(0, 2048),
+    reason: (leftOut ? `${LEFT_OUT[leftOut]} ${reason}` : reason).slice(0, 2048),
     steps: [
       {
         id: MATCH_STEP_ID,

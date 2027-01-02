@@ -140,7 +140,7 @@ A lot with candidates SHALL get one app-owned question, listed in Needs you, quo
 
 ### Requirement: Already imported is a Match decision
 
-Already imported on an original-contribution hit SHALL be recorded on the Match decision, not as a Capture exclusion, and Review and Changes SHALL show the contribution as already approved. Once the round that claimed the lot is over without adding it, Match SHALL ask about the lot again and say so, also when it finds nothing. An answer given for a lot's photos SHALL be asked again once they have all left it.
+Already imported on an original-contribution hit SHALL be recorded on the Match decision, not as a Capture exclusion, and Review and Changes SHALL show the contribution as already approved. The answer SHALL hold until what it was given for changes. Match SHALL then ask again, say what changed, and start no work on the lot until the operator answers.
 
 #### Scenario: Answered already imported with no stock
 
@@ -159,7 +159,48 @@ Already imported on an original-contribution hit SHALL be recorded on the Match 
 
 - **GIVEN** a lot Examine could only describe, answered as already imported
 - **WHEN** the operator moves all its photos to another lot
-- **THEN** Match asks about the lot.
+- **THEN** Match asks about the lot, says that the photos have moved away, and Check again leaves the question open.
+
+#### Scenario: What identifies a lot left out changes
+
+- **GIVEN** a lot left out as already imported
+- **WHEN** Examine reads another MPN for it, which finds nothing
+- **THEN** Match asks about it and says what changed, and no Research or Images starts
+- **AND** leaving it out again holds until something else changes.
+
+### Requirement: No outcome carries across identities
+
+When the identity core changes, settlement SHALL decide afresh among identify, unresolved, clear and a candidates question, always asking about a lot last left out. A decision SHALL carry forward only within the same identity revision. Research match notes SHALL expire when the identity revision changes, or when Capture rebinds the lot other than by an answer to its match question. The next search SHALL use the new core keys. Decisions, answers and stage starts SHALL use only unexpired notes.
+
+#### Scenario: New Part, then a new weak identity
+
+- **GIVEN** a lot decided as New Part
+- **WHEN** Examine publishes a new identity for it with no strong key
+- **THEN** Research starts in identify mode and Images waits, rather than both running in full under the earlier decision.
+
+#### Scenario: A note from an earlier identity
+
+- **GIVEN** a cleared lot whose full-mode Research note named the cross-reference TK-OLD, and whose search on it found nothing
+- **WHEN** an amendment that doesn't cite the note refines the MPN, and InvenTree now has a Part found only by TK-OLD
+- **THEN** the new identity's search leaves TK-OLD out, and no question about that Part is asked.
+
+#### Scenario: New operator identifiers
+
+- **GIVEN** an operator lot decided as add stock on its confirmed MPN
+- **WHEN** the operator confirms another MPN that finds the same Part
+- **THEN** Match asks again rather than recording the earlier decision for the new identifiers.
+
+#### Scenario: Accepting the Part a note found
+
+- **GIVEN** a match question on a Part found only by a Research note's key
+- **WHEN** the operator answers add stock, or add stock and fill what's missing
+- **THEN** the note stands, the stages that answer runs may start, and Check again searches the note's key and keeps the decision.
+
+#### Scenario: Unlinked after accepting
+
+- **GIVEN** that decision
+- **WHEN** the operator moves the lot to another Part, or off every Part
+- **THEN** the lot's stages wait, and its next search leaves the note's key out.
 
 ## ADDED Requirements
 

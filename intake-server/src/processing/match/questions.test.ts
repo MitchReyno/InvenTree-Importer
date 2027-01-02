@@ -2,6 +2,7 @@ import { validate, type MatchCandidateDto, type MatchKeyDto } from '@invimport/c
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { lotCandidate, partCandidate } from '#test/support/match-results.ts'
+import type { LeftOutChange } from './outcome.ts'
 import { fillable, matchQuestion, questionOptions } from './questions.ts'
 
 type Kind = Parameters<typeof matchQuestion>[0]
@@ -73,19 +74,27 @@ describe('questions', () => {
     }
   })
 
-  test('a lot whose round never added it is told so, whatever was found', () => {
-    const over = (kind: Kind, candidates: MatchCandidateDto[] = []) =>
-      matchQuestion(kind, 'Packet A', { keys: [], candidates, notes: [] }, true)
-    for (const asked of [
-      over('unresolved'),
-      over('target_lost'),
-      over('candidates', [partCandidate()]),
-    ]) {
-      const [first] = asked.reason.split('\n')
+  test('a question about a lot the operator left out says first what changed', () => {
+    const asked = (kind: Kind, leftOut: LeftOutChange, keys: MatchKeyDto[] = []) => {
+      const candidates = kind === 'candidates' ? [partCandidate()] : []
+      const found = { keys, candidates, notes: [] }
+      const { title, reason, steps } = matchQuestion(kind, 'Packet A', found, leftOut)
+      const { answer } = steps[0]!
+      const ids = answer.kind === 'choice' ? answer.options.map(({ id }) => id) : []
+      assert.include(ids, 'already_imported', 'it can be left out again')
+      return { title, first: reason.split('\n')[0]! }
+    }
+    for (const kind of ['unresolved', 'target_lost', 'candidates'] as const) {
+      const { first } = asked(kind, 'round_over')
       assert.include(first, 'the import round that had it is over and never added it')
       assert.include(first, 'wait for your answer')
     }
-    assert.strictEqual(over('unresolved').title, 'Packet A was never added')
+    assert.strictEqual(asked('unresolved', 'round_over').title, 'Packet A was never added')
+    assert.include(asked('unresolved', 'photos_left').first, 'have since moved away')
+    const { first } = asked('unresolved', 'identity_changed', [
+      { kind: 'mpn', mpn: 'ZZ-999', manufacturer: 'Yageo' },
+    ])
+    assert.include(first, 'what identifies it has changed since. Match found nothing in InvenTree')
   })
 
   test('found Parts are asked about with the lot’s own beside them, told apart by name', () => {

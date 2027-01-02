@@ -229,15 +229,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: a PostgreSQL case for each issue.
 
-- Verification: those cases, with InvenTree away too, and unit tests of the rule and the words.
+- Verification: those cases, with InvenTree away too, unit tests of the rule and the words, and leaving a lot out in the seeded sequence.
 
-- Risks and decisions: two questions are added, as the issues ask.
+- Risks and decisions: Match asks where it would have started work on a lot left out, or left it out for good. No question is taken away.
 
 - [x] 7.1 Search a lot left out for a round once that round is over, and ask.
 
 - [x] 7.2 Ask about one left out for photos that have gone.
 
-- [x] 7.3 Say why, and update the Match guide.
+- [x] 7.3 Ask about one left out whenever Match would otherwise start work on it, and cover it in the seeded sequence.
+
+- [x] 7.4 Say what changed, and update the Match guide.
 
 ## 8. Sync specs and archive
 

@@ -534,6 +534,41 @@ describe('a lot the operator added that Examine identified and its photos then l
     assert.isUndefined((await chosen.settled()).question)
   })
 
+  for (const [change, says] of [
+    ['its photos leave', 'photos that answer was for have since moved away'],
+    ['Examine reads another MPN', 'what identifies it has changed since'],
+  ] as const) {
+    test(`is asked about, and not worked on, when it was left out and then ${change}`, async (t) => {
+      const lot = await examinedOwnLot(t)
+      const { fixture, batchId, added } = lot
+      const check = async () => {
+        await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [added.id] })
+        return lot.settled()
+      }
+      if (change === 'its photos leave') {
+        await lot.settled()
+        await lot.correct('LTST-C191KRKT')
+        // The edit made its reading stale, so Examine gives it again.
+        await lot.examined('LTST-C191KRKT')
+      }
+      await lot.settled()
+      await lot.decideAgain()
+      await lot.decide('already_imported')
+      assert.strictEqual((await check()).state, 'decided')
+
+      await (change === 'its photos leave' ? lot.photosLeave() : lot.examined('ZZ-998'))
+      assert.strictEqual((await lot.settled()).state, 'question')
+      const { id, reason } = (await lot.open())!
+      assert.include(reason, says)
+      assert.include(reason, 'Match found nothing in InvenTree for it')
+      assert.strictEqual((await check()).state, 'question')
+      assert.strictEqual((await lot.open())!.id, id, 'checking again leaves the question')
+
+      await lot.decide('already_imported')
+      assert.strictEqual((await check()).state, 'decided', 'the new answer holds')
+    })
+  }
+
   test('asks nothing of a lot whose Part couldn’t be read, until it is checked again', async (t) => {
     const chosen = await chosenLot(t, { description: 'Red LED' })
     chosen.lot.since.set('3104', 'unread')

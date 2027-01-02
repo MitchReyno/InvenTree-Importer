@@ -27,7 +27,6 @@ import {
   foundFor,
   nextStep,
   operatorsChoice,
-  restsOnClaim,
   outcomeRecord,
   questionCoveredOf,
   type MatchResult,
@@ -47,6 +46,7 @@ import {
   standingOutcome,
   decodeRequest,
   lockMatch,
+  outcomePinned,
   type MatchRequest,
   type MatchRow,
 } from './state.service.ts'
@@ -105,6 +105,7 @@ export async function standingOf(
   const content = question ? decodeQuestionContent(question) : undefined
   return {
     identity: decodeIdentity(row),
+    withoutPhotos: row.binding.operator,
     ...(outcome
       ? {
           outcome: {
@@ -112,8 +113,6 @@ export async function standingOf(
             covered: outcome.covered,
             targetPartPk: outcome.targetPartPk,
             chosen: operatorsChoice(outcome),
-            claimed: restsOnClaim(outcome),
-            decidedFor: (await requestIdentity(client, row.lotId, outcome.generation))?.kind,
           },
         }
       : {}),
@@ -122,7 +121,9 @@ export async function standingOf(
           recorded: {
             outcome: recorded.outcome,
             chosen: operatorsChoice(recorded),
-            claimed: restsOnClaim(recorded),
+            covered: recorded.covered,
+            decidedFor: (await requestIdentity(client, row.lotId, recorded.generation))?.kind,
+            pinned: await outcomePinned(client, row, recorded, row.searchGeneration),
           },
         }
       : {}),
@@ -572,7 +573,7 @@ export async function settleInTransaction(
       break
     }
     case 'question': {
-      const question = matchQuestion(step.questionKind, lotLabel, found, step.claimOver)
+      const question = matchQuestion(step.questionKind, lotLabel, found, step.leftOut)
       const opened = await openMatchQuestion(client, row, question, generation)
       outcomeRevision = opened.revision
       await updateRow(client, row.lotId, {
