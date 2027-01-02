@@ -697,6 +697,7 @@ async function main() {
       '/api/v1/runs/{id}/start': { post: post('ManualRunCommand', 'ManualAccepted') },
       '/api/v1/runs/{id}/cancel': { post: post('ManualRunCommand', 'ManualAccepted') },
       '/api/v1/runs/{id}/recover': { post: post('ManualRecoveryCommand', 'ManualAccepted') },
+      '/api/v1/runs/{id}/hand-record': { post: post('HandRecordCommand', 'ManualAccepted') },
       '/api/v1/runs/{id}/attach-record-files': {
         post: post('ManualRunCommand', 'ManualAccepted'),
       },

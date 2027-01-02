@@ -31,7 +31,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the operator can say a step was done in InvenTree, or that there is nothing to do, and take that back.
 
-- Scope and approach: [design.md](design.md). Contracts, `intake-server/src/review/hand-records.*`, `round-outcomes.service.ts`, `runs.service.ts`, and Added.
+- Scope and approach: [design.md](design.md). Contracts, `intake-server/src/review/hand-records.*`, `hand-answers.ts` (the rule), `record-by-hand.service.ts` (the command), `round-outcomes.service.ts`, `runs.service.ts`, and Added.
 
 - Prerequisites: None.
 
@@ -43,17 +43,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: an answer must never hide another step. The random-order test checks that after every step.
 
-- [ ] 1.1 Contracts: the two fields, the command, `roundNeed`, and client level 31.
+- [x] 1.1 Contracts: the two fields, the command, `roundNeed`, and client level 31.
 
-- [ ] 1.2 Migration, ownership, grants and repository.
+- [x] 1.2 Migration, ownership, grants and repository.
 
-- [ ] 1.3 The rule (when an answer can be given, and when one counts) and the command, with unit and PostgreSQL tests.
+- [x] 1.3 The rule (when an answer can be given, and when one counts) and the command, with unit and PostgreSQL tests.
 
-- [ ] 1.4 The random-order test gives and takes back answers, between turns and between the calls of a dispatch.
+- [x] 1.4 The random-order test gives and takes back answers, between turns and between the calls of a dispatch.
 
-- [ ] 1.5 Added offers the answers, shows the one given and takes it back.
+- [x] 1.5 Added offers the answers, shows the one given and takes it back.
 
-- [ ] 1.6 Update the claims guide, and mark #1702 as fixed in the PR.
+- [x] 1.6 Update the claims guide, and mark #1702 as fixed in the PR.
 
 ## 2. Sync specs and archive
 

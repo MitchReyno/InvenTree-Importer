@@ -100,7 +100,10 @@ const rounds = [
     ...MADE,
     tolerance: { ...refusal('data'), remote_pks: ['3001'] },
     grade: DIFFERS,
-    manufacturerPart: refusal(),
+    manufacturerPart: {
+      ...refusal(),
+      hand_record: { answer: 'done', answered_at: '2026-12-12T09:30:00.000Z' },
+    },
     supplierPart: {},
   }),
   round(

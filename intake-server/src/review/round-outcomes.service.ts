@@ -315,6 +315,15 @@ export type Again = {
   wanted_by?: string[]
 }
 
+/** What became of the steps a round never made (`preparedAgain`). */
+export interface PreparedAgain {
+  steps: Map<string, Again>
+  /** The records other rounds made for these, which such a step can go on by hand. */
+  made: MadeDrafts
+  /** Whether a lot that wants the step confirmed its value or company part since. */
+  chosenSince: (operationKey: string, at: Date) => boolean
+}
+
 /**
  * The steps never sent on a stock line its round never made. A deleted record rules out the line
  * alone (`withDeletedTargets`).
@@ -678,22 +687,21 @@ function lastAfter(number: bigint, runIds: readonly string[], rounds: ReadonlyMa
  * still want it (`wantedBy`), and the later round approved to make the same change. Without one,
  * also whether a lot that wants it can be prepared again, and whether nobody has anything left to do
  * about it (`nothingLeft`). A step with neither has no way on in the app but to clear the choice.
- * `made` has the records other rounds made for these, which such a step can go on by hand. A step of
- * an order goes by every lot it could be for (`orderSteps`).
+ * A step of an order goes by every lot it could be for (`orderSteps`).
  */
 export async function preparedAgain(
   client: PoolClient,
   reader: Reader,
   run: OwnRound,
   claims: ClaimsReader = claimsReader(client),
-): Promise<{ steps: Map<string, Again>; made: MadeDrafts }> {
+): Promise<PreparedAgain> {
   const { runId, plan, states } = run
   const onLineNeverMade = onLinesNeverMade(plan, states)
   const steps = states.filter(
     (state) => neverMade(state) || onLineNeverMade(state) || isAnswered(state),
   )
   if (!steps.length) {
-    return { steps: new Map(), made: new Map() }
+    return { steps: new Map(), made: new Map(), chosenSince: () => false }
   }
   const lots = await readLotsNow(client, claims, run)
   const drafts = await madeDrafts(claims, run, lots)
@@ -813,5 +821,11 @@ export async function preparedAgain(
       last ? { wanted_by: way.wanted_by, prepared_again: last.ref } : way,
     )
   }
-  return { steps: again, made: new Map([...made, ...stockAdded(plan, lots)]) }
+  const wantingOf = new Map(found.map(({ state, wanting }) => [state.operationKey, wanting ?? []]))
+  return {
+    steps: again,
+    made: new Map([...made, ...stockAdded(plan, lots)]),
+    chosenSince: (key, at) =>
+      (wantingOf.get(key) ?? []).some((item) => saidSince(item, lots.choices, at)),
+  }
 }

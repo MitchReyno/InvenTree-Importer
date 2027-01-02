@@ -610,6 +610,7 @@ const manualClient = {
   recover: unsupported,
   attachRecordFiles: unsupported,
   stopRecordFiles: unsupported,
+  recordByHand: unsupported,
 }
 const noSteps = {
   questions: 0,

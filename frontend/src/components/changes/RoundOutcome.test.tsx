@@ -1,7 +1,7 @@
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
   validate,
   type CaptureSnapshotDto,
@@ -861,6 +861,73 @@ test.each<[string, Partial<SupportedEffectResultDto>, string]>([
   const row = screen.getByText('Add the stock item’s notes').parentElement!
   expect(row.querySelector('p')).toHaveTextContent(says)
   expect(row.querySelector('p')!.textContent).toHaveLength(says.length)
+})
+
+describe('a step no round can send', () => {
+  const note = (extra: Partial<SupportedEffectResultDto>) =>
+    effect({
+      kind: 'stock_note',
+      label: 'Stock note',
+      part_subject_id: LOT,
+      inputs: { title: 'Import notes' },
+      stock_item: '7101',
+      rejected: true,
+      refused_fields: ['content'],
+      goes_on: { model: 'stockitem', pk: '7101' },
+      ...extra,
+    })
+
+  const showNote = (extra: Partial<SupportedEffectResultDto>, options?: Shown) =>
+    show(round({ state: 'settled_incomplete', supported_effects: [note(extra)] }), options)
+
+  test('takes the operator’s answer', async () => {
+    const command = showNote({ hand_answers: ['done', 'nothing_to_do'] })
+    await press('Done in InvenTree: Stock note')
+    await press('Nothing to do: Stock note')
+    expect(command.mock.calls.map(([, ...rest]) => rest)).toEqual([
+      ['recordByHand', { kind: 'by_hand', key: id(20), answer: 'done' }],
+      ['recordByHand', { kind: 'by_hand', key: id(20), answer: 'nothing_to_do' }],
+    ])
+  })
+
+  test('offers only the answers the server gives', () => {
+    showNote({ hand_answers: ['nothing_to_do'] })
+    expect(screen.getByRole('button', { name: 'Nothing to do: Stock note' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /^Done in InvenTree/ })).toBeNull()
+  })
+
+  test('says what was answered and when, and still that the round didn’t make it', async () => {
+    const answered_at = '2026-12-01T10:00:00.000Z'
+    const command = showNote({ hand_record: { answer: 'done', answered_at } })
+    const row = screen.getByText('Stock note').parentElement!
+    expect(row.querySelector('p')).toHaveTextContent(`${NOTE_REFUSED} It isn’t sent again.`)
+    expect(row).not.toHaveTextContent(BY_HAND)
+    expect(within(row).getByText(/^You said this was done in InvenTree/)).toBeVisible()
+    expect(row.querySelector('time')).toHaveAttribute('dateTime', answered_at)
+    // Its record stays linked, and nothing sends the operator to change what was refused.
+    const [link, ...others] = within(row).getAllByRole('link')
+    expect(link).toHaveAttribute('href', 'https://inventory.example.test/web/stock/item/7101/')
+    expect(others).toEqual([])
+    expect(screen.queryByRole('button', { name: /^(Done|Nothing)/ })).toBeNull()
+
+    await press('Take back your answer: Stock note')
+    expect(command.mock.calls[0]?.slice(1)).toEqual([
+      'recordByHand',
+      { kind: 'by_hand', key: id(20), answer: null },
+    ])
+  })
+
+  test('can’t be answered while a command is being sent', () => {
+    showNote({ hand_answers: ['done', 'nothing_to_do'] }, { busy: true })
+    for (const button of screen.getAllByRole('button')) {
+      expect(button).toBeDisabled()
+    }
+  })
+
+  test('without an answer to give or take back says nothing of one', () => {
+    showNote({})
+    expect(screen.queryByRole('button')).toBeNull()
+  })
 })
 
 test('a filled value kept as it is leads to Records, only while a lot of its round is open', () => {

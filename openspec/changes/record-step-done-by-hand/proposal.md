@@ -26,7 +26,7 @@ Not in scope:
 
 - Anything written to InvenTree, or when. Preparation doesn't read the answer.
 - A late file (PR G of `one-answer-for-next-round`), or any other step that is only chosen and in no round.
-- A step that was sent and then stopped for what InvenTree had by then, such as tags found changed after a lost update. A lost request may still land, so its result isn't certain. It goes on asking.
+- A step that was sent and then stopped for what InvenTree had by then, such as tags found changed after a lost update. A lost request may still land, so its result isn't certain. It goes on asking. An issue or completion of an order is the exception: it is only left as it was after a check found the order unchanged, so it can be answered.
 - Answering several steps at once.
 
 ## Reuse and dependency assessment

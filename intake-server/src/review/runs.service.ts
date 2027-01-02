@@ -11,6 +11,7 @@ import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { preparedAgain } from './round-outcomes.service.ts'
 import { asLastFound, roundLooks } from './last-look.service.ts'
 import { stepRecords } from './step-record.service.ts'
+import { handRecords } from './hand-records.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
@@ -546,8 +547,10 @@ export async function manualRunSnapshot(
   }
 
   const round = { runId, batchId: row.batch_id, plan: preparation.plan, states: supported }
-  const { steps: again, made } = await preparedAgain(client, config, round, claims)
-  const records = stepRecords(preparation.plan, supported, again, made, looks)
+  const prepared = await preparedAgain(client, config, round, claims)
+  const again = prepared.steps
+  const records = stepRecords(preparation.plan, supported, again, prepared.made, looks)
+  const byHand = await handRecords(client, { runId, state, states: supported }, records, prepared)
   const supportedEffects = shown.map((item) => {
     const effect = preparation.plan.effects.find(
       (effect) => effect.operationKey === item.operationKey,
@@ -580,6 +583,7 @@ export async function manualRunSnapshot(
       ...(need ? { deleted_need: need.operationKey } : {}),
       ...again.get(item.operationKey),
       ...records.get(item.operationKey),
+      ...byHand.get(item.operationKey),
     }
   })
   const recordFiles = await recordFilesRead(client, config, {

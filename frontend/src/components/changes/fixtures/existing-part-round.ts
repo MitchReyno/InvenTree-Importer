@@ -1,5 +1,6 @@
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
+  HandAnswerDto,
   CaptureSnapshotDto,
   ManualIssueDto,
   ManualPreviewDto,
@@ -342,13 +343,23 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
       : undefined
   }
 
+  /** What can be said of a change by hand (`handFacts`, `intake-server/src/review/hand-answers.ts`). */
+  const answersFor = (effect: SupportedEffectResultDto): HandAnswerDto[] | undefined => {
+    const made = effect.conflict === 'record_kept_as_found'
+    return unknown || made || over(effect) || effect.hand_record
+      ? undefined
+      : ['done', 'nothing_to_do']
+  }
+
   const effects = supported.map((effect) => {
     const unmade = effect.rejected || effect.conflict || effect.not_sent_because
     const on = effect.certainty === 'none' && unmade ? recordOf(effect) : undefined
+    const answers = on && answersFor(effect)
     return {
       ...effect,
       ...(over(effect) ? { needs_nobody: true as const } : {}),
       ...(on ? { goes_on: on } : {}),
+      ...(answers ? { hand_answers: answers } : {}),
       // A test's own record, such as one found deleted since.
       ...(effect.goes_on ? { goes_on: effect.goes_on } : {}),
     }

@@ -24,10 +24,13 @@ An answer is about **one step of one round**. An approved plan never changes, so
 
 "Nothing to do" can always be given then. "Done in InvenTree" can't when that record was found deleted, or for an order line or issuing an order, which Added never says to do by hand.
 
+An answer already given isn't taken away by 4. It shows until one of the next list happens.
+
 **It counts** until the first of these:
 
 - the operator takes it back;
 - a later round takes the step up. That round answers for it from then on, and asks itself if it fails;
+- a round can send the step again, for example because its lot was released. Preparing again is then the way on, and an answer would hide it. If no round can any more, the same answer counts again;
 - a lot that wants the step confirms the value or company part again after the answer was given. That is a new wish, and the answer was about the old one.
 
 While it counts, `roundNeed` leaves the step out. Nothing else does: the step is still said and counted as not made, and an unknown result or something to recover asks as before, since those are decided first.
@@ -65,11 +68,13 @@ Table `manual_hand_record`, owned by `review`. Rows are never changed or deleted
 | `sequence`   | Order of the answers to one step                            | The command, from 1 | Never                                    | The repository       | Unique with the two above, so two windows can't both write the next one       |
 | `answer`     | `done` or `nothing_to_do`, or null for an answer taken back | The command         | A later row with null, or another answer | The round's snapshot | Only the latest row is current. It is never read by preparation or by a claim |
 | `actor_id`   | Who gave it                                                 | The command         | Never                                    | The round's snapshot | The operator who owns the round                                               |
-| `created_at` | When it was given                                           | The database        | Never                                    | The round's snapshot | An answer older than the wanting lot's last confirmation doesn't count        |
+| `created_at` | When it was given, by the statement's own clock             | The database        | Never                                    | The round's snapshot | An answer older than the wanting lot's last confirmation doesn't count        |
 
 What the round's page is told is derived on each read and never stored: `hand_record` (the answer that counts) and `hand_answers` (what can be answered now). At most one of them is sent for a step, and neither with `prepared_again`.
 
 The command names the round's revision, as every command on a round does, and takes the round's decision lock. It reads the round again and refuses an answer that isn't offered (`hand_answer_not_offered`), or taking back where nothing counts (`hand_record_not_found`). It writes the row and publishes the change in one transaction. An archived batch's round takes it too, since archiving doesn't change what is left to do. It asks InvenTree nothing, so it needs no fresh permission check.
+
+An answer doesn't raise the round's revision, since nothing the round did changed. Two windows that answer the same step are told apart by the offer, which is worked out again under the lock: the second finds the step answered and is refused.
 
 If a later round is approved between the check and the write, the step has `prepared_again` from then on and the answer doesn't count.
 
@@ -83,9 +88,10 @@ Core flows touched: `apply-run`, whose page after a round changes. Its evidence 
 
 ## Migration, rollout and recovery
 
-`0136_hand_records.sql` adds the table. No row is removed or rewritten.
+`0136_hand_record.sql` adds the table. No row is removed or rewritten.
 
 ## Risks and open decisions
 
 - An answer about a file stands if the file is cleared and chosen again (DR-4).
-- A step stopped after it was sent can't be answered and goes on asking, as now.
+- A step stopped after it was sent can't be answered and goes on asking, as now. An order left as it was is the exception ([proposal](proposal.md#scope-and-non-goals)).
+- A value confirmed again in one window within milliseconds of an answer in another can be ordered wrongly, because a confirmation keeps the time its transaction began. The operator would have to do both at once, and can take the answer back.

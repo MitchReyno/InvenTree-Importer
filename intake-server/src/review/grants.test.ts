@@ -17,8 +17,14 @@ const writes = (privileges: Set<string>, object: string) =>
   )
 
 describe('grants', () => {
-  test('only the API records reviews, preparations and approvals', () => {
-    const tables = ['manual_review', 'manual_preparation', 'manual_approval', 'manual_match']
+  test('only the API records reviews, preparations, approvals and answers given by hand', () => {
+    const tables = [
+      'manual_review',
+      'manual_preparation',
+      'manual_approval',
+      'manual_match',
+      'manual_hand_record',
+    ]
 
     for (const table of tables) {
       assert.isNotEmpty(writes(held('api'), table), table)

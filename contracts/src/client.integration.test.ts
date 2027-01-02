@@ -160,6 +160,10 @@ test('manual facade derives its approval path/body and preserves selected recove
   assert.strictEqual(calls[1].url, `http://127.0.0.1:4310/api/v1/runs/${id}/recover`)
   assert.strictEqual(calls[1].init.body, JSON.stringify(recovery))
   assert.strictEqual(new Headers(calls[1].init.headers).get('idempotency-key'), key)
+  const said = { expected_run_revision: '9007199254740993', effect_key: id, answer: null }
+  assert.deepEqual(await client.recordByHand(id, said, key), accepted)
+  assert.strictEqual(calls[2].url, `http://127.0.0.1:4310/api/v1/runs/${id}/hand-record`)
+  assert.strictEqual(calls[2].init.body, JSON.stringify(said))
 })
 
 test('operation deadlines remain distinct and aborts propagate without retry', async () => {

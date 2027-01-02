@@ -428,6 +428,7 @@ function fakeClient(revision = batch.revision, previews: readonly ManualPreviewD
     recover: vi.fn(async () => accepted),
     attachRecordFiles: vi.fn(async () => accepted),
     stopRecordFiles: vi.fn(async () => accepted),
+    recordByHand: vi.fn(async () => accepted),
   }
   return client
 }

@@ -96,6 +96,22 @@ test('a step a later round took up is that round’s to answer for', () => {
   expect(unanswered({})).toEqual([])
 })
 
+test('a step answered by hand stops asking, and hides nothing else', () => {
+  const answered_at = '2026-12-01T10:00:00.000Z'
+  const said = outcome({ rejected: true, hand_record: { answer: 'done', answered_at } })
+  const made = outcome({ certainty: 'confirmed' })
+  const needs = (...effects: Effect[]) => roundNeed(finished('finished', ...effects))
+
+  expect(needs(made, said)).toBeNull()
+  expect(needs(said, outcome({ rejected: true }))).toBe('not_made')
+  expect(needs(said, outcome({ certainty: 'unknown' }))).not.toBeNull()
+  expect(needs(said, outcome({ recovery_action: 'resume_effect' }))).toBe('recover')
+  // The round still didn't make it.
+  expect(notMade({ supported_effects: [said] })).toEqual([said])
+  expect(unanswered({ supported_effects: [said] })).toEqual([])
+  expect(needs(made, outcome({ rejected: true, hand_answers: ['done'] }))).toBe('not_made')
+})
+
 test('a round needs somebody for anything not taken up, unknown or recoverable', () => {
   const taken = outcome({ rejected: true, prepared_again: LATER })
   const made = outcome({ certainty: 'confirmed' })
