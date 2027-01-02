@@ -1,10 +1,8 @@
 import type { FocusEventHandler, ReactNode } from 'react'
-import { Button, SavedElsewhere, Small } from '#/components/ui'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
-import { useRetryReload, useRecordSaving } from '#/context'
 import type { SavedValue } from '#/edits/saved-value'
 import { useSavedValue } from '#/edits/useSavedValue'
-import { SaveRow } from './draft'
+import { leaving, SavedValueRow } from './SavedValueRow'
 
 type Field<Value> = {
   /** What is typed, and what it stands for. */
@@ -39,11 +37,8 @@ export function SavedField<Value>({
   children,
 }: Props<Value>) {
   const held = useSavedValue(definition, shown, { disabled, of, report })
-  const { saving } = useRecordSaving()
-  const reload = useRetryReload()
   const { label } = definition
   const name = label.toLowerCase()
-  const unknown = held.sending === 'unknown'
   return (
     <>
       {children({
@@ -51,47 +46,16 @@ export function SavedField<Value>({
         value: held.value,
         disabled: disabled || held.gone,
         onText: held.type,
-        // Another window taking the focus leaves the field active, and what is typed next joins on.
-        onLeave: ({ currentTarget }) => {
-          if (document.activeElement !== currentTarget) {
-            held.leave()
-          }
-        },
+        onLeave: leaving(held),
       })}
-      {held.standing === 'clash' && (
-        <SavedElsewhere
-          label={label}
-          now={definition.text(held.saved) || 'empty'}
-          // Until its own save is answered, what it would replace isn't known.
-          disabled={disabled || held.sending !== undefined}
-          onKeep={held.keepMine}
-          onTake={held.takeSaved}
-        />
-      )}
-      {unknown && (
-        <Small role="status">
-          Not known whether the {name} was saved.{' '}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={disabled || saving}
-            onClick={() => void held.again()}
-          >
-            Try again
-          </Button>
-        </Small>
-      )}
-      <SaveRow
-        label={`Save ${name}`}
-        disabled={disabled || !held.canSave || !valid(held.value)}
-        busy={held.sending === 'sending'}
-        problem=""
-        retry={
-          held.refused && held.standing === 'edited' && reload
-            ? async () => void (await reload())
-            : undefined
-        }
-        onSave={() => void held.save()}
+      <SavedValueRow
+        held={held}
+        label={label}
+        name={name}
+        now={definition.text(held.saved) || 'empty'}
+        save={`Save ${name}`}
+        disabled={disabled}
+        valid={valid(held.value)}
       />
     </>
   )

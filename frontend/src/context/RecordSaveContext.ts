@@ -19,9 +19,13 @@ export function useRecordReload() {
   return useContext(ReloadContext)
 }
 
+export function useFormClosed() {
+  return useContext(ClosedFormContext)
+}
+
 /** The reload to offer after a refused save: none in a form that can't be saved. */
 export function useRetryReload() {
-  const closed = useContext(ClosedFormContext)
+  const closed = useFormClosed()
   const reload = useRecordReload()
   return closed ? undefined : reload
 }

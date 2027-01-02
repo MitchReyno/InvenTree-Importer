@@ -25,6 +25,7 @@ export {
 } from './LiveUpdatesContext'
 export {
   ClosedFormContext,
+  useFormClosed,
   ReloadContext,
   SavingContext,
   useRecordReload,

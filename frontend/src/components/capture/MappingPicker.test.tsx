@@ -59,7 +59,11 @@ test('InvenTree’s mapping of the pair is listed after the batch’s own, and r
   expect(observe.mock.calls.map(([model, pk]) => [model, pk])).toEqual([
     ['category_parameter', '501'],
   ])
-  expect(onChange).toHaveBeenCalledExactlyOnceWith(readId('501'))
+  // The batch is drawn with it only later, so the record comes too.
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(
+    readId('501'),
+    expect.objectContaining({ id: readId('501'), pk: '501' }),
+  )
 })
 
 test('a pair the batch has a mapping for isn’t looked up', async () => {

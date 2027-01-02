@@ -12,6 +12,7 @@ import { MappingPicker } from '#/components/capture/MappingPicker'
 import { useReadCount } from '#/capture/useReadCount'
 import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
 import type { FormRecordChange } from '#/edits/kinds'
+import { sourcingOf } from '#/edits/part-sourcing'
 import { partName, partTags } from '#/edits/part-text'
 import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
@@ -19,7 +20,8 @@ import { categoryChoices, existingPk, linkChoices } from '#/records/catalogue-dr
 import { useLastShown } from '#/records/useLastShown'
 import { SaveRow, sendNoted, useDraft, useRecordSave, useShownAtPick, type Save } from './draft'
 import { KeptForm } from './KeptForm'
-import { ParameterEditor, NewParameter, templateLabel } from './ParameterEditor'
+import { NewParameter } from './NewParameter'
+import { ParameterEditor, templateLabel } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SavedField } from './SavedField'
 import { SourcingEditor } from './SourcingEditor'
@@ -192,7 +194,8 @@ export function PartEditor({
                   {...view}
                   partId={partId}
                   save={save}
-                  disabled={form.disabled}
+                  disabled={text.disabled || form.closed}
+                  removable={!form.disabled}
                   report={form.reportFor('value')}
                 />
               )}
@@ -203,8 +206,7 @@ export function PartEditor({
           batch={batch}
           partId={partId}
           spec={spec}
-          save={save}
-          disabled={disabled}
+          disabled={text.disabled}
           report={reportFor('parameter:new')}
         />
       </Fieldset>
@@ -214,20 +216,16 @@ export function PartEditor({
           batch={batch}
           partId={partId}
           role="manufacturer"
-          current={
-            spec.manufacturer && { company: spec.manufacturer.company, code: spec.manufacturer.mpn }
-          }
-          save={save}
-          disabled={disabled}
+          shown={sourcingOf(spec, 'manufacturer')}
+          disabled={text.disabled}
           report={reportFor('manufacturer')}
         />
         <SourcingEditor
           batch={batch}
           partId={partId}
           role="supplier"
-          current={spec.supplier && { company: spec.supplier.company, code: spec.supplier.sku }}
-          save={save}
-          disabled={disabled}
+          shown={sourcingOf(spec, 'supplier')}
+          disabled={text.disabled}
           report={reportFor('supplier')}
         />
       </Fieldset>

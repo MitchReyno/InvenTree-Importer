@@ -38,6 +38,8 @@ export interface EditView<Value> {
   /** Its last save saved nothing, and nothing was loaded since. The page says why. */
   refused: boolean
   canSave: boolean
+  /** How often its edit was dropped. A picker drawn anew for each forgets what it was reading. */
+  drops: number
 }
 
 interface Edit {
@@ -50,9 +52,13 @@ interface Edit {
   open: boolean
   /** Its last save saved nothing. Goes with the edit, **Keep mine**, the next save, or a load. */
   refused?: boolean
-  /** The pick being read. Only the read holding this token may end it. */
-  pick?: { token: number; before: Edit | undefined }
+  /** The records picked for it that are still being read. Only a read holding its token ends. */
+  reads?: readonly number[]
+  /** Open for those reads alone: the operator has changed nothing that isn't saved. */
+  unchanged?: boolean
 }
+
+type Definition = Pick<SavedValue<unknown>, 'read' | 'text' | 'parse' | 'subject'>
 
 interface Sent {
   key: string
@@ -71,8 +77,11 @@ interface Sent {
  */
 export function createEdits() {
   const edits = new Map<string, Edit>()
-  const definitions = new Map<string, Pick<SavedValue<unknown>, 'read' | 'text'>>()
+  const drops = new Map<string, number>()
+  const definitions = new Map<string, Definition>()
   const listeners = new Set<() => void>()
+  /** The field with the cursor in it, from the focus or a key until it is left. */
+  let using: string | undefined
   let latest: CaptureSnapshotDto | undefined
   let sent: Sent | undefined
   /** Ends when the running save is answered. */
@@ -85,7 +94,25 @@ export function createEdits() {
     listeners.forEach((tell) => tell())
   }
 
-  const savedOf = (key: string) => (latest ? definitions.get(key)?.read(latest) : undefined)
+  /** What is saved for what `value` is about, which is the edit's own unless given. */
+  const savedOf = (key: string, value = edits.get(key)?.value) =>
+    latest ? definitions.get(key)?.read(latest, value) : undefined
+
+  const sameSubject = (key: string, left: unknown, right: unknown) => {
+    const subject = definitions.get(key)?.subject
+    return !subject || subject(left) === subject(right)
+  }
+
+  function release(key: string) {
+    if (using === key) {
+      using = undefined
+    }
+  }
+
+  function drop(key: string) {
+    edits.delete(key)
+    drops.set(key, (drops.get(key) ?? 0) + 1)
+  }
 
   const inFlight = (key: string) => sent?.key === key
 
@@ -101,7 +128,11 @@ export function createEdits() {
   function settle(key: string) {
     const edit = edits.get(key)
     const saved = savedOf(key)
-    if (!edit?.open || saved === undefined) {
+    if (!edit || saved === undefined) {
+      return
+    }
+    if (!edit.open) {
+      follow(key, edit, saved)
       return
     }
     const agreed = sameSaved(edit.value, saved)
@@ -111,17 +142,35 @@ export function createEdits() {
     put(key, !agreed || inFlight(key) ? { ...edit, base } : finished(key, { ...edit, base }))
   }
 
+  /** A finished edit whose field still shows it, after a read. */
+  function follow(key: string, edit: Edit, saved: unknown) {
+    const gone = !sameSubject(key, edit.value, saved)
+    // What the form is about was removed elsewhere, so what it holds is the operator's to save.
+    put(key, gone ? { ...reopened(key, edit, edit.value), open: true } : { ...edit, value: saved })
+  }
+
+  /** A finished edit taken up again over `saved`, with any text its field still shows. */
+  function reopened(key: string, edit: Edit, saved: unknown): Edit {
+    const value = edit.text === undefined ? saved : definitions.get(key)!.parse(edit.text, saved)
+    return { ...edit, value, base: saved }
+  }
+
   /**
    * An edit whose value is saved. It stays, holding nothing unsaved, while its field shows typed
-   * text in a way of its own, such as with a space after it. A pick being read stays too, but has
-   * no edit to go back to.
+   * text in a way of its own, such as with a space after it. A form that chooses what it is about
+   * starts again empty, but never while its field is in use. An edit with a record still being
+   * read stays too, and goes with that read unless it is changed again.
    */
   function finished(key: string, edit: Edit): Edit | undefined {
-    if (edit.pick) {
-      return { ...edit, pick: { ...edit.pick, before: undefined } }
+    if (edit.reads) {
+      return { ...edit, unchanged: true }
     }
-    const asSaved = edit.text === undefined || edit.text === definitions.get(key)?.text(edit.value)
-    return asSaved ? undefined : { ...edit, open: false, refused: false }
+    const definition = definitions.get(key)
+    const ownText = edit.text !== undefined && edit.text !== definition?.text(edit.value)
+    const stays = definition?.subject ? using === key : ownText
+    return stays
+      ? { ...edit, open: false, refused: false, text: ownText ? edit.text : undefined }
+      : undefined
   }
 
   /** The save is known to have landed, whatever was saved since. */
@@ -131,7 +180,7 @@ export function createEdits() {
     if (!edit) {
       return
     }
-    const next = { ...edit, base: value }
+    const next = { ...edit, base: sameSubject(key, edit.value, value) ? value : edit.base }
     put(key, sameSaved(edit.value, value) ? finished(key, next) : { ...next, open: true })
   }
 
@@ -148,7 +197,7 @@ export function createEdits() {
 
   /** Whether a later read shows what was sent, which answers a save whose own answer was lost. */
   function seen({ key, value, revision }: Sent) {
-    const saved = savedOf(key)
+    const saved = savedOf(key, value)
     return (
       saved !== undefined && BigInt(latest!.revision) > BigInt(revision) && sameSaved(saved, value)
     )
@@ -169,12 +218,17 @@ export function createEdits() {
   }
 
   /** The edit a change or a pick goes into: the one there is, or one made over what is shown. */
-  const started = <Value>(definition: SavedValue<Value>, shown: Value): Edit => {
-    definitions.set(definition.key, {
-      read: definition.read,
-      text: (value) => definition.text(value as Value),
-    })
-    return edits.get(definition.key) ?? { value: shown, base: shown, open: false }
+  function started<Value>(definition: SavedValue<Value>, shown: Value): Edit {
+    definitions.set(definition.key, definition as unknown as Definition)
+    const edit = edits.get(definition.key)
+    if (!edit) {
+      return { value: shown, base: shown, open: false }
+    }
+    if (edit.open) {
+      return edit
+    }
+    // A field that still shows typed text shows the rest of its value as it is saved now.
+    return reopened(definition.key, edit, shown)
   }
 
   function markRefused(key: string, refused: boolean) {
@@ -231,14 +285,14 @@ export function createEdits() {
     look<Value>(definition: SavedValue<Value>, shown: Value): EditView<Value> {
       const { key } = definition
       const edit = edits.get(key)
-      const read = latest && definition.read(latest)
+      const read = latest && definition.read(latest, edit?.value as Value | undefined)
       const gone = latest !== undefined && read === undefined
       const saved = read === undefined ? shown : read
       const value = edit?.open ? (edit.value as Value) : saved
       let standing: EditStanding = 'resting'
       if (gone) {
         standing = 'gone'
-      } else if (edit?.pick) {
+      } else if (edit?.reads) {
         standing = 'reading'
       } else if (edit?.open) {
         // Open, so a value put back over a newer one is asked about and doesn't follow it.
@@ -254,26 +308,77 @@ export function createEdits() {
         refused: edit?.open === true && edit.refused === true,
         ...(sent?.key === key ? { sending: sent.state } : {}),
         canSave: standing === 'edited' && sent === undefined && latest !== undefined,
+        drops: drops.get(key) ?? 0,
       }
     },
 
     /** One key typed. The field shows `text` whatever it stands for. */
     type<Value>(definition: SavedValue<Value>, text: string, shown: Value) {
+      using = definition.key
       const edit = started(definition, shown)
       // Text put back as a saved value is shown stands for that value, however it would be parsed.
-      const known = [savedOf(definition.key), edit.base].find(
-        (value) => value !== undefined && definition.text(value as Value) === text,
+      const parsed = definition.parse(text, edit.value as Value)
+      const known = ([savedOf(definition.key), edit.base] as (Value | undefined)[]).find(
+        (value) =>
+          value !== undefined &&
+          definition.text(value) === text &&
+          sameSaved(definition.parse(text, value), parsed),
       )
-      const value = known === undefined ? definition.parse(text) : known
-      put(definition.key, { value, base: edit.base, text, open: true, refused: edit.refused })
+      const value = known === undefined ? parsed : known
+      put(definition.key, { ...edit, value, text, open: true, unchanged: false })
       settle(definition.key)
       changed()
     },
 
+    /**
+     * Something was chosen. `next` gives the value from the one there is at that moment, so two
+     * choices made before the form is drawn again both count. `over` is what it replaces, where
+     * that isn't what the edit began from.
+     */
+    change<Value>(
+      definition: SavedValue<Value>,
+      next: (value: Value) => Value,
+      shown: Value,
+      over?: Value,
+    ) {
+      const edit = started(definition, shown)
+      const value = next(edit.value as Value)
+      const { text } = edit
+      const keepsText = text !== undefined && sameSaved(definition.parse(text, value), value)
+      put(definition.key, {
+        ...edit,
+        value,
+        base: over === undefined ? edit.base : over,
+        text: keepsText ? text : undefined,
+        open: true,
+        unchanged: false,
+      })
+      settle(definition.key)
+      changed()
+    },
+
+    /** The cursor is in the field, which is then in use until it is left. */
+    enter(key: string) {
+      using = key
+    },
+
+    /**
+     * Another window took the focus. The field is no longer in use, but what is typed next joins
+     * on, so text not saved yet stays as it was typed.
+     */
+    away(key: string) {
+      release(key)
+      if (edits.get(key)?.open === false && definitions.get(key)?.subject) {
+        edits.delete(key)
+        changed()
+      }
+    },
+
     /** The field was left, so it shows its value as it is saved. */
     leave(key: string) {
+      release(key)
       const edit = edits.get(key)
-      if (edit?.text !== undefined) {
+      if (edit && (!edit.open || edit.text !== undefined)) {
         put(key, edit.open ? { ...edit, text: undefined } : undefined)
         changed()
       }
@@ -283,26 +388,31 @@ export function createEdits() {
     pick<Value>(definition: SavedValue<Value>, shown: Value) {
       const edit = started(definition, shown)
       const token = (tokens += 1)
-      const before = edit.pick ? edit.pick.before : edits.get(definition.key)
-      put(definition.key, { ...edit, open: true, pick: { token, before } })
+      const reads = [...(edit.reads ?? []), token]
+      put(definition.key, {
+        ...edit,
+        open: true,
+        reads,
+        unchanged: edit.open ? edit.unchanged : true,
+      })
       changed()
       return token
     },
 
-    /** That read ended: with the value picked, or undefined when it failed. */
-    picked<Value>({ key }: SavedValue<Value>, token: number, value: Value | undefined) {
+    /** That read ended. What it gave was a `change`; without one, nothing was picked. */
+    picked(key: string, token: number) {
       const edit = edits.get(key)
-      if (edit?.pick?.token !== token) {
+      if (!edit?.reads) {
         return
       }
-      const { before } = edit.pick
-      if (value !== undefined) {
-        put(key, { value, base: edit.base, open: true })
+      const left = edit.reads.filter((read) => read !== token)
+      if (left.length > 0) {
+        put(key, { ...edit, reads: left })
+      } else if (edit.unchanged) {
+        // Its field may still show text typed in a way of its own.
+        put(key, finished(key, { ...edit, reads: undefined }))
       } else {
-        // Its field may have been left since, so what it shows is as it is now.
-        const { base, refused, text } = edit
-        const held = before && (before.open || text !== undefined)
-        put(key, held ? { ...before, base, refused, text } : undefined)
+        put(key, { ...edit, reads: undefined })
       }
       settle(key)
       changed()
@@ -322,7 +432,7 @@ export function createEdits() {
     /** Drops an edit. One whose save has no answer stays, or that answer would surprise. */
     discard(key: string) {
       if (edits.has(key) && !inFlight(key)) {
-        edits.delete(key)
+        drop(key)
         changed()
       }
     },
@@ -330,7 +440,7 @@ export function createEdits() {
     /** Drops every edit but one whose save waits. */
     clear() {
       for (const key of [...edits.keys()].filter((held) => !inFlight(held))) {
-        edits.delete(key)
+        drop(key)
       }
       changed()
     },
@@ -354,18 +464,18 @@ export function createEdits() {
       // Compared with what this save was made over. The edit may have been typed on since.
       const replan: Replan = (batch) => {
         take(batch)
-        const now = savedOf(key) as Value | undefined
+        const now = definition.read(latest!, value)
         changed()
         if (now === undefined) {
           return { problem: GONE }
         }
         return mayReplace(now, { base: saved, value })
-          ? { change: definition.change(value, now) }
+          ? { change: definition.change(value, now, latest!) }
           : { problem: `${definition.label} changed. Choose which value to keep.` }
       }
 
       const { revision } = latest
-      const change = definition.change(value, saved)
+      const change = definition.change(value, saved, latest)
       sent = { key, value, change, revision, state: 'sending', replan, forget: sender.forget }
       return deliver(sender)
     },

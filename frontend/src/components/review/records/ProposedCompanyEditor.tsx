@@ -1,21 +1,27 @@
 import {
+  sameSaved,
   specReferenceLabel,
-  type ManufacturerReferenceDto,
-  type SupplierReferenceDto,
   type BatchRecordDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import {
   companyChoices,
+  companyChoiceValue,
+  companyChosen,
   observedCompanyLabel,
   type CompanyReference,
 } from '#/records/company-choices'
 import { partName, specOf } from '#/records/model'
 import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
 import { Small } from '#/components/ui'
+import { useEdits, useRecordSaving } from '#/context'
+import { NO_SOURCING, proposedSourcing, sourcingChange, sourcingText } from '#/edits/part-sourcing'
+import { useSavedValue } from '#/edits/useSavedValue'
+import type { DirtyReport } from '#/navigation/unsaved-changes'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { CompanyDecision } from './CompanyDecision'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { useRecordSave, type Save } from './draft'
+import { SavedValueRow } from './SavedValueRow'
 
 type Proposed = NonNullable<BatchRecordDto['proposed']>
 
@@ -30,6 +36,7 @@ export function ProposedCompanyEditor({
   proposed,
   save,
   disabled,
+  pressable = !disabled,
   report,
 }: {
   batch: CaptureSnapshotDto
@@ -37,13 +44,21 @@ export function ProposedCompanyEditor({
   proposed: Proposed
   save: Save
   disabled: boolean
-  report: (dirty: boolean) => void
+  /** The buttons send what Records proposes, so not while a newer read of it is awaited. */
+  pressable?: boolean
+  report: DirtyReport
 }) {
-  const [other, setOther, , reset, { reading, setReading }] = useDraft('', report)
-  const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
+  const edits = useEdits()
+  const { send, problem, busy, retry, forget } = useRecordSave(batch, save)
   // One record per Part: the projection asks only about a Part being created.
   const partId = record.part_ids.find((id) => specOf(batch, id) !== null)
   const spec = partId ? specOf(batch, partId) : null
+  const definition = proposedSourcing(partId ?? '', proposed.role)
+  const held = useSavedValue(definition, NO_SOURCING, {
+    disabled,
+    of: partId ? partName(batch, partId) : proposed.name,
+    report,
+  })
   const companies = companyChoices(batch, proposed.role)
   const number = proposed.number
   const noun = proposed.role === 'manufacturer' ? 'part number' : 'SKU'
@@ -51,39 +66,26 @@ export function ProposedCompanyEditor({
     ? `Sets the ${proposed.role} of ${partName(batch, partId)} to the chosen company${number ? `, with ${noun} ${number}` : ''}.`
     : 'The Part it was proposed for is no longer being created.'
 
-  /** Uses `company`; the casts hold because each role's choices are its own. */
-  function use(company: CompanyReference) {
-    if (!partId || !number) {
-      return
+  /** A button's choice is used in place of one picked below it. */
+  async function press(change: Parameters<typeof send>[0]) {
+    if (await send(change)) {
+      edits.discard(definition.key)
     }
-    void send(
-      proposed.role === 'manufacturer'
-        ? {
-            kind: 'record',
-            target: { kind: 'manufacturer_part', part_subject_id: partId },
-            operation: {
-              op: 'set_mpn',
-              company: company as ManufacturerReferenceDto,
-              mpn: number,
-              // Proposed only while the Part has none, so one saved meanwhile is refused.
-              base: null,
-            },
-          }
-        : {
-            kind: 'record',
-            target: { kind: 'supplier_part', part_subject_id: partId },
-            operation: {
-              op: 'set_sku',
-              company: company as SupplierReferenceDto,
-              sku: number,
-              base: null,
-            },
-          },
-    )
   }
 
+  /** Uses `company`. Proposed only while the Part has none, so one saved meanwhile is refused. */
+  function use(company: CompanyReference) {
+    if (partId && number) {
+      void press(sourcingChange(partId, proposed.role, { company, code: number }, NO_SOURCING))
+    }
+  }
+
+  const { saving } = useRecordSaving()
   const blocked = disabled || busy || !number || !partId
-  const chosen = companies.find((item) => item.value === other)
+  const reading = held.standing === 'reading'
+  // A company saved elsewhere meanwhile wasn't picked here.
+  const picked = sameSaved(held.value, held.saved) ? null : held.value.company
+  const chosen = companyChoiceValue(picked)
   const clash = proposed.can_create ? manufacturerClash(batch, proposed.name) : undefined
   const reused = offerReuses(
     batch,
@@ -104,7 +106,7 @@ export function ProposedCompanyEditor({
             ? `This batch already drafts ${reusedLabel}, so the Part uses that draft.`
             : 'It is kept with this batch as a draft until it is created.',
           onClick: () =>
-            void send(
+            void press(
               makerChange(batch, spec, partId, proposed.name, number, () => crypto.randomUUID()),
             ),
         }
@@ -126,7 +128,7 @@ export function ProposedCompanyEditor({
             : null
         }
         scope={scope}
-        disabled={blocked || reading}
+        disabled={blocked || reading || saving || !pressable}
         onUseLikely={() => use(proposed.likely!.reference)}
         note={
           clash ??
@@ -143,24 +145,40 @@ export function ProposedCompanyEditor({
         </Small>
       )}
       <RecordPicker
+        key={held.drops}
         batch={batch}
         kind={proposed.role}
         label={`Use another ${proposed.role}`}
         clearable
         placeholder={`Choose a ${proposed.role}…`}
         choices={companies}
-        value={other}
+        value={chosen}
         disabled={blocked}
-        onReading={setReading}
-        onChange={(next) => setOther(next)}
+        onReading={held.reading('company')}
+        onChange={(next, read) => {
+          const company = companyChosen(companies, next, read)
+          // Proposed only while the Part has none, so that is what it replaces.
+          held.change(
+            () => (company && number ? { company, code: number } : NO_SOURCING),
+            NO_SOURCING,
+          )
+        }}
       />
-      <SaveRow
-        label={`Use this ${proposed.role}`}
-        disabled={blocked || reading || !chosen}
-        busy={busy}
+      <SavedValueRow
+        held={held}
+        label={definition.label}
+        name={`${proposed.role} part`}
+        now={sourcingText(batch, proposed.role, held.saved)}
+        save={`Use this ${proposed.role}`}
+        disabled={blocked}
+        valid={companies.some((item) => item.value === chosen)}
         problem={problem}
         retry={retry}
-        onSave={() => chosen && use(chosen.company)}
+        onSave={() => {
+          forget()
+          // The number the form names now, which can be newer than the pick.
+          held.change((now) => ({ ...now, code: number ?? now.code }))
+        }}
       />
     </>
   )

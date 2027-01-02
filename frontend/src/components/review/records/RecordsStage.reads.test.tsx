@@ -27,8 +27,18 @@ import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 import { ReadsBatch } from '#/test/live-batch'
-import { pickOption } from '#/test/picker'
-import { batch, context, open, partA, partC, readBatch, records } from '#/test/records-stage'
+import { picker, pickOption } from '#/test/picker'
+import {
+  batch,
+  context,
+  entry,
+  open,
+  partA,
+  partC,
+  readBatch,
+  records,
+  ref,
+} from '#/test/records-stage'
 import {
   confirmedTolerance,
   DIGIKEY,
@@ -47,6 +57,8 @@ function LiveStage({
   renamedElsewhere,
   failReadAfterSave = false,
   slowReadAfterSave,
+  extra = [],
+  start = batch,
 }: {
   conflictFirst?: boolean
   /** A name another client saves, which loading current values brings in. */
@@ -55,9 +67,12 @@ function LiveStage({
   failReadAfterSave?: boolean
   /** Holds the records read for any later revision until this promise settles. */
   slowReadAfterSave?: Promise<void>
+  /** Records beside the usual ones. */
+  extra?: BatchRecordDto[]
+  start?: CaptureSnapshotDto
 }) {
   const [failing, setFailing] = useState(failReadAfterSave)
-  const [current, setCurrent] = useState(batch)
+  const [current, setCurrent] = useState(start)
   const [refused, setRefused] = useState(conflictFirst)
 
   async function edit(change: CaptureEditDto['change']) {
@@ -84,6 +99,13 @@ function LiveStage({
   return (
     <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
       <ReadsBatch batch={current} />
+      <button
+        onClick={() =>
+          setCurrent((value) => ({ ...value, revision: String(Number(value.revision) + 1) }))
+        }
+      >
+        Another tab saves
+      </button>
       <RecordsStage
         batch={current}
         client={{
@@ -95,7 +117,11 @@ function LiveStage({
               setFailing(false)
               throw new Error('records read failed')
             }
-            return { ...records, revision: current.revision }
+            return {
+              ...records,
+              revision: current.revision,
+              records: [...records.records, ...extra],
+            }
           }),
         }}
         onDirtyChange={vi.fn()}
@@ -260,12 +286,46 @@ describe('RecordsStage with saves that move the revision', () => {
     await user.type(name, 'Carbon resistor')
     await user.click(screen.getByRole('button', { name: 'Save name' }))
 
-    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeDisabled())
+    await waitFor(() => expect(picker('Move to category')).toBeDisabled())
     // Its edit compares the newest read itself, so it needn't wait for Records.
     expect(screen.getByLabelText('Name')).toBeEnabled()
+    expect(screen.getByLabelText('Composition')).toBeEnabled()
+    // This sends what Records shows, which can be old.
+    expect(screen.getByRole('button', { name: 'Remove Composition' })).toBeDisabled()
     expect(screen.queryByText(/Records may be out of date/)).not.toBeInTheDocument()
     arrive()
-    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeEnabled())
+    await waitFor(() => expect(picker('Move to category')).toBeEnabled())
+  })
+
+  it('lets another company be picked, but not the proposed one used, while a newer read arrives', async () => {
+    const user = userEvent.setup()
+    const proposed = entry({
+      key: 'company:proposed:manufacturer:vsy',
+      type: 'company',
+      label: 'VSY',
+      state: 'choose',
+      part_ids: [partA],
+      decision: { code: 'company_proposed_new', detail: 'Use an existing company.' },
+      proposed: {
+        role: 'manufacturer',
+        name: 'VSY',
+        reason: 'The reel label reads VSY',
+        number: 'R-10',
+        likely: { reference: ref(910, 'company'), label: 'Vishay', why: 'Alike' },
+      },
+    })
+    // One is proposed only while the Part has none.
+    const start = structuredClone(batch)
+    const { choice } = start.parts.find((item) => item.id === partA)!
+    if (choice.mode === 'create') {
+      choice.spec.manufacturer = null
+    }
+    render(<LiveStage slowReadAfterSave={new Promise(() => {})} extra={[proposed]} start={start} />)
+    await open(user, /^Companies/, 'VSY')
+    expect(screen.getByRole('button', { name: 'Use Vishay (#601)' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Another tab saves' }))
+    expect(screen.getByRole('button', { name: 'Use Vishay (#601)' })).toBeDisabled()
+    expect(picker('Use another manufacturer')).toBeEnabled()
   })
 
   it('ignores an unknown record type in the route', async () => {

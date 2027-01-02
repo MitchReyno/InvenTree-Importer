@@ -2,103 +2,101 @@ import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { nextCapture } from '@invimport/contracts/testing'
+import { NO_SOURCING, partSourcing, sourcingOf } from '#/edits/part-sourcing'
+import { specOf } from '#/records/model'
 import { deferred } from '#/test/deferred'
+import { maker, observationOf, supplier } from '#/test/inventree-picks'
+import { drawLive } from '#/test/live-batch'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
-import { batch, context, id, partA, partB, readBatch, ref } from '#/test/records-stage'
-import { maker, observationOf, renderGaining, supplier } from '#/test/inventree-picks'
-import { render } from '#/test/render'
-import type { Save } from './draft'
+import { chooses, draftedRecord, id, partA, readBatch, ref, withDrafts } from '#/test/records-stage'
 import { SourcingEditor } from './SourcingEditor'
 
-type Props = Parameters<typeof SourcingEditor>[0]
+type Role = 'manufacturer' | 'supplier'
 
 const yageo = ref(909, 'company')
+const digikey = ref(911, 'company')
 const DRAFT = id(950)
-const drafted = {
-  ...batch,
-  catalogue_drafts: [
-    {
-      draft_id: DRAFT,
-      kind: 'manufacturer',
-      value: { name: 'Kemet', website: null, description: null },
+
+const drafted = withDrafts(
+  readBatch,
+  draftedRecord({ draft_id: DRAFT, kind: 'manufacturer', value: { name: 'Kemet' } }),
+)
+
+/** Part A without a company in either role. */
+const bare = (batch: CaptureSnapshotDto) =>
+  chooses(batch, partA, {
+    mode: 'create',
+    spec: { ...specOf(batch, partA)!, manufacturer: null, supplier: null },
+  })
+
+function show(role: Role, start = readBatch, inventree?: Parameters<typeof drawLive>[2]) {
+  return drawLive(
+    (batch) => {
+      const spec = specOf(batch, partA)
+      return (
+        <SourcingEditor
+          batch={batch}
+          partId={partA}
+          role={role}
+          shown={spec ? sourcingOf(spec, role) : NO_SOURCING}
+          disabled={false}
+          report={vi.fn()}
+        />
+      )
     },
-  ],
-} as unknown as CaptureSnapshotDto
-
-function show(props: Partial<Props>) {
-  const save = vi.fn<Save>(async () => true)
-
-  const editor = (next: Partial<Props>) => (
-    <SourcingEditor
-      batch={batch}
-      partId={partA}
-      role="supplier"
-      current={{ company: yageo, code: 'S-47' }}
-      save={save}
-      disabled={false}
-      report={vi.fn()}
-      {...props}
-      {...next}
-    />
+    start,
+    inventree,
   )
-
-  const view = render(editor({}))
-
-  return { save, savedElsewhere: (next: Partial<Props>) => view.rerender(editor(next)) }
 }
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+
+const box = (name: string) => screen.getByRole('textbox', { name })
 
 test('a supplier part is saved over the one it replaces', async () => {
   const user = userEvent.setup()
-  const { save } = show({})
+  const { changes } = show('supplier')
   expect(screen.queryByRole('group', { name: /changed since/ })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(button('Save')).toBeDisabled()
   await pickOption(user, 'Supplier', 'DigiKey (#602)')
-  const sku = screen.getByRole('textbox', { name: 'SKU' })
-  await user.clear(sku)
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await user.type(sku, ' DK-1 ')
-  await user.click(screen.getByRole('button', { name: 'Save' }))
-
-  expect(save.mock.calls).toEqual([
-    [
-      {
-        kind: 'record',
-        target: { kind: 'supplier_part', part_subject_id: partA },
-        operation: {
-          op: 'set_sku',
-          company: ref(911, 'company'),
-          sku: 'DK-1',
-          base: { company: yageo, sku: 'S-47' },
-        },
+  await user.clear(box('SKU'))
+  expect(button('Save')).toBeDisabled()
+  await user.type(box('SKU'), ' DK-1 ')
+  await user.click(button('Save'))
+  expect(changes()).toEqual([
+    {
+      kind: 'record',
+      target: { kind: 'supplier_part', part_subject_id: partA },
+      operation: {
+        op: 'set_sku',
+        company: digikey,
+        sku: 'DK-1',
+        base: { company: yageo, sku: 'S-47' },
       },
-    ],
+    },
   ])
 })
 
 test('a manufacturer part can use a manufacturer the batch drafted', async () => {
   const user = userEvent.setup()
-  const { save } = show({ role: 'manufacturer', batch: drafted, partId: partB, current: null })
-  const add = screen.getByRole('button', { name: 'Add manufacturer part' })
-  await user.type(screen.getByRole('textbox', { name: 'MPN' }), 'C-1')
+  const { changes } = show('manufacturer', bare(drafted))
+  const add = button('Add manufacturer part')
+  await user.type(box('MPN'), 'C-1')
   // A code with no company can't be saved.
   expect(add).toBeDisabled()
   await pickOption(user, 'Manufacturer', 'Kemet (new)')
   await user.click(add)
-
-  expect(save.mock.calls).toEqual([
-    [
-      {
-        kind: 'record',
-        target: { kind: 'manufacturer_part', part_subject_id: partB },
-        operation: {
-          op: 'set_mpn',
-          company: { draft_id: DRAFT, kind: 'manufacturer' },
-          mpn: 'C-1',
-          base: null,
-        },
+  expect(changes()).toEqual([
+    {
+      kind: 'record',
+      target: { kind: 'manufacturer_part', part_subject_id: partA },
+      operation: {
+        op: 'set_mpn',
+        company: { draft_id: DRAFT, kind: 'manufacturer' },
+        mpn: 'C-1',
+        base: null,
       },
-    ],
+    },
   ])
 })
 
@@ -106,78 +104,34 @@ test.each([
   ['supplier', 'Supplier', ['Yageo (#12)', 'DigiKey (#602)']],
   ['manufacturer', 'Manufacturer', ['Yageo (#12)', 'Vishay (#601)', 'Kemet (new)']],
 ] as const)('only companies that can be a %s are offered', async (role, name, offered) => {
-  show({ role, batch: drafted })
+  show(role, drafted)
   await userEvent.click(picker(name))
   expect(listedOptions()).toEqual(['Not chosen', ...offered])
 })
 
 test('a change saved elsewhere names the company and code it is now', async () => {
-  const { savedElsewhere } = show({})
-  await userEvent.type(screen.getByRole('textbox', { name: 'SKU' }), '-X')
-  savedElsewhere({ current: { company: ref(911, 'company'), code: 'DK-9' } })
+  const { savedElsewhere } = show('supplier')
+  await userEvent.type(box('SKU'), '-X')
+  savedElsewhere(partSourcing(partA, 'supplier'), { company: digikey, code: 'DK-9' })
   expect(
     screen.getByRole('group', { name: 'Supplier and SKU changed since you started editing' }),
   ).toHaveTextContent('now DigiKey, DK-9.')
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-
-  savedElsewhere({ current: null })
-  expect(screen.getByText(/now empty\./)).toBeVisible()
+  expect(button('Save')).toBeDisabled()
 })
 
 test('a manufacturer changed elsewhere is named with its MPN', async () => {
-  const { savedElsewhere } = show({ role: 'manufacturer' })
-  await userEvent.type(screen.getByRole('textbox', { name: 'MPN' }), '-X')
-  savedElsewhere({ role: 'manufacturer', current: { company: ref(910, 'company'), code: 'V-1' } })
+  const { savedElsewhere } = show('manufacturer')
+  await userEvent.type(box('MPN'), '-X')
+  savedElsewhere(partSourcing(partA, 'manufacturer'), {
+    company: ref(910, 'company'),
+    code: 'V-1',
+  })
   expect(
     screen.getByRole('group', { name: 'Manufacturer and MPN changed since you started editing' }),
   ).toHaveTextContent('now Vishay, V-1.')
 })
 
 const mouser = supplier('700', 'Mouser')
-
-/** A batch of Part A alone, with no company of either role, and none read. */
-const empty = {
-  ...batch,
-  lots: [],
-  target_context_id: context,
-  observations: batch.observations.filter(({ model }) => model !== 'company'),
-  parts: batch.parts
-    .filter((part) => part.id === partA)
-    .map((part) =>
-      part.choice.mode === 'create'
-        ? {
-            ...part,
-            choice: {
-              ...part.choice,
-              spec: { ...part.choice.spec, manufacturer: null, supplier: null },
-            },
-          }
-        : part,
-    ),
-} as CaptureSnapshotDto
-
-/** Part A’s editor for a role it has no company of. */
-function inventreeEditor(
-  role: Props['role'],
-  given: Pick<Parameters<typeof renderGaining>[1], 'inventree' | 'read'>,
-) {
-  const save = vi.fn<Save>(async () => true)
-  const view = renderGaining(
-    (shown) => (
-      <SourcingEditor
-        batch={shown}
-        partId={partA}
-        role={role}
-        current={null}
-        save={save}
-        disabled={false}
-        report={vi.fn()}
-      />
-    ),
-    { batch: empty, ...given },
-  )
-  return { ...view, save }
-}
 
 test.each([
   ['supplier', mouser, 'Supplier', 'SKU', 'Add supplier part', 'set_sku'],
@@ -192,113 +146,66 @@ test.each([
 ] as const)(
   'a %s found in InvenTree is added with its number',
   async (role, record, label, code, add, op) => {
-    const { user, save } = inventreeEditor(role, { inventree: [record] })
+    const user = userEvent.setup()
+    const { changes } = show(role, bare(readBatch), { inventree: [record] })
     await pickOption(user, label, `${record.name} (#${record.pk})`)
-    await user.type(screen.getByRole('textbox', { name: code }), 'X-1')
-    await user.click(screen.getByRole('button', { name: add }))
-    expect(save.mock.calls[0]?.[0]).toMatchObject({
-      operation: { op, company: { model: 'company', pk: record.pk }, base: null },
-    })
+    await user.type(box(code), 'X-1')
+    await user.click(button(add))
+    expect(changes()).toMatchObject([
+      { operation: { op, company: { model: 'company', pk: record.pk }, base: null } },
+    ])
   },
 )
 
-test('a part isn’t saved while its company is being read, and keeps the number typed meanwhile', async () => {
+/** The supplier form, with Mouser picked and its read left to the test. */
+async function reading() {
   const slow = deferred<CaptureObservationDto | null>()
-  const { user, save } = inventreeEditor('supplier', {
-    inventree: [mouser],
-    read: () => slow.promise,
-  })
+  const user = userEvent.setup()
+  const page = show('supplier', readBatch, { inventree: [mouser], read: () => slow.promise })
   await pickOption(user, 'Supplier', 'Mouser (#700)')
-  await user.type(screen.getByRole('textbox', { name: 'SKU' }), 'M-1')
-  const add = screen.getByRole('button', { name: 'Add supplier part' })
-  expect(add).toBeDisabled()
-  await act(async () => slow.resolve(observationOf(mouser, empty)))
-  await user.click(add)
-  expect(save.mock.calls[0]?.[0]).toMatchObject({
-    operation: { company: { pk: '700' }, sku: 'M-1' },
-  })
-})
-
-/** Part A’s supplier editor, with Mouser still being read when someone else saves another SKU. */
-async function savedElsewhereDuringRead() {
-  const slow = deferred<CaptureObservationDto | null>()
-  const save = vi.fn<Save>(async () => true)
-
-  const supplierOf = (shown: CaptureSnapshotDto) => {
-    const part = shown.parts.find((item) => item.id === partA)
-    const spec = part?.choice.mode === 'create' ? part.choice.spec : null
-    return spec?.supplier ? { company: spec.supplier.company, code: spec.supplier.sku } : null
-  }
-
-  const { user, change } = renderGaining(
-    (shown) => (
-      <SourcingEditor
-        batch={shown}
-        partId={partA}
-        role="supplier"
-        current={supplierOf(shown)}
-        save={save}
-        disabled={false}
-        report={vi.fn()}
-      />
-    ),
-    { batch: readBatch, inventree: [mouser], read: () => slow.promise },
-  )
-
-  const sku = () => screen.getByRole('textbox', { name: 'SKU' })
-
-  const before = (sku() as HTMLInputElement).value
-  const shown = pickerText('Supplier')
-  await pickOption(user, 'Supplier', 'Mouser (#700)')
-  change((now) =>
-    nextCapture(now, { events: 1, batch: 1, parts: { [partA]: 1 } }, (read) => ({
-      ...read,
-      parts: read.parts.map((part) =>
-        part.id === partA && part.choice.mode === 'create' && part.choice.spec.supplier
-          ? {
-              ...part,
-              choice: {
-                ...part.choice,
-                spec: {
-                  ...part.choice.spec,
-                  supplier: { ...part.choice.spec.supplier, sku: 'THEIRS-1' },
-                },
-              },
-            }
-          : part,
-      ),
-    })),
-  )
-  expect(sku()).toHaveValue(before)
-  return { user, save, slow, sku, before, shown }
+  return { ...page, user, slow }
 }
 
-const asked = () =>
-  screen.getByRole('group', { name: 'Supplier and SKU changed since you started editing' })
+test('a part isn’t saved while its company is being read, and keeps the number typed meanwhile', async () => {
+  const { user, slow, changes } = await reading()
+  await user.type(box('SKU'), 'M-1')
+  expect(button('Save')).toBeDisabled()
+  await act(async () => slow.resolve(observationOf(mouser, readBatch)))
+  await user.click(button('Save'))
+  expect(changes()).toMatchObject([{ operation: { company: { pk: '700' }, sku: 'S-47M-1' } }])
+})
+
+const theirs = { company: yageo, code: 'THEIRS-1' }
 
 test('a supplier saved elsewhere while one is read is shown, and never saved over unasked', async () => {
-  const { user, save, slow, before } = await savedElsewhereDuringRead()
-  await act(async () => slow.resolve(observationOf(mouser, batch)))
-  expect(asked()).toHaveTextContent('THEIRS-1')
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await user.click(screen.getByRole('button', { name: /^Keep/ }))
-  await user.click(screen.getByRole('button', { name: 'Save' }))
-  expect(save.mock.calls[0]?.[0]).toMatchObject({
-    operation: { company: { pk: '700' }, sku: before, base: { sku: 'THEIRS-1' } },
-  })
+  const { user, slow, changes, savedElsewhere } = await reading()
+  savedElsewhere(partSourcing(partA, 'supplier'), theirs)
+  expect(box('SKU')).toHaveValue('S-47')
+  await act(async () => slow.resolve(observationOf(mouser, readBatch)))
+  expect(
+    screen.getByRole('group', { name: 'Supplier and SKU changed since you started editing' }),
+  ).toHaveTextContent('THEIRS-1')
+  expect(button('Save')).toBeDisabled()
+  await user.click(button('Keep mine'))
+  await user.click(button('Save'))
+  expect(changes()).toMatchObject([
+    { operation: { company: { pk: '700' }, sku: 'S-47', base: { sku: 'THEIRS-1' } } },
+  ])
 })
 
 test.each(['can’t be read', 'is given up for the one shown'])(
-  'a supplier saved elsewhere is asked about when the pick %s',
+  'a supplier saved elsewhere is shown when the pick %s, as nothing was changed here',
   async (how) => {
-    const { user, slow, sku, before, shown } = await savedElsewhereDuringRead()
+    const { user, slow, savedElsewhere } = await reading()
+    savedElsewhere(partSourcing(partA, 'supplier'), theirs)
     if (how === 'can’t be read') {
       await act(async () => slow.resolve(null))
     } else {
-      await pickOption(user, 'Supplier', shown!)
+      await pickOption(user, 'Supplier', 'Yageo (#12)')
     }
-    expect(asked()).toHaveTextContent('THEIRS-1')
-    expect(pickerText('Supplier')).toBe(shown)
-    expect(sku()).toHaveValue(before)
+    expect(screen.queryByRole('group', { name: /changed since/ })).toBeNull()
+    expect(pickerText('Supplier')).toBe('Yageo (#12)')
+    expect(box('SKU')).toHaveValue('THEIRS-1')
+    expect(button('Save')).toBeDisabled()
   },
 )

@@ -1,86 +1,42 @@
-import {
-  specReferenceLabel,
-  type CaptureSnapshotDto,
-  type ManufacturerReferenceDto,
-  type SupplierReferenceDto,
-} from '@invimport/contracts'
-import { SavedElsewhere } from '#/components/ui'
-import type { FormRecordChange } from '#/edits/kinds'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { RecordPicker } from '#/components/capture/RecordPicker'
-import {
-  companyChoices,
-  companyChoiceValue,
-  companyChosen,
-  type CompanyReference,
-} from '#/records/company-choices'
-import { Input, Label } from '#/forms'
-import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
+import { partSourcing, sourcingText, type Sourcing } from '#/edits/part-sourcing'
+import { useSavedValue } from '#/edits/useSavedValue'
+import { Label } from '#/forms'
+import type { DirtyReport } from '#/navigation/unsaved-changes'
+import { companyChoices, companyChoiceValue, companyChosen } from '#/records/company-choices'
+import { partName } from '#/records/model'
+import { SavedInput } from './SavedInput'
+import { SavedValueRow } from './SavedValueRow'
 
 type Props = {
   batch: CaptureSnapshotDto
   partId: string
   role: 'manufacturer' | 'supplier'
-  current: { company: CompanyReference; code: string } | null
-  save: Save
+  /** What the record was drawn with. */
+  shown: Sourcing
   disabled: boolean
-  report: (dirty: boolean) => void
+  report: DirtyReport
 }
 
-/** A company and its code as the form holds them: no company until one is chosen. */
-type Sourcing = { company: CompanyReference | null; code: string }
-
-const NONE: Sourcing = { company: null, code: '' }
-
-const normalized = ({ company, code }: Sourcing): Sourcing => ({ company, code: code.trim() })
-
 /** A Part's manufacturer part (company and MPN) or supplier part (company and SKU). */
-export function SourcingEditor({ batch, partId, role, current, save, disabled, report }: Props) {
-  const saved = current ?? NONE
-  const draft = useFieldDraft<Sourcing>(saved, report, { normalize: normalized })
-  const { value, changed, reading, setReading } = draft
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
+export function SourcingEditor({ batch, partId, role, shown, disabled, report }: Props) {
+  const definition = partSourcing(partId, role)
+  const held = useSavedValue(definition, shown, {
+    disabled,
+    of: partName(batch, partId),
+    report,
+  })
+  const { value, saved } = held
   const choices = companyChoices(batch, role)
   const chosen = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === chosen)
-  const code = role === 'manufacturer' ? 'MPN' : 'SKU'
-
-  /**
-   * The edit saving `next` over `base`, the company and code the Part had when it was made. The
-   * casts hold because the choices are the role's own.
-   */
-  function edit(next: Sourcing & { company: CompanyReference }, base: Sourcing): FormRecordChange {
-    return role === 'manufacturer'
-      ? {
-          kind: 'record',
-          target: { kind: 'manufacturer_part', part_subject_id: partId },
-          operation: {
-            op: 'set_mpn',
-            company: next.company as ManufacturerReferenceDto,
-            mpn: next.code,
-            base: base.company && {
-              company: base.company as ManufacturerReferenceDto,
-              mpn: base.code,
-            },
-          },
-        }
-      : {
-          kind: 'record',
-          target: { kind: 'supplier_part', part_subject_id: partId },
-          operation: {
-            op: 'set_sku',
-            company: next.company as SupplierReferenceDto,
-            sku: next.code,
-            base: base.company && {
-              company: base.company as SupplierReferenceDto,
-              sku: base.code,
-            },
-          },
-        }
-  }
+  const off = disabled || held.gone
 
   return (
     <>
       <RecordPicker
+        key={held.drops}
         batch={batch}
         kind={role}
         label={role === 'manufacturer' ? 'Manufacturer' : 'Supplier'}
@@ -88,45 +44,25 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
         placeholder={`Choose a ${role}…`}
         choices={choices}
         value={chosen}
-        disabled={disabled || busy}
-        onReading={setReading}
-        onChange={(next, read) =>
-          draft.setValue({ ...value, company: companyChosen(choices, next, read) })
-        }
+        disabled={off}
+        onReading={held.reading('company')}
+        onChange={(next, read) => {
+          const company = companyChosen(choices, next, read)
+          held.change((now) => ({ ...now, company }))
+        }}
       />
       <Label>
-        {code}
-        <Input
-          value={value.code}
-          maxLength={256}
-          disabled={disabled || busy}
-          onChange={(event) => draft.setValue({ ...value, code: event.target.value })}
-        />
+        {role === 'manufacturer' ? 'MPN' : 'SKU'}
+        <SavedInput held={held} disabled={off} />
       </Label>
-      {changed && (
-        <SavedElsewhere
-          label={role === 'manufacturer' ? 'Manufacturer and MPN' : 'Supplier and SKU'}
-          now={
-            current
-              ? `${specReferenceLabel(batch, current.company) ?? `a ${role} no longer in this batch`}, ${current.code}`
-              : 'empty'
-          }
-          disabled={disabled || busy || reading}
-          onKeep={draft.keep}
-          onTake={draft.reset}
-        />
-      )}
-      <SaveRow
-        label={current ? 'Save' : `Add ${role} part`}
-        disabled={disabled || reading || !draft.dirty || changed || !known || !value.code.trim()}
-        busy={busy}
-        problem={problem}
-        retry={retry}
-        onSave={() =>
-          void draft.save(async ({ company, code: sent }, base) =>
-            company ? send(edit({ company, code: sent }, base)) : false,
-          )
-        }
+      <SavedValueRow
+        held={held}
+        label={definition.label}
+        name={`${role} part`}
+        now={sourcingText(batch, role, saved)}
+        save={saved.company ? 'Save' : `Add ${role} part`}
+        disabled={disabled}
+        valid={known && value.code !== ''}
       />
     </>
   )

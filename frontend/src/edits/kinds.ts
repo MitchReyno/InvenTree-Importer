@@ -6,11 +6,12 @@ import type { CaptureEditDto, RecordChangeDto } from '@invimport/contracts'
  *
  * - `held`: its value is an edit in the store, and no other form can send one typed or picked.
  *   Confirming a proposed value still sends it, with the value it replaces.
+ * - `shared`: as `held`, but a form that hasn't moved, or a button, still sends one too.
  * - `form`: its form works that out. Those forms move to the store one at a time.
  * - `revision`: only the batch's revision guards it.
  * - `adds`: it replaces nothing.
  */
-type Answer = 'held' | 'form' | 'revision' | 'adds'
+type Answer = 'held' | 'shared' | 'form' | 'revision' | 'adds'
 
 type Change = CaptureEditDto['change']
 type DraftCreate = Extract<Change, { kind: 'catalogue_draft'; op: 'create' }>
@@ -21,10 +22,10 @@ export const RECORD_OPERATIONS = {
   set_tags: 'held',
   set_description: 'held',
   set_category: 'form',
-  set_parameter: 'form',
+  set_parameter: 'shared',
   remove_parameter: 'form',
-  set_mpn: 'form',
-  set_sku: 'form',
+  set_mpn: 'shared',
+  set_sku: 'shared',
   map_to_existing: 'form',
   map_template: 'form',
 } as const satisfies Record<Operation['op'], Answer>
@@ -51,18 +52,28 @@ export const CHANGES = {
   observation_suggestion: 'form',
 } as const satisfies Record<Exclude<Change['kind'], 'record'>, Answer>
 
-type Held<Answers> = {
-  [Key in keyof Answers]: Answers[Key] extends 'held' ? Key : never
+type Answered<Answers, With extends Answer> = {
+  [Key in keyof Answers]: Answers[Key] extends With ? Key : never
 }[keyof Answers]
 
-type HeldOperation = Extract<Operation, { op: Held<typeof RECORD_OPERATIONS> }>
+type OperationAnswered<With extends Answer> = Extract<
+  Operation,
+  { op: Answered<typeof RECORD_OPERATIONS, With> }
+>
 
 /** A change that saves an edit the store holds. */
-export type HeldChange = Omit<RecordChangeDto, 'operation'> & { operation: HeldOperation }
+export type HeldChange = Omit<RecordChangeDto, 'operation'> & {
+  operation: OperationAnswered<'held' | 'shared'>
+}
+
+/** One that the store sends, and another form or a button too. */
+export type SharedChange = Omit<RecordChangeDto, 'operation'> & {
+  operation: OperationAnswered<'shared'>
+}
 
 /** A record's change that its own form still sends. */
 export type FormRecordChange = Omit<RecordChangeDto, 'operation'> & {
-  operation: Exclude<Operation, HeldOperation>
+  operation: Exclude<Operation, OperationAnswered<'held'>>
 }
 
 /** A change its own form still sends. */

@@ -70,10 +70,10 @@ An edit to a saved value belongs to the page's store, [`createEdits`](src/edits/
 An edit holds the value chosen and the saved value it replaces. Whether the saved value changed since is worked out from those and the newest read, and never kept. One rule in the store, `settle`, says when an edit is still unsaved. No form reports or keeps that itself.
 The store compares with the newest read and not with the batch the page shows, which can be behind: Lots and Processing keep an older one while something is unsaved.
 
-To move a form, describe its value in `src/edits/` ([`SavedValue`](src/edits/saved-value.ts)): where it is read, how typed text is parsed, and the change that saves it. Draw it with `useSavedValue`, or `SavedField` where it has its own button. Set its kind to `held` in [`kinds.ts`](src/edits/kinds.ts), which then stops a form sending its own edit of it, and take its file out of [the list of old ways](src/edits/old-ways.policy.test.ts).
+To move a form, describe its value in `src/edits/` ([`SavedValue`](src/edits/saved-value.ts)): where it is read, how typed text is parsed, and the change that saves it. Draw it with `useSavedValue` and end it with `SavedValueRow`, or use `SavedField` for one typed field. A form of several parts is typed in with `SavedInput`, which tells the store while its field is in use. A value with parts is one edit only where the server compares it as one. Set its kind to `held` in [`kinds.ts`](src/edits/kinds.ts), which then stops a form sending its own edit of it, or to `shared` while another form still does, and take its file out of [the list of old ways](src/edits/old-ways.policy.test.ts).
 
 One save is on its way at a time. A save over a value that changed is refused and asked about. A save without an answer is only sent again as it was, or settled by a later read.
-Before dropping unsaved work, wait for `settled`, and drop nothing if it gives false. Part name, tags and description have moved. The rest follow in [`edit-saved-values-one-way`](../openspec/changes/edit-saved-values-one-way/design.md).
+Before dropping unsaved work, wait for `settled`, and drop nothing if it gives false. A new Part's text, parameters and companies have moved. The rest follow in [`edit-saved-values-one-way`](../openspec/changes/edit-saved-values-one-way/design.md).
 
 ## Retained media and crop state
 
