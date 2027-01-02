@@ -4,7 +4,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { useSystemClock } from '#test/support/clocks.ts'
 import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 import { fakeTables, type Row, type Tables } from '#test/support/fake-tables.ts'
-import type { SupervisorFence } from '#/agents/supervisor-fence.service.ts'
+import { agentSupervisor, type SupervisorFence } from '#/agents/supervisor-fence.service.ts'
 import {
   claimSessionSlot,
   MAX_SESSION_SLOTS,
@@ -24,7 +24,7 @@ const { actorId, targetContextId, targetId } = FAKE_BINDING
 const session = (n: number) => testId('a', n)
 const job = (n: number) => testId('2', n)
 const FENCE: SupervisorFence = {
-  actorId,
+  process: agentSupervisor(actorId),
   backendPid: 41_207,
   backendStartMicros: '1795592604243857',
 }

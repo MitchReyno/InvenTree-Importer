@@ -18,7 +18,8 @@ import {
 import { latestFiles, runFiles } from '#/execution/record-files/record-files.service.ts'
 import type { RecordFilesResult } from '#/execution/record-files/record-files-apply.service.ts'
 import type { RecordFileEnd } from '#/execution/schema.ts'
-import { startRecordFiles } from '#/execution/supervisor.ts'
+import { ExternalGate } from '#/execution/ownership.service.ts'
+import { APPLY_NOT_STARTED, startRecordFiles } from '#/execution/supervisor.ts'
 import { lockRunDispatchDecision, selectWaitingDispatch } from '#/review/dispatches.repository.ts'
 import { publishManualRun } from '#/review/events.service.ts'
 import {
@@ -27,11 +28,14 @@ import {
 } from '#/review/preparation/preparations.repository.ts'
 import {
   selectNextRecordFileRound,
+  selectSendingRequests,
   type RecordFileRound,
 } from '#/review/record-file-rounds.repository.ts'
 import { clock, sleep } from '#/time/clock.ts'
+import { requireProcessFence, type ProcessFence } from '#/workers/process-lock.service.ts'
 import { isWriterWait, retryDelayMs, waitReason } from './dispatch-wait.ts'
 import type { RunnerLifecycle } from './runner-lifecycle.ts'
+import { RunnerLockLostError } from './runner-lock.ts'
 import type { ManualRunnerConfig } from './runner.service.ts'
 import type { WriterTurns } from './writer-turns.ts'
 
@@ -52,7 +56,11 @@ export interface RecordFilesPass {
   stopping: () => boolean
   /** The designated writer's identity check and the child, replaceable only by controlled tests. */
   checkWriter?: () => Promise<void>
-  start?: (input: Parameters<typeof startRecordFiles>[0]) => Promise<FilesChild>
+  start?: (input: Parameters<typeof startRecordFiles>[0], halt?: AbortSignal) => Promise<FilesChild>
+  /** The runner's lock, which taking up a request needs; absent only in tests without a runner. */
+  fence?: ProcessFence
+  /** Ends a child at its next step; aborted before it is forked, there is none. */
+  halt?: AbortSignal
 }
 
 /** The runner's passes, and the check they share with its dispatches. */
@@ -70,7 +78,7 @@ export interface RecordFilesPasses {
  */
 export function recordFilesPasses(
   turns: WriterTurns,
-  lifecycle: Pick<RunnerLifecycle, 'track'>,
+  lifecycle: Pick<RunnerLifecycle, 'track' | 'fail'>,
   pass: RecordFilesPass,
 ): RecordFilesPasses {
   const passes = failureRun({
@@ -94,6 +102,9 @@ export function recordFilesPasses(
             passes.succeeded()
           },
           (error: unknown) => {
+            if (error instanceof RunnerLockLostError) {
+              lifecycle.fail(error)
+            }
             retryAt = clock.now() + retryDelayMs(failures)
             failures += 1
             passes.failed({ error })
@@ -124,8 +135,8 @@ interface TakenRound {
  * Takes up the next round whose files are due and sends them, or ends its request when there is
  * nothing to send. It runs outside any dispatch, so nothing waits for it: a queued dispatch, the
  * operator's stop and the runner's own each end the child after the request it has out. Returns
- * whether a round was due. Rejects when the writer check can't pass or the database can't be read
- * for now, with the round's request still queued and, for the writer, saying why.
+ * whether a round was due. Rejects when the writer check can't pass, a host claim was left behind or
+ * the database can't be read for now, with the round's request still queued and, for the writer, saying why.
  */
 export async function sendNextRecordFiles(
   pass: RecordFilesPass,
@@ -141,7 +152,7 @@ export async function sendNextRecordFiles(
   }
   const runId = rows[0].run_id
   // Asked outside a transaction, and only for a round with files to send.
-  if (!(await endOr(pool, config, runId, async () => true))) {
+  if (!(await endOr(pass, runId, async () => true))) {
     return true
   }
   const accepted = await writerAccepted(pass, runId).catch(async (error: Error) => {
@@ -150,7 +161,12 @@ export async function sendNextRecordFiles(
     }
     throw error
   })
-  const taken = await endOr(pool, config, runId, async (client, round) => {
+  if (await new ExternalGate(config.gateRoot).claimHeld()) {
+    // No child of this runner's has it now, so a dead runner left it and no child could start.
+    await recordWait(pass, runId, null)
+    throw new Error('writer_claim_held')
+  }
+  const taken = await endOr(pass, runId, async (client, round) => {
     if (accepted) {
       return takeUp(client, round)
     }
@@ -159,14 +175,14 @@ export async function sendNextRecordFiles(
   })
   if (taken) {
     const end = await sendRound(pass, taken, stop)
-    await finishRound(pool, taken, end)
+    await finishRound(pass, taken, end)
   }
   return true
 }
 
 /** Tells the round's readers why its files can't be sent for now, once for each reason. */
-function recordWait({ pool, config }: RecordFilesPass, runId: string, reason: string) {
-  return endOr(pool, config, runId, async (client, round) => {
+function recordWait(pass: RecordFilesPass, runId: string, reason: string | null) {
+  return endOr(pass, runId, async (client, round) => {
     await openRequest(client, round)
     if (await noteWait(client, runId, reason)) {
       await publishManualRun(client, runId)
@@ -193,13 +209,13 @@ async function writerAccepted(pass: RecordFilesPass, runId: string) {
  * one if the runner owes it, and otherwise does `owed`. Null when it ended it or it isn't due.
  */
 async function endOr<T>(
-  pool: Pool,
-  config: ManualRunnerConfig,
+  { pool, config, fence }: RecordFilesPass,
   runId: string,
   owed: (client: PoolClient, round: RecordFileRound) => Promise<T>,
 ): Promise<T | null> {
   const decide = (reason: typeof endsUnsent) =>
     transaction(pool, async (client) => {
+      await requireProcessFence(client, fence, 'ownership')
       await lockRunDispatchDecision(client, runId)
       const { rows } = await selectNextRecordFileRound(client, config, runId)
       const round = rows[0]
@@ -217,7 +233,7 @@ async function endOr<T>(
   try {
     return await decide(endsUnsent)
   } catch (error) {
-    if (waitReason(error)) {
+    if (waitReason(error) || error instanceof RunnerLockLostError) {
       throw error
     }
     // A round that can't be read would otherwise be tried for ever, before every later one.
@@ -232,6 +248,25 @@ async function openRequest(client: PoolClient, round: RecordFileRound) {
   return open && round.request_id
     ? round.request_id
     : requestFiles(client, round.run_id, null, BigInt(round.dispatch_sequence))
+}
+
+/**
+ * Ends each request an earlier runner left sending, once `permit` says its child can send nothing
+ * more. What it sent is in the files' own journal, and the round asks for the rest again.
+ */
+export async function interruptLeftFiles(
+  pool: Pool,
+  config: ManualRunnerConfig,
+  permit: (client: PoolClient) => Promise<void>,
+) {
+  for (const { id, run_id: runId } of (await selectSendingRequests(pool, config)).rows) {
+    await transaction(pool, async (client) => {
+      await permit(client)
+      await lockRunDispatchDecision(client, runId)
+      await endRequest(client, id, 'interrupted')
+      await publishManualRun(client, runId)
+    })
+  }
 }
 
 async function endUnsent(client: PoolClient, round: RecordFileRound, end: RecordFileEnd) {
@@ -260,7 +295,7 @@ async function endsUnsent(
   round: RecordFileRound,
 ): Promise<RecordFileEnd | null> {
   if (round.request_state === 'sending') {
-    // Only one child runs at a time and none does now, so its runner ended without it.
+    // Only one child runs at a time and none does now, so its end wasn't recorded.
     return 'interrupted'
   }
   const asked = round.request_state === 'queued'
@@ -290,7 +325,7 @@ async function filesOf(client: PoolClient, runId: string) {
 type SendingEnd = RecordFileEnd | 'gave_way'
 
 async function sendRound(
-  { pool, config, stopping, start = startRecordFiles }: RecordFilesPass,
+  { pool, config, stopping, start = startRecordFiles, halt }: RecordFilesPass,
   { round, requestId }: TakenRound,
   stop: AbortSignal,
 ): Promise<SendingEnd> {
@@ -302,7 +337,7 @@ async function sendRound(
     if (stop.aborted || stopping()) {
       return 'gave_way'
     }
-    child = await start({
+    const input = {
       databaseUrl: config.applyDatabaseUrl,
       gateRoot: config.gateRoot,
       runId,
@@ -315,8 +350,12 @@ async function sendRound(
         basis: basis!.basis_bytes.toString('utf8'),
         archive: archive?.listBytes.toString('utf8') ?? null,
       },
-    })
+    }
+    child = await start(input, halt)
   } catch (error) {
+    if (error instanceof Error && error.message === APPLY_NOT_STARTED) {
+      return 'gave_way'
+    }
     log.error({ event: 'manual_record_files_interrupted', run_id: runId, error })
     return 'interrupted'
   }
@@ -394,8 +433,14 @@ function progressOf(pool: Pool, runId: string) {
   }
 }
 
-async function finishRound(pool: Pool, { round, requestId }: TakenRound, end: SendingEnd) {
+async function finishRound(
+  { pool, fence }: RecordFilesPass,
+  { round, requestId }: TakenRound,
+  end: SendingEnd,
+) {
   await transaction(pool, async (client) => {
+    // Its child is gone, so it may be settled unless another runner has the lock.
+    await requireProcessFence(client, fence, 'settlement')
     await lockRunDispatchDecision(client, round.run_id)
     // What was sent is as of this dispatch. A stop may have covered a later one meanwhile.
     const sent = BigInt(round.dispatch_sequence)

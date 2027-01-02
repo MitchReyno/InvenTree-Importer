@@ -81,19 +81,19 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Risks and decisions: design's child that never stops.
 
-- [ ] 2.1 RED: a permanent refusal before and after the claim, cancelling a refused and an interrupted run from the page, a refusal after an older cancellation, and a second runner during apply.
+- [x] 2.1 RED: a permanent refusal before and after the claim, cancelling a refused and an interrupted run from the page, a refusal after an older cancellation, and a second runner during apply.
 
-- [ ] 2.2 The runner's lock and its fence, what losing it does, and each child's check of its dispatch or file request.
+- [x] 2.2 The runner's lock and its fence, what losing it does, and each child's check of its dispatch or file request.
 
-- [ ] 2.3 The loop, the start-up inspection under the writer's lock, the held host claim, and settling a dispatch that can't run.
+- [x] 2.3 The loop, the start-up inspection under the writer's lock, the held host claim, and settling a dispatch that can't run.
 
-- [ ] 2.4 The migration for dispatches DBOS had taken, and its test.
+- [x] 2.4 The migration for dispatches DBOS had taken, and its test.
 
-- [ ] 2.5 The sequence test, with a kill at each point of an attempt, and mutations that prove it.
+- [x] 2.5 The sequence test, with a kill at each point of an attempt, and mutations that prove it.
 
-- [ ] 2.6 The process tests: kill and restart during apply, a second runner, a lost lock noticed and not, a child held before its writer lock, and a stop during a wait and during apply.
+- [x] 2.6 The process tests: kill and restart during apply, a second runner, a lost lock noticed and not, a child held before its writer lock, and a stop during a wait and during apply.
 
-- [ ] 2.7 Remove the runner's DBOS launch and `TODO(#1352)` and `TODO(#1916)`, and update the execution and live app guides.
+- [x] 2.7 Remove the runner's DBOS launch and the two fixed issues' `TODO`s, and update the execution and live app guides.
 
 ## 3. Nothing of DBOS is left
 

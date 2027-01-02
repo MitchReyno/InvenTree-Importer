@@ -2,13 +2,17 @@ import type { EffectsPlan } from './effects/effects-plan.ts'
 import { randomUUID } from 'node:crypto'
 import { link, lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { Client, type Pool } from 'pg'
+import { Client, type Pool, type PoolClient } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import type { Deployment } from './model.ts'
 import { id } from './plan.ts'
 import { checkDeployment } from './authority.service.ts'
 import { selectWitnessedCreates } from './witnessed-intents.repository.ts'
-import { lockStockWriter, pingWriterConnection } from './writer-lock.repository.ts'
+import {
+  lockStockWriter,
+  pingWriterConnection,
+  tryLockStockWriterInTransaction,
+} from './writer-lock.repository.ts'
 import { requireWriterClaimLocation } from './target-claims.service.ts'
 
 /** How many witnesses are read at once, which is also how many files are open at once. */
@@ -215,6 +219,19 @@ export class ExternalGate {
     }
   }
 
+  /** Whether any child's claim is held, such as one a killed supervisor left behind. */
+  async claimHeld(): Promise<boolean> {
+    try {
+      await lstat(join(this.root, 'writer'))
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return false
+      }
+      throw error
+    }
+  }
+
   async requireClaim(token: string): Promise<void> {
     id(token)
     await privatePath(join(this.root, 'writer'), true)
@@ -224,6 +241,16 @@ export class ExternalGate {
     }
   }
 }
+
+/**
+ * Whether the caller's transaction now holds the writer's lock until it ends; never waits. While it
+ * does, no apply child can send.
+ */
+export async function holdWriterUntilCommit(client: PoolClient, deploymentId: string) {
+  const { rows } = await tryLockStockWriterInTransaction(client, deploymentId)
+  return rows[0].held
+}
+
 /** A dedicated connection is never pooled/reconnected. Losing it is fatal to NEW sends.
  * The separate host claim remains held until the physical child has exited and been reaped.
  */

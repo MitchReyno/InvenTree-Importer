@@ -887,8 +887,8 @@ describe('designation', () => {
       ).rejects.toThrow(/server_version_unsupported/)
       assert.deepEqual(upgraded.calls, [`${CHECKS[0]} as intake-writer`])
 
-      // The check runs before any dispatch is claimed. A changed writer only makes a dispatch wait,
-      // so a permanent refusal, such as a dispatch that does not exist, still fails it.
+      // Only a queued dispatch needs the writer, so one that does not exist is refused whatever the
+      // writer is, with nothing asked.
       const config: ManualRunnerConfig = {
         runnerDatabaseUrl: url.toString(),
         schedulerDatabaseUrl: url.toString(),
@@ -902,20 +902,7 @@ describe('designation', () => {
       await expect(
         executeManualDispatch(runner.pool, config, 'manual-no-dispatch', payload, server.send),
       ).rejects.toThrow(/manual_dispatch_authority_missing/)
-      assert.strictEqual(
-        server.calls.length,
-        reads + 2,
-        'the version and the writer were read first',
-      )
-      await expect(
-        executeManualDispatch(
-          runner.pool,
-          { ...config, profile: bound },
-          'manual-no-dispatch',
-          payload,
-          server.send,
-        ),
-      ).rejects.toThrow(/manual_dispatch_authority_missing/)
+      assert.strictEqual(server.calls.length, reads, 'neither the version nor the writer was read')
     } finally {
       await runner?.close()
       await fixture.db.pool.query(`DROP OWNED BY ${runnerRole}`).catch(() => undefined)
