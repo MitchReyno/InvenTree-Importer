@@ -6,8 +6,16 @@ import { ObservationSource } from './ObservationSource'
 const known = {
   batchId: 'b',
   observations: [
-    { id: 'photo', revision: '3', words: 'RES 10K 1%', crop: true },
-    { id: 'lines', revision: '1', words: 'Qty 40', crop: false },
+    {
+      id: 'photo',
+      revision: '3',
+      words: 'RES 10K 1%',
+      crop: {
+        id: 'photo',
+        region: { kind: 'pixels' as const, x: 0, y: 0, width: 400, height: 300 },
+      },
+    },
+    { id: 'lines', revision: '1', words: 'Qty 40', crop: null },
   ],
 }
 
@@ -25,6 +33,9 @@ describe('ObservationSource', () => {
       'href',
       batchHref('b', { tab: 'processing', step: 'examine' }),
     )
+    expect(
+      screen.getByRole('button', { name: 'Enlarge: Crop of the observation: RES 10K 1%' }),
+    ).toBeVisible()
   })
 
   it('shows a document’s lines by their reading alone', () => {

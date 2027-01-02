@@ -7,6 +7,7 @@ import {
   type ProcessingImagesReviewDto,
   type StageProposalDto,
 } from '@invimport/contracts'
+import { viewSizes } from '@invimport/contracts/media'
 import { transaction } from '#/db/database.ts'
 import { imageSelections } from '#/media/image-selections/image-selections.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
@@ -103,6 +104,7 @@ function reviewedProposal(
         evidence_id: crop.evidence_id,
         evidence_label: crop.label,
         document: crop.document,
+        sizes: viewSizes(image.recipe),
       }
     }),
   }

@@ -1,4 +1,5 @@
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+import { viewSizes } from '@invimport/contracts/media'
 
 /**
  * The browser fixture's question pictures: one, two and four. The fixture has no server, so the
@@ -14,7 +15,7 @@ function picture(
   label: string,
   rest: Omit<
     ProcessingQuestionFigureDto,
-    'source' | 'evidence_label' | 'document' | 'page_width' | 'page_height'
+    'source' | 'evidence_label' | 'document' | 'page_width' | 'page_height' | 'sizes'
   >,
   page = 1,
 ): ProcessingQuestionFigureDto {
@@ -24,6 +25,7 @@ function picture(
     document: page > 1,
     page_width: 4032,
     page_height: 3024,
+    sizes: viewSizes({ page_width: 4032, page_height: 3024, view: rest.view }),
     ...rest,
   }
 }

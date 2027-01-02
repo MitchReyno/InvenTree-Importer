@@ -16,7 +16,17 @@ const PROPOSAL = '00000000-0000-4000-8000-000000000007'
 
 const known = {
   batchId: BATCH,
-  observations: [{ id: OBSERVATION, revision: '3', words: 'RES 10K 1%', crop: true }],
+  observations: [
+    {
+      id: OBSERVATION,
+      revision: '3',
+      words: 'RES 10K 1%',
+      crop: {
+        id: OBSERVATION,
+        region: { kind: 'pixels' as const, x: 0, y: 0, width: 400, height: 300 },
+      },
+    },
+  ],
   notes: [{ id: NOTE, text: 'From the drawer marked 10K' }],
 }
 

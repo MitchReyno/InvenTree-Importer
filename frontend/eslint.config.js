@@ -87,6 +87,22 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/**/*.test.tsx', 'src/test/**', 'src/components/ui/LoadingImage.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          'JSXOpeningElement[name.name="img"]',
+          'MemberExpression[object.name="styled"][property.name="img"]',
+        ].map((selector) => ({
+          selector,
+          message: 'Use LoadingImage, which shows a skeleton until the file loads.',
+        })),
+      ],
+    },
+  },
+  {
     files: ['scripts/**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node },
     rules: { '@typescript-eslint/no-require-imports': 'off' },

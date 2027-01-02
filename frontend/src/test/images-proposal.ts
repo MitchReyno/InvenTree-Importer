@@ -3,6 +3,7 @@ import {
   type ProcessingImageCropDto,
   type ProcessingImagesProposalDto,
 } from '@invimport/contracts'
+import { viewSizes } from '@invimport/contracts/media'
 import { mediaId } from './media-evidence'
 
 type View = Partial<ProcessingImageCropDto['recipe']['view']>
@@ -39,6 +40,16 @@ export function imageCrop(
         ...light,
       },
     },
+    sizes: viewSizes({
+      page_width: 4000,
+      page_height: 3000,
+      view: {
+        region: { x: 10, y: 20, width: 1400, height: 700 },
+        quarter_turns: 0,
+        straighten_millidegrees: 0,
+        ...view,
+      },
+    }),
     flags: [],
     state: 'ready',
     evidence_id: mediaId(2),

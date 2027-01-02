@@ -3,6 +3,7 @@ import {
   assertMediaRecipe,
   assertPdfExtractRecipe,
   extractedPages,
+  imageSizes,
 } from '@invimport/contracts/media'
 import type {
   MediaDerivedRecipeDto,
@@ -131,6 +132,7 @@ function projectVersion(version: VersionRow, pages: PreviewRow[]): MediaVersionD
       width: page.width,
       height: page.height,
       preview_id: page.id,
+      sizes: imageSizes(page.width, page.height),
     })),
   }
 }

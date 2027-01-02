@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { EvidenceFileTile, fileTileShape } from './EvidenceFileTile'
 
 const batchId = '10000000-0000-4000-8000-000000000001'
@@ -16,7 +17,9 @@ function version(id: string, overrides: Partial<MediaVersionDto>): MediaVersionD
     state: 'ready',
     decoder_build: 'fixture/1',
     recipe: null,
-    pages: [{ page: 1, width: 10, height: 10, preview_id: `preview-${id}` }],
+    pages: [
+      { page: 1, width: 10, height: 10, preview_id: `preview-${id}`, sizes: imageSizes(10, 10) },
+    ],
     ...overrides,
   } as MediaVersionDto
 }
@@ -54,7 +57,15 @@ describe('EvidenceFileTile', () => {
   it('loads a card-sized preview of a large photo, with its intrinsic size', () => {
     tile([
       version('o', {
-        pages: [{ page: 1, width: 4032, height: 3024, preview_id: 'preview-o' }],
+        pages: [
+          {
+            page: 1,
+            width: 4032,
+            height: 3024,
+            preview_id: 'preview-o',
+            sizes: imageSizes(4032, 3024),
+          },
+        ],
       }),
     ])
     const image = screen.getByRole('button', { name: 'Open Packet' }).querySelector('img')!
@@ -89,7 +100,15 @@ describe('EvidenceFileTile', () => {
   it('frames a tall page at the tile limit and says so in the caption', () => {
     const pdf = version('o', {
       media_type: 'application/pdf',
-      pages: [{ page: 1, width: 1240, height: 3200, preview_id: 'preview-o' }],
+      pages: [
+        {
+          page: 1,
+          width: 1240,
+          height: 3200,
+          preview_id: 'preview-o',
+          sizes: imageSizes(1240, 3200),
+        },
+      ],
     })
     tile([pdf])
 
@@ -105,7 +124,15 @@ describe('EvidenceFileTile', () => {
 
   it('frames a wide strip at the tile limit, centred, and says so in the caption', () => {
     const strip = version('o', {
-      pages: [{ page: 1, width: 4000, height: 600, preview_id: 'preview-o' }],
+      pages: [
+        {
+          page: 1,
+          width: 4000,
+          height: 600,
+          preview_id: 'preview-o',
+          sizes: imageSizes(4000, 600),
+        },
+      ],
     })
     tile([strip])
 
@@ -117,7 +144,15 @@ describe('EvidenceFileTile', () => {
 
   it('sizes a landscape photo by its tile width and keeps 4:3 without a page', () => {
     const photo = version('o', {
-      pages: [{ page: 1, width: 4032, height: 3024, preview_id: 'preview-o' }],
+      pages: [
+        {
+          page: 1,
+          width: 4032,
+          height: 3024,
+          preview_id: 'preview-o',
+          sizes: imageSizes(4032, 3024),
+        },
+      ],
     })
     tile([photo])
 

@@ -7,7 +7,14 @@ import { FigurePicture } from './FigurePicture'
 type Props = Parameters<typeof FigurePicture>[0]
 
 const show = (props: Partial<Props> = {}) =>
-  render(<FigurePicture figure={figure(1)} src="/figure/1" showMarks {...props} />).container
+  render(
+    <FigurePicture
+      figure={figure(1)}
+      image={{ src: '/figure/1', width: 500, height: 280 }}
+      showMarks
+      {...props}
+    />,
+  ).container
 
 test('a ready picture is drawn with the agent’s marks over it, when they are on', () => {
   const [marked] = wornSuffixFigures()

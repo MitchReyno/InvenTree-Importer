@@ -5,18 +5,16 @@ x-planning:
   type: Improvement
   priority: Unassessed
   size: L
-  decision: In progress
+  decision: Done
   conditions: None. Shares hint relevance with BI-021
     (`trust-live-confirmed-reads`); whichever lands second adopts the other's
     rule as the design describes.
-  evidence: "In progress — PR-A (tasks 1–2: typed event kinds, hint coverage,
-    header verification interval and live safety) merged as #321. PR-B is split
-    into PR-B1 to PR-B5 (tasks 3–7). PR-B1 (task 3: topics on `/2`,
-    `session_status` events and a client API level) merged as #336. PR-B2, PR-B2b and PR-B3
-    (the restored-history boundary and targeted reconciliation) merged as #369, #376
-    and #1763. PR-B4a (every message names its session, with receipt-only Retry) is
-    in progress; PR-B4b (the composers), PR-B5 (command and renderer qualification)
-    and PR-C (display-only progress, tasks 8–9) remain."
+  delivery:
+    mergedImplementation: "#1965"
+    acceptance: "The last feature PR, which shows pushed status lines on every page;
+      the earlier ones are in tasks.md, and #1981 added the closing tests. Accepted
+      on automated tests and a scripted demo page, not on a real VM agent. Pushed
+      transcript summaries were dropped from scope before they were built."
   prerequisites: []
   intent: While agents work, the browser polls the session list, Settings session
     totals, header work and Processing status lines on their own timers. It also
@@ -27,9 +25,8 @@ x-planning:
     refreshes status text without holding commands. While the channel is healthy
     and complete, Processing status lines, the session list and Settings totals
     stop polling, and header work, which shows the actor-wide lane, drops to one
-    45-second verification read. An agent's newest status line and a short tail
-    of its new transcript entries are pushed to the page as display-only
-    progress that never gates a command, so for healthy readers with complete
+    45-second verification read. An agent's newest status line is pushed to the
+    page as display-only progress that never gates a command, so for healthy readers with complete
     progress a status line needs no summary read.
   id: BI-028
   previousName: push-agent-activity-live

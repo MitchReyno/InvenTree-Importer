@@ -14,6 +14,7 @@ import {
   operatorReviewClient,
   processingClient,
 } from '@invimport/contracts/client'
+import { imageSizes } from '@invimport/contracts/media'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { pageClient, pageData } from '#/test/page-client'
 import { Masthead } from '#/components/masthead/Masthead'
@@ -219,6 +220,7 @@ function version(index: number, pdf: boolean): MediaVersionDto {
               page: 1,
               width: 1200,
               height: 900,
+              sizes: imageSizes(1200, 900),
               preview_id: `d0000000-0000-4000-8000-0000000000${String(index).padStart(2, '0')}`,
             },
           ],

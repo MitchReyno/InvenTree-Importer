@@ -188,6 +188,18 @@ describe('session-photo-view-crops', () => {
         difference += Math.abs(shown.data[index] - rebuilt.data[index])
       }
       assert.ok(difference / shown.data.length < 4, 'the reconstruction is close to what was sent')
+
+      // The same view at each display size: one it is larger than, one it is not, and no such size.
+      const path = cropPath(batchId, lead.job, lead.attempt, await viewSeq(fixture, lead.attempt))
+      const thumb = await crop(fixture, `${path}?size=thumb`)
+      assert.deepEqual([thumb.status, thumb.type], [200, 'image/webp'])
+      const sized = await sharp(thumb.bytes).metadata()
+      assert.deepEqual([sized.width, sized.height], [320, 213])
+      const again = await crop(fixture, `${path}?size=thumb`, { 'if-none-match': thumb.etag! })
+      assert.strictEqual(again.status, 304)
+      const card = await crop(fixture, `${path}?size=card`)
+      assert.deepEqual([card.type, card.etag], ['image/png', page.etag])
+      assert.strictEqual((await crop(fixture, `${path}?size=huge`)).status, 400)
     })
   })
 
@@ -272,6 +284,7 @@ describe('session-photo-view-crops', () => {
       const path = cropPath(batchId, session.job, session.attempt, '1')
       const whole = await crop(fixture, path)
       assert.strictEqual(whole.status, 200)
+      assert.strictEqual((await crop(fixture, `${path}?size=full`)).status, 200)
       assert.deepEqual(
         [(await raw(whole.bytes)).info.width, (await raw(whole.bytes)).info.height],
         [200, 150],
@@ -303,7 +316,10 @@ describe('session-photo-view-crops', () => {
         kind: 'remove',
         evidence_ids: [photo.evidence],
       })
-      assert.strictEqual((await crop(fixture, path)).status, 404)
+      // A kept image is no way round the removal.
+      for (const size of ['', '?size=thumb', '?size=full']) {
+        assert.strictEqual((await crop(fixture, `${path}${size}`)).status, 404)
+      }
     })
   })
 })

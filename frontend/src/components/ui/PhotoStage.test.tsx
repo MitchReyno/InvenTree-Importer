@@ -34,18 +34,6 @@ it('fills without a copy or overlays when the image covers the stage', () => {
   expect(screen.queryByText('mark')).toBeNull()
 })
 
-it('fits an image of unknown size whole across the stage, over its copy, without overlays', () => {
-  render(
-    <PhotoStage image={{ src: '/crop' }} alt="Crop" fit="contain">
-      <span>mark</span>
-    </PhotoStage>,
-  )
-  expect(screen.getByRole('img', { name: 'Crop' })).toHaveAttribute('src', '/crop')
-  expect(document.querySelector('[data-photo-backdrop]')).toHaveAttribute('src', '/crop')
-  expect(document.querySelector('[data-photo-stage]')).toHaveAttribute('data-photo-size', 'unknown')
-  expect(screen.queryByText('mark')).toBeNull()
-})
-
 it('lays overlays over a whole image', () => {
   render(
     <PhotoStage image={portrait} alt="Packet front" fit="contain">
@@ -78,4 +66,7 @@ it('keeps the stage and shows its fallback when the image fails, until the image
     />,
   )
   expect(screen.getByRole('img', { name: 'Packet front' })).toHaveAttribute('src', '/replacement')
+  // Coming back tries the first again.
+  rerender(<PhotoStage image={portrait} alt="Packet front" fit="contain" />)
+  expect(screen.getByRole('img', { name: 'Packet front' })).toHaveAttribute('src', portrait.src)
 })

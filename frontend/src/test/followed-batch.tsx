@@ -1,3 +1,4 @@
+import { imageSizes } from '@invimport/contracts/media'
 import { same } from '#/capture/replan'
 import { act, screen } from '@testing-library/react'
 import { vi } from 'vitest'
@@ -105,7 +106,15 @@ export const observedPhoto = photoEvidence(1, 'Packet photo', {
     // As large as its region says, or the server refuses the region (`requireEvidenceRegion`).
     photoVersion(0x101, 1, {
       id: observedBatch.evidence_observations[0].evidence_version_id,
-      pages: [{ page: 1, width: 100, height: 100, preview_id: mediaId(0x1101) }],
+      pages: [
+        {
+          page: 1,
+          width: 100,
+          height: 100,
+          preview_id: mediaId(0x1101),
+          sizes: imageSizes(100, 100),
+        },
+      ],
     }),
   ],
 })

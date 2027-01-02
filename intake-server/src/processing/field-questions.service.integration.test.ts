@@ -900,6 +900,10 @@ describe('field questions', () => {
     const [question] = await questionsOf(batch, led.lot.id)
     assert.strictEqual(question.figures?.length, 1)
     assert.deepEqual(
+      question.figures![0].sizes.map(({ size }) => size),
+      ['thumb', 'view'],
+    )
+    assert.deepEqual(
       { ...question.figures![0], page_width: 0, page_height: 0 },
       {
         ...reel,
@@ -910,6 +914,7 @@ describe('field questions', () => {
         evidence_label: question.figures![0].evidence_label,
         page_width: 0,
         page_height: 0,
+        sizes: question.figures![0].sizes,
       },
     )
 

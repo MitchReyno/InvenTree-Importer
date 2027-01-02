@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import type { MediaEvidenceDto, SessionHistoryEntryDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { photoEvidence, photoVersion } from '#/test/media-evidence'
 import { render } from '#/test/render'
 import { H, photoView, proposal } from '#/test/session-history'
@@ -76,7 +77,15 @@ const pictured = (id: string, version: string, preview: string, name: string): M
       photoVersion(2, 1, {
         id: version,
         evidence_id: id,
-        pages: [{ page: 1, width: 4000, height: 3000, preview_id: preview }],
+        pages: [
+          {
+            page: 1,
+            width: 4000,
+            height: 3000,
+            preview_id: preview,
+            sizes: imageSizes(4000, 3000),
+          },
+        ],
       }),
     ],
   })
@@ -100,6 +109,11 @@ test('a photo the batch still holds is pictured, and one it does not is named', 
   expect(tile).toHaveAttribute('href', expect.stringContaining(`${H.evidence}/${H.version}`))
   expect(screen.getByText('2 views')).toBeVisible()
   expect(within(tile).getByRole('img')).toHaveAttribute('src', expect.stringContaining(preview))
+  // Sized for the tile beside the conversation, and wider once the panels stack under it.
+  expect(within(tile).getByRole('img')).toHaveAttribute(
+    'sizes',
+    '(max-width: 759.98px) 240px, 88px',
+  )
   expect(screen.getByRole('link', { name: 'Reel' })).toHaveTextContent('Reel')
 })
 

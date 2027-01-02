@@ -928,3 +928,26 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 - Review round 1 of these tests (`93b44932d`): five blocking and two minor, all introduced; all fixed but one. Four tests could pass with the behaviour broken, and two ticked tasks claimed more than was done. The settings save now meets a real restore in the app. The session page's fixture cursor stayed as it was until round 2.
 - Review round 2 (`be6c46997`): five blocking, in the tests and documents of this change, all fixed. The restore test now waits until the save is unconfirmed and checks that the page took the restored settings; the reconnect test varies its jitter; the failed-refresh fixture has a full page and a cursor as the server encodes it; and two scenarios and one note say exactly what the code does.
 - Review round 3 (`684bb61bb`): two blocking, both in this change's tests and documents, fixed. The restore test uses three different values, so it shows which settings the page took; and the scenario for an unlisted read family claims only what the types ensure.
+- Review round 4 (`8bcceb33d`): the tests are right. Two findings about the scenario for an unlisted read family, neither reachable as a fault, so the loop stopped. The cursor exception is now in the scenario. The other, a family named `constructor` passing the list check, needs a name no typed call allows. Merged as #1981.
+
+## Dropped: pushed transcript summaries
+
+- Mitch dropped pushed transcript summaries on 2027-01-03, before any of it was built. An open session already fetches new entries about 0.1 s after the hint and would still have to fetch the full entry, while pushing summaries needed entries that expire, are swapped for the real ones and recover when one never arrives, plus changes to most of the agent tools that record work.
+
+- The specs, proposal, design, tasks and PR-C's acceptance now cover status lines alone. Seven scenarios that described pending entries, older entries by `min_sort` or range recovery are gone, and four others lost the parts about them.
+
+- One scenario is reworded to what was built: under steady status lines a transcript keeps showing each response as it lands, without the planned "confirmed through its last check" label. Status lines change none of the session's state, which is what its heading marks (`useReadStanding`).
+
+- A `progress` frame still carries `entries` and `min_sort`, which no page reads. Filed as #2018 (Tech Debt, Low, introduced), since removing them changes the live protocol.
+
+- Review round 1 of the archive (`88f3121e3`): four blocking and one minor, all in documents and all fixed. Four requirements said more than the code does: only status events name their outbox row, a frame leaves effectful queries alone, only the header shows a pushed line's time, and the header doesn't label a stopped attempt's last line (#2020, Low). Tasks 8 and 9 now say which parts of their text were dropped.
+
+- Review round 2 (`9d87a83bd`, round 1's fixes alone): one blocking, in the same requirement, fixed. Lot forming appends its event before its history row. The order makes no difference to a page, which sees the whole transaction or none of it. The scenario beside it also claimed a test for any new path; only the audited ones have one (#1979).
+
+- Review round 3 (`998de4c83`, round 2's fix alone): one blocking, in the same scenario's wording, fixed: the tests show that a path's event is appended, not that it shares the transaction, which the code does. The loop stopped here, with only wording left.
+
+## Final open items
+
+- Introduced and open: #1958, #1978 (from #1945), #2018 and #2020.
+- Pre-existing and open: #1959, #1976 and #1979, and the earlier ones named above.
+- No unfinished decision, and no unbuilt work that needs an owner. Other active changes touch `header-workflow-status` and `processing-agent-sessions`; none has changed the two requirements this one replaces, so this change syncs first.

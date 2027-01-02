@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { photoEvidence, photoVersion } from '#/test/media-evidence'
 import { photoPreview } from './PhotoTile'
 
@@ -9,6 +10,7 @@ const file = photoEvidence(1, 'Order sheet', {
         page,
         width: 800,
         height: 1000,
+        sizes: imageSizes(800, 1000),
         preview_id: `70000000-0000-4000-8000-00000000000${page}`,
       })),
     }),
@@ -23,7 +25,7 @@ const link = {
 }
 
 test('a link is pictured by the version and page it opens', () => {
-  expect(photoPreview(link, [file])).toBe(file.versions[0].pages[0].preview_id)
+  expect(photoPreview(link, [file])).toBe(file.versions[0].pages[0])
 })
 
 test.each([

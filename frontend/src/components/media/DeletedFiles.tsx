@@ -2,7 +2,7 @@ import { useId, type Ref } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import type { MediaRemovedEvidenceDto } from '@invimport/contracts'
-import { Button, Small, Summary } from '#/components/ui'
+import { Button, LoadingImage, Small, Summary } from '#/components/ui'
 import { thumbnailUrl } from '#/media/images'
 
 type Props = {
@@ -43,7 +43,7 @@ export function DeletedFiles({
             <Row key={item.id}>
               <Thumbnail>
                 {item.preview_id && (
-                  <img
+                  <LoadingImage
                     src={thumbnailUrl(batchId, item.preview_id)}
                     alt=""
                     width={THUMBNAIL_PX}

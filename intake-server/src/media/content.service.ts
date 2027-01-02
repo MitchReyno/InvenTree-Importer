@@ -20,8 +20,7 @@ import {
 import { observationCropRevision, type MediaRenditionSize } from '@invimport/contracts/media'
 import type { BlobStore } from './blobs/blob-store.service.ts'
 import { validate, type SessionPhotoViewDto } from '@invimport/contracts'
-import sharp from 'sharp'
-import { regionCropCache } from './region-crops.ts'
+import { photoViewCache, regionCropCache } from './region-crops.ts'
 import { requirePresentVersion } from './removal/removal.service.ts'
 
 /** Object authorization precedes every private-byte read; hashes are never capabilities. */
@@ -124,13 +123,15 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     },
 
     /**
-     * A recorded photo view recut from the same page preview and resized to the size delivered,
-     * as PNG. The delivered image was encoded once more, so this is a reconstruction of it.
+     * A recorded photo view recut from the same page preview, at a display size of what was
+     * delivered, or at the delivered size as PNG. The delivered image was encoded once more, so
+     * this is a reconstruction of it.
      */
     async photoViewCrop(
       batchId: string,
       view: { jobId: string; attemptId: string; seq: string },
       cacheDir: string,
+      size: MediaRenditionSize | 'full' = 'full',
     ) {
       const { recorded, preview } = await photoViewSource(batchId, view)
 
@@ -144,26 +145,34 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
         // The page was re-rendered at another size; the recorded region no longer applies.
         fail('region_preview_mismatch', 409)
       }
-      const cut = region
-        ? (
-            await regionCropCache(cacheDir).crop(
-              { versionId: recorded.version_id, page: recorded.page },
-              {
-                kind: 'pixels',
-                ...region,
-                source_width: preview.width,
-                source_height: preview.height,
-              },
-              page,
-            )
-          ).bytes
-        : await page()
-      const { width, height } = recorded.delivered
-      const bytes = await sharp(cut, { limitInputPixels: false })
-        .resize({ width, height, fit: 'fill' })
-        .png()
-        .toBuffer()
-      return { bytes, mediaType: 'image/png' as const }
+
+      const cut = async () =>
+        region
+          ? (
+              await regionCropCache(cacheDir).crop(
+                { versionId: recorded.version_id, page: recorded.page },
+                {
+                  kind: 'pixels',
+                  ...region,
+                  source_width: preview.width,
+                  source_height: preview.height,
+                },
+                page,
+              )
+            ).bytes
+          : await page()
+
+      return photoViewCache(cacheDir).image(
+        {
+          versionId: recorded.version_id,
+          page: recorded.page,
+          region,
+          pageSize: { width: preview.width, height: preview.height },
+          delivered: recorded.delivered,
+        },
+        cut,
+        size,
+      )
     },
 
     /**

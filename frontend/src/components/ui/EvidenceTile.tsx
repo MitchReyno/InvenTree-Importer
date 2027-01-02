@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import styled, { css } from 'styled-components'
 import { color, radius, ring, size, space, typeVar } from '#/theme/generated/tokens'
 import { media } from './media'
 import { Skeleton } from './Loading'
 import { linkTouchArea } from './primitives'
 import type { ImageAttributes } from '#/media/images'
+import { useKeyedState } from '#/media/useKeyedState'
+import { LoadingImage } from './LoadingImage'
 import { photoFocusRing } from './photo-focus'
 
 /** Capture's justified rows: the target preview height, and how far a row may stretch it. */
@@ -49,8 +51,9 @@ function Stage({
   noPreview = 'The preview couldn’t be made.',
   clamped,
 }: Pick<EvidenceTileProps, 'preview' | 'name' | 'state' | 'noPreview' | 'clamped'>) {
-  // Keyed by URL, so a replacement preview gets its own attempt.
-  const [failedPreview, setFailedPreview] = useState<string>()
+  const image = typeof preview === 'string' ? { src: preview } : preview
+  // Keyed by URL, so a replacement preview gets its own attempt, and so does one that returns.
+  const [failed, setFailed] = useKeyedState(image?.src ?? '', false)
 
   if (state === 'preparing') {
     return <Skeleton width="100%" height="100%" />
@@ -62,8 +65,7 @@ function Stage({
       </Placeholder>
     )
   }
-  const image = typeof preview === 'string' ? { src: preview } : preview
-  if (!image || failedPreview === image.src) {
+  if (!image || failed) {
     return (
       <Placeholder>
         <PhotoText aria-hidden="true">▧</PhotoText>
@@ -79,7 +81,7 @@ function Stage({
       alt=""
       loading="lazy"
       decoding="async"
-      onError={() => setFailedPreview(image.src)}
+      onError={() => setFailed(() => true)}
     />
   )
 }
@@ -224,7 +226,7 @@ const Fill = styled.span`
   inset: 0;
 `
 
-const Image = styled.img<{ $top: boolean }>`
+const Image = styled(LoadingImage)<{ $top: boolean }>`
   display: block;
   width: 100%;
   height: 100%;

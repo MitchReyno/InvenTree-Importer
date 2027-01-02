@@ -8426,6 +8426,13 @@ export interface components {
             thumbnail: null | {
                 preview_id: string;
                 label: string;
+                width: number;
+                height: number;
+                sizes: {
+                    size: "thumb" | "card" | "view" | "full";
+                    width: number;
+                    height: number;
+                }[];
             };
             steps?: {
                 examine: {
@@ -13216,6 +13223,11 @@ export interface components {
                 document: boolean;
                 page_width: number;
                 page_height: number;
+                sizes: {
+                    size: "thumb" | "card" | "view" | "full";
+                    width: number;
+                    height: number;
+                }[];
             }[];
         };
         ProcessingQuestionV2: components["schemas"]["ProcessingQuestion"];
@@ -13413,6 +13425,11 @@ export interface components {
                 document: boolean;
                 page_width: number;
                 page_height: number;
+                sizes: {
+                    size: "thumb" | "card" | "view" | "full";
+                    width: number;
+                    height: number;
+                }[];
                 proposal_id: string;
                 index: number;
             }[];
@@ -13769,6 +13786,11 @@ export interface components {
                 width: number;
                 height: number;
                 preview_id: string;
+                sizes: {
+                    size: "thumb" | "card" | "view" | "full";
+                    width: number;
+                    height: number;
+                }[];
             }[];
         };
         MediaSnapshot: {
@@ -14842,6 +14864,11 @@ export interface components {
                             attempt_id: string;
                             /** Format: int64 */
                             seq: string;
+                            sizes: {
+                                size: "thumb" | "card" | "view" | "full";
+                                width: number;
+                                height: number;
+                            }[];
                         } | null;
                     } | {
                         /** @constant */
@@ -15085,6 +15112,11 @@ export interface components {
                             attempt_id: string;
                             /** Format: int64 */
                             seq: string;
+                            sizes: {
+                                size: "thumb" | "card" | "view" | "full";
+                                width: number;
+                                height: number;
+                            }[];
                         } | null;
                     } | {
                         /** @constant */
@@ -15423,6 +15455,11 @@ export interface components {
                         attempt_id: string;
                         /** Format: int64 */
                         seq: string;
+                        sizes: {
+                            size: "thumb" | "card" | "view" | "full";
+                            width: number;
+                            height: number;
+                        }[];
                     } | null;
                 } | {
                     /** @constant */
@@ -15666,6 +15703,11 @@ export interface components {
                         attempt_id: string;
                         /** Format: int64 */
                         seq: string;
+                        sizes: {
+                            size: "thumb" | "card" | "view" | "full";
+                            width: number;
+                            height: number;
+                        }[];
                     } | null;
                 } | {
                     /** @constant */
@@ -20046,6 +20088,11 @@ export interface components {
             evidence_id: string;
             evidence_label: string;
             document: boolean;
+            sizes: {
+                size: "thumb" | "card" | "view" | "full";
+                width: number;
+                height: number;
+            }[];
         };
         ProcessingImagesProposal: {
             proposal_id: string;

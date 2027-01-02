@@ -55,9 +55,8 @@ test('an observation expands to its crop, reading and count, linking to Capture 
 
   expect(within(details).getByRole('img', { name: /Crop of the observation/ })).toHaveAttribute(
     'src',
-    `/api/v1/batches/${H.batch}/media/observations/${H.observation}/crop`,
+    expect.stringContaining(`/media/observations/${H.observation}/crop?`),
   )
-  // A crop of unknown shape keeps a constant box, fitted whole over its blurred copy.
   expect(
     within(details)
       .getByRole('img', { name: /Crop of the observation/ })
@@ -355,7 +354,7 @@ test('a photo view expands to the recut region with its delivered size, linking 
 
   expect(within(details).getByRole('img', { name: /Region sent to the agent/ })).toHaveAttribute(
     'src',
-    `/api/v1/batches/${H.batch}/processing/sessions/${H.job}/photo-views/${H.attempt}/1/crop`,
+    `/api/v1/batches/${H.batch}/processing/sessions/${H.job}/photo-views/${H.attempt}/1/crop?size=card`,
   )
   expect(details).toHaveTextContent('Sent 1024 × 768')
   expect(details).toHaveTextContent('region 1024 × 768 at 100, 200')

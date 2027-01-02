@@ -1,7 +1,18 @@
 import { useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import styled from 'styled-components'
-import { media, Heading, Paragraph, Small, Button, ModalFrame, ModalTitle } from '#/components/ui'
+import {
+  Button,
+  Heading,
+  EnlargeButton,
+  LoadingImage,
+  ratioStyle,
+  media,
+  ModalFrame,
+  ModalTitle,
+  Paragraph,
+  Small,
+} from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
 import type {
   MediaEditDto,
@@ -14,6 +25,9 @@ import { cropRecipe, sameRotatedRecipe, type CropForm, type CropIntent } from '#
 import { MediaCropFields } from './MediaCropFields'
 import { RotatedCropSelection } from './RotatedCropSelection'
 import { useReportDirty } from '#/navigation/useReportDirty'
+
+const OUTPUT_ALT = 'Retained output for this exact rotated crop'
+const OUTPUT_MAX_HEIGHT = 360
 
 interface Props {
   batchId: string
@@ -204,11 +218,20 @@ export function MediaCropDialog({
         <Output aria-labelledby="crop-output-title">
           <Heading id="crop-output-title">Prepared output</Heading>
           {outputPage ? (
-            <img
-              {...previewImage(batchId, outputPage, 'card')}
-              decoding="async"
-              alt="Retained output for this exact rotated crop"
-            />
+            <OutputPhoto
+              style={{
+                ...ratioStyle('--output-ratio', outputPage.width / outputPage.height),
+                maxWidth: outputPage.width,
+              }}
+            >
+              <EnlargeButton image={previewImage(batchId, outputPage, 'zoom')} alt={OUTPUT_ALT}>
+                <LoadingImage
+                  {...previewImage(batchId, outputPage, 'card')}
+                  decoding="async"
+                  alt={OUTPUT_ALT}
+                />
+              </EnlargeButton>
+            </OutputPhoto>
           ) : (
             <Paragraph>
               {submitted
@@ -262,13 +285,16 @@ const Output = styled.section`
     border-top: 1px solid ${color.line};
     padding: ${space[8]} 0 0;
   }
+`
+
+/** The output at its own shape, no larger than it is or than the editor has room for. */
+const OutputPhoto = styled.div`
+  width: min(100%, calc(${OUTPUT_MAX_HEIGHT}px * var(--output-ratio)));
+  aspect-ratio: var(--output-ratio);
+  margin-bottom: ${space[6]};
   img {
     display: block;
-    /* Auto sizes keep the output's own ratio; its width and height attributes only reserve space. */
-    width: auto;
-    height: auto;
-    max-width: 100%;
-    max-height: 360px;
-    margin-bottom: ${space[6]};
+    width: 100%;
+    height: 100%;
   }
 `

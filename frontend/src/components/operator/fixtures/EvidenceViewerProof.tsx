@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import styled from 'styled-components'
 import type { MediaEvidenceDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Main, PageContent } from '#/components/AppLayout'
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
@@ -20,13 +21,16 @@ type Shape = keyof typeof PAGES
 const BATCH_ID = '10000000-0000-4000-8000-000000000001'
 
 function file(shape: Shape): MediaEvidenceDto {
+  const { width, height } = PAGES[shape]
   const n = 1 + Object.keys(PAGES).indexOf(shape)
   const { pages, ...version } = photoVersion(n + 0x100, n, {
     ...(shape === 'document' ? { media_type: 'application/pdf' } : {}),
   })
 
   return photoEvidence(n, `${shape}.jpg`, {
-    versions: [{ ...version, pages: [{ ...pages[0]!, ...PAGES[shape] }] }],
+    versions: [
+      { ...version, pages: [{ ...pages[0]!, width, height, sizes: imageSizes(width, height) }] },
+    ],
   })
 }
 

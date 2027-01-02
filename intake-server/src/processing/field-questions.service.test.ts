@@ -117,7 +117,17 @@ describe('field questions service', () => {
     const [question] = questionsOf(capture, processing, match, SETTINGS, states)
     // It keeps its place in the record, which the figure route serves it by.
     assert.deepEqual(question.figures, [
-      { ...figure(2), ...state('ready'), proposal_id: testId('4', 1), index: 2 },
+      {
+        ...figure(2),
+        ...state('ready'),
+        // A 10 px region, enlarged as far as a view goes.
+        sizes: [
+          { size: 'thumb', width: 40, height: 40 },
+          { size: 'view', width: 40, height: 40 },
+        ],
+        proposal_id: testId('4', 1),
+        index: 2,
+      },
     ])
     const [unread] = questionsOf(capture, processing, match, SETTINGS)
     assert.strictEqual(unread.figures, undefined)

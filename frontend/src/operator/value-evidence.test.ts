@@ -40,6 +40,7 @@ describe('evidenceWords', () => {
 
 describe('knownSources', () => {
   it('names each observation by its reading, with a crop only for a photo region, and each note', () => {
+    const region = { kind: 'pixels', x: 0, y: 0, width: 400, height: 300 }
     const batch = {
       ...EMPTY_CAPTURE,
       id: 'b',
@@ -48,7 +49,9 @@ describe('knownSources', () => {
         {
           id: 'o1',
           revision: '3',
-          region: { kind: 'pixels' },
+          evidence_version_id: 'v',
+          page: 2,
+          region,
           readings: { text: 'RES 10K', markings: ['10K'], confidence: 'high' },
         },
         {
@@ -63,8 +66,13 @@ describe('knownSources', () => {
     expect(knownSources(batch)).toEqual({
       batchId: 'b',
       observations: [
-        { id: 'o1', revision: '3', words: 'RES 10K', crop: true },
-        { id: 'o2', revision: '1', words: 'ST · LM337T', crop: false },
+        {
+          id: 'o1',
+          revision: '3',
+          words: 'RES 10K',
+          crop: { id: 'o1', evidence_version_id: 'v', page: 2, region },
+        },
+        { id: 'o2', revision: '1', words: 'ST · LM337T', crop: null },
       ],
       notes: [{ id: 'n', text: 'From the 10K drawer' }],
     })

@@ -96,6 +96,15 @@ export function fitBox(box: Size, image: Size): Size {
   return { width: Math.round(image.width * scale), height: Math.round(image.height * scale) }
 }
 
+/** The largest box of a shape that fits a stage, no wider than `maxWidth`; null until it has a size. */
+export function fittedStage(stage: Size, ratio: number, maxWidth = Infinity): Size | null {
+  if (stage.width <= 0 || stage.height <= 0) {
+    return null
+  }
+  const width = Math.min(stage.width, stage.height * ratio, maxWidth)
+  return { width, height: width / ratio }
+}
+
 /** The viewer's image size at Fit, and the stage height it needs, by the page's shape. */
 export function viewerFit(
   stage: Size,

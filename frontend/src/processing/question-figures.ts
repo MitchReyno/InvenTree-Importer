@@ -1,3 +1,5 @@
+import { renderedView, type ImageAttributes } from '#/media/images'
+import type { QuestionFigureSize } from '#/media/types'
 import {
   viewLayout,
   type MediaViewMarkDto,
@@ -25,6 +27,15 @@ export function figureAspect(figure: ProcessingQuestionFigureDto, layout = figur
   }
   const { width, height } = figure.view.region
   return figure.view.quarter_turns % 2 === 1 ? { width: height, height: width } : { width, height }
+}
+
+/** A figure's picture, offering its thumbnail and its view at the width it is shown. */
+export function figureImage(
+  figure: ProcessingQuestionFigureDto,
+  url: (size: QuestionFigureSize) => string,
+  sizes: string,
+): ImageAttributes {
+  return renderedView(figure.sizes, figureAspect(figure), url, sizes)
 }
 
 /** "×4" when the view is enlarged from its page; nothing when shown at its size or smaller. */
