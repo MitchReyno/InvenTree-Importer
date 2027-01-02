@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { partBatch } from '#/test/existing-part'
 import { id } from '#/test/records-stage'
+import { stockedPart } from '#/test/inventree-picks'
 import { heldPk, matchingGroups, withoutReplaced, type CatalogueOption } from './catalogue-options'
 
 const [first] = partBatch.observations.filter(({ model }) => model === 'company')
@@ -60,5 +61,16 @@ describe('matchingGroups', () => {
     expect(listed('nexperia')).toEqual([['c', 'b'], []])
     expect(listed('vishay')[0]).toEqual(['a'])
     expect(listed('2')[0]?.[0]).toBe('b')
+  })
+
+  it('keeps the order of InvenTree’s matches where no option’s own text has what was typed', () => {
+    const match = (pk: string, name: string) => stockedPart(pk, name, '')
+
+    const near = [match('3', 'Fast diode'), match('2', 'Nexperia Labs'), match('1', 'Vishay')]
+    const groups = matchingGroups(own, found, near, '1n4148')
+    expect(groups.map(({ options }) => options.map(({ value }) => value))).toEqual([
+      ['c', 'b'],
+      ['a'],
+    ])
   })
 })
