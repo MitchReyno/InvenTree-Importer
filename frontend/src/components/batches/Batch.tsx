@@ -6,15 +6,7 @@ import {
 } from '#/operator/command-failure'
 import { WritesBlocked } from '#/lifecycle/write-gate'
 import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from '#/components/ui'
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -57,7 +49,6 @@ import {
   parseBatchRoute,
   lotFromQuery,
   sessionFromQuery,
-  type BatchRoute,
 } from '#/navigation/batch-route'
 import { useBatchAttention } from '#/attention/useBatchAttention'
 import { BatchHeader } from './BatchHeader'
@@ -74,16 +65,13 @@ import {
 import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { ReviewMapStage } from '#/components/review/ReviewMapStage'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
-import { createDrawerRestore } from '#/processing/drawer-restore'
-import { createAnswerOutcomes } from '#/processing/answer-outcomes'
-import { createSavedStatus } from '#/processing/saved-status'
 import { useAcceptedOperatorReview } from '#/operator/useAcceptedOperatorReview'
 import { displaysRestored, RestoredTab } from './RestoredTab'
 import { TabSkeleton } from './TabSkeleton'
 import { SavedValuesNotice } from './SavedValuesNotice'
-
-/** How often saved values are read again while they can't be read. */
-const SAVED_VALUES_RETRY_MS = 5000
+import { manualStage, stageRoute } from './stage-route'
+import { useBatchStores } from './useBatchStores'
+import { useSavedValuesRetry } from './useSavedValuesRetry'
 
 /** How often one save is planned again while agents keep changing the batch. */
 const REBASES = 3
@@ -99,37 +87,6 @@ interface AcceptedBatch {
   shownAt: number
   /** The revision last loaded or saved here, which remounts Processing; a followed one doesn't. */
   loaded: string
-}
-
-/** The screen each Review and Changes route mounts until their redesigns replace them. */
-function manualStage(route: BatchRoute | null): ManualStage {
-  if (route?.tab === 'review' && route.view === 'lots') {
-    return 'review'
-  }
-  if (route?.tab === 'changes') {
-    return route.view === 'ready' ? 'approve' : 'results'
-  }
-
-  return 'capture'
-}
-
-function stageRoute(stage: ManualStage, resourceId?: string): BatchRoute {
-  switch (stage) {
-    case 'review':
-      return resourceId
-        ? { tab: 'review', view: 'lots', lotId: resourceId }
-        : { tab: 'review', view: 'lots' }
-    case 'approve':
-      return resourceId
-        ? { tab: 'changes', view: 'ready', preparationId: resourceId }
-        : { tab: 'changes', view: 'ready' }
-    case 'results':
-      return resourceId
-        ? { tab: 'changes', view: 'added', runId: resourceId }
-        : { tab: 'changes', view: 'added' }
-    case 'capture':
-      return { tab: 'capture' }
-  }
 }
 
 export function Batch({
@@ -167,12 +124,7 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  // Above Processing's remount key, so a drawer open when an answer reloads comes back.
-  const drawerRestore = useMemo(createDrawerRestore, [id])
-  // Confirmed answers outlive Processing's remounts until a read shows them answered.
-  const answerOutcomes = useMemo(createAnswerOutcomes, [id])
-  // Processing's saved-but-unread status outlives the same remounts.
-  const savedStatus = useMemo(createSavedStatus, [id])
+  const { drawerRestore, answerOutcomes, savedStatus } = useBatchStores(id)
   if (batchRoute?.tab === 'changes' && batchRoute.view === 'ready' && batchRoute.preparationId) {
     shownPreparation.current = batchRoute.preparationId
   }
@@ -1193,33 +1145,3 @@ const SnapshotFields = styled.pre`
   max-height: 300px;
   font-size: ${typeVar.mono.size};
 `
-
-/** While saved values can't be read, reads them again every few seconds until it works. */
-function useSavedValuesRetry(unavailable: boolean, retry: () => Promise<void>) {
-  const attempt = useEffectEvent(retry)
-  // A timer, stopped on recovery or unmount; each attempt waits for the last to finish. An
-  // attempt under way is left to finish, so the read that recovers is adopted.
-  useEffect(() => {
-    if (!unavailable) {
-      return
-    }
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    const schedule = () => {
-      timer = setTimeout(() => {
-        void attempt().then(() => {
-          if (!stopped) {
-            schedule()
-          }
-        })
-      }, SAVED_VALUES_RETRY_MS)
-    }
-
-    schedule()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [unavailable])
-}

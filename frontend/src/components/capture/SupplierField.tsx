@@ -158,6 +158,7 @@ export function SupplierField({
         coverage={catalogue.coverage}
         status={catalogue.status}
         search={catalogue.search}
+        check={catalogue.check}
         onMenuOpen={catalogue.onMenuOpen}
         onMenuClose={catalogue.onMenuClose}
         onChange={(record) => void choose(record)}

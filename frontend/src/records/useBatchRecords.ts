@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { hashKey, useQueries, useQueryClient } from '@tanstack/react-query'
 import {
   MAX_EXISTING_RECORDS,
   defaultLocationDraft,
@@ -13,14 +13,17 @@ import {
   type RecordTypeDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { FAILED_READ_RECOVERY_MS, recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useRetainedPollInterval, useServerScope, useWriteGate, useWritesBlocked } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
+import { CATALOGUE_CHECK_MS, type CatalogueCheck } from '#/catalogue/check'
+import { freshReads } from '#/queries/fresh-reads'
+import { useReadStandings } from '#/queries/standing'
+import { openChunks, type ChunkVisit } from './open-chunks'
 import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
 
-const EXISTING_STALE_MS = 60_000
 const DRAFT_LOCATION_PREFIX = 'location:draft:'
 
 export type RecordsClient = {
@@ -51,6 +54,8 @@ export type ExistingValuesState = {
    * chunk last read it, at the time (epoch ms) kept here by record key.
    */
   closed?: { checkedAt: ReadonlyMap<string, number> }
+  /** When each record shown was last read, and how its chunk's read stands, by record key. */
+  checks?: ReadonlyMap<string, CatalogueCheck>
   refetch: () => Promise<unknown>
 }
 
@@ -159,6 +164,10 @@ function existingChunkQueryKey(
   return serverQueryKey(scope, 'records-existing-lookup', batchId, revision, chunk.join('\0'))
 }
 
+/** A lookup answers for a record InvenTree couldn't be read for, which is retried as a failure is. */
+const holdsUnread = (lookup: RecordExistingValuesDto | undefined) =>
+  lookup?.records.some(({ status }) => status === 'unavailable') === true
+
 function isRevisionConflict(error: unknown): boolean {
   return (
     error instanceof IntakeRequestError &&
@@ -217,31 +226,22 @@ export function useExistingValues(
   const baseLookupEnabled =
     useLookup && !lookupClosed && !isRevisionStale && revision !== undefined && chunks.length > 0
 
-  let settledPrefix = 0
-  if (baseLookupEnabled && revision !== undefined) {
-    const now = Date.now()
-    while (settledPrefix < chunks.length) {
-      const state = queryClient.getQueryState(
-        existingChunkQueryKey(scope, batchId, revision, chunks[settledPrefix]),
-      )
-      const freshSuccess =
-        state?.status === 'success' &&
-        !state.isInvalidated &&
-        state.fetchStatus !== 'fetching' &&
-        now - state.dataUpdatedAt < EXISTING_STALE_MS
-      const errored = state?.status === 'error'
-      if (freshSuccess || errored) {
-        settledPrefix += 1
-      } else {
-        break
-      }
-    }
-  }
-
+  const chunkQueryKeys = chunks.map((chunk) =>
+    existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
+  )
+  const visit = useRef<ChunkVisit>(new Map())
+  const open = openChunks(
+    visit.current,
+    baseLookupEnabled ? chunkQueryKeys.map((key) => hashKey(key)) : [],
+    (hash) => queryClient.getQueryCache().get(hash)?.state,
+    Date.now(),
+  )
+  // Renders again on a live hint or an expired read, so a chunk that failed starts retrying.
+  const chunkStandings = useReadStandings(chunkQueryKeys)
   const chunkQueries = useQueries({
     queries: chunks.map((chunk, index) => ({
-      queryKey: existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
-      queryFn: async () => {
+      queryKey: chunkQueryKeys[index],
+      queryFn: freshReads(queryClient).track(chunkQueryKeys[index], async () => {
         // An answer landing after update-required is refused, so the cache keeps what was read
         // before it, with its time, and no conflict recovery reloads Records under unsaved work.
         const closedNow = () => gate?.blocked() === 'update_required'
@@ -271,9 +271,17 @@ export function useExistingValues(
         }
 
         return found
-      },
-      enabled: baseLookupEnabled && index <= settledPrefix,
-      staleTime: EXISTING_STALE_MS,
+      }),
+      enabled: open.has(hashKey(chunkQueryKeys[index])),
+      refetchInterval: recoveryInterval(
+        queryClient,
+        chunkQueryKeys[index],
+        open.has(hashKey(chunkQueryKeys[index])),
+        holdsUnread(queryClient.getQueryData(chunkQueryKeys[index]))
+          ? FAILED_READ_RECOVERY_MS
+          : CATALOGUE_CHECK_MS,
+      ),
+      staleTime: CATALOGUE_CHECK_MS,
       retry: false,
     })),
   })
@@ -346,6 +354,7 @@ export function useExistingValues(
   const seenRecords = new Set<string>()
   const failedKeys = new Set<string>()
   const pendingKeys = new Set<string>()
+  const checks = new Map<string, CatalogueCheck>()
   let targetContextId: string | undefined
   let anyFetching = false
   let anyPaused = false
@@ -373,6 +382,10 @@ export function useExistingValues(
         if (!seenRecords.has(record.key)) {
           seenRecords.add(record.key)
           mergedRecords.push(record)
+          checks.set(record.key, {
+            at: query.dataUpdatedAt,
+            standing: record.status === 'unavailable' ? 'unavailable' : chunkStandings[index],
+          })
         }
       }
     } else if (baseLookupEnabled) {
@@ -399,6 +412,7 @@ export function useExistingValues(
     fetchStatus: anyPaused ? 'paused' : anyFetching ? 'fetching' : 'idle',
     failedKeys,
     pendingKeys,
+    checks,
     refetch: refetchChunks,
   }
 }
