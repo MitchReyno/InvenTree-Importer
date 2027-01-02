@@ -39,6 +39,7 @@ describe('relevance of a frame on batch A', () => {
     signInFailures: serverQueryKey(scope, 'provider-sign-in-failures'),
     agentSettings: serverQueryKey(scope, 'agent-settings'),
     candidatesB: serverQueryKey(scope, 'catalogue-candidates', batchB, 'part'),
+    mappingsB: serverQueryKey(scope, 'category-mappings', batchB, '81'),
     boughtAsB: serverQueryKey(scope, 'bought-as', batchB, job, '4'),
     existingPartB: serverQueryKey(scope, 'existing-part', batchB, '41'),
     rawOutput: serverQueryKey(scope, 'raw-output-list', 'attempt'),
@@ -80,6 +81,8 @@ describe('relevance of a frame on batch A', () => {
     // Target catalogue: another batch's review frame can add target records.
     ['candidatesB', ['review'], [true, true]],
     ['candidatesB', ['capture'], [false, false]],
+    ['mappingsB', ['review'], [true, true]],
+    ['mappingsB', ['capture'], [false, false]],
     ['boughtAsB', ['review'], [true, true]],
     ['boughtAsB', ['media'], [false, false]],
     ['existingPartB', ['review'], [true, true]],

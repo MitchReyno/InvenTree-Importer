@@ -19,7 +19,7 @@ const BATCH = '55555555-5555-4555-8555-555555555555'
 interface Journal {
   authority?: number
   heads: { batch_id: string; stream_id: string; sequence: string }[]
-  events?: { sequence: string; kind: string }[]
+  events?: { sequence: string; kind: string; payload?: Buffer }[]
   revision?: string
 }
 
@@ -36,6 +36,20 @@ function journal({ authority = 1, heads, events = [], revision }: Journal) {
           ({ sequence }) =>
             BigInt(sequence) > BigInt(String(cursor)) && BigInt(sequence) <= BigInt(String(head)),
         ),
+    },
+    {
+      match: 'FROM public.processing_attempt',
+      reply: ([, ids]) => (ids as string[]).map((id) => ({ id })),
+    },
+    {
+      match: 'agent_session_outbox',
+      reply: ([sessions, seqs]) =>
+        (sessions as string[]).map((session_id, index) => ({
+          session_id,
+          seq: (seqs as string[])[index],
+          text: 'Reading the label',
+          created_at: new Date('2026-12-01T10:00:00Z'),
+        })),
     },
     { match: 'agent_settings', reply: () => (revision ? [{ revision }] : []) },
   ])
@@ -82,6 +96,21 @@ describe('projection.service', () => {
       topics: ['status'],
       read: true,
     })
+  })
+
+  test('a window’s status lines come with it, and a reset has none', async () => {
+    const session = '66666666-6666-4666-8666-666666666666'
+    const payload = Buffer.from(JSON.stringify({ batch_id: BATCH, session_id: session, seq: '3' }))
+    const events = [{ sequence: '5', kind: 'session_status', payload }]
+    const store = journal({ heads: [head('5')], events })
+
+    const read = async (sequence: string) =>
+      (await liveProjection(store.pool, config, [{ stream_id: STREAM, sequence }])).heads[0]!
+
+    const { progress } = await read('4')
+    assert.isTrue(progress.statusCovered)
+    assert.deepInclude(progress.sessions[0], { session_id: session })
+    assert.deepEqual((await read('9')).progress, { sessions: [], statusCovered: false })
   })
 
   test('an unknown or future cursor is a reset without reading the journal', async () => {

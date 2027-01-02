@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessionOutbox } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { Statements } from '#/db/statements.ts'
 
 export function selectReplyForItem(client: PoolClient, replyInboxItemId: string) {
   return executeDatabaseQuery(
@@ -93,4 +94,19 @@ export function selectReleasedPages(client: PoolClient, attemptId: string) {
 /** Serialises replies to one inbox item, which a moved lot may redeliver to another group. */
 export function lockInboxReply(client: PoolClient, key: string) {
   return client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
+}
+
+/** The status lines at these places, two lists of the same length. */
+export function selectStatusLines(
+  db: Statements,
+  sessionIds: readonly string[],
+  seqs: readonly string[],
+) {
+  return db.query<{ session_id: string; seq: string; text: string; created_at: Date }>(
+    `SELECT o.session_id,o.seq::text AS seq,o.payload->>'text' AS text,o.created_at
+     FROM unnest($1::uuid[],$2::bigint[]) AS named(session_id,seq)
+     JOIN public.agent_session_outbox o ON o.session_id=named.session_id AND o.seq=named.seq
+     WHERE o.kind='status'`,
+    [sessionIds, seqs],
+  )
 }

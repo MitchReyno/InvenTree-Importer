@@ -19,7 +19,13 @@ import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
 import type { StageHolds } from '#/processing/field-questions.service.ts'
 import { memberRunnable, memberWork, type MemberWork } from './group/group-turn.service.ts'
-import { jobSubject, anyFreshProposal, watchedAttemptState } from '#/processing/reads.service.ts'
+import {
+  jobSubject,
+  anyFreshProposal,
+  lineageBatchId,
+  watchedAttemptState,
+} from '#/processing/reads.service.ts'
+import { publish } from './session-transition.service.ts'
 import { TurnAttemptNotRunning } from './slots.service.ts'
 import {
   selectGroupLaneCursor,
@@ -321,6 +327,8 @@ interface LaneItem {
   lane: string
   seq: bigint
   text: string
+  /** A message given for the first time, which open histories show. */
+  delivered: boolean
 }
 
 function itemText(row: { id: string; seq: bigint; kind: string }, payload: unknown, lot = '') {
@@ -340,14 +348,20 @@ export async function nextTurnDelivery(
   const next = await transaction(pool, async (client) => {
     // Under the batch's share lock, so an ungroup either withdraws an item first or keeps it, and
     // a cancel, which locks the batch, is either seen here or waits until the item is read.
-    await lockLineageBatch(client, session.group?.lineageId ?? session.jobId)
+    const lineageId = session.group?.lineageId ?? session.jobId
+    await lockLineageBatch(client, lineageId)
     const [attempt] = await watchedAttemptState(client, session.attemptId)
     if (attempt?.state !== 'running') {
       throw new TurnAttemptNotRunning()
     }
-    return session.group
-      ? nextGroupItem(client, session.group, deliveries)
-      : nextOwnItem(client, session, deliveries)
+    const item = session.group
+      ? await nextGroupItem(client, session.group, deliveries)
+      : await nextOwnItem(client, session, deliveries)
+    if (item?.delivered) {
+      const { rows } = await lineageBatchId(client, lineageId)
+      await publish(client, rows[0]!.batch_id, 'session_changed')
+    }
+    return item
   })
   return next && { text: next.text, seq: deliveries.give(next.lane, next.seq) }
 }
@@ -365,10 +379,10 @@ async function nextOwnItem(
   if (!row) {
     return undefined
   }
-  await releaseInboxItems(client, [row.id])
+  const delivered = await releaseInboxItems(client, [row.id])
   // Given as read_inbox gives it: no reading of evidence removed since.
   const payload = await deliverablePayload(client, row.kind, row.payload)
-  return { lane: jobId, seq: row.seq, text: itemText(row, payload) }
+  return { lane: jobId, seq: row.seq, text: itemText(row, payload), delivered }
 }
 
 async function nextGroupItem(
@@ -382,11 +396,11 @@ async function nextGroupItem(
     if (!row) {
       continue
     }
-    await releaseInboxItems(client, [row.id])
+    const delivered = await releaseInboxItems(client, [row.id])
     const payload = await deliverablePayload(client, row.kind, row.payload)
     const lot =
       lane === CONTROLS || lane === group.lineageId ? '' : `, lot ${await lotOfJob(client, lane)}`
-    return { lane, seq: row.seq, text: itemText(row, payload, lot) }
+    return { lane, seq: row.seq, text: itemText(row, payload, lot), delivered }
   }
   return undefined
 }
@@ -535,15 +549,17 @@ export async function readGroupInbox(
   }
   const items: SessionInboxItemDto[] = []
   const given: Record<string, string> = {}
+  let delivered = false
   for (const lineageId of deliveryLanes(lineages)) {
     if (items.length >= INBOX_READ_LIMIT) {
       break
     }
     const rows = await nextItems(client, group, lineageId, INBOX_READ_LIMIT - items.length)
-    await releaseInboxItems(
+    const gaveMessage = await releaseInboxItems(
       client,
       rows.map((row) => row.id),
     )
+    delivered ||= gaveMessage
     const lotId = lots.get(lineageId)
     for (const row of rows) {
       items.push({
@@ -560,6 +576,7 @@ export async function readGroupInbox(
   return {
     items,
     acknowledged,
+    delivered,
     readToken: encodeReadToken({ attempt_id: group.attemptId, given }, key),
   }
 }

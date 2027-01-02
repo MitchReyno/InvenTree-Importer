@@ -1,3 +1,5 @@
+import type { Statements } from '#/db/statements.ts'
+import { selectAttemptsOfBatch } from './attempts/attempts.repository.ts'
 import { countAttemptProposals, selectDoubtfulBatches } from './proposals.repository.ts'
 import { countJobQuestions } from './questions/questions.repository.ts'
 import type { Pool, PoolClient } from 'pg'
@@ -294,4 +296,15 @@ export function doubtfulBatches(
   openBatchId: string | undefined,
 ) {
   return selectDoubtfulBatches(client, scope, ASKING_FIELDS, openBatchId ?? null)
+}
+
+/** Which of these attempts belong to the batch. */
+export async function attemptsOfBatch(
+  db: Statements,
+  batchId: string,
+  attemptIds: readonly string[],
+) {
+  const rows = await selectAttemptsOfBatch(db, batchId, attemptIds)
+
+  return new Set(rows.rows.map(({ id }) => id))
 }

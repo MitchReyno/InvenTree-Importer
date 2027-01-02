@@ -7,6 +7,7 @@ import {
   afterSave,
   mergeSaved,
   putBack,
+  readyToSend,
   sameUnit,
   withLogo,
   withPermissionsEnded,
@@ -63,12 +64,20 @@ const held = (
   instructions,
 })
 
-const edited = (base: Held, values: Held): SettingsDraft => ({ base, values, kept: {} })
+const edited = (base: Held, values: Held, logoFor: string | null = null): SettingsDraft => ({
+  base,
+  values,
+  kept: {},
+  logoFor,
+})
 
 const ALL: Unit[] = [...SETTINGS_UNITS, 'instructions']
 
-const merge = (draft: SettingsDraft, saved: Held, permitted: Unit[] = [], logoFor?: string) =>
-  mergeSaved(draft, saved, { units: ALL, permitted: new Set(permitted), logoFor })
+const merge = (draft: SettingsDraft, saved: Held, permitted: Unit[] = []) =>
+  mergeSaved(draft, saved, { units: ALL, permitted: new Set(permitted) })
+
+/** The logo's upload was refused or dropped. */
+const failed = (draft: SettingsDraft) => afterChange({ ...draft, logoFor: null })
 
 /** Every unit at one of three values. */
 const at = (which: 0 | 1 | 2) =>
@@ -99,7 +108,7 @@ const at = (which: 0 | 1 | 2) =>
 
 /** `into` with one unit as `from` has it. */
 const taking = (unit: Unit, into: Held, from: Held) =>
-  putBack({ values: into, base: into, kept: {} }, from, [unit]).values
+  putBack(edited(into, into), from, [unit]).values
 
 describe('a setting saved by someone else', () => {
   it.each(ALL)('%s follows unless it was edited here, and no other setting moves', (unit) => {
@@ -171,11 +180,8 @@ describe('a kept edit', () => {
   })
 
   it('put back shows the newer value', () => {
-    expect(afterChange(typed('Old'))).toEqual({
-      values: held({ title: 'Theirs' }),
-      base: held({ title: 'Theirs' }),
-      kept: {},
-    })
+    const theirs = held({ title: 'Theirs' })
+    expect(afterChange(typed('Old'))).toEqual(edited(theirs, theirs))
   })
 
   it('changed again is compared with what the operator first saw', () => {
@@ -240,11 +246,11 @@ describe('a supplier and its new record', () => {
   it('asks when a logo is uploading and another client saved one', () => {
     const logo = { evidence_id: ORDER, version_id: SHELF }
     const theirs = named({ logo })
-    expect(merge(edited(base, base), theirs, [], COMPANY).conflicts).toEqual(['supplier'])
+    expect(merge(edited(base, base, COMPANY), theirs).conflicts).toEqual(['supplier'])
     // Theirs is shown until the upload is done, and stays if it fails.
-    expect(merge(edited(base, base), theirs, ALL, COMPANY).draft.values).toEqual(theirs)
+    expect(merge(edited(base, base, COMPANY), theirs, ALL).draft.values).toEqual(theirs)
     const described = named({ description: 'Theirs' })
-    expect(merge(edited(base, base), described, [], COMPANY).conflicts).toEqual([])
+    expect(merge(edited(base, base, COMPANY), described).conflicts).toEqual([])
   })
 
   it('goes with No supplier as one choice', () => {
@@ -284,6 +290,12 @@ describe('a supplier and its new record', () => {
       expect(sameUnit('supplier', withPermissionsEnded(draft).base, first)).toBe(true)
     })
 
+    it('goes back to the first as it was saved, though others no longer use it', () => {
+      const typed = replaced('Typed', '', COMPANY)
+      const { draft } = merge(edited(first, typed), held({ supplier }, [...first.drafts]), ALL)
+      expect(sameUnit('supplier', withPermissionsEnded(draft).base, first)).toBe(true)
+    })
+
     it('asks when another client chose a third', () => {
       const theirs = held({ supplier }, [...first.drafts])
       expect(merge(edited(first, mine), theirs).conflicts).toEqual(['supplier'])
@@ -314,9 +326,9 @@ describe('a supplier and its new record', () => {
 
   it('doesn’t follow a rename while a logo is uploading for it', () => {
     const renamed = named({ name: 'Element14' })
-    expect(merge(edited(base, base), renamed, [], COMPANY).conflicts).toEqual(['supplier'])
-    expect(merge(edited(base, base), renamed, [], OTHER).conflicts).toEqual([])
-    const { draft } = merge(edited(base, base), renamed, ALL, COMPANY)
+    expect(merge(edited(base, base, COMPANY), renamed).conflicts).toEqual(['supplier'])
+    expect(merge(edited(base, base, OTHER), renamed).conflicts).toEqual([])
+    const { draft } = merge(edited(base, base, COMPANY), renamed, ALL)
     const logo = { evidence_id: ORDER, version_id: SHELF }
     const attached = withLogo(draft, COMPANY, logo)
     expect(attached.values.drafts).toEqual([company({ logo })])
@@ -326,28 +338,138 @@ describe('a supplier and its new record', () => {
 
   it('follows a rename once the logo it was kept for has failed', () => {
     const renamed = named({ name: 'Element14' })
-    const { draft } = merge(edited(base, base), renamed, ALL, COMPANY)
-    expect(afterChange(draft, COMPANY)).toBe(draft)
-    expect(afterChange(draft)).toEqual(edited(renamed, renamed))
+    const { draft } = merge(edited(base, base, COMPANY), renamed, ALL)
+    expect(afterChange(draft)).toBe(draft)
+    expect(failed(draft)).toEqual(edited(renamed, renamed))
   })
 
   it('needs its logo allowed again once it changes, and nothing once the logo has failed', () => {
     const [theirs, mine] = [ORDER, OTHER].map((id) => ({ evidence_id: id, version_id: SHELF }))
     const saved = named({ logo: theirs })
-    const { draft } = merge(edited(base, base), saved, ALL, COMPANY)
+    const { draft } = merge(edited(base, base, COMPANY), saved, ALL)
     const described = named({ description: 'Mine', logo: theirs })
-    const changed = afterChange({ ...draft, values: described }, COMPANY)
+    const changed = afterChange({ ...draft, values: described })
     expect(merge(withLogo(changed, COMPANY, mine), saved).conflicts).toEqual(['supplier'])
-    expect(afterChange(draft, COMPANY)).toBe(draft)
-    expect(afterChange(draft)).toEqual(edited(saved, saved))
+    expect(afterChange(draft)).toBe(draft)
+    expect(failed(draft)).toEqual(edited(saved, saved))
   })
 
   it('isn’t put back while a logo is uploading for it', () => {
     const removed = held({})
-    const { draft } = merge(edited(base, named({}, true)), removed, ALL, COMPANY)
+    const { draft } = merge(edited(base, named({}, true), COMPANY), removed, ALL)
     const back = { ...draft, values: base }
-    expect(afterChange(back, COMPANY)).toEqual(edited(base, base))
-    expect(afterChange(back).values).toEqual(removed)
+    expect(afterChange(back)).toEqual(edited(base, base, COMPANY))
+    expect(failed(back).values).toEqual(removed)
+  })
+})
+
+describe('a logo on its way to a new supplier', () => {
+  const [theirs, mine] = [ORDER, OTHER].map((id) => ({ evidence_id: id, version_id: SHELF }))
+
+  const named = (value: Partial<Company['value']>, title = 'Title') =>
+    held({ title, supplier: names(COMPANY) }, [company(value)])
+
+  const titleSent = { settings: { title: { base: 'Title', value: 'Mine' } }, drafts: [] }
+
+  /** Kept over another client's logo while the operator's own is uploading, with a title to save. */
+  const allowed = () =>
+    merge(edited(named({}), named({}, 'Mine'), COMPANY), named({ logo: theirs }), ALL).draft
+
+  const described = (draft: SettingsDraft) =>
+    afterChange({ ...draft, values: named({ description: 'Later', logo: theirs }, 'Mine') })
+
+  it('keeps its permission while other settings are saved, until the supplier changes', () => {
+    const saved = named({ logo: theirs }, 'Mine')
+    const after = afterSave(allowed(), titleSent, saved)
+    expect(Object.keys(after.kept)).toEqual(['supplier'])
+    expect(merge(withLogo(after, COMPANY, mine), saved).conflicts).toEqual([])
+    expect(merge(withLogo(described(after), COMPANY, mine), saved).conflicts).toEqual(['supplier'])
+  })
+
+  it('asks again when the supplier changed while another setting was being saved', () => {
+    const saved = named({ logo: theirs }, 'Mine')
+    const after = afterSave(described(allowed()), titleSent, saved)
+    expect(merge(withLogo(after, COMPANY, mine), saved).conflicts).toEqual(['supplier'])
+  })
+
+  it('doesn’t leave the other client’s logo as the operator’s once the supplier changes', () => {
+    const changed = described(allowed())
+    expect(changed.values.drafts).toEqual([company({ description: 'Later' })])
+    expect(failed(changed).values).toBe(changed.values)
+  })
+
+  it('gives their logo back too when the supplier changes after the upload failed', () => {
+    const mineToo = edited(named({}), named({ description: 'Mine' }), COMPANY)
+    const { draft } = merge(mineToo, named({ description: 'Theirs', logo: theirs }), ALL)
+    const after = failed(draft)
+    expect(after.kept).toEqual(draft.kept)
+    const values = named({ description: 'Later', logo: theirs })
+    expect(afterChange({ ...after, values }).values).toEqual(named({ description: 'Later' }))
+  })
+
+  it('leaves a logo that joined when the supplier then changes', () => {
+    const joined = withLogo(allowed(), COMPANY, mine)
+    const values = named({ description: 'Later', logo: mine }, 'Mine')
+    expect(afterChange({ ...joined, values }).values).toBe(values)
+  })
+
+  it('doesn’t bring back a logo the operator removed when the supplier changes', () => {
+    const removed = edited(named({ logo: mine }), named({ name: 'Mine' }))
+    const { draft } = merge(removed, named({ name: 'Theirs' }), ALL)
+    const values = named({ name: 'Mine too' })
+    expect(afterChange({ ...draft, values }).values).toBe(values)
+  })
+
+  it('leaves the operator’s earlier logo when the supplier changes', () => {
+    const both = edited(named({}), named({ logo: mine }, 'Mine'), COMPANY)
+    const { draft } = merge(both, named({ logo: theirs }), ALL)
+    const values = named({ description: 'Later', logo: mine }, 'Mine')
+    expect(afterChange({ ...draft, values }).values).toBe(values)
+  })
+
+  it('doesn’t follow a rename that another setting’s save brings', () => {
+    const draft = edited(named({}), named({}, 'Mine'), COMPANY)
+    const after = afterSave(draft, titleSent, named({ name: 'Element14' }, 'Mine'))
+    expect(after.values.drafts).toEqual([company()])
+    expect(after.base.drafts).toEqual([company()])
+  })
+
+  it('has to be allowed again once a later logo is saved', () => {
+    const later = named({ logo: { ...theirs, version_id: OTHER } })
+    const { draft, conflicts } = merge(allowed(), later)
+    expect(conflicts).toEqual(['supplier'])
+    expect(draft.base.drafts).toEqual([company()])
+  })
+
+  it('takes the saved form of the supplier’s own save as it is', () => {
+    const sent = {
+      settings: { supplier: { base: supplier, value: names(COMPANY) } },
+      drafts: [{ ...company({ name: 'Rare ' }), base: null }],
+    }
+    const draft = edited(held(), named({ name: 'Rare ' }), COMPANY)
+    const saved = named({ name: 'Rare' })
+    expect(afterSave(draft, sent, saved)).toEqual(edited(saved, saved, COMPANY))
+  })
+
+  it('stops waiting once it joins its own supplier', () => {
+    expect(withLogo(allowed(), COMPANY, mine).logoFor).toBeNull()
+    expect(withLogo(allowed(), OTHER, mine).logoFor).toBe(COMPANY)
+  })
+
+  it('keeps a permission while only the instructions are read', () => {
+    const later = named({ logo: { ...theirs, version_id: OTHER } })
+    const only = { units: ['instructions'] as const, permitted: new Set<Unit>() }
+    expect(mergeSaved(allowed(), later, only).draft.kept).toEqual(allowed().kept)
+  })
+
+  it('holds the supplier back, and nothing else', () => {
+    const values = held({ title: 'Mine', supplier: names(COMPANY) }, [company(), shelf('Mine')])
+    const base = held({}, [shelf('Old')])
+    expect(readyToSend(edited(base, values, COMPANY))).toEqual(
+      held({ title: 'Mine' }, [shelf('Mine')]),
+    )
+    expect(readyToSend(edited(base, values, OTHER))).toBe(values)
+    expect(readyToSend(edited(base, values))).toBe(values)
   })
 })
 

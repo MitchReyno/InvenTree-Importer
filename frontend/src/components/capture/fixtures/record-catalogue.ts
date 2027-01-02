@@ -17,10 +17,14 @@ function exactId(query: string, record: CatalogueRecordDto | undefined) {
   return record ? { status: 'found' as const, record } : { status: 'not_found' as const }
 }
 
+/** InvenTree's link between a category and a template a Part in it can use. */
+export type InventreeMapping = { pk: string; category: string; template: string }
+
 /** InvenTree's records as the server's catalogue routes answer them, a model at a time, for a batch. */
 export function recordCatalogue(
   records: readonly CatalogueRecordDto[],
   batch: Pick<CaptureSnapshotDto, 'id' | 'target_context_id'>,
+  mappings: readonly InventreeMapping[] = [],
 ) {
   /** The server reads the batch first (`authorizeCatalogue`, intake-server/src/capture/routes.ts). */
   function requireBatch(asked: string) {
@@ -93,6 +97,18 @@ export function recordCatalogue(
       }
       // Refuses a query the server would too (`requireQuery`, intake-server/src/capture/catalogue.ts).
       validate('CatalogueSearch', answer)
+      return answer
+    },
+    // Only the category's own (`categoryMappings`, intake-server/src/capture/category-mappings.ts).
+    categoryMappings: async (asked: string, category: string) => {
+      requireBatch(asked)
+      const own = mappings.filter((mapping) => mapping.category === category)
+      const answer = {
+        target_context_id: batch.target_context_id,
+        category_pk: category,
+        mappings: own.map(({ pk, template }) => ({ pk, template_pk: template })),
+      }
+      validate('CategoryMappings', answer)
       return answer
     },
   } as unknown as CatalogueClient

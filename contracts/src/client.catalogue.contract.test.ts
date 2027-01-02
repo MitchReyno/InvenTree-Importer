@@ -39,6 +39,21 @@ test('catalogue client sends scoped read paths and validates exact identities', 
   ])
 })
 
+test('the client reads one category’s mappings in a batch', async () => {
+  const urls: string[] = []
+  const mappings = {
+    target_context_id: context,
+    category_pk: '81',
+    mappings: [{ pk: '311', template_pk: '201' }],
+  }
+  const client = catalogueClient('http://127.0.0.1:4310', 'csrf', async (input) => {
+    urls.push(input instanceof Request ? input.url : String(input))
+    return json(mappings)
+  })
+  assert.deepEqual(await client.categoryMappings(batch, '81'), mappings)
+  assert.deepEqual(urls, [`http://127.0.0.1:4310/api/v1/batches/${batch}/categories/81/mappings`])
+})
+
 /** Sends one search and aborts `abort`'s controller once the request reaches the transport. */
 async function abortOpenSearch(abort: AbortController, signal?: AbortSignal) {
   const reason = new Error('request_ended')

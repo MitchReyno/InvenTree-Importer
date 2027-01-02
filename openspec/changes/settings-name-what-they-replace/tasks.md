@@ -93,11 +93,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: unit tests of each setting with each side changed, and of each rule in [the design](design.md#the-page-holds-what-each-setting-was-taken-from).
 
-- Verification: its unit file, the typecheck and `pnpm lint:unused`.
+- Verification: its unit and seeded files, the typecheck and `pnpm lint:unused`.
 
-- Risks and decisions: the order of events is tested with the page, in task 4.
+- Risks and decisions: the seeded test here runs the merge alone. Composing, retries and lost replies are tested with the page, in task 4.
 
 - [x] 3.1 Merge the two clients' settings, one setting at a time.
+
+- [x] 3.2 Run the merge with two clients and a logo in random order.
 
 ## 4. The page names what each edit was made from
 

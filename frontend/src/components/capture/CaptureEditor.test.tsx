@@ -10,6 +10,8 @@ import {
 import { deferred } from '#/test/deferred'
 import { a, batch } from '#/test/operator-review'
 import { picker, pickOption } from '#/test/picker'
+import { partA, readBatch } from '#/test/records-stage'
+import { withRemapped } from '#/test/inventree-picks'
 import { fixtureScope, render } from '#/test/render'
 import { CaptureEditor } from './CaptureEditor'
 
@@ -191,4 +193,24 @@ test('a chosen category is unsaved, and Save waits, until it is read', async () 
   expect(onDirty).toHaveBeenLastCalledWith(true)
   slow.resolve(null)
   await vi.waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false))
+})
+
+test('a save planned again on a newer batch is not sent with a mapping that changed meanwhile', async () => {
+  const shown = { ...readBatch } as Snapshot
+  const latest = withRemapped(readBatch, '301', '299') as Snapshot
+  let planned: unknown
+  // The server refused it because the batch moved on, so the page plans it again (`commit`, Batch).
+  const edit = vi.fn<Props['edit']>(async (_change, _revision, _basis, replan) => {
+    planned = replan!(latest)
+    return false
+  })
+  show(partA, { batch: shown, edit })
+  await userEvent.type(field('New Part name'), ' 5%')
+  await userEvent.click(save())
+  expect(edit.mock.calls[0][0]).toMatchObject({ choice: { spec: { parameters: [{}] } } })
+  expect(planned).toEqual({
+    problem:
+      'A parameter’s mapping isn’t for its category and template now. Choose another before saving.',
+  })
+  expect(field('New Part name')).toHaveValue('Carbon film resistor 5%')
 })

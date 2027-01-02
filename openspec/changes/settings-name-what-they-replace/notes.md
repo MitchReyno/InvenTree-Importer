@@ -74,3 +74,13 @@
   - A test comment hid that Lots without a number was never in conflict in the tests.
 - 2027-01-02T18:20+11:00, impact check before PR-B round 2. The random forms had passed because none held a record that only a Part names, or a logo. With both added, 20,000 pass.
   - Found: a first fix also asked when both clients had replaced the supplier alike. And once a logo failed, a permission with nothing left unsaved stayed, so the next edit of that supplier would have been refused. Both fixed.
+- 2027-01-02T19:18+11:00, PR-B round 2, a fresh Claude Opus 5.6 on b65dd0fc1: 1 blocking, 3 not. All `Introduced`, and fixed.
+  - Blocking: a confirmed save of another setting ended a supplier's permission while its logo waited, and took the other client's logo as seen. The logo then replaced it without being asked about again.
+  - In the same way, a supplier followed a rename while its logo waited.
+  - A replaced new record could be held as it was typed, not as it was saved, after a permission ended.
+  - The design's state table was behind the code.
+- 2027-01-02T19:18+11:00, rule shared by both rounds: **a supplier whose logo waits has an unsaved change, whoever asks.** Each fault was a step that compared it without knowing. Three ways were weighed: pass the logo to every step, as before; refuse every save while one waits; or hold it in the form's state. The last was chosen, because a step can't leave it out. It wasn't enough alone: the supplier must also wait for its logo before it is sent.
+- 2027-01-02T19:18+11:00, impact check before PR-B round 3. Nothing imports the merge yet. Searched for every call that compares a supplier (`valueStanding`, `permissionStanding`, `sameUnit`, `comparing`, `mergedRecord`): each now asks the form's state. The random forms never saved anything or joined a logo, which hid these faults, so a seeded test of two clients now runs the merge in order.
+  - Found by it: a supplier changed while its logo waited kept the other client's logo as if the operator had chosen it.
+  - Found by the random forms in the fix for that: a logo the operator had removed came back. A permission now holds the form as the operator had it.
+  - 16,000 seeds and 20,000 random forms pass. Each rule was broken in turn, and a test failed each time.
