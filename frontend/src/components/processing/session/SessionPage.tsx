@@ -361,7 +361,7 @@ export function SessionPage(props: Props) {
     side: (
       <SessionPagePanels
         entries={entries}
-        olderRemain={held.before !== undefined}
+        older={held.before ? 'remain' : held.below ? 'possible' : undefined}
         context={context}
       />
     ),

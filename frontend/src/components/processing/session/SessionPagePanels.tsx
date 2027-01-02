@@ -5,7 +5,10 @@ import { citedSources, viewedPhotos } from '#/processing/session-history'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { HistoryLink, type HistoryContext } from '#/components/processing/history/HistoryLink'
 
-const NOT_LOADED = 'Older entries are not loaded yet, so earlier ones may be missing.'
+const NOT_LOADED = {
+  remain: 'Older entries are not loaded yet, so earlier ones may be missing.',
+  possible: 'Older history can still be checked, so earlier ones may be missing.',
+}
 
 /**
  * The photos the session was sent and the sources it cited, from the entries loaded so far,
@@ -13,11 +16,12 @@ const NOT_LOADED = 'Older entries are not loaded yet, so earlier ones may be mis
  */
 export function SessionPagePanels({
   entries,
-  olderRemain,
+  older,
   context,
 }: {
   entries: readonly SessionHistoryEntryDto[]
-  olderRemain: boolean
+  /** Older entries are known to remain, or a check could still find some. */
+  older?: keyof typeof NOT_LOADED
   context: HistoryContext
 }) {
   const photos = viewedPhotos(entries)
@@ -26,15 +30,15 @@ export function SessionPagePanels({
   const sources = citedSources(entries).filter(
     ({ link }) => link.kind !== 'capture_evidence' || !viewed.has(link.version_id),
   )
-  if (photos.length === 0 && sources.length === 0 && !olderRemain) {
+  if (photos.length === 0 && sources.length === 0 && !older) {
     return null
   }
   return (
     <Side>
-      {(photos.length > 0 || olderRemain) && (
+      {(photos.length > 0 || older) && (
         <Panel aria-label="Photos it viewed">
           <h3>Photos it viewed</h3>
-          {olderRemain && <Small>{NOT_LOADED}</Small>}
+          {older && <Small>{NOT_LOADED[older]}</Small>}
           <ul>
             {photos.map((photo) => (
               <li key={JSON.stringify(photo.link)}>
@@ -45,10 +49,10 @@ export function SessionPagePanels({
           </ul>
         </Panel>
       )}
-      {(sources.length > 0 || olderRemain) && (
+      {(sources.length > 0 || older) && (
         <Panel aria-label="Sources it cited">
           <h3>Sources it cited</h3>
-          {olderRemain && <Small>{NOT_LOADED}</Small>}
+          {older && <Small>{NOT_LOADED[older]}</Small>}
           <ul>
             {sources.map((source) => (
               <li key={JSON.stringify(source.link)}>

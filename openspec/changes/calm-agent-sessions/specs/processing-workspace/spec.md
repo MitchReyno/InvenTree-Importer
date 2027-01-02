@@ -97,7 +97,7 @@ A session with no history SHALL say only that there is nothing to show, leaving 
 
 ### Requirement: Session page header and panels
 
-The session page SHALL show a header with the step and subject, its state, the model, its time span from when it was first queued, and the ways to the lot and back to the step. Where it runs, whether web pages are allowed and its number of attempts SHALL show on request. Side panels SHALL list the photos it viewed and the other sources it cited in the entries loaded so far, each once and by name, saying so while older entries remain to load, with debug details in debug mode. A panel with nothing to list SHALL NOT show once every entry is loaded, and the conversation SHALL then use the full width.
+The session page SHALL show a header with the step and subject, its state, the model, its time span from when it was first queued, and the ways to the lot and back to the step. Where it runs, whether web pages are allowed and its number of attempts SHALL show on request. Side panels SHALL list the photos it viewed and the other sources it cited in the entries loaded so far, each once and by name, saying so while older entries remain to load, with debug details in debug mode. A panel with nothing to list SHALL NOT show once every entry is loaded and no older history can be checked, and the conversation SHALL then use the full width.
 
 #### Scenario: Panels on a long session
 

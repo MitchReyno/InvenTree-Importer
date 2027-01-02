@@ -1,6 +1,6 @@
 import styled, { css } from 'styled-components'
 import { Fragment } from 'react'
-import { EventDay, motion } from '#/components/ui'
+import { EventDay, motion, useMinute } from '#/components/ui'
 import {
   dayStarts,
   railMarks,
@@ -50,6 +50,13 @@ export function SessionConversation({
     ? dayStarts(visible.map((index) => items[index]))
     : new Map<number, string>()
   const dayAt = new Map([...days].map(([position, at]) => [visible[position], at]))
+  const clock = useMinute()
+  const lastDay = [...days.values()].at(-1)
+  // A message on its way was just sent, so it never sits under an earlier day.
+  const pendingDay =
+    row.context.daysShown && pending.length > 0 && !(lastDay && sameDay(lastDay, clock))
+      ? new Date(clock).toISOString()
+      : undefined
   const marks = items.map(() => NO_MARK)
   visible.forEach((index, position) => {
     // The rail breaks where a day's heading comes between two rows.
@@ -78,6 +85,11 @@ export function SessionConversation({
           </Row>
         </Fragment>
       ))}
+      {pendingDay && (
+        <Day>
+          <EventDay at={pendingDay} />
+        </Day>
+      )}
       {pending.map((send) => (
         <Row
           key={send.key}
@@ -93,6 +105,10 @@ export function SessionConversation({
       ))}
     </List>
   )
+}
+
+function sameDay(at: string, now: number) {
+  return new Date(at).toDateString() === new Date(now).toDateString()
 }
 
 const NO_SENDS: readonly PendingSend[] = []

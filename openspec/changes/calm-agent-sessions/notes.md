@@ -42,6 +42,8 @@ None.
 
 - **2027-01-03T00:45+11:00, PR-B, round 8 (GPT-6.2 Sol on 78617129f):** One blocking finding, the fifth of its class: an empty page could say the agent was working after its history showed it stopped. The design was the cause, since the conversation repeated what the header already says from the right read with its standing. The lines for working, waiting to start and ended are gone, with `emptySession`. An empty conversation now says only that there is nothing to show, which depends on no state. This departs from the Calm session board, which had a line for each.
 
+- **2027-01-03T01:20+11:00, PR-B, round 9 (GPT-6.2 Sol on dc6489f79):** No blocking findings. Two not, both from this change and both fixed: the side panels went while a check for older history could still find entries, and a message on its way could sit under an earlier day. Impact: the panels and the Load older button now follow the same two cursors, and the drawer names no days, so its pending messages are unchanged.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

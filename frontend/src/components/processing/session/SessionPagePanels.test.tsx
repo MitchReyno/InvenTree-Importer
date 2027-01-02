@@ -8,8 +8,8 @@ import { SessionPagePanels } from './SessionPagePanels'
 const context = { batchId: H.batch, jobId: H.job, step: 'research' as const }
 const NOT_LOADED = /Older entries are not loaded yet/
 
-function show(entries: SessionHistoryEntryDto[], olderRemain = false) {
-  render(<SessionPagePanels entries={entries} olderRemain={olderRemain} context={context} />)
+function show(entries: SessionHistoryEntryDto[], older?: 'remain' | 'possible') {
+  render(<SessionPagePanels entries={entries} older={older} context={context} />)
 
   const panel = (name: string) => within(screen.getByRole('region', { name }))
 
@@ -32,7 +32,7 @@ test('sources and photos are each listed once, with how often a photo was viewed
 })
 
 test('none loaded yet is said as such while older entries remain', () => {
-  const { photos, sources } = show([], true)
+  const { photos, sources } = show([], 'remain')
   for (const panel of [sources, photos]) {
     expect(panel.queryByRole('listitem')).toBeNull()
     expect(panel.getByText(NOT_LOADED)).toBeVisible()
@@ -40,7 +40,7 @@ test('none loaded yet is said as such while older entries remain', () => {
 })
 
 test('a session that viewed and cited nothing has no panels', () => {
-  render(<SessionPagePanels entries={[]} olderRemain={false} context={context} />)
+  render(<SessionPagePanels entries={[]} context={context} />)
 
   expect(screen.queryByRole('region')).toBeNull()
   expect(screen.queryByRole('complementary')).toBeNull()
@@ -60,4 +60,10 @@ test('a photo viewed at one page and cited at another is listed once, as viewed'
 
   expect(photos.getByRole('link', { name: 'MCU close-up' })).toBeVisible()
   expect(sources.queryByRole('link', { name: 'MCU close-up' })).toBeNull()
+})
+
+test('panels stay while older history can still be checked', () => {
+  const { photos } = show([], 'possible')
+
+  expect(photos.getByText(/Older history can still be checked/)).toBeVisible()
 })
