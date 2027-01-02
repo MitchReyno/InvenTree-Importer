@@ -483,7 +483,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a window with a status line and the session's cancellation
 - **WHEN** the frames arrive
-- **THEN** the line is not shown as current while the post-hint read is pending. It stays hidden as current activity when that read shows the lot cancelled or gone from its session's group, even if that session still reports `running`, or when that read fails. A lot that reads as superseded only because its input changed, while its session goes on, keeps showing the session's line.
+- **THEN** the line is not shown as current while the post-hint read is pending. It stays hidden as current activity when that read shows the lot cancelled, gone from its session's group or kept only as the session's history, even if that session still reports `running`, or when that read fails. A lot that reads as superseded only because its input changed, while its session goes on, keeps showing the session's line.
 
 #### Scenario: Late row with no pushed summary
 

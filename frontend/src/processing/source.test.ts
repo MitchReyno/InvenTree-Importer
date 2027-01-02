@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { ProcessingSnapshotDto } from '@invimport/contracts'
+import {
+  SESSION_CONTINUATION_ACTIONS,
+  SessionState,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
 import { listedSessions, retainedJobsSource, subjectStatuses } from './source'
 import { sessionRow, S } from '#/test/agent-sessions'
 
@@ -176,6 +180,48 @@ describe('retainedJobsSource', () => {
       state: 'running',
     })
     expect(statuses.get(id(77))).toBeUndefined()
+  })
+
+  it('shows a line only while its session works on the lot, in every state the two can be in', () => {
+    const shown: string[] = []
+    for (const session of SessionState.anyOf.map((option) => option.const)) {
+      for (const action of SESSION_CONTINUATION_ACTIONS) {
+        for (const standing of [undefined, 'held', 'departed'] as const) {
+          for (const state of ['running', 'ready', 'superseded', 'cancelled']) {
+            const only = job(2, 'research', state, {
+              session_state: session,
+              continuation: {
+                action,
+                needs: [],
+                ...(standing ? { lot: { standing, via: null } } : {}),
+              },
+              latest_status: { text: 'Checking the datasheet', at: '2026-11-06T10:02:00.000Z' },
+            } as Partial<Job>)
+            if (subjectStatuses(snapshot([only])).has(lot)) {
+              shown.push([session, action, standing ?? 'in', state].join(' '))
+            }
+          }
+        }
+      }
+    }
+    const going = [
+      'queued',
+      'running',
+      'waiting_input',
+      'interrupted',
+      'waiting_for_login',
+      'waiting_for_capacity',
+    ]
+    const expected = going.flatMap((session) =>
+      ['message', 'queued', 'running', 'fresh', 'none'].flatMap((action) =>
+        ['in', 'held'].flatMap((standing) =>
+          ['running', 'ready', 'superseded'].map((state) =>
+            [session, action, standing, state].join(' '),
+          ),
+        ),
+      ),
+    )
+    expect(shown.toSorted()).toEqual(expected.toSorted())
   })
 
   it('has no lead session when Examine runs without one', () => {

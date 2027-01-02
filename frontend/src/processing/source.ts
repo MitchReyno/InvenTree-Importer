@@ -11,6 +11,7 @@ import {
 } from '@invimport/contracts'
 import { sessionAwareState } from '#/header/workSegments'
 import { earlierFromList, type EarlierAttempt } from '#/agents/session-list'
+import { continuationEnded } from './continuation'
 import { assumptionLine, questionKindLabel, stepKinds } from './question-summary'
 import { processingStepFor } from '#/navigation/batch-route'
 
@@ -169,22 +170,28 @@ export function examineLead(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
 }
 
 /**
- * Each subject's newest status line across the live sessions that still work on it: cancelled,
- * finished or ended ones are history.
+ * Whether a job's session still works on its lot, so its status line says what is happening to the
+ * lot now. The job's own state can't say: a lot whose new photo is being prepared reads as
+ * superseded while its session goes on, and a lot that left its group still reads with the group's
+ * session. The continuation tells them apart, and an ended one covers a turn not yet settled.
  */
+function sessionWorksOn(job: Job) {
+  const ended =
+    !job.session_state || job.session_state === 'finished' || ENDED_SESSIONS.has(job.session_state)
+
+  return (
+    !ended &&
+    job.state !== 'cancelled' &&
+    !continuationEnded(job.continuation) &&
+    job.continuation?.lot?.standing !== 'departed'
+  )
+}
+
+/** Each subject's newest status line across the sessions that still work on it. */
 export function subjectStatuses(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
   const newest = new Map<string, Job>()
   for (const job of snapshot.jobs) {
-    if (
-      job.subject_id === null ||
-      job.state === 'cancelled' ||
-      // A lot that left its group still reads with the group's session, which goes on without it.
-      job.continuation?.lot?.standing === 'departed' ||
-      !job.session_state ||
-      job.session_state === 'finished' ||
-      ENDED_SESSIONS.has(job.session_state) ||
-      !job.latest_status
-    ) {
+    if (job.subject_id === null || !job.latest_status || !sessionWorksOn(job)) {
       continue
     }
     const known = newest.get(job.subject_id)
