@@ -5,6 +5,7 @@ import { media } from './media'
 import { Skeleton } from './Loading'
 import { linkTouchArea } from './primitives'
 import type { ImageAttributes } from '#/media/images'
+import { LoadingImage } from './LoadingImage'
 import { photoFocusRing } from './photo-focus'
 
 /** Capture's justified rows: the target preview height, and how far a row may stretch it. */
@@ -224,7 +225,7 @@ const Fill = styled.span`
   inset: 0;
 `
 
-const Image = styled.img<{ $top: boolean }>`
+const Image = styled(LoadingImage)<{ $top: boolean }>`
   display: block;
   width: 100%;
   height: 100%;

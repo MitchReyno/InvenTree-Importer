@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
 import { render } from '#/test/render'
@@ -31,7 +32,9 @@ const saved: MediaSnapshotDto = {
           state: 'ready',
           decoder_build: 'fixture',
           recipe: null,
-          pages: [{ page: 1, width: 10, height: 10, preview_id: 'preview' }],
+          pages: [
+            { page: 1, width: 10, height: 10, preview_id: 'preview', sizes: imageSizes(10, 10) },
+          ],
         },
       ],
     },
@@ -66,7 +69,9 @@ test('each file is a card that opens the viewer on the version the card shows', 
     ...original,
     id: 'crop',
     kind: 'derived' as const,
-    pages: [{ page: 1, width: 600, height: 800, preview_id: 'crop-preview' }],
+    pages: [
+      { page: 1, width: 600, height: 800, preview_id: 'crop-preview', sizes: imageSizes(600, 800) },
+    ],
   }
   const withCrop = {
     ...saved,

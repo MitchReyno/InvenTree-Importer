@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import styled, { css } from 'styled-components'
 import {
-  media,
-  Small,
   Button,
   DebugDetails,
+  LoadingImage,
+  media,
   PanZoomStage,
   PhotoBackdrop,
   photoFocusRing,
+  Small,
   type PanZoomHandle,
   VisuallyHidden,
 } from '#/components/ui'
@@ -649,7 +650,7 @@ const ViewerStage = styled(PanZoomStage)`
     outline: none;
   }
 `
-const PreviewImage = styled.img`
+const PreviewImage = styled(LoadingImage)`
   display: block;
   max-width: none;
   user-select: none;

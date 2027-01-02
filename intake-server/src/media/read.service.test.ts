@@ -112,7 +112,7 @@ describe('read.service', () => {
 
   test('the inbox counts photos, documents and the rest, and shows the first page', async () => {
     const types = ['image/png', 'image/jpeg', 'application/pdf', 'application/octet-stream']
-    let pages = [[photoIds(1).preview, 'Photo 1']]
+    let pages: unknown[][] = [[photoIds(1).preview, 'Photo 1', 400, 300]]
     const { client } = fakeMediaBatch({
       routes: [
         { match: /^select "media_version"."media_type"/, reply: () => types.map((type) => [type]) },
@@ -128,6 +128,12 @@ describe('read.service', () => {
     assert.deepEqual(await inboxThumbnail(client, FAKE_BATCH), {
       preview_id: photoIds(1).preview,
       label: 'Photo 1',
+      width: 400,
+      height: 300,
+      sizes: [
+        { size: 'thumb', width: 320, height: 240 },
+        { size: 'full', width: 400, height: 300 },
+      ],
     })
     pages = []
     assert.isNull(await inboxThumbnail(client, FAKE_BATCH))

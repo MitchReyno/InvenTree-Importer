@@ -28,6 +28,11 @@ decode and transaction as the page, sized by the shared `renditionDimensions()` 
 source. Rendition blobs are positive GC references, and every role that reads `media_preview`
 also reads them.
 
+Reads list each image's `sizes`, smallest first and ending in the full image, so a client never repeats the sizing rule.
+They are the sizes expected from the dimensions, not the rows stored: a rendition still missing is answered with the full page.
+Observation regions list none, since `imageSizes()` gives them from the region.
+History's photo views are recut and cached by size beside the region crops, in `media/region-crops.ts`.
+
 Pages decoded before renditions existed are upgraded by `media/backfill.service.ts` when the worker is
 idle (`mediaWorkerStep` runs a waiting decode first). It renders from the retained page PNG
 through a `media-renditions/1` decoder input, never from the original. Attempts live in

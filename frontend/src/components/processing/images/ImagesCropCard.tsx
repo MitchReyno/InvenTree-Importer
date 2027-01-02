@@ -3,7 +3,7 @@ import type { ProcessingImageCropDto } from '@invimport/contracts'
 import { useId } from 'react'
 import { Pill, Small } from '#/components/ui'
 import { CheckboxLabel } from '#/forms'
-import { imagesCropImage } from '#/media/types'
+import { imagesCropImage, type QuestionFigureSize } from '#/media/types'
 import {
   adjustmentChips,
   cropSourceLine,
@@ -53,7 +53,9 @@ export function ImagesCropCard({
   disabled,
 }: Props) {
   const role = ROLE_LABEL[crop.role]
-  const src = imagesCropImage(batchId, proposalId, crop.index, 'view')
+
+  const src = (size: QuestionFigureSize) => imagesCropImage(batchId, proposalId, crop.index, size)
+
   const reasonId = useId()
   const reason = unchoosableReason(crop.state)
   const checked = control.kind !== 'none' && control.checked
@@ -66,7 +68,7 @@ export function ImagesCropCard({
       <CropPicture
         crop={crop}
         src={src}
-        onLoaded={() => onPictureLoaded(src)}
+        onLoaded={() => onPictureLoaded(src('view'))}
         alt={`Crop ${crop.index}, ${role.toLowerCase()}, from ${crop.evidence_label}`}
       />
       <Body>

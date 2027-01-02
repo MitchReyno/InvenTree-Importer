@@ -1,4 +1,5 @@
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
+import { viewSizes } from '@invimport/contracts/media'
 import { choiceQuestion } from './answered-questions'
 
 export const F = {
@@ -12,6 +13,11 @@ export function figure(
   n: number,
   extra: Partial<ProcessingQuestionFigureDto> = {},
 ): ProcessingQuestionFigureDto {
+  const view = {
+    region: { x: 1840, y: 1210, width: 500, height: 280 },
+    quarter_turns: 0,
+    straighten_millidegrees: 0,
+  }
   return {
     source: {
       kind: 'evidence_page',
@@ -19,11 +25,7 @@ export function figure(
       version_id: F.version(n),
       page: 1,
     },
-    view: {
-      region: { x: 1840, y: 1210, width: 500, height: 280 },
-      quarter_turns: 0,
-      straighten_millidegrees: 0,
-    },
+    view,
     marks: [],
     caption: `Picture caption ${n}`,
     why: `Why picture ${n} is shown.`,
@@ -32,6 +34,7 @@ export function figure(
     document: false,
     page_width: 4000,
     page_height: 3000,
+    sizes: viewSizes({ page_width: 4000, page_height: 3000, view: extra.view ?? view }),
     ...extra,
   }
 }

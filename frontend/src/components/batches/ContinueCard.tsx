@@ -6,6 +6,9 @@ import { BatchThumbnail } from './BatchThumbnail'
 import { BatchCounts, BatchState, stageLine, type InboxBatch } from './batchState'
 import { Card, CardTitle } from './Card'
 
+/** The photo's column and least height; the card's text can make it a little taller. */
+const PHOTO = { width: 200, height: 180 }
+
 /** Where the batch's work picks up: its questions, then its lots to check, then Capture. */
 function resumeAction(batch: InboxBatch) {
   const questions = batch.workflow?.open_questions
@@ -53,6 +56,8 @@ export function ContinueCard({
         <BatchThumbnail
           batchId={batch.id}
           thumbnail={batch.workflow?.thumbnail}
+          box={PHOTO}
+          enlarge
           unreadable={batch.workflow === null}
         />
       </ContinueImage>
@@ -108,7 +113,7 @@ export function ContinueCard({
 
 const Body = styled(Card)`
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: ${PHOTO.width}px minmax(0, 1fr);
   overflow: hidden;
   padding: 0;
   ${media.compact} {
@@ -120,7 +125,7 @@ const Body = styled(Card)`
 const ContinueImage = styled.div`
   --thumbnail-width: 100%;
   --thumbnail-height: 100%;
-  min-height: 180px;
+  min-height: ${PHOTO.height}px;
   > div {
     border: 0;
     border-radius: 0;

@@ -48,6 +48,7 @@ import {
   GRID_MAX_BOXES,
   GRID_MAX_PREVIEW_WIDTH,
   GRID_MIN_PREVIEW_WIDTH,
+  ImageSizes,
   LOGO_MATCH_MAX_CANDIDATES,
   MediaLitViewRecipe,
   MediaViewGeometry,
@@ -1150,7 +1151,7 @@ export const SessionHistoryDetails = Type.Union([
     kind: Type.Literal('photo_view'),
     view: SessionPhotoView,
     /** The recut is served by the session's photo-view crop route under this attempt and seq. */
-    crop: Type.Union([object({ attempt_id: Id, seq: Revision }), Type.Null()]),
+    crop: Type.Union([object({ attempt_id: Id, seq: Revision, sizes: ImageSizes }), Type.Null()]),
   }),
   object({
     kind: Type.Literal('web_read'),

@@ -18,6 +18,7 @@ import {
   type StageProposalDto,
   type RegroupMoveDto,
 } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { failDamaged } from '#/processing/model.ts'
 import { answerEffects } from '#/processing/questions/answer-summary.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -754,7 +755,14 @@ function photoViewEntry(resolved: Resolved, item: OutboxOf<'photo_view'>): Built
       kind: 'photo_view',
       view,
       // A removed version can no longer be recut.
-      crop: found && !found.removed ? { attempt_id: item.session_id, seq: item.seq } : null,
+      crop:
+        found && !found.removed
+          ? {
+              attempt_id: item.session_id,
+              seq: item.seq,
+              sizes: imageSizes(view.delivered.width, view.delivered.height),
+            }
+          : null,
     },
   }
 }

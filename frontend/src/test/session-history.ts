@@ -10,6 +10,7 @@ import {
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
 import { continuationFor } from '@invimport/contracts/testing'
+import { imageSizes } from '@invimport/contracts/media'
 import { withContinuation, type Given } from './continuation'
 
 /** Fixed identities for session history fixtures, valid under the contract's ID patterns. */
@@ -194,7 +195,11 @@ export function photoView(
         ...(region ? { region: { x: 100, y: 200, width: 1024, height: 768 } } : {}),
         delivered: { width: 1024, height: 768, media_type: 'image/png', sha256: 'd'.repeat(64) },
       },
-      crop: { attempt_id: extra.attempt === 2 ? H.attempt2 : H.attempt, seq: String(seq) },
+      crop: {
+        attempt_id: extra.attempt === 2 ? H.attempt2 : H.attempt,
+        seq: String(seq),
+        sizes: imageSizes(1024, 768),
+      },
     },
     {
       summary: `Prepared ${region ? 'part of ' : ''}${photo} for the agent`,

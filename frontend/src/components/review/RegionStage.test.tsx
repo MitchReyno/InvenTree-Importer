@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import type { CaptureEdit } from '#/capture/types'
 import { RegionStage } from './RegionStage'
 
@@ -34,6 +35,7 @@ const page = (number: number) => ({
   preview_id: `p${number}`,
   width: 800,
   height: 600,
+  sizes: imageSizes(800, 600),
 })
 
 const evidence = (pages: ReturnType<typeof page>[]) =>

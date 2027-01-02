@@ -1,3 +1,4 @@
+import { imageSizes } from '@invimport/contracts/media'
 import { render } from '#/test/render'
 import { act, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
@@ -16,7 +17,15 @@ const version: MediaVersionDto = {
   state: 'ready',
   decoder_build: 'fixture',
   recipe: null,
-  pages: [{ page: 1, width: 80, height: 60, preview_id: '30000000-0000-4000-8000-000000000003' }],
+  pages: [
+    {
+      page: 1,
+      width: 80,
+      height: 60,
+      preview_id: '30000000-0000-4000-8000-000000000003',
+      sizes: imageSizes(80, 60),
+    },
+  ],
 }
 const snapshot: MediaSnapshotDto = {
   batch_id: '40000000-0000-4000-8000-000000000004',
@@ -108,7 +117,15 @@ test('prepared output is shown only for this submitted derivation ID and exact r
     id: '50000000-0000-4000-8000-000000000005',
     kind: 'derived',
     recipe: change.recipe,
-    pages: [{ page: 1, width: 48, height: 36, preview_id: '60000000-0000-4000-8000-000000000006' }],
+    pages: [
+      {
+        page: 1,
+        width: 48,
+        height: 36,
+        preview_id: '60000000-0000-4000-8000-000000000006',
+        sizes: imageSizes(48, 36),
+      },
+    ],
   }
   const prepared: MediaSnapshotDto = {
     ...snapshot,

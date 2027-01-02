@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi, type Mock } from 'vitest'
+import { imageSizes, viewSizes } from '@invimport/contracts/media'
 import { fixtureScope, render } from '#/test/render'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
@@ -48,7 +49,9 @@ const saved: MediaSnapshotDto = {
           state: 'ready',
           decoder_build: 'fixture',
           recipe: null,
-          pages: [{ page: 1, width: 10, height: 10, preview_id: 'preview' }],
+          pages: [
+            { page: 1, width: 10, height: 10, preview_id: 'preview', sizes: imageSizes(10, 10) },
+          ],
         },
       ],
     },
@@ -110,6 +113,7 @@ function crop(
     index,
     role,
     recipe,
+    sizes: viewSizes(recipe),
     flags: [],
     state: 'ready',
     evidence_id: `evidence-${index}`,

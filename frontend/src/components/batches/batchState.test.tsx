@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import type { InboxWorkflowDto, RoundNeedDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { AddedBar, BatchState, evidenceLine, stageLine } from './batchState'
 
 const approved: InboxWorkflowDto = {
@@ -118,10 +119,24 @@ describe('BatchState with a question left open', () => {
 describe('BatchThumbnail', () => {
   it('says whether a batch has no photos yet or its preview failed', async () => {
     const { BatchThumbnail } = await import('./BatchThumbnail')
-    const { rerender } = render(<BatchThumbnail batchId="b" thumbnail={null} />)
+    const { rerender } = render(
+      <BatchThumbnail batchId="b" box={{ width: 72, height: 54 }} thumbnail={null} />,
+    )
     expect(screen.getByRole('img', { name: 'No photos yet' })).toBeInTheDocument()
 
-    rerender(<BatchThumbnail batchId="b" thumbnail={{ preview_id: 'p', label: 'Packet' }} />)
+    rerender(
+      <BatchThumbnail
+        batchId="b"
+        box={{ width: 72, height: 54 }}
+        thumbnail={{
+          preview_id: 'p',
+          label: 'Packet',
+          width: 400,
+          height: 300,
+          sizes: imageSizes(400, 300),
+        }}
+      />,
+    )
     const image = screen.getByRole('img', { name: 'Packet' })
     image.dispatchEvent(new Event('error'))
     expect(await screen.findByRole('img', { name: 'Preview unavailable' })).toBeInTheDocument()

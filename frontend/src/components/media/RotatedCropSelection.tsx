@@ -1,6 +1,7 @@
 import Moveable from 'react-moveable'
 import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
+import { LoadingImage } from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
 import { cropAspect, type CropAspect, type CropFrame } from '#/media/crop-model'
 import type { ImageAttributes } from '#/media/images'
@@ -145,7 +146,7 @@ const SourceSurface = styled.div<{ $ratio: number }>`
   touch-action: none;
   background: ${color.photoStage};
 `
-const SourceImage = styled.img`
+const SourceImage = styled(LoadingImage)`
   display: block;
   width: 100%;
   height: 100%;

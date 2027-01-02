@@ -93,7 +93,13 @@ describe('projection', () => {
     )
     assert.strictEqual(first!.versions[0]!.digest, photos[0].digest)
     assert.deepEqual(second!.versions[0]!.pages, [
-      { page: 1, width: 100, height: 50, preview_id: testId('e', 1) },
+      {
+        page: 1,
+        width: 100,
+        height: 50,
+        preview_id: testId('e', 1),
+        sizes: [{ size: 'full', width: 100, height: 50 }],
+      },
     ])
   })
 

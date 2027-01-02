@@ -1,6 +1,11 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, IsoTime, Revision } from './scalars.ts'
-import { MEDIA_STOCK_IMAGES_MAX, MediaDecodeState, MediaLitViewRecipe } from './media.ts'
+import {
+  ImageSizes,
+  MEDIA_STOCK_IMAGES_MAX,
+  MediaDecodeState,
+  MediaLitViewRecipe,
+} from './media.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -30,6 +35,8 @@ export const ProcessingImageCrop = object({
   evidence_id: Id,
   evidence_label: Type.String({ minLength: 1, maxLength: 256 }),
   document: Type.Boolean(),
+  /** The rendering's sizes; empty when its region can't be laid out on the page. */
+  sizes: ImageSizes,
 })
 /** A lot's `images/1` proposal as the Images step shows it; a stale one is kept for reference. */
 export const ProcessingImagesProposal = object({

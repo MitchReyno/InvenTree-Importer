@@ -4,7 +4,7 @@ import styled from 'styled-components'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { previewImage } from '#/media/images'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
-import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/components/ui'
+import { Button, HelpButton, LoadingImage, PhotoBackdrop, ratioStyle, Small } from '#/components/ui'
 import { Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { regionLabel } from '#/operator/value-evidence'
@@ -198,7 +198,7 @@ export function RegionStage({ batch, evidence, label, disabled, save, onDirtyCha
               {label}
             </Missing>
           ) : (
-            <img
+            <LoadingImage
               {...previewImage(batch.id, page, 'viewer')}
               alt={`${label}, page ${page.page}`}
               draggable={false}

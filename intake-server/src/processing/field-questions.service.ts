@@ -26,6 +26,7 @@ import {
   type AgentValueUse,
   partAgentValues,
 } from '@invimport/contracts'
+import { viewSizes } from '@invimport/contracts/media'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
@@ -99,7 +100,15 @@ function shownFigures(fields: readonly LotField[], states: ProposalFigureStates)
     return field?.question?.figures?.flatMap((figure, index) => {
       const state = states.get(`${field.proposal_id}:${name}:${index + 1}`)
       return state && state.state !== 'removed'
-        ? [{ ...figure, ...state, proposal_id: field.proposal_id, index: index + 1 }]
+        ? [
+            {
+              ...figure,
+              ...state,
+              sizes: viewSizes({ ...state, view: figure.view }),
+              proposal_id: field.proposal_id,
+              index: index + 1,
+            },
+          ]
         : []
     })
   }

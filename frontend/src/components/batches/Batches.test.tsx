@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
@@ -25,7 +26,13 @@ const saved = {
     open_questions: 3,
     active_jobs: 1,
     latest_round: null as InboxWorkflowDto['latest_round'],
-    thumbnail: { preview_id: '30000000-0000-4000-8000-000000000003', label: 'Packet original' },
+    thumbnail: {
+      preview_id: '30000000-0000-4000-8000-000000000003',
+      label: 'Packet original',
+      width: 4000,
+      height: 3000,
+      sizes: imageSizes(4000, 3000),
+    },
     possible_duplicates: 0,
   },
 }
@@ -81,8 +88,10 @@ test('shows retained thumbnail/counts and submits server search once rather than
   render(<Batches client={api} onDirtyChange={vi.fn()} />)
   const continued = await screen.findByRole('region', { name: 'Bench bag' })
   expect(within(continued).getByRole('img', { name: 'Packet original' })).toHaveAttribute(
-    'src',
-    `/api/v1/batches/${saved.id}/media/previews/${saved.workflow.thumbnail.preview_id}?size=thumb`,
+    'srcset',
+    expect.stringContaining(
+      `/api/v1/batches/${saved.id}/media/previews/${saved.workflow.thumbnail.preview_id}?size=thumb 320w`,
+    ),
   )
   expect(within(continued).getByText('3 need you')).toBeVisible()
   expect(within(continued).getByText('Processing')).toBeVisible()

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import styled from 'styled-components'
 import type { MediaEvidenceDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { Main, PageContent } from '#/components/AppLayout'
 import { EvidenceViewer } from '#/components/operator/EvidenceViewer'
@@ -33,7 +34,14 @@ function file(shape: Shape): MediaEvidenceDto {
         state: 'ready',
         decoder_build: 'fixture',
         recipe: null,
-        pages: [{ page: 1, ...PAGES[shape], preview_id: `shape-${shape}` }],
+        pages: [
+          {
+            page: 1,
+            ...PAGES[shape],
+            sizes: imageSizes(PAGES[shape].width, PAGES[shape].height),
+            preview_id: `shape-${shape}`,
+          },
+        ],
       },
     ],
   }

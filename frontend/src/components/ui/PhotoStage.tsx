@@ -1,16 +1,13 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { color } from '#/theme/generated/tokens'
 import type { ImageAttributes } from '#/media/images'
 import type { FrameFit } from '#/media/photo-frame'
+import { LoadingImage } from './LoadingImage'
 import { ratioStyle } from './ratio-style'
 
-/** An image whose size is not known until it loads, such as a crop served by URL alone. */
-type UnsizedImage = { src: string; width?: undefined; height?: undefined }
-
 type PhotoStageProps = {
-  /** Without dimensions, the image is fitted whole across the stage and takes no overlays. */
-  image: ImageAttributes | UnsizedImage
+  image: ImageAttributes
   alt: string
   /** `cover` fills the stage; `contain` shows the whole image over its own blurred copy. */
   fit: FrameFit
@@ -23,13 +20,6 @@ type PhotoStageProps = {
    */
   children?: ReactNode
   className?: string
-}
-
-/** The CSS variable the fitted rectangle reads; one inline value avoids a class per ratio. */
-function ratioVariable(image: ImageAttributes | UnsizedImage): CSSProperties | undefined {
-  return image.width === undefined
-    ? undefined
-    : ratioStyle('--photo-ratio', image.width / image.height)
 }
 
 /**
@@ -48,16 +38,8 @@ export function PhotoStage({
   // Keyed by URL, so a replacement image gets its own attempt.
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const failed = failedSrc === image.src
-  const sized = image.width !== undefined
-  // An unsized image fills the stage's box and is contained by `object-fit`, so its position is
-  // known only to the browser and no overlay can follow it.
-  const frame = sized ? fit : 'cover'
   return (
-    <Stage
-      className={className}
-      data-photo-stage={fit}
-      data-photo-size={sized ? undefined : 'unknown'}
-    >
+    <Stage className={className} data-photo-stage={fit}>
       {failed ? (
         fallback
       ) : (
@@ -72,15 +54,15 @@ export function PhotoStage({
               decoding="async"
             />
           )}
-          <Fitted $frame={frame} $fit={fit} style={ratioVariable(image)}>
-            <img
+          <Fitted $fit={fit} style={ratioStyle('--photo-ratio', image.width / image.height)}>
+            <LoadingImage
               {...image}
               alt={alt}
               loading={loading}
               decoding="async"
               onError={() => setFailedSrc(image.src)}
             />
-            {sized && fit === 'contain' && children}
+            {fit === 'contain' && children}
           </Fitted>
         </>
       )}
@@ -100,7 +82,7 @@ const Stage = styled.span`
   color: ${color.photoFg};
 `
 /** The blurred, dimmed copy behind a whole image; its parent must clip it. */
-export const PhotoBackdrop = styled.img`
+export const PhotoBackdrop = styled(LoadingImage)`
   position: absolute;
   /* literal-allowed: overscan twice the blur radius keeps the blur's soft edge outside the stage */
   inset: -32px;
@@ -111,11 +93,11 @@ export const PhotoBackdrop = styled.img`
   filter: blur(16px) brightness(0.55) saturate(1.1);
   pointer-events: none;
 `
-const Fitted = styled.span<{ $frame: FrameFit; $fit: FrameFit }>`
+const Fitted = styled.span<{ $fit: FrameFit }>`
   position: relative;
   display: block;
-  ${({ $frame }) =>
-    $frame === 'cover'
+  ${({ $fit }) =>
+    $fit === 'cover'
       ? 'width: 100%; height: 100%;'
       : 'aspect-ratio: var(--photo-ratio); width: min(100cqw, calc(100cqh * var(--photo-ratio)));'}
   img {

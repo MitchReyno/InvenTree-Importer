@@ -19,6 +19,7 @@ import {
   type ProcessingStateDto,
   type ProcessingActivityDto,
 } from '@invimport/contracts'
+import { viewSizes } from '@invimport/contracts/media'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
@@ -837,7 +838,7 @@ function shownFigures(
     if (!state) {
       failDamaged('retained_question_figure_missing')
     }
-    return { ...figure, ...state! }
+    return { ...figure, ...state!, sizes: viewSizes({ ...state!, view: figure.view }) }
   })
 }
 

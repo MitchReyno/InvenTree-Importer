@@ -5,7 +5,7 @@ import { OUTPUT_PATCH_MAX_OPERATIONS } from './output-patch.ts'
 import { CategoryCheck, TagChecks } from './category-check.ts'
 import { mappedReference } from './effects.ts'
 import { Confidence, ValueSourceReference, valueEvidence } from './value-evidence.ts'
-import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
+import { ImageSizes, MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
 import { SessionContinuation } from './session-continuation.ts'
 import { START_FRESH_REFUSALS } from './start-fresh-refusals.ts'
 
@@ -962,6 +962,8 @@ export const ProcessingQuestionFigure = object({
   document: Type.Boolean(),
   page_width: Type.Integer({ minimum: 1 }),
   page_height: Type.Integer({ minimum: 1 }),
+  /** The rendered picture's sizes; empty when its region can't be laid out on the page. */
+  sizes: ImageSizes,
 })
 /** A session question: its steps carry their own prompts, answer kinds and assumptions. */
 export const ProcessingQuestionV2 = object({

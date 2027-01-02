@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, MediaSnapshotDto, SessionBriefDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { checked } from '@invimport/contracts/testing'
 import type { SessionPrincipal } from '#/agents/tools/capability.service.ts'
 import { BATCH_MEDIA_SCOPE, scopeMediaInputs } from '#/media/inputs.service.ts'
@@ -48,7 +49,9 @@ export function croppedPhoto(photo: Evidence): Evidence {
         sharpen: false,
       },
     },
-    pages: [{ page: 1, width: 100, height: 50, preview_id: randomUUID() }],
+    pages: [
+      { page: 1, width: 100, height: 50, preview_id: randomUUID(), sizes: imageSizes(100, 50) },
+    ],
   }
   return { ...photo, versions: [original, crop] }
 }

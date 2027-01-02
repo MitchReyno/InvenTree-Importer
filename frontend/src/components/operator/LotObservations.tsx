@@ -110,6 +110,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
           { ...observation, region: observation.region },
           'thumbnail',
         )}
+        larger={observationImage(batch.id, { ...observation, region: observation.region }, 'zoom')}
         alt={`Region: ${describe(observation)}`}
         height={REGION_CHIP_HEIGHT.review}
       />

@@ -15,11 +15,14 @@ export const Muted = styled.span`
 `
 
 /** A history crop's box: constant, so an entry never changes height when its crop loads. */
+/** The box a history entry's image fits in. */
+export const ENTRY_CROP = { width: 240, height: 160 }
+
 export const EntryCrop = styled.span`
   display: block;
   /* literal-allowed: the history crop box from the photo-framing design */
-  width: min(100%, 240px);
-  height: 160px;
+  width: min(100%, ${ENTRY_CROP.width}px);
+  height: ${ENTRY_CROP.height}px;
   overflow: hidden;
   border-radius: ${radius.thumb};
 `

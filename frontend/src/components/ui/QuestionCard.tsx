@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
+import { LoadingImage } from './LoadingImage'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 export type Closeup = { label: string; image: string }
@@ -42,7 +43,7 @@ export function QuestionCard({
           <Closeups>
             {closeups.map((closeup) => (
               <figure key={closeup.label}>
-                <img src={closeup.image} alt={closeup.label} />
+                <LoadingImage src={closeup.image} alt={closeup.label} />
                 <figcaption aria-hidden="true">{closeup.label}</figcaption>
               </figure>
             ))}

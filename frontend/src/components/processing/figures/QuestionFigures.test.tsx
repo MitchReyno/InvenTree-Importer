@@ -176,7 +176,10 @@ test('three to five show one large with a thumbnail strip the arrow keys move al
   const thumbs = within(strip).getAllByRole('button')
   expect(thumbs).toHaveLength(4)
   expect(thumbs[0]).toHaveAttribute('aria-current', 'true')
-  expect(thumbs[1].querySelector('img')).toHaveAttribute('src', image(2, 'thumb'))
+  expect(thumbs[1].querySelector('img')).toHaveAttribute(
+    'srcset',
+    expect.stringContaining(`${image(2, 'thumb')} 480w`),
+  )
 
   thumbs[0].focus()
   await userEvent.keyboard('{ArrowRight}')

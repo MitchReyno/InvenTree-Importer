@@ -488,6 +488,7 @@ describe('session-history', () => {
       assert.deepEqual(details(view, 'photo_view').crop, {
         attempt_id: lead.attempt,
         seq: view.id.split(':')[2],
+        sizes: [{ size: 'full', width: 100, height: 100 }],
       })
       const evidence = entriesOf(history, 'evidence')[0]
       assert.deepEqual([evidence.who, evidence.summary], ['app', 'New photo: Bench bag spill'])

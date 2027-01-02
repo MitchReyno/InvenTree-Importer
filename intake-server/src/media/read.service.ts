@@ -3,6 +3,7 @@ import { activeMediaGroups, enrichMediaNotes } from './context.service.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
 import { validate, type MediaRemovalImpactDto, type MediaSnapshotDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { captureInTransaction, scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { selectMediaRevision } from './batches.repository.ts'
@@ -197,7 +198,6 @@ export async function mediaRemovalImpact(
   return result
 }
 
-/** First decoded original page for an already scoped batch, inside the caller's read transaction. */
 /** A batch's evidence files by what their original holds: photos, documents and anything else. */
 export async function inboxEvidenceCounts(client: PoolClient, batchId: string) {
   const rows = await selectOriginalMediaTypes(client, batchId)
@@ -206,7 +206,8 @@ export async function inboxEvidenceCounts(client: PoolClient, batchId: string) {
   return { photos, documents, other: rows.length - photos - documents }
 }
 
+/** First decoded original page for an already scoped batch, inside the caller's read transaction. */
 export async function inboxThumbnail(client: PoolClient, batchId: string) {
-  const rows = await selectFirstThumbnail(client, batchId)
-  return rows[0] ?? null
+  const [page] = await selectFirstThumbnail(client, batchId)
+  return page ? { ...page, sizes: imageSizes(page.width, page.height) } : null
 }

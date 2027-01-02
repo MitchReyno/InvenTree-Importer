@@ -9,7 +9,14 @@ import { FigureTile } from './FigureTile'
 function show(shown: ProcessingQuestionFigureDto, badge?: string) {
   const onOpen = vi.fn()
   render(
-    <FigureTile figure={shown} index={1} count={4} src="/view/2" badge={badge} onOpen={onOpen} />,
+    <FigureTile
+      figure={shown}
+      index={1}
+      count={4}
+      image={{ src: '/view/2', width: 500, height: 280 }}
+      badge={badge}
+      onOpen={onOpen}
+    />,
   )
 
   return onOpen

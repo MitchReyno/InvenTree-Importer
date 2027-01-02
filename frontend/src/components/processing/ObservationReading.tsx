@@ -1,12 +1,12 @@
 import styled from 'styled-components'
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
-import { PhotoStage, SourceChip } from '#/components/ui'
+import { EnlargeButton, PhotoStage, SourceChip } from '#/components/ui'
 import { operatorReading, readingSource, readingWords } from '#/operator/value-evidence'
 import { ReadingMark } from '#/components/operator/ReadingMark'
-import { observationCrop } from '#/media/types'
+import { containSizes, observationImage } from '#/media/images'
 import { space } from '#/theme/generated/tokens'
 import { CropFallback } from './figures/CropFallback'
-import { EntryCrop } from './history-styles'
+import { ENTRY_CROP, EntryCrop } from './history-styles'
 
 type CurrentObservation = NonNullable<
   Extract<SessionHistoryDetailsDto, { kind: 'observation' }>['current']
@@ -23,16 +23,30 @@ export function ObservationReading({
   const authored = { ...observation.authorship, ...observation }
   const { source, certainty, tone, why } = readingSource(authored)
   const reading = readingWords(observation.readings)
+  const { region } = observation
+  const alt = `Crop of the observation: ${reading}`
   return (
     <Observation>
-      <EntryCrop>
-        <PhotoStage
-          image={{ src: observationCrop(batchId, observation.id) }}
-          alt={`Crop of the observation: ${reading}`}
-          fit="contain"
-          fallback={<CropFallback />}
-        />
-      </EntryCrop>
+      {region.kind === 'pixels' && (
+        <EntryCrop>
+          <EnlargeButton
+            image={observationImage(batchId, { ...observation, region }, 'zoom')}
+            alt={alt}
+          >
+            <PhotoStage
+              image={observationImage(
+                batchId,
+                { ...observation, region },
+                'card',
+                containSizes(ENTRY_CROP, region),
+              )}
+              alt={alt}
+              fit="contain"
+              fallback={<CropFallback />}
+            />
+          </EnlargeButton>
+        </EntryCrop>
+      )}
       <span>
         {reading}{' '}
         <ReadingMark

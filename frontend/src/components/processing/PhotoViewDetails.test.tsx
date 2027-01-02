@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
 import { photoViewCrop } from '#/media/types'
@@ -29,8 +30,19 @@ test('a region is recut from its page, with the size it was sent at', () => {
   const container = show(details(true))
 
   const picture = screen.getByAltText('Region sent to the agent, recut from the page')
-  expect(picture).toHaveAttribute('src', photoViewCrop(H.batch, H.job, H.attempt, '4'))
+  const crop = photoViewCrop(H.batch, H.job, H.attempt, '4')
+  expect(picture).toHaveAttribute('srcset', `${crop}?size=thumb 320w, ${crop}?size=card 960w`)
+  // 1024 × 768 fits the 240 × 160 box at 213 pixels wide, framed at its own shape.
+  expect(picture).toHaveAttribute('sizes', '213px')
+  expect([picture.getAttribute('width'), picture.getAttribute('height')]).toEqual(['1024', '768'])
   expect(container).toHaveTextContent('Sent 1024 × 768, region 1024 × 768 at 100, 200. Recut')
+})
+
+test('the picture opens larger, at every size up to the one sent', async () => {
+  show(details(true))
+  await userEvent.click(screen.getByRole('button', { name: /^Enlarge: Region sent/ }))
+
+  expect(screen.getByRole('dialog', { name: /^Region sent to the agent/ })).toBeVisible()
 })
 
 test('a whole later page says so, and a removed photo has no picture', () => {

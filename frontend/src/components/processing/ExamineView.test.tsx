@@ -1,4 +1,5 @@
 import { EMPTY_CAPTURE, AGENT_LOT } from '@invimport/contracts/testing'
+import { imageSizes } from '@invimport/contracts/media'
 import { forgetSent, keepSent, sentKey } from '#/records/sent-answers'
 import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
@@ -654,7 +655,9 @@ it('keeps a region draft while the media read fails, and saves once it returns',
             id: 'v1',
             kind: 'original',
             media_type: 'image/jpeg',
-            pages: [{ page: 1, preview_id: 'p1', width: 768, height: 512 }],
+            pages: [
+              { page: 1, preview_id: 'p1', width: 768, height: 512, sizes: imageSizes(768, 512) },
+            ],
           },
         ],
       },

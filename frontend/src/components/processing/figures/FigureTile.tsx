@@ -2,23 +2,27 @@ import { useId } from 'react'
 import styled from 'styled-components'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { ExpandIcon, PhotoBackdrop, ratioStyle } from '#/components/ui'
+import type { ImageAttributes } from '#/media/images'
 import { figureAspect, figureSourceLine, pageBadge } from '#/processing/question-figures'
 import { color, icon, radius, ring, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import { FigurePicture } from './FigurePicture'
+
+/** The question picture's height cap, from the photo-framing design. */
+export const FIGURE_MAX_HEIGHT = 320
 
 type Props = {
   figure: ProcessingQuestionFigureDto
   /** Counting from 0, in the agent's order. */
   index: number
   count: number
-  src: string
+  image: ImageAttributes
   /** "A" and "B" for a pair, "1 / 4" for the large picture of a strip. */
   badge?: string
   onOpen: () => void
 }
 
 /** One question picture with its caption and source; the picture opens the larger view. */
-export function FigureTile({ figure, index, count, src, badge, onOpen }: Props) {
+export function FigureTile({ figure, index, count, image, badge, onOpen }: Props) {
   const page = pageBadge(figure)
   const statusId = useId()
   const { width, height } = figureAspect(figure)
@@ -33,11 +37,17 @@ export function FigureTile({ figure, index, count, src, badge, onOpen }: Props) 
         onClick={onOpen}
       >
         <Cap data-figure-fit style={ratio}>
-          <FigurePicture figure={figure} src={src} showMarks statusId={statusId} />
+          <FigurePicture figure={figure} image={image} showMarks statusId={statusId} />
         </Cap>
         {figure.state === 'ready' && (
           // TODO(#617): after FigurePicture retries a failed load, this copy keeps the failed URL.
-          <PhotoBackdrop src={src} alt="" aria-hidden="true" data-photo-backdrop decoding="async" />
+          <PhotoBackdrop
+            {...image}
+            alt=""
+            aria-hidden="true"
+            data-photo-backdrop
+            decoding="async"
+          />
         )}
         {badge && <Corner aria-hidden="true">{badge}</Corner>}
         {page && <Page aria-hidden="true">{page}</Page>}
@@ -92,8 +102,7 @@ const Cap = styled.span`
   /* Over the blurred copy that follows it. */
   z-index: ${zIndex.raised};
   display: block;
-  /* literal-allowed: the question picture's height cap from the photo-framing design */
-  width: min(100%, calc(320px * var(--figure-ratio)));
+  width: min(100%, calc(${FIGURE_MAX_HEIGHT}px * var(--figure-ratio)));
   margin-inline: auto;
 `
 
