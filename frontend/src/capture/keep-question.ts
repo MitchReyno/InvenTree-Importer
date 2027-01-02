@@ -168,7 +168,8 @@ function replacedInOrder(theirs: Order, mine: Order): string[] {
 
 /**
  * What Keep my edits would replace in the supplier, default location and purchase order, where both
- * sides changed one, or null. `unread` says that the batch isn't yet the one that refused the save.
+ * sides changed one, or null. `unread` says that the refused save may have met a newer batch, which
+ * matters only while this one explains nothing.
  */
 export function keepQuestion(
   batch: Snapshot,
@@ -176,16 +177,6 @@ export function keepQuestion(
   { unread }: { unread: boolean },
 ): KeepQuestion | null {
   const draft = settingsDraft(form)
-  if (unread) {
-    const edited = WHOLE_UNITS.filter((unit) => !sameUnit(unit, draft.values, draft.base))
-    const names = either.format(edited.map((unit) => UNIT_LABELS[unit].toLowerCase()))
-    return names
-      ? {
-          lead: `Keep my edits may replace a newer ${names}. What was saved since isn’t known yet.`,
-          replaced: [],
-        }
-      : null
-  }
   const saved = savedValues(batch, draft.base.instructions)
   const { conflicts } = mergeSaved(draft, saved, { units: WHOLE_UNITS, permitted: new Set() })
   const replaced = WHOLE_UNITS.filter((unit) => conflicts.includes(unit)).flatMap((unit) =>
@@ -193,7 +184,17 @@ export function keepQuestion(
       ? replacedInOrder(saved.settings.purchase_order, draft.values.settings.purchase_order)
       : replacedIn(unit, batch, saved, draft.values),
   )
-  return replaced.length
-    ? { lead: 'Keep my edits would replace what was saved since:', replaced }
-    : null
+  if (replaced.length) {
+    return { lead: 'Keep my edits would replace what was saved since:', replaced }
+  }
+
+  const edited = WHOLE_UNITS.filter((unit) => !sameUnit(unit, draft.values, draft.base))
+  if (!unread || !edited.length) {
+    return null
+  }
+  const names = either.format(edited.map((unit) => UNIT_LABELS[unit].toLowerCase()))
+  return {
+    lead: `Keep my edits may replace a newer ${names}. What was saved since isn’t known yet.`,
+    replaced: [],
+  }
 }

@@ -667,9 +667,9 @@ export function BatchSettingsPanel({
     schedule()
   }
 
-  /** What the operator is told before Keep my edits, with `current` as the newest batch read. */
-  const questionFor = (current: Snapshot, form: SettingsForm) =>
-    keepQuestion(current, form, { unread: !newer(current.revision, queue.state().revision) })
+  /** What the operator is told before Keep my edits, from the batch this page holds. */
+  const questionNow = (form: SettingsForm) =>
+    keepQuestion(batch, form, { unread: !newer(batch.revision, queue.state().revision) })
 
   /**
    * Allows each draft as it is at the press over the value read now. What wasn't changed here
@@ -677,7 +677,7 @@ export function BatchSettingsPanel({
    */
   async function keepEdits() {
     setKeeping(true)
-    const asked = questionFor(batch, getValues())
+    const asked = questionNow(getValues())
     try {
       const pressed = withPermissionsEnded(currentDraft())
       // Read first, so that the batch is at least as new as the instructions.
@@ -687,7 +687,7 @@ export function BatchSettingsPanel({
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
       // The page now names what was read. Anything it didn't name at the press is asked about first.
-      const question = questionFor(snapshot, getValues())
+      const question = keepQuestion(snapshot, getValues(), { unread: false })
       const named = !question || sameSaved(question, asked)
       // A logo chosen since would change a draft allowed here.
       if (named && queue.state().conflict && !composing.current && !logoOnItsWay()) {
@@ -786,7 +786,7 @@ export function BatchSettingsPanel({
       : undefined
   const refused = nameTaken ?? orderWords(state.failure)
   const keepWaits = logoOnItsWay()
-  const question = state.conflict ? questionFor(batch, values) : null
+  const question = state.conflict ? questionNow(values) : null
   // One being sent has a time limit. One that can't go by itself waits for the operator.
   const logoStuck =
     state.lanes.logo === 'pending' && (state.unconfirmed || heldForAccess || !state.connected)

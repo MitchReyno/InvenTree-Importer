@@ -94,9 +94,15 @@ Before **Keep my edits** can be pressed over another client's supplier, location
 
 #### Scenario: What was saved since isn't known yet
 
-- **GIVEN** a refused supplier, and a batch the page hasn't read again since
+- **GIVEN** a refused supplier, and a batch the page hasn't read again since, which shows no newer supplier
 - **WHEN** the page asks the operator what to do
 - **THEN** it says that it can't tell yet what would be replaced
+
+#### Scenario: A kept supplier edited again
+
+- **GIVEN** an operator who kept their supplier over another client's, and edited it again before it was saved
+- **WHEN** that save is refused, with nothing newer saved since
+- **THEN** the page names the other client's supplier and details again before **Keep my edits** can replace them
 
 #### Scenario: Something newer was saved before the press
 

@@ -125,7 +125,7 @@ A conflict with nothing left unsaved ends, because there is nothing to choose.
 
 ### The question names what Keep would replace
 
-A conflict over a setting with several details is hard to judge from "settings changed elsewhere", because the form shows only the operator's, and Keep takes all of it. So the page merges the newest batch without permission. When the supplier, the location or the purchase order is among the conflicts, it says above the same two buttons what would be replaced: the choice, No supplier, each detail of the new record that differs, a logo included, and each of the order's choices that differs. The batch page holds its batch while settings are unsaved, so a refusal makes the panel read the newer one itself. Until that read answers, the question says that it can't tell yet. The form keeps what was typed until a button is pressed. Other settings keep today's message.
+A conflict over a setting with several details is hard to judge from "settings changed elsewhere", because the form shows only the operator's, and Keep takes all of it. So the page merges the newest batch without permission. When the supplier, the location or the purchase order is among the conflicts, it says above the same two buttons what would be replaced: the choice, No supplier, each detail of the new record that differs, a logo included, and each of the order's choices that differs. The batch page holds its batch while settings are unsaved, so a refusal makes the panel read the newer one itself. Until that read answers, the question names what the batch already shows would be replaced. If it shows nothing, the question says that it can't tell yet. The form keeps what was typed until a button is pressed. Other settings keep today's message.
 
 ## State, authority and failure behavior
 
@@ -153,7 +153,7 @@ Nothing new is persisted. On the page:
 | An edit is put back, no conflict                                                  | Nothing to send; the form follows the newest batch                                                            |
 | An edit is put back while its save is on its way                                  | The confirmed value becomes `base`, and the put-back value is sent as a new edit                              |
 | The same, for a kept edit                                                         | The field shows the value Keep replaced, and that is sent                                                     |
-| A kept edit is changed before its save is answered                                | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again                 |
+| A kept edit is changed before its save is answered                                | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again, by name        |
 | A put-back or an edit during either of Keep's reads                               | Put back: it follows. Edited: the conflict stays                                                              |
 | A logo chosen during either of Keep's reads                                       | The conflict stays, and Keep waits for the logo                                                               |
 | The batch that refused the save can't be read                                     | The question says that it can't tell yet. Keep reads it, and shows the whole question before it sends         |

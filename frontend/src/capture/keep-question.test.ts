@@ -275,4 +275,11 @@ describe('what Keep my edits would replace', () => {
     )
     expect(keepQuestion(saved(), edited(saved(), saved()), unread)).toBeNull()
   })
+
+  it('names what is already known to be replaced, though something newer may be unread', () => {
+    const form = edited(bought(company('Acme')), bought(company('Acme', { description: 'Mine' })))
+    const theirs = bought(company('Acme', { description: 'Theirs' }))
+    expect(keepQuestion(theirs, form, { unread: true })).toEqual(asked(theirs, form))
+    expect(asked(theirs, form)?.replaced).toEqual(['Supplier description: “Theirs” becomes “Mine”'])
+  })
 })

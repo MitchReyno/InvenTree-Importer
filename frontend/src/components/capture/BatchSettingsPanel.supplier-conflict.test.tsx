@@ -142,6 +142,29 @@ test('the question says it can’t tell until the newer batch is read, and Keep 
   expect(replaced()).toContain('Supplier description: “Theirs” becomes none')
 })
 
+test('editing a kept supplier again names what it replaces, with nothing newer to read', async () => {
+  const { user, panel } = await renamedOver((saved) =>
+    described(saved, '3', { description: 'Theirs' }),
+  )
+  await user.click(keepButton())
+  await settle()
+  // Typed before the kept supplier is sent, so Keep no longer allows it.
+  await user.type(within(panel).getByLabelText('Supplier name'), ' AU')
+  await idle()
+  await refuse(saves[2])
+  expect(replaced()).toEqual([
+    'Supplier: new supplier “Rare Parts” becomes new supplier “Rare Parts Ltd AU”',
+    'Supplier description: “Theirs” becomes none',
+  ])
+
+  await user.click(keepButton())
+  await idle()
+  expect(saves[3]).toMatchObject({
+    revision: '3',
+    change: { drafts: [{ value: { name: 'Rare Parts Ltd AU', description: '' } }] },
+  })
+})
+
 test('a conflict over the supplier names both, and keeps what was typed until the operator chooses', async () => {
   const { user, panel } = await renamedOver((saved) => switchedAway(saved, '5'))
   await user.click(keepButton())
