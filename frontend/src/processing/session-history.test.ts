@@ -12,6 +12,7 @@ import {
   viewedPhotos,
 } from './session-history'
 import {
+  agent,
   attemptHeader,
   at,
   chat,
@@ -219,7 +220,7 @@ describe('grouping what an agent did', () => {
 
   it('gives a 12-photo batch one row for each thing done, though the actions alternate', () => {
     expect(summaries(groupEntries(photos(12)))).toEqual([
-      'Viewed 12 photos',
+      'Prepared 12 photos for the agent',
       'Recorded 12 observations in 12 photos',
       'Researched 12 lots',
     ])
@@ -241,12 +242,42 @@ describe('grouping what an agent did', () => {
     expect(summaries(groupEntries(entries))).toEqual([
       'Reading the labels',
       'Asked: Which ATmega328P variant is this?',
-      'Viewed 2 photos',
+      'Prepared 2 photos for the agent',
       'Recorded 2 observations in 2 photos',
       'Researched 2 lots',
       'Check the date code',
       ...summaries(photoOf(2)),
     ])
+  })
+
+  it.each([
+    [['formed', 'formed'], 'Formed 2 lots'],
+    [['extended', 'extended'], 'Extended 2 lots'],
+    [['unchanged', 'unchanged'], 'Proposed no change to 2 lots'],
+    [['formed', 'unchanged'], 'Worked on 2 lots'],
+    [[null, null], 'Proposed 2 lots'],
+  ] as const)('says what became of a group’s lots: %j', (outcomes, expected) => {
+    const entries = outcomes.map((outcome, n) =>
+      agent(n + 1, n, {
+        kind: 'lot',
+        lot: {
+          id: uuid(500 + n),
+          label: `Packet ${n}`,
+          retired: false,
+          operator_edited: false,
+          observations: [],
+          selected_quantity: { mode: 'inherit' },
+          estimate: null,
+          part_subject_id: null,
+        },
+        current: true,
+        outcome,
+        separation_reason: null,
+        not_retained: ['separation_reason'],
+      }),
+    )
+
+    expect(summaries(groupEntries(entries))).toEqual([expected])
   })
 
   it('says how many lots in a group wait on a question', () => {

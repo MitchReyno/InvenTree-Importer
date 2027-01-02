@@ -2,7 +2,7 @@
 
 ### Requirement: Expandable session history
 
-Each entry in a session's history that has more to show SHALL expand in place to its details and SHALL link to the pages it concerns. What an agent did SHALL be grouped by kind into one expandable entry, even when its actions alternate: photo views, observations, web reads, lot changes and each kind of proposal. A group SHALL say how many it holds and, for proposals, how many lots are provisional, sit at the time of its latest entry and list every entry in order. A message, answer, instruction, notice, reply or regroup SHALL end the groups before it. Questions and status lines SHALL stay entries of their own without ending a group. Moving to an entry inside a closed group SHALL open the group. An entry with nothing more to show, such as a status line, SHALL stay one line.
+Each entry in a session's history that has more to show SHALL expand in place to its details and SHALL link to the pages it concerns. What an agent did SHALL be grouped by kind into one expandable entry, even when its actions alternate: photo views, observations, web reads, lot changes and each kind of proposal. A group SHALL say how many it holds, what became of its lots when that was the same for all, and, for proposals, how many lots are provisional, sit at the time of its latest entry and list every entry in order. A message, answer, instruction, notice, reply or regroup SHALL end the groups before it. Questions and status lines SHALL stay entries of their own without ending a group. Moving to an entry inside a closed group SHALL open the group. An entry with nothing more to show, such as a status line, SHALL stay one line.
 
 #### Scenario: Grouped observations
 
@@ -14,7 +14,7 @@ Each entry in a session's history that has more to show SHALL expand in place to
 
 - **GIVEN** the lead session viewed 12 photos, recording an observation and identifying a lot after each
 - **WHEN** its history shows
-- **THEN** it has three rows, "Viewed 12 photos", "Recorded 12 observations in 12 photos" and "Identified 12 lots", each expanding to its 12 entries.
+- **THEN** it has three rows, "Prepared 12 photos for the agent", "Recorded 12 observations in 12 photos" and "Identified 12 lots", each expanding to its 12 entries.
 
 #### Scenario: A message between actions
 
@@ -46,7 +46,7 @@ A proposal's row SHALL say what it did in a few words made from its structured v
 
 ### Requirement: Your inputs in the session history
 
-A session's history SHALL include the operator's answers, with what they changed, and instructions, marked as theirs and placed at the time they were sent, and the app's notices of new evidence and revisions, marked as the app's. A revision SHALL say whose change it was from the notice's own source: the operator's, a named step's or Match's. One the app raised, or one that names no source, SHALL be credited to no one. An input the session has not read yet SHALL say so. Each of the operator's messages and answers SHALL show its time and how far it got: Sent once saved, Delivered · unread once the session was given it, and Read once the session confirmed it, each in words. One the session can no longer read SHALL say what became of it instead. Answers, chat messages and the agent's replies SHALL show as chat bubbles at their time.
+A session's history SHALL include the operator's answers, with what they changed, and instructions, marked as theirs and placed at the time they were sent, and the app's notices of new evidence and revisions, marked as the app's. A revision SHALL say whose change it was from the notice's own source: the operator's, a named step's or Match's. One the app raised, or one that names no source, SHALL be credited to no one. An input the session has not read yet SHALL say so. Each of the operator's messages SHALL show its time and how far it got, in words: Sent once saved, Delivered · unread once its session was given it, and Read once the session confirmed it. An answer SHALL show Sent, then Read, since being given one is not recorded. One the session can no longer read SHALL say what became of it instead. Answers, chat messages and the agent's replies SHALL show as chat bubbles at their time.
 
 #### Scenario: Answer in the history
 

@@ -202,8 +202,27 @@ function observationsSummary(entries: Entry[]) {
 function viewsSummary(entries: Entry[]) {
   const photos = photosIn(entries)
   return photos === 1
-    ? `Viewed ${evidenceLink(entries[0])?.label ?? 'one photo'} ${entries.length} times`
-    : `Viewed ${photos} photos`
+    ? `Prepared ${entries.length} views of ${evidenceLink(entries[0])?.label ?? 'one photo'} for the agent`
+    : `Prepared ${photos} photos for the agent`
+}
+
+const LOT_WORDS = {
+  formed: 'Formed',
+  extended: 'Extended',
+  suggested: 'Suggested changes to',
+  unchanged: 'Proposed no change to',
+}
+
+/** What became of the lots when it was the same for all, or that each is listed inside. */
+function lotWords(entries: Entry[]) {
+  const outcomes = new Set(
+    entries.flatMap(({ details }) => (details.kind === 'lot' ? [details.outcome] : [])),
+  )
+  const [outcome] = outcomes
+  if (outcomes.size > 1) {
+    return 'Worked on'
+  }
+  return outcome ? LOT_WORDS[outcome] : 'Proposed'
 }
 
 /** How many photos these entries' views are of. */
@@ -246,7 +265,7 @@ function groupSummary(entries: Entry[]) {
   const lots = countOf(
     entries.map(({ id, details }) => (details.kind === 'lot' ? (details.lot?.id ?? id) : id)),
   )
-  return lotsSummary(entries, lots, 'Proposed')
+  return lotsSummary(entries, lots, lotWords(entries))
 }
 
 function entryItem(entry: Entry): EntryRow {
