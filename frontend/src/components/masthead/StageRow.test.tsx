@@ -3,13 +3,19 @@ import { expect, test } from 'vitest'
 import type { HeaderWorkDto } from '@invimport/contracts'
 import type { BatchCounts, StageStep } from '#/header/workSegments'
 import { batchHref } from '#/navigation/batch-route'
+import { WORK_STATE } from '#/components/ui'
 import { render } from '#/test/render'
 import { at, H } from '#/test/session-history'
 import { StageRow } from './StageRow'
 
 type Session = HeaderWorkDto['active_sessions'][number]
 
-function show(step: StageStep, counts?: BatchCounts, sessions: Partial<Session>[] = []) {
+function show(
+  step: StageStep,
+  counts?: BatchCounts,
+  sessions: Partial<Session>[] = [],
+  reads: { current?: boolean; statusCurrent?: boolean } = {},
+) {
   render(
     <StageRow
       batch={H.batch}
@@ -17,6 +23,7 @@ function show(step: StageStep, counts?: BatchCounts, sessions: Partial<Session>[
       step={step}
       counts={counts}
       sessions={sessions as Session[]}
+      {...reads}
     />,
   )
 
@@ -60,4 +67,26 @@ test('a counted stage says how many lots are ready', () => {
   const row = show({ label: 'Research', state: 'paused' }, counts)
   expect(row).toHaveTextContent(/^Research · 3 of 5 lots · /)
   expect(row).toHaveTextContent('Paused at 3 of 5 lots')
+})
+
+test.each(['not_started', 'queued', 'paused', 'working', 'waiting_for_you', 'failed'] as const)(
+  'a %s stage keeps its pill but not its reason once its read is behind',
+  (state) => {
+    const step: StageStep = { label: 'Research', state }
+    const row = show(step, undefined, [], { current: false })
+    // The reason's own line, under the pill.
+    expect(row.lastElementChild?.textContent?.trim()).toBe('')
+    expect(row).toHaveTextContent(WORK_STATE[state].word)
+  },
+)
+
+test('a status line older than the last status hint says it is updating', () => {
+  const line = { text: 'Reading the datasheet', at: at(3) } as Session['latest_status']
+  const row = show(
+    { label: 'Research', state: 'working' },
+    undefined,
+    [{ stage: 'research', current: true, state: 'running', latest_status: line }],
+    { statusCurrent: false },
+  )
+  expect(row).toHaveTextContent('· Updating…')
 })

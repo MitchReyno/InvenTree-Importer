@@ -28,6 +28,7 @@ import {
   Link,
   Small,
   ProgressSegments,
+  StandingNote,
   StatePill,
   WORK_STATE,
   type WorkState,
@@ -46,7 +47,7 @@ interface Props {
   attention?: BatchAttentionDto
   unavailable: boolean
   fresh: boolean
-  /** Fresh, and read after the last session change: who works and what holds a slot are current. */
+  /** Fresh, and read after the last session change: who works, slots held and counts are current. */
   current?: boolean
   /** The status lines shown were read after the last status hint (or the read's cursor covers it). */
   statusCurrent?: boolean
@@ -144,6 +145,11 @@ export function ActivityPopover({
         </Note>
       )}
       {data && !fresh && <Note role="status">This workflow observation is stale.</Note>}
+      {data && fresh && !current && (
+        <Note>
+          <StandingNote standing="updating" />
+        </Note>
+      )}
       {batches.map((batch) => {
         const ownCounts = batch === batchId && countsFromAttention ? attention : undefined
         const counts = batchStepCounts(data, batch, ownCounts)
@@ -159,6 +165,7 @@ export function ActivityPopover({
             sessions={sessionsOf(batch)}
             moving={moving}
             view={batch === batchId && view.counts ? view : undefined}
+            current={current}
             statusCurrent={statusCurrent}
             workKey={workKey}
             // Resume sends only for a batch the header read lists as paused; the button says so.
@@ -221,6 +228,7 @@ function ProcessingJob({
   paused,
   sessions,
   moving,
+  current,
   statusCurrent,
   workKey,
   resumeUnavailable,
@@ -234,6 +242,8 @@ function ProcessingJob({
   paused: boolean
   sessions: Session[]
   moving: boolean
+  /** What the rows say isn't happening needs this; the popover's own note covers the rest. */
+  current: boolean
   statusCurrent: boolean
   workKey: QueryKey
   resumeUnavailable?: string
@@ -275,13 +285,15 @@ function ProcessingJob({
           <StatePill state="paused" />
           {counts?.archived ? (
             // Restoring an archived batch leaves its agents paused, so both steps are needed.
-            <span>
-              Resume archived batch from its page, then resume its agents here before any session
-              starts new work.
-            </span>
+            current && (
+              <span>
+                Resume archived batch from its page, then resume its agents here before any session
+                starts new work.
+              </span>
+            )
           ) : (
             <>
-              <span>No session starts new work until you resume.</span>
+              {current && <span>No session starts new work until you resume.</span>}
               <ResumeBatch batchId={batch} readKey={workKey} unavailable={resumeUnavailable} />
             </>
           )}
@@ -298,6 +310,9 @@ function ProcessingJob({
             counts={counts}
             // A status line explains a row only from the read its counts came from.
             sessions={attention ? [] : sessions}
+            current={current}
+            // The popover's note already covers a line whose whole read is behind.
+            statusCurrent={statusCurrent || !current}
           />
         ))}
       </StageRows>
@@ -326,7 +341,12 @@ function ProcessingJob({
         )}
         {!counts && <p>This batch&apos;s stages are not counted in this read.</p>}
         {sessions.map((session) => (
-          <SessionFacts key={session.attempt_id} session={session} statusCurrent={statusCurrent} />
+          <SessionFacts
+            key={session.attempt_id}
+            session={session}
+            current={current}
+            statusCurrent={statusCurrent}
+          />
         ))}
         <p>Batch {batch}</p>
       </Details>
@@ -385,7 +405,32 @@ function sessionsState(sessions: Session[]): WorkState {
   return 'queued'
 }
 
-function SessionFacts({ session, statusCurrent }: { session: Session; statusCurrent: boolean }) {
+/** What a session's slot is known to be; that it holds none is said only from a current read. */
+function slotText(session: Session, current: boolean) {
+  if (session.session_state === 'waiting_input') {
+    return current ? 'Waiting for your input · holds no slot' : 'Waiting for your input'
+  }
+  if (session.occupies_lane) {
+    return 'Physical lane occupied'
+  }
+  if (session.progress === 'queued') {
+    return current ? 'Queued; physical lane not held by this session' : 'Queued'
+  }
+
+  return current ? 'No physical occupancy reported' : undefined
+}
+
+function SessionFacts({
+  session,
+  current,
+  statusCurrent,
+}: {
+  session: Session
+  current: boolean
+  statusCurrent: boolean
+}) {
+  const slot = slotText(session, current)
+
   return (
     <p>
       {session.selection === null
@@ -393,16 +438,10 @@ function SessionFacts({ session, statusCurrent }: { session: Session; statusCurr
         : `${session.selection.provider} · ${
             session.actual_model
               ? `actual model ${session.actual_model}`
-              : `requested model ${session.selection.model}; actual model not yet reported`
+              : `requested model ${session.selection.model}${current ? '; actual model not yet reported' : ''}`
           }`}{' '}
-      · {session.stage} · logical state {stateWord(session.state)} · {session.progress} ·{' '}
-      {session.session_state === 'waiting_input'
-        ? 'Waiting for your input · holds no slot'
-        : session.occupies_lane
-          ? 'Physical lane occupied'
-          : session.progress === 'queued'
-            ? 'Queued; physical lane not held by this session'
-            : 'No physical occupancy reported'}
+      · {session.stage} · logical state {stateWord(session.state)} · {session.progress}
+      {slot && ` · ${slot}`}
       {session.latest_status && (
         <>
           {' · '}
