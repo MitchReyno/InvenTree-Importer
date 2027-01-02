@@ -117,6 +117,7 @@ type PopoverOptions = {
   fresh?: boolean
   /** Whether the reads behind the bars started after the last live hint; follows `fresh` if unset. */
   moving?: boolean
+  current?: boolean
   agents?: Partial<AgentsRead>
   attention?: BatchAttentionDto
   /** Answers the header work read; the first answer is `data`. */
@@ -160,6 +161,7 @@ function WithWorkRead({ data, options }: { data: HeaderWorkDto; options: Popover
       attention={options.attention}
       unavailable={false}
       fresh={options.fresh ?? !read.isError}
+      current={options.current}
       moving={options.moving ?? options.fresh ?? true}
       countsFromAttention={options.countsFromAttention ?? options.attention !== undefined}
     />
@@ -597,6 +599,28 @@ describe('ActivityPopover Resume', () => {
     expect(group).toHaveTextContent('The workflow read doesn’t list this batch as paused.')
     expect(group).not.toHaveTextContent('archived')
   })
+
+  it.each([false, true])(
+    'says what a pause and a waiting session hold back only from a current read, archived: %s',
+    async (archived) => {
+      const waiting = { ...session('research', 1), session_state: 'waiting_input' as const }
+      const data = {
+        ...pausedCounts(archived),
+        active_sessions: [{ ...waiting, occupies_lane: false }],
+      }
+      const claims = /starts new work|holds no slot/
+      const { unmount } = await popover(data)
+      expect(screen.getByRole('region', { name: 'Heyyy · Processing' })).toHaveTextContent(claims)
+      unmount()
+
+      await popover(data, { current: false })
+      const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+      expect(group).not.toHaveTextContent(claims)
+      expect(group).toHaveTextContent('Paused')
+      expect(group).toHaveTextContent('Waiting for your input')
+      expect(screen.getByText('Updating…')).toBeVisible()
+    },
+  )
 
   it('says when more batches wait than the read counts, with the way to them', async () => {
     await popover(workingBatch({ waiting_truncated: true }))

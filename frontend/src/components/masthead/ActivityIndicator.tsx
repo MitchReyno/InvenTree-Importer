@@ -64,10 +64,10 @@ export function ActivityIndicator({
       ? serverQueryKey(scope, 'attention', batchId, cached.revision)
       : undefined
   const workAfterHint = useReadAfterHint(workKey, 'shown')
-  // Who is working and what holds a slot wait for a read after a session change; status-only
-  // traffic leaves them current.
+  // Who is working, what holds a slot and every count wait for a read after a session change;
+  // status-only traffic leaves them current.
   const workCurrent = useReadAfterHint(workKey, 'nonStatus')
-  const current = fresh && workCurrent
+  const attentionCurrent = useReadAfterHint(attentionKey, 'nonStatus')
   const attentionAfterHint = useReadAfterHint(attentionKey, 'shown')
   // The open batch's counts come from whichever read is newer, else from attention when the header
   // doesn't count the batch. A newer partial header read couldn't count it, so older counts don't
@@ -76,6 +76,7 @@ export function ActivityIndicator({
   const headerCounts = !!data?.batch_steps.some((entry) => entry.batch_id === batchId)
   const countsFromAttention =
     !!cached.attention && (attentionNewer || (!headerCounts && !data?.work_truncated))
+  const current = fresh && workCurrent && (!countsFromAttention || attentionCurrent)
   // Bars move only while the reads that drew them started after the newest change the app heard of.
   const moving = fresh && workAfterHint && (!countsFromAttention || attentionAfterHint)
   // The open batch's display, decided once from its counts; the popover derives the same.
