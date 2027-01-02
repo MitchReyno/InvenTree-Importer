@@ -83,6 +83,7 @@ import { SessionDrawerTop } from './session/SessionDrawerTop'
 import { RecentActivity } from './RecentActivity'
 import { useBatchActivity } from '#/processing/useBatchActivity'
 import { JobEarlierAttempts } from './JobEarlierAttempts'
+import type { QuestionRow } from './session/ConversationRow'
 import { SessionPage } from './session/SessionPage'
 import { QuestionAnswer } from './questions/QuestionAnswer'
 import { ProcessingOverview } from './ProcessingOverview'
@@ -398,13 +399,14 @@ export function ProcessingWorkspace({
           },
         }
       : undefined
-  // Capture's media read names Examine's photos by file and group.
-  const mediaSnapshot = useFreshRead({
+  // Capture's media read names Examine's photos by file and group, and pictures a session's.
+  const mediaRead = useFreshRead({
     queryKey: serverQueryKey(scope, 'media', batch.id),
     queryFn: () => media!.snapshot(batch.id),
-    enabled: media !== undefined && view === 'examine',
+    enabled: media !== undefined && (view === 'examine' || sessionPageJobId !== undefined),
     refetchInterval: pollInterval,
-  }).query
+  })
+  const mediaSnapshot = mediaRead.query
   const offline = fresh.phase === 'failed'
   // Edits and instructions are closed in an archived batch, and while only restored data shows.
   const fenced = archived || displayOnly
@@ -1115,9 +1117,9 @@ export function ProcessingWorkspace({
    * A session page's question card answered in place, with the drawer's form and guards. It stays
    * mounted when the question closes, so an unsaved draft is kept and shown as superseded.
    */
-  function pageAnswerForm(id: string) {
+  function pageAnswerForm(id: string, row: QuestionRow) {
     if (!snapshot) {
-      return null
+      return row.closed
     }
     const open = allQuestions.filter(
       (question) => question.id === id && question.state === 'open' && !confirmedAnswer(id),
@@ -1150,6 +1152,7 @@ export function ProcessingWorkspace({
           readFailed={offline}
           reportFor={(questionId) => drafts.forSource(`answer:${questionId}`)}
           fallback={questionLink}
+          row={row}
         />
         {/* An answered question folds into the page's Answered group; a closed one says why. */}
         {question &&
@@ -1184,6 +1187,9 @@ export function ProcessingWorkspace({
       rawOutput={rawOutputReader(client)}
       job={pageJob}
       subjectLabel={subjectLabel}
+      // A version's pages never change, so an older read still pictures them.
+      evidence={mediaSnapshot.data?.evidence}
+      evidenceUnavailable={mediaRead.phase === 'failed'}
       isLot={(id) => id !== null && activeLotIds.has(id)}
       paused={snapshot?.paused === true}
       answerForm={pageAnswerForm}

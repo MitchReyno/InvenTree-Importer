@@ -42,7 +42,7 @@ Bootstrap reports it as `history_id` and every `ready` carries it. The CSRF hook
 A head below the cursor a socket last sent goes out as a replacement `ready`, never a `changed` frame.
 
 `operations/` owns read-only schema compatibility/readiness, private exclusive archives and quarantined restore. Startup refuses an incompatible migration set; it never migrates or discovers credentials.
-Backup requires independently disabled apply and no retained physical claim, locks the same-database application/scheduler tables, exports a consistent snapshot and verifies retained blobs.
+Backup requires independently disabled apply and no retained physical claim, locks every table, exports a consistent snapshot and verifies retained blobs.
 Restore only accepts a fresh empty owned destination, validates hashes/version/store identity and stays disabled. It rotates `history_identity` before committing, so tabs from before it are refused writes.
 Runtime config credentials and independent activation/witness/claim state are excluded. Preserving external witnesses is essential: an old backup missing a later remote-create intent cannot become fresh replay authority.
 No retention deletion, witness cleanup, role credential export or automatic activation is implemented.

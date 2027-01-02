@@ -23,6 +23,7 @@ export async function seedJobRows(
     command: randomUUID(),
   }
   const bytes = sealed(job.manifest)
+  const delivery = await deliveryOf(pool, id.attempt)
   await transaction(pool, async (client) => {
     await client.query('INSERT INTO capture_source(id,namespace_key,created_by) VALUES($1,$2,$3)', [
       id.source,
@@ -51,17 +52,9 @@ export async function seedJobRows(
       [id.input, id.batch, bytes.bytes, bytes.digest],
     )
     await client.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,
-      [
-        id.command,
-        identity.actor,
-        identity.target,
-        identity.context,
-        `processing:${id.attempt}`,
-        bytes.bytes,
-        bytes.digest,
-      ],
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest${delivery.columns})
+       VALUES($1,$2,$3,$4,'process','processing/5',$5,$6${delivery.values})`,
+      [id.command, identity.actor, identity.target, identity.context, bytes.bytes, bytes.digest],
     )
     await client.query(
       "INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state) VALUES($1,$2,$3,$4,$5,'queued')",
@@ -88,4 +81,18 @@ export async function seedJobRows(
       )
     }
   })
+}
+
+/** What a database from before `0135_drop_command_delivery.sql` still requires of a command. */
+async function deliveryOf(pool: Pool, attemptId: string) {
+  const found = await pool.query(
+    `SELECT 1 FROM information_schema.columns
+     WHERE table_schema='public' AND table_name='command' AND column_name='workflow_id'`,
+  )
+  return found.rowCount
+    ? {
+        columns: ',workflow_id,queue_name',
+        values: `,'processing:${attemptId}','bench-sessions'`,
+      }
+    : { columns: '', values: '' }
 }

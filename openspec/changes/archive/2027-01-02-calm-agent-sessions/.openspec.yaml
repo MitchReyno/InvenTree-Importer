@@ -1,0 +1,14 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Improvement
+  priority: High
+  size: L
+  decision: Done
+  delivery:
+    mergedImplementation: "#1986"
+    acceptance: The history merged in #1950 and the page layout in #1969. Every CI job that ran passed on 88dbfba8d, the head of #1986 that merged, including the PostgreSQL, functional and end-to-end tiers. The last review found nothing blocking.
+  conditions: None.
+  prerequisites: []
+  intent: Make the agent session page readable, so the operator sees what an agent
+    did, what it needs and whether it has read their messages.

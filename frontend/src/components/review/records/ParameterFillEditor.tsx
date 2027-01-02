@@ -1,13 +1,12 @@
 import { useId } from 'react'
 import styled from 'styled-components'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { Button, Small } from '#/components/ui'
+import { Button, Small, SavedElsewhere } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { space } from '#/theme/generated/tokens'
 import { valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { knownSources } from '#/operator/value-evidence'
-import { FieldChanged } from '#/components/capture/FieldChanged'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
@@ -134,7 +133,7 @@ export function ParameterFillEditor({
         </Small>
       )}
       {changed && (
-        <FieldChanged
+        <SavedElsewhere
           label={fill.label}
           now={saved || 'empty'}
           disabled={disabled || busy}

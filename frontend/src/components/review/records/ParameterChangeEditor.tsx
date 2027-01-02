@@ -6,8 +6,7 @@ import type {
   ExpectedParameterDto,
   LotRoundDto,
 } from '@invimport/contracts'
-import { Button, Small } from '#/components/ui'
-import { FieldChanged } from '#/components/capture/FieldChanged'
+import { Button, Small, SavedElsewhere } from '#/components/ui'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { useBatchCommands, useRecordSaving } from '#/context'
 import { Input, Label } from '#/forms'
@@ -270,7 +269,7 @@ export function ParameterChangeEditor({
       />
       {nothingNew && draft.dirty && <Small>InvenTree already has {held.data}.</Small>}
       {draft.changed && held && (
-        <FieldChanged
+        <SavedElsewhere
           label={label}
           now={`${held.data} in InvenTree, with ${confirmed ? `${confirmed.value} confirmed` : 'nothing confirmed'}`}
           disabled={disabled || working}

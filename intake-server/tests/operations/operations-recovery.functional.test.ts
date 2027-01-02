@@ -67,7 +67,6 @@ describe('operations-recovery', () => {
         await setActivation(fixture.gateRoot, false)
         const config = {
           databaseUrl: fixture.db.url,
-          schedulerDatabaseUrl: fixture.scheduler.url,
           gateRoot: fixture.gateRoot,
           archive: join(root, 'archive'),
         }
@@ -125,7 +124,6 @@ describe('operations-recovery', () => {
           {
             ...config,
             databaseUrl: restored.url,
-            schedulerDatabaseUrl: restored.url,
             blobRoot: join(root, 'restored-blobs'),
           },
           ownedPgTools,

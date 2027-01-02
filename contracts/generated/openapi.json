@@ -40472,6 +40472,30 @@
                   "kind": {
                     "const": "number",
                     "type": "string"
+                  },
+                  "suggestions": {
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "value"
+                      ],
+                      "properties": {
+                        "value": {
+                          "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "detail": {
+                          "minLength": 1,
+                          "maxLength": 160,
+                          "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               },

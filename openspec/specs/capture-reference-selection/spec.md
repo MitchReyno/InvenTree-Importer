@@ -288,7 +288,7 @@ Where a form asks for the mapping between a category and a parameter template, t
 
 ### Requirement: A mapping that stops fitting holds the save
 
-A form SHALL save a chosen mapping only while the batch's latest read of it maps the chosen category and template. Otherwise the picker SHALL say so, and the form SHALL NOT save until the operator chooses again or removes what needed the mapping.
+A form SHALL save a chosen mapping only while the batch's latest read of it maps the chosen category and template. Otherwise the picker SHALL say so, and the form SHALL NOT save until the operator chooses again or, where the form allows it, drops the parameter.
 
 #### Scenario: Mapping read again for another template
 

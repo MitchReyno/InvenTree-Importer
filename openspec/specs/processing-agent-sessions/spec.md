@@ -244,7 +244,7 @@ For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on 
 
 ### Requirement: Waiting does not hold capacity
 
-The number of agent sessions actively running provider turns SHALL be limited by a configurable concurrency limit. The default is 3, and it is set in Agent settings. A session that is waiting for input, paused or finished SHALL NOT count against the limit. Queued or resuming sessions SHALL start in queue order as slots free.
+The number of agent sessions actively running provider turns SHALL be limited by a configurable concurrency limit. The default is 3, and it is set in Agent settings. A session that is waiting for input, paused or finished SHALL NOT count against the limit. Queued or resuming sessions SHALL start in queue order as slots free, except that one that can't start yet SHALL NOT hold back those behind it.
 
 #### Scenario: Fourth session queues
 
@@ -532,7 +532,7 @@ An image tool and an ask preview follow the same budget rule as the fetch that p
 
 ### Requirement: Structured session questions
 
-The `ask` tool SHALL take one question: its subject, its reason, the fields it affects and 1–4 steps. Each step SHALL carry a prompt, an answer kind (choice, number or text) and the assumption the agent continues with. A choice step SHALL carry 2–6 options, each with a stable ID, a label of up to 80 characters and an optional detail of up to 160, and whether "Something else" is allowed. A number step SHALL be about one live lot.
+The `ask` tool SHALL take one question: its subject, its reason, the fields it affects and 1–4 steps. Each step SHALL carry a prompt, an answer kind (choice, number or text) and the assumption the agent continues with. A choice step SHALL carry 2–6 options, each with a stable ID, a label of up to 80 characters and an optional detail of up to 160, and whether "Something else" is allowed. A number step SHALL be about one live lot and MAY suggest 1–5 different quantities, most likely first, each with an optional reason of up to 160 characters.
 
 #### Scenario: Valid choice question
 
@@ -542,7 +542,7 @@ The `ask` tool SHALL take one question: its subject, its reason, the fields it a
 
 #### Scenario: Invalid structure
 
-- **GIVEN** an ask with duplicate option IDs, an option label over 80 characters, or a step without an assumption
+- **GIVEN** an ask with duplicate option IDs or suggested quantities, an option label over 80 characters, or a step without an assumption
 - **WHEN** the tool server validates it
 - **THEN** it returns a correctable validation result with issues naming the step and field, and nothing is stored.
 
@@ -781,7 +781,7 @@ An `ask` with `preview: true` SHALL validate and render its figures with their m
 
 ### Requirement: Shutdown settles in-flight turns
 
-When a session worker is asked to stop, it SHALL stop each in-flight turn and wait a bounded time for the turn to settle before closing its scheduler, VM bridge, tool server or database connections. A turn whose child's reap is confirmed within that wait SHALL settle through the normal path: its slot released, its capability revoked and its session interrupted. A turn whose reap is not confirmed SHALL keep its slot.
+When a session worker is asked to stop, it SHALL stop each in-flight turn and wait a bounded time for the turn to settle before closing its VM bridge, tool server or database connections. A turn whose child's reap is confirmed within that wait SHALL settle through the normal path: its slot released, its capability revoked and its session interrupted. A turn whose reap is not confirmed SHALL keep its slot.
 
 #### Scenario: Reap confirmed during shutdown
 
@@ -1654,7 +1654,7 @@ A lot whose own inputs no session can take SHALL stay queued with no session, an
 
 ### Requirement: Lot groups are sealed when a session can start and the queue is still
 
-The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session.
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer queued sessions that could start are waiting for a slot than slots are free under the session limit. A queued session that can't start, as "Sessions that can't start hold nothing back" in processing-coordination says, SHALL NOT count, while one put back to wait for a free VM connection SHALL. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session.
 
 #### Scenario: Lots that become ready seconds apart
 
@@ -1664,7 +1664,7 @@ The claim SHALL seal a lot group only when a session queued now could take a con
 
 #### Scenario: No slot to spare
 
-- **GIVEN** every concurrency slot is held or already awaited by a queued session
+- **GIVEN** every concurrency slot is held or already awaited by a queued session that could start
 - **WHEN** lots are queued for Research
 - **THEN** they stay queued with no session until a slot is to spare.
 
@@ -2072,7 +2072,7 @@ A field question's assumption SHALL name the agent's value when that value is us
 
 ### Requirement: A field question's step
 
-A field question's values to choose from SHALL be those the field's operator edit accepts: the agent's value as "Keep" when it does, then the alternatives it accepts. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity.
+A field question's values to choose from SHALL be those the field's operator edit accepts: the agent's value as "Keep" when it does, then the alternatives it accepts. With two to six it SHALL be a choice of them, taking a typed answer when the field is the quantity, the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity.
 
 #### Scenario: Nothing to choose from
 
@@ -2523,7 +2523,7 @@ A host inbox read, or a step of the session worker's loop that doesn't handle it
 
 #### Scenario: Failures last
 
-- **GIVEN** a dispatch or wake step of the worker's loop that has timed out on every pass, at least four times and for over a minute
+- **GIVEN** a start or wake step of the worker's loop that has timed out on every pass, at least four times and for over a minute
 - **WHEN** it times out again
 - **THEN** the worker stops with `session_agent_failed`
 

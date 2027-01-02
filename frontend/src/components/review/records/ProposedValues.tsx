@@ -19,7 +19,7 @@ import { SaveRow, useRecordSave, type Save } from './draft'
 type Props = {
   batch: CaptureSnapshotDto
   record: BatchRecordDto
-  save: Save
+  save: Save<RecordConfirmChangeDto>
   disabled: boolean
 }
 
@@ -176,7 +176,7 @@ function ProposedValue({
  */
 export function ProposedValues({ batch, record, save, disabled }: Props) {
   const values = record.proposed_values ?? []
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
+  const { send, problem, busy, retry } = useRecordSave<RecordConfirmChangeDto>(batch, save)
   const confirmAll = record.confirm_all
   if (!values.length && !confirmAll) {
     return null

@@ -6,7 +6,7 @@
 
 **Exclude** — Read [effect rules](effects.md) before changing writes and [claims](claims.md) before changing what a later round may make.
 
-The [server architecture](../../ARCHITECTURE.md) describes the manual approval boundary. No import, web startup, migration or scheduler acknowledgment launches physical apply.
+The [server architecture](../../ARCHITECTURE.md) describes the manual approval boundary. No import, web startup or migration launches physical apply.
 
 ## Scope and capability
 
@@ -31,20 +31,18 @@ Reenrollment with a changed original key conflicts. It is not an approval shortc
 After its own current review/dependency/access checks, the manual API calls `reserveApprovedStock(client, reservation)` inside its caller-owned transaction.
 A reservation includes `approvalId`, stable `preparationId`, proposed `runId`/`commandId`, authenticated `actorId`, and **the exact retained** canonical `bytes`/SHA-256 `digest`.
 The bytes decode as an `EffectsPlan`. Do not regenerate an approved plan from a mutable projection or re-encode it to hide changed retained bytes.
-Caller commit atomically includes its domain approval/events/idempotency and this module's approval/run/operation/command/outbox/source reservation.
+Caller commit atomically includes its domain approval/events/idempotency and this module's approval/run/operation/command/source reservation.
 Changed bytes or actor under the same preparation conflict; exact replay adopts the original run/command/approval, never a new run.
 `executorTransaction` is the qualified no-retry pg transaction wrapper, including borrowed-client socket-error handling and uncertain COMMIT propagation.
 `loadRun` additionally returns the verified retained `planDigest`; consumers do not read executor approval SQL for it. `source.service.ts` owns source locking/history and qualified deployment lookup.
-The delivery grant is read-only over executor authority, with only shared outbox acknowledgment updates; approval/apply grants stay separate.
+The runner's grant is read-only over executor authority; approval/apply grants stay separate.
 
 An approved contribution stays its run's even after cancellation, stock consumption or deletion. Only one that an over run certainly never made can be approved again ([claims](claims.md)).
 A new round may proceed only after no unresolved source history remains. A step that can still be sent uses `selectRecovery`, not a fresh preparation/run.
 Unknown creates block siblings, old recovery selections and later source rounds until a check or [the operator's answer](effects.md#a-refused-write-and-a-create-with-no-retained-record) settles them. No barcode/payload search, broad retry or replacement-stock action exists.
 
-`deliverStockCommand(pool, dbosClient, commandId)` validates retained original run/command authority before one bounded delivery through the foundation's public DBOS adapter.
-Scheduler identity/full arguments/version/queue must agree before outbox ACK. This does not start apply or grant a write.
-The manual API’s separately started runner independently binds the retained command and invokes `startApply` with trusted owned-fake deployment settings.
-The executor module itself installs no scheduler daemon or HTTP route.
+The manual API’s separately started runner binds the retained command and invokes `startApply` with trusted owned-fake deployment settings.
+The executor module itself installs no daemon or HTTP route.
 
 ## Physical ownership and restore boundary
 
@@ -79,7 +77,7 @@ The writer's advisory lock and ping are in `writer-lock.repository.ts` and still
 Use cases are the `*.service.ts` files, which call those repositories on the caller's pool or client in the order the statements ran before.
 Records both use, such as a run's reservation and authority or a journal's context, are in `model.ts` and `effects/model.ts`, since a repository imports no service.
 Other modules reach the executor tables through `deployments.service.ts`, `target-claims.service.ts`, `runs.service.ts`, `claims.service.ts` and `effects/identities.service.ts`.
-Statements that also name `target`, `command` or `outbox` stay in these repositories until `db`'s own move, as the [ownership map](../../table-ownership.json) lists.
+Statements that also name `target` or `command` stay in these repositories until `db`'s own move, as the [ownership map](../../table-ownership.json) lists.
 
 `apply.service.ts` revalidates bytes, command/build/deployment, source ownership, cancellation version and selected recovery under ordered target → source → run locks.
 Each Part/location precondition read and stock create has an immutable committed request intent. Failed/lost COMMIT ACK propagates without a send.

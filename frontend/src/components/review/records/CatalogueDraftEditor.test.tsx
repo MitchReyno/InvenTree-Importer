@@ -108,7 +108,7 @@ describe('CatalogueDraftEditor', () => {
     expect(units).toHaveTextContent('now V.')
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
 
-    await user.click(within(units).getByRole('button', { name: 'Take the new value' }))
+    await user.click(within(units).getByRole('button', { name: 'Use the saved one' }))
     expect(field('Units')).toHaveValue('V')
     expect(field('Name')).toHaveValue('Tol.')
     await user.click(screen.getByRole('button', { name: 'Save' }))

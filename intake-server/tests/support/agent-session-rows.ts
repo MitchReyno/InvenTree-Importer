@@ -36,10 +36,10 @@ export async function sessionChain(
     const attemptId = randomUUID()
     const commandId = randomUUID()
     await f.db.pool.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       SELECT $1,actor_id,target_id,target_context_id,kind,handler_version,$2,queue_name,payload_bytes,payload_digest
-         FROM command WHERE id=$3`,
-      [commandId, `processing:${attemptId}`, first.command],
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+       SELECT $1,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest
+         FROM command WHERE id=$2`,
+      [commandId, first.command],
     )
     await f.db.pool.query(
       `INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)
@@ -151,12 +151,12 @@ export async function finishedSessions(f: Fixture, capture: Capture, count: numb
       )
     ).rows[0].command_id
     await client.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       SELECT t.command_id, c.actor_id, c.target_id, c.target_context_id, c.kind, c.handler_version, 'processing:' || t.attempt_id, c.queue_name, c.payload_bytes, c.payload_digest
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+       SELECT t.command_id, c.actor_id, c.target_id, c.target_context_id, c.kind, c.handler_version, c.payload_bytes, c.payload_digest
          FROM command c
-         CROSS JOIN unnest($2::uuid[], $3::uuid[]) AS t(command_id, attempt_id)
+         CROSS JOIN unnest($2::uuid[]) AS t(command_id)
         WHERE c.id = $1`,
-      [templateCommand, commandIds, attemptIds],
+      [templateCommand, commandIds],
     )
     await client.query(
       `INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state)

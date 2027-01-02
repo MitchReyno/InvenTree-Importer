@@ -71,7 +71,7 @@ test('an observation expands to its crop, reading and count, linking to Capture 
   ).toBeInTheDocument()
   expect(
     within(details).getByRole('link', { name: 'Open Bench bag spill in Capture' }),
-  ).toHaveAttribute('href', `#${H.batch}/capture/${H.evidence}`)
+  ).toHaveAttribute('href', `#${H.batch}/capture/${H.evidence}/${H.version}`)
   expect(within(details).getByRole('link', { name: 'Show on the map' })).toHaveAttribute(
     'href',
     `#${H.batch}/review/map`,

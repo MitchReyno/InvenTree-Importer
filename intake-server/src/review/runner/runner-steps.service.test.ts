@@ -25,7 +25,6 @@ function steps({ holds = true } = {}) {
     pool: run.pool,
     config: {
       runnerDatabaseUrl: 'postgresql://runner:x@127.0.0.1:1/intake',
-      schedulerDatabaseUrl: 'postgresql://scheduler:x@127.0.0.1:1/intake',
       applyDatabaseUrl: 'postgresql://apply:x@127.0.0.1:1/intake',
       gateRoot: '/nowhere/gate',
       deploymentId,

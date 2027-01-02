@@ -60,7 +60,7 @@ import { ExistingPartFills } from './ExistingPartFills'
 import { ExistingPartChanges } from './ExistingPartChanges'
 import { SupplierDraftNote } from './SupplierDraftNote'
 import { StockDetailsEditor } from './StockDetailsEditor'
-import type { Save } from './draft'
+import type { RecordSave } from './draft'
 
 /** Where other records are edited, for types Records shows but does not edit. */
 const EDITED_ELSEWHERE: Partial<Record<BatchRecordDto['type'], string>> = {
@@ -78,8 +78,10 @@ type Props = {
   record: BatchRecordDto
   /** Every record in the batch, which a location reads its lots' stock quantities from. */
   records?: readonly BatchRecordDto[]
-  save: Save
+  save: RecordSave
   disabled: boolean
+  /** Nothing can be saved at all, for forms that ask the newest read themselves. */
+  unsavable?: boolean
   reportFor: (source: string) => (dirty: boolean) => void
   /** Some draft on the page is unsaved, so a change that replaces the record waits. */
   dirty?: boolean
@@ -258,6 +260,7 @@ export function RecordDetail({
   records = [],
   save,
   disabled,
+  unsavable = disabled,
   reportFor,
   dirty = false,
   ask,
@@ -584,6 +587,7 @@ export function RecordDetail({
             {...view}
             batch={withReads(view.batch)}
             {...form}
+            unsavable={unsavable}
             save={save}
             dirty={dirty}
             dropped={dropped}

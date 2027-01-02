@@ -2,10 +2,10 @@ import {
   specReferenceLabel,
   type CaptureSnapshotDto,
   type ManufacturerReferenceDto,
-  type RecordChangeDto,
   type SupplierReferenceDto,
 } from '@invimport/contracts'
-import { FieldChanged } from '#/components/capture/FieldChanged'
+import { SavedElsewhere } from '#/components/ui'
+import type { FormRecordChange } from '#/edits/kinds'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import {
   companyChoices,
@@ -48,7 +48,7 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
    * The edit saving `next` over `base`, the company and code the Part had when it was made. The
    * casts hold because the choices are the role's own.
    */
-  function edit(next: Sourcing & { company: CompanyReference }, base: Sourcing): RecordChangeDto {
+  function edit(next: Sourcing & { company: CompanyReference }, base: Sourcing): FormRecordChange {
     return role === 'manufacturer'
       ? {
           kind: 'record',
@@ -104,7 +104,7 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
         />
       </Label>
       {changed && (
-        <FieldChanged
+        <SavedElsewhere
           label={role === 'manufacturer' ? 'Manufacturer and MPN' : 'Supplier and SKU'}
           now={
             current

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Processing coordinates durable jobs, immutable attempts, the start command, the state projection, cancellation and durable command dispatch. These are shared by every session profile (`synthetic-session/1`, `native-agent/3` and `shared-vm-agent/4`). Sessions, lot forming and the stage order are specified by processing-agent-sessions, processing-lot-forming and processing-stage-pipeline.
+Processing coordinates durable jobs, immutable attempts, the start command, the state projection, cancellation and how queued sessions start. These are shared by every session profile (`synthetic-session/1`, `native-agent/3` and `shared-vm-agent/4`). Sessions, lot forming and the stage order are specified by processing-agent-sessions, processing-lot-forming and processing-stage-pipeline.
 
 ## Requirements
 
@@ -122,30 +122,56 @@ Cancelling SHALL require an idempotency key, the job's expected revision and its
 - **WHEN** the operator cancels it
 - **THEN** the request fails with `attempt_terminal`.
 
-### Requirement: Processing durable command dispatch
+### Requirement: Queued sessions start from their own records
 
-Each attempt's command and outbox row SHALL commit with the domain change that created it, and a dispatcher SHALL deliver eligible rows to DBOS under the stable workflow ID `processing:<attempt id>` with the handler version as application version. An existing workflow SHALL be acknowledged only if its identity, queue, version and complete arguments equal the retained command, and the worker SHALL recheck its handler version, payload, profile and channel binding at claim.
+Each attempt's command SHALL commit with the domain change that created it, and the queued session SHALL be the only record that a turn is owed. A session worker SHALL look for queued sessions with a current attempt, of its actor, target and context, and of the profiles it runs, in the order they take slots, and SHALL start each through its claim.
 
-#### Scenario: Bounded eligible delivery
+#### Scenario: Started once
 
-- **GIVEN** more than ten queued current attempts for the configured actor, target and context
-- **WHEN** the dispatcher runs once
-- **THEN** it delivers the ten oldest commands, and attempts that are not current or belong to another handler or scope are not delivered. Successors are ordered by being queued only once their lot's identity is stable, not by a predecessor check at delivery.
+- **GIVEN** a queued session whose turn this worker has started
+- **WHEN** the worker looks again
+- **THEN** no second turn starts for it.
 
-#### Scenario: Redelivery of the same command
+#### Scenario: Worker stopped before a start
 
-- **GIVEN** a command whose DBOS workflow was enqueued but whose acknowledgement was lost
-- **WHEN** the dispatcher delivers it again
-- **THEN** the existing workflow is compared argument by argument, found equal and acknowledged, and no second workflow starts.
+- **GIVEN** a start that committed while no worker was running
+- **WHEN** a worker starts
+- **THEN** it starts the session from its row, and the operator does nothing.
 
-#### Scenario: Conflicting existing workflow
+#### Scenario: No free slot
 
-- **GIVEN** an existing workflow with the same ID but a different application version or arguments
-- **WHEN** the dispatcher delivers the command
-- **THEN** the outbox row records a durable `version_conflict` or `payload_conflict`, leaves the eligible set and is not retried, and unrelated eligible rows are still delivered.
+- **GIVEN** every slot is held and two sessions are queued
+- **WHEN** a slot is released
+- **THEN** the session first in the slot order takes it at the worker's next look.
+
+### Requirement: Sessions that can't start hold nothing back
+
+A queued session that can't start MUST NOT keep later sessions from starting. It SHALL be tried again within about a minute, or at once when it is queued again, unless its first turn belongs to another handler version. A session whose turn was put back before it ran SHALL be tried again at once the first time, and after a second time running within about a minute.
+
+#### Scenario: Older sessions that can't start
+
+- **GIVEN** more queued sessions than one look reads, all older than an Examine lead, and none of a profile this worker runs
+- **WHEN** the worker looks
+- **THEN** the lead starts.
+
+#### Scenario: A session that fails before its turn
+
+- **GIVEN** one free slot, and a queued session whose claim fails each time ahead of one that can start
+- **WHEN** the worker looks
+- **THEN** the failure is logged, the later session starts, and the first is tried again later.
+
+### Requirement: First turns keep to their handler version
+
+Before a session's first turn, the worker SHALL check the retained command's handler version, attempt, scope and payload digest, and MUST NOT start the turn if any differs. A session that has run SHALL continue under a newer handler.
 
 #### Scenario: Retained command from an older handler
 
-- **GIVEN** a queued attempt whose retained command names an earlier handler version
+- **GIVEN** a queued attempt that has never run, whose retained command names an earlier handler version
 - **WHEN** a newer worker runs
-- **THEN** the command is not executed under the newer build, the attempt shows the `worker_version_conflict` blocker, and an explicit fresh attempt is needed.
+- **THEN** the command is not executed under the newer build, the attempt shows the `worker_version_conflict` blocker, later sessions still start, and an explicit fresh attempt is needed.
+
+#### Scenario: A later turn after an upgrade
+
+- **GIVEN** a session that has run, whose retained command names an earlier handler version
+- **WHEN** it is queued again under a newer worker of its profile
+- **THEN** its next turn starts.

@@ -1,8 +1,9 @@
 import { act } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { useBatchCommands, type BatchCommands } from '#/context'
+import type { FormChange } from '#/edits/kinds'
 import { deferred } from '#/test/deferred'
 import { mountFollowed } from '#/test/followed-batch'
 import { a, installOperatorReviewTest } from '#/test/operator-review'
@@ -27,7 +28,7 @@ beforeEach(() => {
 })
 afterEach(() => sessionStorage.clear())
 
-const labelled = (label: string): CaptureEditDto['change'] => ({ kind: 'lot', id: a, label })
+const labelled = (label: string): FormChange => ({ kind: 'lot', id: a, label })
 
 const offline = () => new Error('offline')
 

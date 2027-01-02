@@ -6,9 +6,11 @@ import {
   ApiClientsProvider,
   BatchCommandsProvider,
   ConfirmationProvider,
+  EditsContext,
   type ApiClients,
   type BatchCommands,
 } from '#/context'
+import { createEdits, type Edits } from '#/edits/edits'
 import { batchCommands } from './batch-commands'
 import { fixtureScope } from './scope'
 
@@ -24,12 +26,15 @@ export function render(
     clients = {},
     commands,
     cache,
+    edits = createEdits(),
     ...options
   }: RenderOptions & {
     clients?: ApiClients
     commands?: Partial<BatchCommands>
     /** A query client the test holds, for cached reads or the fresh-read registry. */
     cache?: QueryClient
+    /** The batch's unsaved edits, for a test that reads the batch into them. */
+    edits?: Edits
   } = {},
 ) {
   function Wrapper({ children }: { children: ReactNode }) {
@@ -38,7 +43,7 @@ export function render(
         <ConfirmationProvider>
           <ApiClientsProvider value={clients}>
             <BatchCommandsProvider value={batchCommands(commands)}>
-              {children}
+              <EditsContext.Provider value={edits}>{children}</EditsContext.Provider>
             </BatchCommandsProvider>
           </ApiClientsProvider>
         </ConfirmationProvider>
