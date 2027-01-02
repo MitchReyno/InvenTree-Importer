@@ -933,12 +933,17 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 ## Dropped: pushed transcript summaries
 
 - Mitch dropped pushed transcript summaries on 2027-01-03, before any of it was built. An open session already fetches new entries about 0.1 s after the hint and would still have to fetch the full entry, while pushing summaries needed entries that expire, are swapped for the real ones and recover when one never arrives, plus changes to most of the agent tools that record work.
+
 - The specs, proposal, design, tasks and PR-C's acceptance now cover status lines alone. Seven scenarios that described pending entries, older entries by `min_sort` or range recovery are gone, and four others lost the parts about them.
+
 - One scenario is reworded to what was built: under steady status lines a transcript keeps showing each response as it lands, without the planned "confirmed through its last check" label. Status lines change none of the session's state, which is what its heading marks (`useReadStanding`).
+
 - A `progress` frame still carries `entries` and `min_sort`, which no page reads. Filed as #2018 (Tech Debt, Low, introduced), since removing them changes the live protocol.
+
+- Review round 1 of the archive (`88f3121e3`): four blocking and one minor, all in documents and all fixed. Four requirements said more than the code does: only status events name their outbox row, a frame leaves effectful queries alone, only the header shows a pushed line's time, and the header doesn't label a stopped attempt's last line (#2020, Low). Tasks 8 and 9 now say which parts of their text were dropped.
 
 ## Final open items
 
-- Introduced and open: #1958, #1978 (from #1945) and #2018.
+- Introduced and open: #1958, #1978 (from #1945), #2018 and #2020.
 - Pre-existing and open: #1959, #1976 and #1979, and the earlier ones named above.
 - No unfinished decision, and no unbuilt work that needs an owner. Other active changes touch `header-workflow-status` and `processing-agent-sessions`; none has changed the two requirements this one replaces, so this change syncs first.

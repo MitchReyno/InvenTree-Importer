@@ -9,9 +9,12 @@ x-planning:
   conditions: None. Shares hint relevance with BI-021
     (`trust-live-confirmed-reads`); whichever lands second adopts the other's
     rule as the design describes.
-  evidence: "Done. PR-A merged as #321, PR-B1 to PR-B5 between #336 and #1945,
-    PR-C as #1955 and #1965, and closing tests as #1981. Pushed transcript
-    summaries were dropped from scope on 2027-01-03, before they were built."
+  delivery:
+    mergedImplementation: "#1965"
+    acceptance: "The last feature PR, which shows pushed status lines on every page;
+      the earlier ones are in tasks.md, and #1981 added the closing tests. Accepted
+      on automated tests and a scripted demo page, not on a real VM agent. Pushed
+      transcript summaries were dropped from scope before they were built."
   prerequisites: []
   intent: While agents work, the browser polls the session list, Settings session
     totals, header work and Processing status lines on their own timers. It also

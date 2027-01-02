@@ -420,6 +420,7 @@ function slotText(session: Session, current: boolean) {
   return current ? 'No physical occupancy reported' : undefined
 }
 
+// TODO(#2020): a cancelled or superseded attempt's line isn't marked as its last.
 function SessionFacts({
   session,
   current,

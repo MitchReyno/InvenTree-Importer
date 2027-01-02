@@ -52,7 +52,7 @@ Workflow details SHALL show retained active-agent sessions using authorized acto
 - No-active-agents SHALL be asserted only from a fresh complete active-session read.
 - Target/context changes SHALL invalidate previous observations, and WebSocket hints SHALL trigger scoped retained reads with existing polling fallback.
 - While the live channel is healthy, the work read SHALL be refreshed by relevant hints and SHALL attempt a verification read every 45 seconds. The 60-second freshness limit and the unavailable state still apply when a read is slow or fails. The read SHALL poll at the retained fallback interval whenever the channel is truncated or unavailable.
-- Each listed session SHALL show its latest retained status line with its time, or a newer line pushed by live progress, and whether it is running, queued, or waiting for input. For an attempt that is cancelled or superseded, the line SHALL be labelled as its last line, not shown as current activity, even if the session still reports `running`; its physical slot occupancy stays visible.
+- Each listed session SHALL show its latest retained status line with its time, or a newer line pushed by live progress, and whether it is running, queued, or waiting for input. For an attempt that is cancelled or superseded, its stage's summary SHALL leave the line out, even if the session still reports `running`, and the session's own row SHALL show its state beside the line; its physical slot occupancy stays visible.
 - Waiting sessions SHALL be distinguishable from sessions that occupy a concurrency slot.
 
 #### Scenario: Cancelled session still occupies a lane

@@ -411,9 +411,9 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
 ## 8. Server progress frames
 
-- PR delivery: PR-C.
+- PR delivery: PR-C. Status lines only: transcript summaries were dropped from scope before they were built, so what follows about summaries, other outbox references, `min_sort` and pending entries is the original plan, not delivered work.
 
-- Outcome: for each window the server sends one `progress` frame per session (except where content is left out within the bounds, with `status_covered: false` and the committed topics kept), then the `changed` frame. A frame holds the newest status line with its outbox `seq`, and up to eight transcript summaries per window for each subscribed stream. Completeness is per session and window: a delivered newest line plus `min_sort` covering all of that session's status rows is complete, and missing coverage sets `status_covered: false`, leaving the committed topics alone. `latest_status` carries `seq` in HTTP reads, and failure summaries keep their shape.
+- Outcome: for each window the server sends one `progress` frame per session (except where content is left out within the bounds, with `status_covered: false` and the committed topics kept), then the `changed` frame. A frame holds the newest status line with its outbox `seq`. Completeness is per session and window: every line the window announced was found and its session was sent, and anything missing sets `status_covered: false`, leaving the committed topics alone. `latest_status` carries `seq` in HTTP reads, and failure summaries keep their shape.
 
 - Scope and approach:
   - Status lines carry their outbox reference on the `session_status` event that PR-B1 introduced (task 3.2).
@@ -427,7 +427,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
 - Prerequisites: Tasks 3 to 7.
 
-- Acceptance: "Agent status line", "Transcript entries beyond the bound", "Progress not delivered", "Undelivered status in a mixed window", and "Agent write without a hint" for the history-visible outbox paths (event after the outbox row and every domain lock).
+- Acceptance: "Agent status line", "Many status lines in one window", "Progress not delivered", "Undelivered status in a mixed window", and "Agent write without a hint" for the history-visible outbox paths (event after the outbox row and every domain lock).
 
 - TDD approach: projection tests for:
 
@@ -457,9 +457,9 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
 ## 9. Client progress overlay and renderers
 
-- PR delivery: PR-C.
+- PR delivery: PR-C. Status lines only: transcript summaries were dropped from scope before they were built, so what follows about summaries, other outbox references, `min_sort` and pending entries is the original plan, not delivered work.
 
-- Outcome: for healthy readers with covered progress (`status_covered`, a positive matching frame count and no rejection), status lines update in Capture, Processing, the session lists and the header with no summary read. New transcript summaries appear as pending entries for mounted transcripts only. Pushed values follow their read's display rules, never reach the query cache or a command gate, and appear only after their covering `changed` frame. For healthy readers, a `status`-only frame whose progress is covered (`status_covered`, a positive matching frame count and no rejection) refetches only the batch's mounted transcript and Recent activity reads, plus any unusable status reader covering the batch; otherwise it is handled as `sessions`.
+- Outcome: for healthy readers with covered progress (`status_covered`, a positive matching frame count and no rejection), status lines update in Capture, Processing, the session lists and the header with no summary read. Pushed values follow their read's display rules, never reach the query cache or a command gate, and appear only after their covering `changed` frame. For healthy readers, a `status`-only frame whose progress is covered (`status_covered`, a positive matching frame count and no rejection) refetches only the batch's mounted transcript and Recent activity reads, plus any unusable status reader covering the batch; otherwise it is handled as `sessions`.
 
 - Scope and approach:
   - New `frontend/src/processing/live-progress.ts` store, fed by `LiveUpdates`. It buffers at most 16 frames and 64 KiB, and publishes only on an exact batch, stream and sequence match with a non-reset `changed` frame for a known stream.
@@ -481,11 +481,11 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
 - Prerequisites: Task 8.
 
-- Acceptance: "Count matches but a session was left out", "Snapshot between two commits of one window", "Snapshot trails a steady stream of status", "Late row with no pushed summary", "Complete status frame with a late row below the newest page", "Mixed window with a late status row", "Status line without a summary read", "Unusable reader during status-only frames", "Transcript tail on the session page", "Transcript closed during a burst", "Older read lands after a pushed line", "Owning read fails or the session ends", "Status line then cancellation in one window", "Pending transcript entries settle", "Progress never verifies a command", "Oversized or invalid progress frame", "Mismatched or orphaned progress", "Interrupted pair", "Channel lost"; "Targeted live reconciliation" → "Status-only frame", "Complete status frame with a late row below the newest page"; header "New status line on a live channel".
+- Acceptance: "Count matches but a session was left out", "Transcript under a steady stream of status", "Mixed window with a status line", "Status line without a summary read", "Unusable reader during status-only frames", "Older read lands after a pushed line", "Owning read fails or the session ends", "Status line then cancellation in one window", "Progress never verifies a command", "Oversized or invalid progress frame", "Mismatched or orphaned progress", "Interrupted pair", "Channel lost"; "Targeted live reconciliation" → "Status-only frame"; header "New status line on a live channel".
 
 - TDD approach: store, hook and renderer tests, plus the Pause gate under progress and status-only frames. Expect RED: no overlay exists.
 
-- Verification: frontend checks as task 2; a demo recording of status lines and transcript entries arriving live; request counts.
+- Verification: frontend checks as task 2; a demo recording of status lines arriving live; request counts.
 
 - Risks and decisions: none beyond the design.
 

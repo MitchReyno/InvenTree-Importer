@@ -175,7 +175,7 @@ Domain transactions that change retained batch state SHALL append their stream e
 - Capture edits;
 - manual dispatch, cancellation and run decisions;
 - agent session state changes and slot releases for an in-scope attempt;
-- session status lines and other history-visible outbox items, each with an event naming its outbox session and sequence, appended last in the transaction (outbox items that history excludes, such as photo releases, are exempt);
+- session status lines, each with an event naming its outbox session and sequence, and other history-visible outbox items, each with an event, appended last in the transaction (outbox items that history excludes, such as photo releases, are exempt);
 - pause and resume, per affected batch;
 - inbox items.
 
@@ -513,7 +513,7 @@ The server SHALL report the database's history identity in bootstrap, in every `
 
 Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not current and refetch active or awaited ones, in order:
 
-1. Effectful queries: marked, not refetched.
+1. Effectful queries: left alone; each keeps its own screen's cadence.
 2. `ready`, reset: all reconcilable reads, open briefs too.
 3. Unclassified: marked; refetched only if read-only.
 4. Covered `status`-only: transcript, Recent activity, unusable status readers. Uncovered: `sessions`.
@@ -649,7 +649,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a healthy, untruncated channel, with Processing, the session list and the header showing a running, still-eligible attempt from healthy reads
 - **WHEN** the session publishes "Checking the datasheet pinout", the covering frame is `status`-only and the browser has its complete progress
-- **THEN** all three show that line and its time after the covering `changed` frame, and the hint triggers no Processing, session list or header read (independent verification timers are unaffected).
+- **THEN** all three show that line, the header with its time, after the covering `changed` frame, and the hint triggers no Processing, session list or header read (independent verification timers are unaffected).
 
 #### Scenario: Older read lands after a pushed line
 
