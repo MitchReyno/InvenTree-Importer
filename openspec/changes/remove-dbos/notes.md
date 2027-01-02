@@ -56,3 +56,5 @@ Documents only. Each round's fixes were checked against the deltas, the state ta
 - Two comments still named the wake sweep's scan.
 
 It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/InvenTree-Importer/issues/1941): a queued session that no worker can start still reads as about to start.
+
+**Round 2**, the same reviewer on `f864081b0`: every finding closed and no new behaviour problem. One guide sentence and one test comment still described the old wait, and are corrected.

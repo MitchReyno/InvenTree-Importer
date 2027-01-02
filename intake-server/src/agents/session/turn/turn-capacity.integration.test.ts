@@ -104,7 +104,7 @@ describe('turn-capacity', () => {
     )
     assert.deepEqual(resume.rows, [{ from_state: 'finished' }])
 
-    // It is queued from its own row. `sessionStarts` leaves it alone for the rest of a minute.
+    // It is queued from its own row, for `sessionStarts` to try again.
     assert.deepEqual(
       (await startableSessions(fixture.runner.pool, fixture.config)).map((session) => [
         session.attemptId,
