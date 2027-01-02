@@ -18,7 +18,11 @@
   - Low: a split lot's half may still send a step that takes an answer (#1874). Listed in the design's risks.
 - **2027-01-03T00:03+11:00** (PR-A) Rounds 1 and 2 both found a step that still asks and that nobody can answer. The shared rule is now in the design, and the random-order test checks it after every step: each step a finished round asks for has a lot that can go in, or an answer.
 - **2027-01-03T00:03+11:00** (PR-A) Impact check before round 3: a photo that waited on stock ruled out by a deleted record still took no answer once a later round added its lot with another photo. Fixed, with a unit test. `goes_on` is now also sent beside `may_prepare_again`. Its readers on the page (`way-on.ts`, `RoundOutcome.tsx`) look at `may_prepare_again` first, so the advice to include the lot again stays. `may_prepare_again` itself is unchanged. Including the lot again makes the answer stop counting.
+- **2027-01-03T00:38+11:00** (PR-A, review round 3 by Claude Opus 5.6 on `0e7701c17`) Nothing blocking. Two findings:
+  - Pre-existing, Medium: the tags, note and photo behind a barcode link that another barcode stopped still ask, and take no answer. Filed as [#2009](https://github.com/MitchReyno/InvenTree-Importer/issues/2009), because the rule belongs to the executor and claims read it.
+  - Introduced, Low: a new record took an answer while half of a split lot could still go in, because `wanted_by` leaves halves out. Fixed, with a regression.
+- **2027-01-03T00:38+11:00** (PR-A) Impact check before round 4: whether a lot is waited for is now worked out from every lot that wants the step, as `chosenSince` is. `handRecords` is its only reader.
 
 ## Open items
 
-None.
+- Pre-existing: [#2009](https://github.com/MitchReyno/InvenTree-Importer/issues/2009), a round that asks for ever behind a stopped barcode link.

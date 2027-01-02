@@ -3,6 +3,7 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { roundNeed, type HandAnswerDto, type ManualRunDto } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { splitLot } from '#test/support/lot-flags.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE } from '#test/support/rounds.ts'
 
@@ -170,6 +171,35 @@ describe('record-by-hand.service', () => {
     }
 
     assert.isNull(roundNeed(await read()))
+  })
+
+  test('a new record takes no answer while half of a split lot can still go in', async (t) => {
+    const batch = await releasedBatch(t)
+    const { a, b, accepted, apply, approved, companyPart, fixture, prepared, price } = batch
+    await accepted({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: ACME, kind: 'manufacturer', value: { name: 'Acme' } }],
+    })
+    const acme = { draft_id: ACME, kind: 'manufacturer' as const }
+    for (const lot of [a, b]) {
+      const choice = { company: acme, number: 'MPN-1' }
+      await accepted(companyPart('manufacturer', choice, { lot_id: lot }))
+      await price(REFUSED_PRICE, lot)
+    }
+    const runId = await approved(await prepared([a, b]))
+    await fixture.fake.seedCatalogue({
+      companies: [{ pk: 5003, name: 'Acme', is_manufacturer: true, is_supplier: false }],
+    })
+    await apply(runId)
+    await splitLot(batch, b)
+    await accepted({ kind: 'lot_exclusion', lot_id: a, reason: 'Counted twice' })
+
+    const run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+    const maker = run.supported_effects!.find(({ kind }) => kind === 'create_manufacturer')!
+    assert.deepEqual(maker.wanted_by, [a])
+    assert.notProperty(maker, 'hand_answers')
+    assert.strictEqual(roundNeed(run), 'not_made')
   })
 
   test('the same value chosen again asks again, whatever was said of the last choice', async (t) => {

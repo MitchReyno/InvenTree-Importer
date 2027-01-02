@@ -324,8 +324,8 @@ export interface PreparedAgain {
   chosenSince: (operationKey: string, at: Date) => boolean
   /** The steps a lot could send in another round now: `may_prepare_again` counts excluded lots too. */
   sendable: ReadonlySet<string>
-  /** Whether a lot, or one it was split or merged into, is in no round and not excluded. */
-  isOpen: (lotId: string) => boolean
+  /** Whether a lot that wants the step, or one it went into since, is in no round and not excluded. */
+  isAwaited: (operationKey: string) => boolean
 }
 
 /**
@@ -710,7 +710,7 @@ export async function preparedAgain(
   if (!steps.length) {
     return {
       ...{ steps: new Map(), made: new Map(), sendable: new Set() },
-      ...{ chosenSince: () => false, isOpen: () => true },
+      ...{ chosenSince: () => false, isAwaited: () => true },
     }
   }
   const lots = await readLotsNow(client, claims, run)
@@ -831,6 +831,15 @@ export async function preparedAgain(
       last ? { wanted_by: way.wanted_by, prepared_again: last.ref } : way,
     )
   }
+
+  const wantedOf = (key: string) => {
+    const step = found.find(({ state }) => state.operationKey === key)
+    return (
+      step?.wanting?.map(({ lotId }) => lotId) ??
+      (step ? everyLotOf(run, key, lots.successors) : (again.get(key)?.wanted_by ?? []))
+    )
+  }
+
   const wantingOf = new Map(found.map(({ state, wanting }) => [state.operationKey, wanting ?? []]))
   return {
     steps: again,
@@ -843,8 +852,9 @@ export async function preparedAgain(
     ]),
     chosenSince: (key, at) =>
       (wantingOf.get(key) ?? []).some((item) => saidSince(item, lots.choices, at)),
-    isOpen: (lotId) =>
-      withSuccessors([lotId], lots.successors).some(
+    // `wanted_by` names only some of them once a lot could send the step again.
+    isAwaited: (key) =>
+      withSuccessors(wantedOf(key), lots.successors).some(
         (id) => !lots.successors.has(id) && !lots.excluded.has(id) && !lots.chainOf(id)?.live,
       ),
   }

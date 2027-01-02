@@ -10,7 +10,7 @@ export async function handRecords(
   client: PoolClient,
   run: { runId: string; state: ManualRunDto['state']; stuck: readonly SupportedState[] },
   records: ReadonlyMap<string, { goes_on: StepRecordDto }>,
-  { steps, chosenSince, isOpen }: Pick<PreparedAgain, 'steps' | 'chosenSince' | 'isOpen'>,
+  { steps, chosenSince, isAwaited }: Pick<PreparedAgain, 'steps' | 'chosenSince' | 'isAwaited'>,
 ): Promise<Map<string, HandFacts>> {
   if (!run.stuck.length) {
     return new Map()
@@ -24,7 +24,7 @@ export async function handRecords(
       const way = steps.get(key)
       const step = {
         ...{ state, way, goesOn: records.get(key)?.goes_on },
-        isAwaited: Boolean(way?.wanted_by?.some(isOpen)),
+        isAwaited: isAwaited(key),
       }
       return [key, handFacts(step, run.state, latest.get(key), (at) => chosenSince(key, at))]
     }),

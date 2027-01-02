@@ -33,12 +33,9 @@ describe('hand-records.service', () => {
       { runId: 'run', state: 'settled_incomplete', stuck },
       records,
       {
-        steps: new Map([
-          ['four', { wanted_by: ['in a round'] }],
-          ['five', { wanted_by: ['in a round', 'in none'] }],
-        ]),
+        steps: new Map(),
         chosenSince: (key, at) => key === 'two' && at === AT,
-        isOpen: (lotId) => lotId === 'in none',
+        isAwaited: (key) => key === 'five',
       },
     )
 
@@ -58,7 +55,7 @@ describe('hand-records.service', () => {
       query: () => assert.fail('nothing to read'),
     } as unknown as PoolClient
     const run = { runId: 'run', state: 'settled_complete' as const, stuck: [] }
-    const none = { steps: new Map(), chosenSince: () => false, isOpen: () => false }
+    const none = { steps: new Map(), chosenSince: () => false, isAwaited: () => false }
     assert.strictEqual((await handRecords(client, run, new Map(), none)).size, 0)
   })
 })
