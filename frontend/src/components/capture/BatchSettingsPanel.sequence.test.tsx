@@ -11,6 +11,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { EMPTY_CAPTURE, settingsSave, type SettingsOverrides } from '@invimport/contracts/testing'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { MISSING_SKU, RECEIVING } from '#/capture/order-choices'
 import type { SettingsPorts } from '#/capture/types'
 import { fixtureScope, render } from '#/test/render'
 import { savedSettings } from '#/test/saved-settings'
@@ -22,7 +23,8 @@ import { BatchSettingsPanel } from './BatchSettingsPanel'
  * confirmed, refused, or lost before or after they were taken. Checked after every step:
  *
  * 1. A save replaces only a value its field showed, or one the operator kept that draft over.
- * 2. It changes only what the operator changed.
+ * 2. It changes only what the operator changed. Where Keep takes a supplier or an order whole, the
+ *    page had named each detail it replaces before the press.
  * 3. What the operator typed, and the logo they chose, stays until it is saved or discarded.
  * 4. With no other client, nothing is ever a conflict.
  * 5. Keep my edits waits exactly while a logo is on its way.
@@ -55,6 +57,17 @@ const OPENINGS = [
   ],
   ['logo', 'compose instructions', 'answer', 'answer', 'compose'],
 ]
+/** Every fourth, from the second, opens with a change by another client made in Keep's read. */
+const ASKED_AGAIN = [
+  ['type supplier', 'their description'],
+  ['type receiving', 'their order'],
+].map(([mine, change]) => [
+  mine,
+  change,
+  ...['idle', 'answer', 'answer'],
+  ...['keep', change, 'answer'],
+  ...['keep', 'answer', 'answer'],
+])
 
 const AT = '2026-11-03T00:00:00.000Z'
 const ACTOR = '30000000-0000-4000-8000-000000000003'
@@ -71,17 +84,36 @@ const LABELS = {
   supplier: 'Supplier name',
   description: 'Supplier description',
   absent: 'No supplier',
+  receiving: RECEIVING.legend,
+  missing: MISSING_SKU.legend,
 } as const
 type Field = keyof typeof LABELS
 type Shown = Record<Field, string>
 const FIELDS = Object.keys(LABELS) as Field[]
 const SETTINGS: readonly string[] = FIELDS.filter((name) => name !== 'instructions')
-const TEXTS = FIELDS.filter((name) => name !== 'absent')
+/** The fields that are one choice of a few. */
+const CHOICES: Partial<Record<Field, readonly { id: string; label: string }[]>> = {
+  receiving: RECEIVING.choices,
+  missing: MISSING_SKU.choices,
+}
+const TEXTS = FIELDS.filter((name) => name !== 'absent' && !CHOICES[name])
 
 /** What the operator decides as one: a new supplier goes with its fields and with No supplier. */
 const SUPPLIER: readonly Field[] = ['supplier', 'description', 'absent']
+const ORDER: readonly Field[] = ['receiving', 'missing']
 
-const unitOf = (name: Field) => (SUPPLIER.includes(name) ? SUPPLIER : [name])
+const unitOf = (name: Field) => [SUPPLIER, ORDER].find((unit) => unit.includes(name)) ?? [name]
+
+/** What the page's question calls a value that Keep my edits would replace, and where. */
+function namedAs(name: Field, value: string) {
+  if (name === 'absent') {
+    return value === 'true' ? 'Supplier: No supplier' : 'Supplier: '
+  }
+  if (name === 'supplier') {
+    return 'Supplier: '
+  }
+  return `${LABELS[name]}: ${value ? `“${value}”` : 'none'} becomes `
+}
 
 // Only the events move time, so that a seed replays the same on any machine.
 beforeEach(() => void vi.useFakeTimers())
@@ -97,11 +129,39 @@ const generator = (seed: number) => {
   }
 }
 
-const input = (name: Field) => screen.queryByLabelText<HTMLInputElement>(LABELS[name])
+/** A field's control. For one choice of a few it is the one chosen, or the one for `value`. */
+function input(name: Field, value?: string) {
+  if (name === 'instructions') {
+    return screen.queryByLabelText<HTMLInputElement>(LABELS[name])
+  }
+  if (!CHOICES[name]) {
+    // Thousands are looked up, and the library's query is most of this test's time.
+    const labels = [...document.querySelectorAll('label')]
+    const label = labels.find((each) => each.textContent === LABELS[name])
+    return (label?.control ?? null) as HTMLInputElement | null
+  }
+  const group = [...document.querySelectorAll('fieldset')].find(
+    (each) => each.querySelector('legend')?.textContent === LABELS[name],
+  )
+  const radios = [...(group?.querySelectorAll<HTMLInputElement>('input[type=radio]') ?? [])]
+  return radios.find((each) => (value ? labelOf(each) === value : each.checked)) ?? null
+}
+
+const labelOf = (radio: HTMLInputElement) => radio.nextElementSibling?.textContent ?? ''
 
 const valueOf = (name: Field) => {
   const field = input(name)
+  if (CHOICES[name]) {
+    return field ? labelOf(field) : ''
+  }
   return name === 'absent' ? String(field?.checked) : (field?.value ?? '')
+}
+
+/** What a save may replace, as permitted when it was first sent. */
+type Allowed = {
+  fields: Partial<Shown>
+  logoOver: string | null | undefined
+  named: readonly string[]
 }
 
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0))
@@ -185,6 +245,12 @@ async function sequence(seed: number, seen: Record<string, number>) {
         supplier: { absent: false, selection: { mode: 'draft', draft_id: uuid('6', 1) } },
         order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
         shared_tags: { manual: [], auto: false },
+        purchase_order: {
+          draft_id: uuid('b', 1),
+          enabled: true,
+          receiving: 'receive',
+          missing_sku: 'link',
+        },
       },
       default_location_draft: null,
       version: '1',
@@ -198,8 +264,11 @@ async function sequence(seed: number, seen: Record<string, number>) {
   // `lockMediaBatch` in `intake-server/src/media/batches.service.ts` compares this, not the batch's.
   let mediaRevision = 7
 
+  const chosen = (name: Field, id: string) => CHOICES[name]!.find((each) => each.id === id)!.label
+
   const stored = (): Shown => {
     const supplier = supplierOf(batch)?.value
+    const order = batch.settings_intent!.value.purchase_order!
     return {
       title: batch.title,
       note: batch.setting_notes.find((note) => note.scope === 'batch')?.text ?? '',
@@ -207,6 +276,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
       supplier: supplier?.name ?? '',
       description: supplier?.description ?? '',
       absent: String(batch.settings_intent!.value.supplier.absent),
+      receiving: chosen('receiving', order.receiving),
+      missing: chosen('missing', order.missing_sku),
     }
   }
 
@@ -221,11 +292,14 @@ async function sequence(seed: number, seen: Record<string, number>) {
   let unanswered: Field[] = []
   const reverted = new Set<Field>()
   // The saved values each field's draft was kept over, until that draft changes.
-  const permitted: Partial<Shown> = {}
+  let permitted: Partial<Shown> = {}
   /** Another draft changed since the press, so the page may have allowed nothing. */
   let unsure = false
   // The drafts as they were when Keep was pressed, while it reads.
   let pressed: (Partial<Shown> & { logo: number }) | null = null
+  /** What the page named as replaced at the press, and what was permitted before it. */
+  let named: readonly string[] = []
+  let before: { permitted: Partial<Shown>; logoOver: string | null | undefined } | null = null
   /** The instructions Keep read, which it allows once it has read the batch too. */
   let reviewed: string | null = null
   let letters = 0
@@ -241,6 +315,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
   let logoOver: string | null | undefined
   /** The saved logos the page took while the operator had none of their own waiting. */
   const seenLogos = new Set<string | null>([null])
+  /** The ones it only read for Keep, which its question has to name. */
+  const askedLogos = new Set<string | null>()
   const chosenLogos = new Set<string>()
   /** The ones Keep read, which the page may hold with a supplier it then keeps whole. */
   const readLogos = new Set<string | null>()
@@ -259,7 +335,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   const advanced = () => ({ ...batch, revision: (BigInt(batch.revision) + 1n).toString() })
 
   /** Checks what one of the page's saves changed, by what was permitted when it was first sent. */
-  function check(before: Shown, after: Shown, permitted: Partial<Shown>) {
+  function check(before: Shown, after: Shown, { fields: permitted, named }: Allowed) {
     for (const name of FIELDS) {
       if (before[name] === after[name]) {
         continue
@@ -268,8 +344,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
       if (!shown[name].has(before[name]) && !keptOver) {
         faults.push(`${name} "${after[name]}" replaced unseen "${before[name]}"`)
       }
-      // A kept supplier is kept whole, with the fields that weren't typed in.
-      const keptWhole = keptOver && SUPPLIER.includes(name) && shown[name].has(after[name])
+      // A kept supplier or order is kept whole, with the fields that weren't changed.
+      const whole = unitOf(name).length > 1
+      const keptWhole = keptOver && whole && shown[name].has(after[name])
+      const told = named.some((line) => line.startsWith(namedAs(name, before[name])))
+      if (whole && !shown[name].has(before[name]) && !told) {
+        faults.push(`${name} "${before[name]}" was replaced and not named in [${named.join('; ')}]`)
+      }
       // Nobody types a supplier's fields away; they go and come with the supplier.
       if (!given[name].has(after[name]) && !keptWhole) {
         faults.push(`${name} "${after[name]}" was never given, over "${before[name]}"`)
@@ -278,7 +359,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   }
 
   /** The same for the supplier's logo, which the page shows only as being there. */
-  function checkLogo(before: CaptureSnapshotDto, over: string | null | undefined) {
+  function checkLogo(before: CaptureSnapshotDto, { logoOver: over, named }: Allowed) {
     const [was, now] = [logoOf(before), logoOf(batch)]
     if (was === now || supplierOf(before)?.draft_id !== supplierOf(batch)?.draft_id) {
       return
@@ -286,6 +367,10 @@ async function sequence(seed: number, seen: Record<string, number>) {
     const own = was !== null && chosenLogos.has(was)
     if (over !== was && !own && !seenLogos.has(was)) {
       faults.push(`logo ${now} replaced unseen ${was}`)
+    }
+    const told = named.some((line) => line.startsWith('Supplier logo: theirs becomes '))
+    if (askedLogos.has(was) && !own && !told) {
+      faults.push(`logo ${was} was replaced and not named in [${named.join('; ')}]`)
     }
     // Nobody here removes a logo; one goes, or comes back, only with a supplier kept whole.
     const whole = over === was && (now === null || readLogos.has(now))
@@ -319,17 +404,31 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   // `idempotent` in `intake-server/src/capture/capture.service.ts`: a known key gives its receipt.
   const receipts = new Map<string, { command: string; receipt: unknown; saved: Shown }>()
-  const permittedFor = new Map<
-    string,
-    { fields: Partial<Shown>; logoOver: string | null | undefined }
-  >()
+  const permittedFor = new Map<string, Allowed>()
+
+  function sawLogo(shownLogo: string | null) {
+    seenLogos.add(shownLogo)
+    askedLogos.delete(shownLogo)
+  }
 
   /** The field shows what is saved, with nothing of the operator's waiting. */
   function settled(name: Field) {
     delete typed[name]
     delete opened[name]
     reverted.delete(name)
+    // What Keep allowed ends once nothing of the setting is unsaved.
+    if (unitOf(name).every((each) => typed[each] === undefined)) {
+      unitOf(name).forEach((each) => delete permitted[each])
+    }
   }
+
+  /** Whether the page named this at an earlier press that still allows it. */
+  const stillAllowed = (line: string) =>
+    FIELDS.some((name) => {
+      const over = permitted[name]
+      return over !== undefined && line.startsWith(namedAs(name, over))
+    }) ||
+    (logoOver !== undefined && line.startsWith('Supplier logo: '))
 
   /** One command, which its caller applies, or refuses by throwing. */
   async function take<T>(
@@ -345,7 +444,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     } = {},
   ) {
     const before = { ...typed }
-    permittedFor.set(key, permittedFor.get(key) ?? { fields: { ...permitted }, logoOver })
+    permittedFor.set(key, permittedFor.get(key) ?? { fields: { ...permitted }, logoOver, named })
     const lane = 'text' in sent ? ['instructions'] : 'settings' in sent ? SETTINGS : []
     unanswered = FIELDS.filter((name) => lane.includes(name) && typed[name] !== undefined)
     await reached()
@@ -371,9 +470,17 @@ async function sequence(seed: number, seen: Record<string, number>) {
     for (const name of FIELDS) {
       // Saved as shown, and not typed in since it was sent.
       const asSent = typed[name] === before[name] || reverted.has(name)
-      if (typed[name] !== undefined && asSent && typed[name] === saved[name]) {
+      const carried = unanswered.includes(name) || reverted.has(name)
+      // Another save's answer settles one only with the rest of its setting.
+      const whole = unitOf(name).every((each) => valueOf(each) === saved[each])
+      if (
+        typed[name] !== undefined &&
+        asSent &&
+        typed[name] === saved[name] &&
+        (carried || whole)
+      ) {
         settled(name)
-      } else if (unanswered.includes(name) || reverted.has(name)) {
+      } else if (carried) {
         opened[name] = saved[name]
       }
     }
@@ -412,11 +519,11 @@ async function sequence(seed: number, seen: Record<string, number>) {
       }
       const saved = stored()
       const allowed = permittedFor.get(key)!
-      check(was, saved, allowed.fields)
-      checkLogo(replaced, allowed.logoOver)
+      check(was, saved, allowed)
+      checkLogo(replaced, allowed)
       // With a logo of the operator's waiting, only one this save itself put there.
       if (logo === 0 || logoOf(replaced) !== logoOf(batch)) {
-        seenLogos.add(logoOf(batch))
+        sawLogo(logoOf(batch))
       }
       receipts.set(key, { command, receipt: result, saved })
       return result
@@ -451,7 +558,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
       }
     }
     unsure = pressed.logo !== logo || FIELDS.some((name) => pressed![name] !== typed[name])
-    if (!unsure) {
+    if (!unsure && !seenLogos.has(logoOf(batch))) {
+      askedLogos.add(logoOf(batch))
       seenLogos.add(logoOf(batch))
     }
   }
@@ -505,11 +613,16 @@ async function sequence(seed: number, seen: Record<string, number>) {
         })
       },
       accept,
-      read: () =>
-        answered(() => {
-          permit()
+      // A refusal is read for too, which permits nothing.
+      read: () => {
+        const keeping = pressed !== null
+        return answered(() => {
+          if (keeping) {
+            permit()
+          }
           return capture()
-        }),
+        })
+      },
       // `recordInstruction` in `intake-server/src/capture/operator-commands.service.ts`. It retains
       // only the revision, so a replay is read afresh (`intake-server/src/db/answered-by-read.ts`).
       instruct: (edit, expected, key) =>
@@ -627,8 +740,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
     given[name].add(value)
     unitOf(name).forEach((each) => delete permitted[each])
     logoOver = SUPPLIER.includes(name) ? undefined : logoOver
-    if (name === 'absent') {
-      fireEvent.click(input(name)!)
+    if (name === 'absent' || CHOICES[name]) {
+      fireEvent.click(input(name, value)!)
     } else {
       fireEvent.change(input(name)!, { target: { value } })
     }
@@ -672,14 +785,22 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const open = (name: Field) => input(name)?.matches(':enabled') ?? false
 
+  function nextValue(name: Field) {
+    const choices = CHOICES[name]?.map(({ label }) => label)
+    if (choices) {
+      return choices[(choices.indexOf(valueOf(name)) + 1) % choices.length]
+    }
+    return name === 'absent' ? String(!input(name)!.checked) : `${valueOf(name)}·${letters}`
+  }
+
   function type(name: Field) {
     if (!open(name)) {
       return
     }
     letters += 1
-    const value = name === 'absent' ? String(!input(name)!.checked) : `${valueOf(name)}·${letters}`
+    const value = nextValue(name)
     opened[name] ??= valueOf(name)
-    if (name === 'absent' && value === opened[name]) {
+    if (!TEXTS.includes(name) && value === opened[name]) {
       putBack(name, value)
       return
     }
@@ -690,6 +811,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
   const events: Record<string, () => Promise<void> | void> = {
     type: () => type(composing ?? pick(FIELDS)),
     'type title': () => type(composing ?? 'title'),
+    'type supplier': () => type(composing ?? 'supplier'),
+    'type receiving': () => type(composing ?? 'receiving'),
     undo() {
       const name = pick(FIELDS)
       const before = opened[name]
@@ -737,10 +860,17 @@ async function sequence(seed: number, seen: Record<string, number>) {
     },
     review: () => act(() => read(review())),
     keep() {
-      const drafts = { ...typed, logo }
-      if (press('Keep my edits and save them over the newer version')) {
-        pressed = drafts
-        reviewed = null
+      if (pressed) {
+        return
+      }
+      const lines = [...document.querySelectorAll('[role=status] li')]
+      named = [...named.filter(stillAllowed), ...lines.map((line) => line.textContent ?? '')]
+      before = { permitted: { ...permitted }, logoOver }
+      reviewed = null
+      // Set first, as the press can read at once.
+      pressed = { ...typed, logo }
+      if (!press('Keep my edits and save them over the newer version')) {
+        pressed = null
       }
     },
     retry: () => void press('Retry the same save'),
@@ -780,6 +910,14 @@ async function sequence(seed: number, seen: Record<string, number>) {
         : company(Number(batch.revision) + 1, `Their new ${batch.revision}`)
       theirs(naming(batch, next))
     },
+    'their order': () => {
+      const intent = batch.settings_intent!.value
+      const order = intent.purchase_order!
+      const other = pick(MISSING_SKU.choices.filter(({ id }) => id !== order.missing_sku)).id
+      const receiving = order.receiving === 'link' ? 'receive' : 'link'
+      const change = pick([{ receiving } as const, { missing_sku: other }])
+      theirs({ intent: { ...intent, purchase_order: { ...order, ...change } } })
+    },
     'their lot': () => advance(advanced()),
     'their photo': () => {
       mediaRevision += 1
@@ -789,7 +927,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   function look() {
     FIELDS.forEach((name) => shown[name].add(valueOf(name)))
     if (!dirty) {
-      seenLogos.add(logoOf(page))
+      sawLogo(logoOf(page))
     }
   }
 
@@ -800,6 +938,11 @@ async function sequence(seed: number, seen: Record<string, number>) {
     look()
     const keep = screen.queryByRole<HTMLButtonElement>('button', { name: /^Keep my edits/ })
     if (keep?.getAttribute('aria-busy') !== 'true') {
+      if (pressed && keep && before) {
+        // The page asks again, so that press permitted nothing.
+        permitted = before.permitted
+        logoOver = before.logoOver
+      }
       pressed = null
     }
     if (keep) {
@@ -828,7 +971,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
       ...(seed % ALONE === 1 ? [...LOGOS, ...LOGOS] : []),
       ...['type', 'type', 'type', 'idle', 'idle', 'answer', 'answer', 'answer', 'keep', 'keep'],
     ]
-    const opening = seed % ALONE === 1 ? OPENINGS[Math.floor(seed / ALONE) % 2] : []
+    const turn = Math.floor(seed / ALONE) % 2
+    const opening = [[], OPENINGS[turn], ASKED_AGAIN[turn], []][seed % ALONE]
     for (let count = 0; count < STEPS; count += 1) {
       answering = count < opening.length
       await step(opening[count] ?? pick(names))
@@ -883,7 +1027,7 @@ test(
       executed.report()
     }
     if (fullCorpus()) {
-      expect(Object.keys(seen)).toHaveLength(25)
+      expect(Object.keys(seen)).toHaveLength(28)
     }
   },
 )

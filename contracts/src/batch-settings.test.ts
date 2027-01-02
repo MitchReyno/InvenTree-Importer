@@ -186,6 +186,13 @@ describe('a new record', () => {
     )
   })
 
+  test('is named once as gone when it was edited before the settings stopped using it', () => {
+    const edit = settingsEdit(acme, state({}, [company('Bolt')]))!
+    assert.deepEqual(edit.drafts, [
+      { ...company('Acme'), base: company('Acme').value, value: null },
+    ] as never)
+  })
+
   test('can’t be chosen without naming it, as another client may have changed it', () => {
     const settings = { supplier: { base: empty.settings.supplier, value: supplied(COMPANY) } }
     assert.deepEqual(settingsAfter(state({}, [company('Acme')]), { settings, drafts: [] }), {

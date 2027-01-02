@@ -141,7 +141,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.7 Follow the saved values whenever nothing is unsaved, at the same revision too.
 
-- [ ] 4.8 RED then GREEN: a conflict over the supplier, location or purchase order names each detail that Keep would replace, a logo included, or says that it can't tell yet, and keeps what was typed.
+- [x] 4.8 RED then GREEN: a conflict over the supplier, location or purchase order names each detail that Keep would replace, a logo included, or says that it can't tell yet, and keeps what was typed.
 
 ## 5. Sync specs and archive
 

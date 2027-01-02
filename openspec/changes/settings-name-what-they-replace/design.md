@@ -110,9 +110,10 @@ So the form differs from `base` only where the operator changed it, except for a
 
 1. Take a copy of the form. Keep isn't available while a logo is on its way, [for the reasons below](#an-upload-and-keep-never-overlap).
 2. Read the review when the instructions were edited, then the batch.
-3. Merge. If a conflict's draft is not exactly the copy's, a logo was chosen since, or text is being composed, stop there. The banner stays and Keep can be pressed again.
-4. Otherwise move each conflict's `base`, and remember its draft and its earlier `base`.
-5. Send at the revision read.
+3. Work out [the question](#the-question-names-what-keep-would-replace) again from what was read. If it isn't the one shown at the press, stop there. The page now shows the new one, and Keep can be pressed again.
+4. Merge. If a conflict's draft is not exactly the copy's, a logo was chosen since, or text is being composed, stop there too.
+5. Otherwise move each conflict's `base`, and remember its draft and its earlier `base`.
+6. Send at the revision read.
 
 A remembered permission ends at the next edit that changes the draft, once nothing is left unsaved, or when a later value is saved. Another setting's save doesn't end it. If the draft went back to its earlier `base`, the field shows the saved value. Otherwise `base` goes back, so the server refuses it and the operator is asked again.
 
@@ -124,7 +125,7 @@ A conflict with nothing left unsaved ends, because there is nothing to choose.
 
 ### The question names what Keep would replace
 
-A conflict over a setting with several details is hard to judge from "settings changed elsewhere", because the form shows only the operator's, and Keep takes all of it. So the page merges the newest batch without permission. When the supplier, the location or the purchase order is among the conflicts, it says above the same two buttons what would be replaced: the choice, No supplier, each detail of the new record that differs, a logo included, and each of the order's choices that differs. Until it has read the batch that refused the save, it says that it can't tell yet. The form keeps what was typed until a button is pressed. Other settings keep today's message.
+A conflict over a setting with several details is hard to judge from "settings changed elsewhere", because the form shows only the operator's, and Keep takes all of it. So the page merges the newest batch without permission. When the supplier, the location or the purchase order is among the conflicts, it says above the same two buttons what would be replaced: the choice, No supplier, each detail of the new record that differs, a logo included, and each of the order's choices that differs. The batch page holds its batch while settings are unsaved, so a refusal makes the panel read the newer one itself. Until that read answers, the question says that it can't tell yet. The form keeps what was typed until a button is pressed. Other settings keep today's message.
 
 ## State, authority and failure behavior
 
@@ -155,6 +156,8 @@ Nothing new is persisted. On the page:
 | A kept edit is changed before its save is answered                                | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again                 |
 | A put-back or an edit during either of Keep's reads                               | Put back: it follows. Edited: the conflict stays                                                              |
 | A logo chosen during either of Keep's reads                                       | The conflict stays, and Keep waits for the logo                                                               |
+| The batch that refused the save can't be read                                     | The question says that it can't tell yet. Keep reads it, and shows the whole question before it sends         |
+| Keep's read finds something that the question didn't name                         | Nothing is sent, and the page names it and asks again                                                         |
 | Another save between Keep's reads, or after them                                  | Refused, by the revision or by the value                                                                      |
 | Composing when Keep's reads answer                                                | The conflict stays                                                                                            |
 | Composing when a newer batch or review arrives                                    | Nothing follows until composing ends                                                                          |
@@ -203,6 +206,7 @@ Nothing new is persisted. On the page:
 - **Only sending the choice with every edit to its record.** The server would then trust each page to do it. Its own rule can't be forgotten, so both are there.
 - **A logo inside a permission.** Three review rounds each found another order in which a waiting logo went over another client's. See [the upload](#an-upload-and-keep-never-overlap).
 - **Another client's logo while one uploads.** The upload replaces nothing. The logo is compared when its supplier is saved, as any edit is.
+- **Asking again only for another value, not another sentence.** Another logo of theirs reads the same in the question, so it isn't asked about twice. Asking with the same words would look as if the press did nothing.
 - **The server tidies a value.** A confirmed setting takes the saved form of what was sent, so it isn't sent again.
 
 ### An upload and Keep never overlap
@@ -245,7 +249,7 @@ No migration and no stored shape changes. A new client level makes the server re
 ## Risks and open decisions
 
 - Processing and the evidence groups have no Keep. Instructions refused there stay as typed, and the operator discards them to see the saved text, as they do today after a conflict.
-- Keep can need another press when others save at the same moment. Nothing is lost.
+- Keep can need another press when others save at the same moment, or when the batch couldn't be read before. Nothing is lost.
 - When two people edit one new supplier, one new location or the purchase order at once, Keep saves one whole version. The question says what it replaces. Saving both would need a choice for each field, which is out of scope ([#2002](https://github.com/MitchReyno/InvenTree-Importer/issues/2002)).
 - A client that saves a new record which neither its settings nor the save uses is refused. Only two test fixtures did that, and both now choose the supplier they add.
 - Keep waits for a logo on its way, for as long as the upload's own time limit or until the operator drops it.

@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import type { CapturePurchaseOrderDto, CaptureSettingsIntentDto } from '@invimport/contracts'
 import { holdsSettings, type BatchOrder } from '#/changes/orders'
+import { MISSING_SKU, RECEIVING } from '#/capture/order-choices'
 import type { orderProblems } from '#/capture/settings-model'
 import { Small } from '#/components/ui'
 import { AutoValueField, CheckboxLabel, ChoiceGroup, NotesField, type AutoValue } from '#/forms'
@@ -28,37 +29,6 @@ type Props = {
   onOrder: (order: OrderFields, typed: boolean) => void
   onNote: (note: string | null) => void
 }
-
-const RECEIVING = [
-  {
-    id: 'receive',
-    label: 'Receive the lots on it',
-    help: 'The order is placed, and each lot’s stock comes in against its line.',
-  },
-  {
-    id: 'link',
-    label: 'Only link their stock',
-    help: 'Stock is added as usual and names the order, whose lines stay unreceived.',
-  },
-] as const
-
-const MISSING_SKU = [
-  {
-    id: 'link',
-    label: 'Link without a line',
-    help: 'Its stock names the order, which gets no line for it.',
-  },
-  {
-    id: 'ask',
-    label: 'Ask for the number',
-    help: 'The lot can’t be prepared until Records has one.',
-  },
-  {
-    id: 'placeholder',
-    label: 'Use a placeholder',
-    help: 'Its supplier part gets a made-up number that starts with NO-SKU-.',
-  },
-] as const
 
 const NUMBER_AUTO = 'No number will be sent unless one is entered'
 
@@ -138,15 +108,15 @@ export function PurchaseOrderSettings({
             <Small>InvenTree keeps the notes the order was made with.</Small>
           )}
           <ChoiceGroup
-            legend="Receiving"
-            choices={RECEIVING}
+            legend={RECEIVING.legend}
+            choices={RECEIVING.choices}
             value={purchaseOrder.receiving}
             disabled={disabled}
             onChange={(receiving) => onChoice({ receiving })}
           />
           <ChoiceGroup
-            legend="Lots without a supplier part number"
-            choices={MISSING_SKU}
+            legend={MISSING_SKU.legend}
+            choices={MISSING_SKU.choices}
             value={purchaseOrder.missing_sku}
             disabled={disabled}
             onChange={(missingSku) => onChoice({ missing_sku: missingSku })}

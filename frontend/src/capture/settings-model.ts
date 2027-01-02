@@ -393,8 +393,8 @@ export function settingsChange(
 }
 
 /**
- * Why the settings can't be saved as entered, when no field says so itself: the stock defaults
- * show their own problem, and the title and the order's fields theirs, so this covers any other value the contract refuses.
+ * Why the settings can't be saved as entered, when no field says so itself: the stock defaults, the
+ * title and the order's fields show their own problem, so this covers any other value refused.
  */
 export function unsavableSettings(
   values: SettingsValues,

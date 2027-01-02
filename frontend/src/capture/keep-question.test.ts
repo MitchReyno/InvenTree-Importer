@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   emptySettingsIntent,
+  type CapturePurchaseOrderDto,
   type CaptureReferenceDraftDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
@@ -54,6 +55,14 @@ const mouser = {
   },
 }
 
+const order = (value: Partial<CapturePurchaseOrderDto> = {}): CapturePurchaseOrderDto => ({
+  draft_id: FIRST,
+  enabled: true,
+  receiving: 'receive',
+  missing_sku: 'link',
+  ...value,
+})
+
 const newOne = (id = FIRST) => ({ mode: 'draft' as const, draft_id: id })
 
 type Saved = {
@@ -61,19 +70,25 @@ type Saved = {
   absent?: boolean
   location?: CaptureSnapshotDto['defaults']['location']
   newLocation?: boolean
+  purchaseOrder?: CapturePurchaseOrderDto
   drafts?: CaptureReferenceDraftDto[]
 }
 
-/** A batch with this supplier and default location saved. */
+/** A batch with these settings saved. */
 function saved({
   supplier = { mode: 'unset' },
   absent = false,
   location = { mode: 'unset' },
   newLocation = false,
+  purchaseOrder,
   drafts = [],
 }: Saved = {}): CaptureSnapshotDto {
   const written = { version: '1', actor_id: TARGET, created_at: '2026-12-11T00:00:00.000Z' }
-  const value = { ...emptySettingsIntent(), supplier: { absent, selection: supplier } }
+  const value = {
+    ...emptySettingsIntent(),
+    supplier: { absent, selection: supplier },
+    ...(purchaseOrder && { purchase_order: purchaseOrder }),
+  }
   return {
     ...EMPTY_CAPTURE,
     title: 'Drawer',
@@ -195,6 +210,41 @@ describe('what Keep my edits would replace', () => {
     ])
   })
 
+  it('names each of the purchase order’s choices that differs, as its field does', () => {
+    const on = saved({ purchaseOrder: order() })
+    const mine = edited(on, saved({ purchaseOrder: order({ receiving: 'link' }) }))
+    expect(asked(saved({ purchaseOrder: order({ missing_sku: 'ask' }) }), mine)).toEqual({
+      lead: LEAD,
+      replaced: [
+        'Receiving: “Receive the lots on it” becomes “Only link their stock”',
+        'Lots without a supplier part number: “Ask for the number” becomes “Link without a line”',
+      ],
+    })
+    const off = saved({ purchaseOrder: order({ enabled: false }) })
+    expect(asked(off, mine)?.replaced).toEqual([
+      'Purchase order: off becomes on',
+      'Receiving: “Receive the lots on it” becomes “Only link their stock”',
+    ])
+  })
+
+  it('names the order itself when both clients first turned one on', () => {
+    const mine = edited(saved(), saved({ purchaseOrder: order() }))
+    const theirs = order({ draft_id: SECOND, missing_sku: 'placeholder' })
+    expect(asked(saved({ purchaseOrder: theirs }), mine)?.replaced).toEqual([
+      'Purchase order: theirs becomes yours',
+      'Lots without a supplier part number: “Use a placeholder” becomes “Link without a line”',
+    ])
+  })
+
+  it('names a purchase order beside the other settings', () => {
+    const mine = edited(saved(), saved({ supplier: mouser, purchaseOrder: order() }))
+    const theirs = saved({ absent: true, purchaseOrder: order({ enabled: false }) })
+    expect(asked(theirs, mine)?.replaced).toEqual([
+      'Supplier: No supplier becomes Mouser Electronics',
+      'Purchase order: off becomes on',
+    ])
+  })
+
   it('isn’t asked when only one side changed it, or both did alike', () => {
     const form = edited(bought(company('Acme')), bought(company('Acme Ltd')))
     expect(asked(bought(company('Acme')), form)).toBeNull()
@@ -217,6 +267,11 @@ describe('what Keep my edits would replace', () => {
     )
     expect(keepQuestion(saved(), edited(saved(), saved({ supplier: mouser })), unread)).toEqual(
       lead('supplier'),
+    )
+    const all = { ...both, settings_intent: { ...both.settings_intent! } }
+    all.settings_intent.value = { ...all.settings_intent.value, purchase_order: order() }
+    expect(keepQuestion(saved(), edited(saved(), all), unread)).toEqual(
+      lead('supplier, default location, or purchase order'),
     )
     expect(keepQuestion(saved(), edited(saved(), saved()), unread)).toBeNull()
   })
