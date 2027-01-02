@@ -13,7 +13,11 @@ import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { checkJobCapacity, queueJob } from '#/processing/jobs/job-queue.service.ts'
-import { decideGuidance, decisionChanges } from '#/processing/identity-notices.service.ts'
+import {
+  decideGuidance,
+  decisionChanges,
+  HOLD_OVER,
+} from '#/processing/identity-notices.service.ts'
 import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.service.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -202,7 +206,7 @@ export async function sendMatchItem(
     `match:${row.lotId}:${generation}:${to}:${identityRevision}`,
     {
       fields: ['identity'],
-      reason: `Match settled the lot: work in ${mode.mode} mode from now on. Acknowledge this item (read_inbox again) before publishing in the new mode.${guidance ? ` ${guidance}` : ''}`,
+      reason: `Match settled the lot: work in ${mode.mode} mode from now on. ${HOLD_OVER} Acknowledge this item (read_inbox again) before publishing in the new mode.${guidance ? ` ${guidance}` : ''}`,
       changes: [
         {
           kind: 'match',

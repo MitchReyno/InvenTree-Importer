@@ -747,7 +747,10 @@ describe('CompanyDecision', () => {
     await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
     expect(await screen.findByText('This record was not found in InvenTree.')).toBeVisible()
     act(() => gate.latch('update_required'))
-    expect(screen.getByText('This record was not found in InvenTree.')).toBeVisible()
+    expect(screen.queryByText('This record was not found in InvenTree.')).toBeNull()
+    expect(
+      screen.getByText('This record was not in InvenTree when it was last checked.'),
+    ).toBeVisible()
     expect(
       screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
     ).toBeVisible()

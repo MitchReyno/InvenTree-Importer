@@ -11,15 +11,10 @@ x-planning:
   priority: Medium
   # Plain-function moves and two contiguous App hooks with tests, three small PRs; the wider split was dropped in review round 1.
   size: M
-  decision: Proposed
-  prerequisites:
-    - bi-028-push-agent-activity-live
-  conditions: Only BI-028's remaining client bundles are needed (PR-B3 to
-    PR-B5 and PR-C), which change reads, command gates, chat sends and status
-    lines in these files; its server-only work is not. `load-inventory-details-on-demand`
-    task 6 may split the Batch route chunk in App, and BI-011
-    (`bi-011-remove-unused-legacy-code`) PR-E touches the Processing drawer
-    and Batch routing; whichever lands second rebases.
+  decision: In progress
+  prerequisites: []
+  conditions: None. BI-028's PR-B4, PR-B5 and PR-C change reads, command gates
+    and status lines in these files. Whichever lands second takes the other in.
   intent: Move the plain decisions of `ProcessingWorkspace.tsx`, `Batch.tsx`
     and `App.tsx` into tested functions, move App's bootstrap lifecycle and
     feature clients into hooks at the same hook position, and name the

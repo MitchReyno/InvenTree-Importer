@@ -201,6 +201,7 @@ test('opening Processing details preserves the chat draft and never retries or s
       job={{ id: H.job, stage: 'research', attempt_id: H.attempt } as never}
       client={client}
       composer={composerGate({ startFresh: fresh })}
+      standing="current"
     />,
   )
   const input = await screen.findByRole('textbox')

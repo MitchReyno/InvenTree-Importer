@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { freshReads } from './fresh-reads'
+import { readAfterHint } from './useReadAfterHint'
 
 /**
  * How a shown value stands: `current`, `updating` while a newer read is due, or `unavailable` while
@@ -45,10 +46,42 @@ export function readFailed(client: QueryClient, key: QueryKey) {
   )
 }
 
+/**
+ * How what each tracked read says stands, status lines aside, for reads not made by `useFreshRead`.
+ */
+export function useReadStandings(keys: readonly QueryKey[]): Standing[] {
+  const client = useQueryClient()
+  const subscribe = useReadChanges()
+
+  const standingOf = (key: QueryKey): Standing => {
+    if (readFailed(client, key)) {
+      return 'unavailable'
+    }
+
+    return readAfterHint(client, key, 'nonStatus') ? 'current' : 'updating'
+  }
+
+  // One string, so an unchanged answer doesn't render again.
+  const joined = useSyncExternalStore(subscribe, () => keys.map(standingOf).join())
+
+  return joined ? (joined.split(',') as Standing[]) : []
+}
+
+/** `useReadStandings` for one read. */
+export const useReadStanding = (key: QueryKey) => useReadStandings([key])[0]
+
 /** `readFailed` for a read another screen owns, following the cache. */
 export function useReadFailed(key: QueryKey) {
   const client = useQueryClient()
-  const subscribe = useCallback(
+
+  return useSyncExternalStore(useReadChanges(), () => readFailed(client, key))
+}
+
+/** Subscribes to the cache and to live hints, which move a read's standing apart. */
+function useReadChanges() {
+  const client = useQueryClient()
+
+  return useCallback(
     (notify: () => void) => {
       const stopCache = client.getQueryCache().subscribe(notify)
       const stopReads = freshReads(client).subscribe(notify)
@@ -59,6 +92,4 @@ export function useReadFailed(key: QueryKey) {
     },
     [client],
   )
-
-  return useSyncExternalStore(subscribe, () => readFailed(client, key))
 }

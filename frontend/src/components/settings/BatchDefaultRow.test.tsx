@@ -15,7 +15,7 @@ const mouser = {
   manufacturer: false,
 }
 
-function show(value: BatchDefaultRecordDto | null, busy = false) {
+function show(value: BatchDefaultRecordDto | null, busy = false, savedNow = true) {
   const onChoose = vi.fn()
   const candidatesAll = vi.fn(async (model: CatalogueModelDto) => ({
     model,
@@ -31,6 +31,7 @@ function show(value: BatchDefaultRecordDto | null, busy = false) {
       help="New batches start with it."
       clearLabel="No default supplier"
       value={value}
+      savedNow={savedNow}
       busy={busy}
       onChoose={onChoose}
     />,
@@ -78,4 +79,10 @@ test('nothing can be chosen or cleared during a save', () => {
   show({ pk: '7', label: 'Mouser Electronics', status: 'found' }, true)
   expect(picker('Default supplier')).toBeDisabled()
   expect(clear()).toBeDisabled()
+})
+
+test('a saved supplier another save may have replaced isn’t said to be missing', () => {
+  show({ pk: '9', label: null, status: 'not_found' }, false, false)
+  expect(pickerText('Default supplier')).toContain('Saved supplier')
+  expect(screen.queryByRole('status')).toBeNull()
 })

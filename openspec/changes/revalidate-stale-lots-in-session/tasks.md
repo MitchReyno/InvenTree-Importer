@@ -335,9 +335,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: pack wording found wanting is fixed in this PR with its digests. Agents that keep outputs that do not hold are raised with Mitch before PR-Z, not fixed here.
 
-- [ ] 12.1 Run the batch with Mitch's go-ahead and record the outcome.
+- [x] 12.1 Run the batch with Mitch's go-ahead and record the outcome.
 
-- [ ] 12.2 Fix any pack wording the run shows wanting, with its migration and digests.
+- [x] 12.2 Fix any pack wording the run shows wanting, with its migration and digests. None was: both faults were in the server's own wording (see `notes.md`), so there is no migration.
 
 ## 13. Sync specs and archive
 

@@ -10,6 +10,7 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { jobsWithSessionHistory } from '#/processing/sessions/session-history-job.service.ts'
 import { fail } from '#/processing/model.ts'
+import { sessionStatesOf } from '#/agents/reads.service.ts'
 import { latestStatuses } from './outbox.service.ts'
 import { resolveHistoryEntries } from './history-entries.service.ts'
 import type { HistoryJob } from '#/agents/model.ts'
@@ -23,7 +24,10 @@ const ACTION_OUTBOX_KINDS = ['observation', 'lot', 'regroup', 'proposal', 'quest
 /** The operator's answers, which the feed shows beside what the agents did. */
 const ACTION_INBOX_KINDS = ['answer']
 
-/** The batch's jobs whose session history the history route would serve. */
+/**
+ * The batch's jobs whose session history the history route would serve, and which of their current
+ * attempts stand: a stopped one's last line no longer says what its agent is doing.
+ */
 async function sessionJobs(client: PoolClient, config: ProcessingConfig, batchId: string) {
   const rows = await batchJobAttempts(client, batchId)
   const withHistory = await jobsWithSessionHistory(
@@ -33,7 +37,7 @@ async function sessionJobs(client: PoolClient, config: ProcessingConfig, batchId
     rows.rows.map((row) => row.id),
   )
   const sessionRows = rows.rows.filter((row) => withHistory.has(row.id))
-  return new Map(
+  const jobs = new Map(
     sessionRows.map((row): [string, HistoryJob] => [
       row.id,
       {
@@ -45,6 +49,24 @@ async function sessionJobs(client: PoolClient, config: ProcessingConfig, batchId
       },
     ]),
   )
+  const standing = sessionRows
+    .filter((row) => row.attempt_stands)
+    .map((row) => row.current_attempt_id)
+
+  return { jobs, standingAttempts: await notCancelling(client, standing) }
+}
+
+/** The attempts whose session isn't being cancelled. */
+async function notCancelling(client: PoolClient, attemptIds: string[]) {
+  if (attemptIds.length === 0) {
+    return attemptIds
+  }
+  const sessions = await sessionStatesOf(client, attemptIds)
+  const cancelling = new Set(
+    sessions.filter(({ state }) => state === 'cancelling').map(({ attemptId }) => attemptId),
+  )
+
+  return attemptIds.filter((id) => !cancelling.has(id))
 }
 
 async function inboxCursors(client: PoolClient, jobIds: readonly string[]) {
@@ -78,7 +100,7 @@ export async function readBatchActivity(
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const { snapshot } = await captureInTransaction(client, config, batchId)
-    const jobs = await sessionJobs(client, config, batchId)
+    const { jobs, standingAttempts } = await sessionJobs(client, config, batchId)
     const jobIds = [...jobs.keys()]
     const rows = jobIds.length ? await actionRows(client, jobIds, limit) : []
     const context = {
@@ -89,10 +111,7 @@ export async function readBatchActivity(
       viewer: null,
     }
     const entries = await resolveHistoryEntries(client, context, rows)
-    const statuses = await latestStatuses(
-      client,
-      [...jobs.values()].map((job) => job.currentAttemptId),
-    )
+    const statuses = await latestStatuses(client, standingAttempts)
     // A history places web reads after their proposal; the feed has the proposal alone, so the
     // remaining entries are the rows', one for one and in order.
     const actions = entries.filter((entry) => entry.details.kind !== 'web_read')
