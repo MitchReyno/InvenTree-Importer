@@ -32,7 +32,7 @@ test.each<[SessionHistoryLinkDto, string, string]>([
       label: 'Bag',
     },
     'Open Bag in Capture',
-    capture(H.evidence),
+    capture(`${H.evidence}/${H.version}`),
   ],
   [
     { kind: 'record', part_subject_id: H.part, label: 'LM358N' },

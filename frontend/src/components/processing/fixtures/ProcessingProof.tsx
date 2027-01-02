@@ -21,6 +21,7 @@ import { fixtureActivity, fixtureBrief, fixtureHistory, packetQuestion, PACKET_A
 import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './question-figures'
 import { sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
 import { heyyySessions } from '#/components/agents/fixtures/heyyy'
+import { mediaClient, photoEvidence, photoVersion } from '#/test/media-evidence'
 import { modelCatalog } from '#/test/model-catalog'
 import {
   AGENT_LOT,
@@ -96,6 +97,12 @@ const cites = (...observations: string[]) =>
     kind: 'evidence_observation',
     evidence_observation_id: observation,
   }))
+
+/** The photo the sessions' history names. No server pictures it here, so its tile shows its name. */
+const benchPhoto = photoEvidence(70, 'Bench bag spill', {
+  id: id(70),
+  versions: [photoVersion(71, 70, { id: id(71), evidence_id: id(70) })],
+})
 
 /** Examine's records for packet A: a sure identity, a count its sources disagree on, and gaps. */
 const examinedProposals = [
@@ -1023,6 +1030,7 @@ export function ProcessingProof() {
             ) : (
               <ApiClientsProvider
                 value={{
+                  media: mediaClient(batchId, [benchPhoto]),
                   agents: {
                     sessions: async () => fixtureSessions(),
                     settings: async () => stepSettings,

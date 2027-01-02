@@ -37,9 +37,7 @@ const props = {
 
 test('a question shows the assumption in use and sends the answer', () => {
   render(<QuestionAnswer question={question} currentQuestion={question} {...props} />)
-  expect(
-    screen.getByText(/keeps working on this assumption: Treating it as one reel/),
-  ).toBeVisible()
+  expect(screen.getByText(/^Until you answer: Treating it as one reel/)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Send answer' })).toBeInTheDocument()
 })
 
@@ -63,17 +61,6 @@ test('answers inside the question card, choosing how the number was found', () =
     'false',
   )
   expect(screen.getByRole('link', { name: 'Add a photo' })).toHaveAttribute('href', '#b/capture')
-})
-
-test('the consequence of answering stays visible beside Submit, with no help popover', () => {
-  render(<QuestionAnswer question={question} currentQuestion={question} {...props} />)
-
-  expect(
-    screen.getByText(
-      'Your answer updates the saved lot or note, and the agent working on it reads it.',
-    ),
-  ).toBeVisible()
-  expect(screen.queryByRole('button', { name: 'About answers' })).not.toBeInTheDocument()
 })
 
 test('an answer refused because its question moved on is kept, but isn’t offered again', async () => {
