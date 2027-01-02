@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
   mediaAttachmentSelections,
@@ -7,6 +8,7 @@ import {
   mediaGroups,
   mediaLinks,
   mediaMemberships,
+  mediaVersions,
 } from './schema.ts'
 
 export function selectGroups(client: PoolClient, batchId: string) {
@@ -139,6 +141,26 @@ export function selectLatestAttachmentSelections(client: PoolClient, batchId: st
         destination: mediaAttachmentSelections.destination,
       })
       .from(mediaAttachmentSelections)
+      .where(eq(mediaAttachmentSelections.batchId, batchId))
+      .orderBy(asc(mediaAttachmentSelections.subjectId), desc(mediaAttachmentSelections.revision)),
+  )
+}
+
+/** What each Part or lot last chose as its attachment, with the digest of the file, if any. */
+export function selectChosenFileDigests(client: PoolClient, batchId: string) {
+  const sources = alias(mediaVersions, 'source')
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .selectDistinctOn([mediaAttachmentSelections.subjectId], {
+        subjectId: mediaAttachmentSelections.subjectId,
+        mode: mediaAttachmentSelections.mode,
+        destination: mediaAttachmentSelections.destination,
+        digest: mediaVersions.blobDigest,
+        sourceDigest: sources.blobDigest,
+      })
+      .from(mediaAttachmentSelections)
+      .leftJoin(mediaVersions, eq(mediaVersions.id, mediaAttachmentSelections.versionId))
+      .leftJoin(sources, eq(sources.id, mediaVersions.sourceVersionId))
       .where(eq(mediaAttachmentSelections.batchId, batchId))
       .orderBy(asc(mediaAttachmentSelections.subjectId), desc(mediaAttachmentSelections.revision)),
   )
