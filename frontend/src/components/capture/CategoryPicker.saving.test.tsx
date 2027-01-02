@@ -54,6 +54,7 @@ const forms: Record<string, Form> = {
       <PartDecision
         {...shared}
         batch={batch}
+        latest={batch}
         save={save}
         subject={{ partId: partC }}
         proposed={{ name: 'Film 47R', categoryId: id(901) }}

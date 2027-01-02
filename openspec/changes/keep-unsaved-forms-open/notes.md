@@ -66,3 +66,7 @@
   - **Create** for a drafted category stayed in a dropped record, and now goes. The parent picked in it was never counted as unsaved. That is pre-existing, and filed with four pickers like it as #1931. The delta now says what a question on a field does.
   - Introduced, fixed: a removed parameter's notice lost its name once its drafted template was retired too. It is named from what the form is drawn with.
 - 2027-01-02T15:21:19+11:00 Review round 14 (Claude Opus 5.6, `b79cf18e7`): nothing blocking, one Low. Introduced, fixed: a flag withdrawn while its reason was typed disabled the field, which takes the focus from it. It is read-only now. Searched `disabled={` in the other forms this change closes: they take `disabled` from the page as they did before, which is #1920.
+- 2027-01-02T16:01:48+11:00 Review round 15 (Claude Opus 5.6, `d91e360a6`): no findings.
+- 2027-01-02T16:01:48+11:00 Review round 16 (Claude Opus 5.6, `761d0f321`): nothing blocking, two Low.
+  - Introduced, fixed: a new Part whose start was saved, but whose answer was lost, was kept as unsaved work that couldn't be saved. It is dropped once the Part is read. Searched `useDraft(` and `useFieldDraft(` in the forms this change keeps: the other forms whose own save closes them are the company and template choices, whose record normally goes whole and already stayed for its unsaved work.
+  - Pre-existing, filed as #1943: discarding an answer to an open question drops the focus.

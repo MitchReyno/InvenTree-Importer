@@ -21,7 +21,7 @@ import { deferred } from '#/test/deferred'
 import { maker, observationOf } from '#/test/inventree-picks'
 import { flagsClient, problemFlag } from '#/test/lot-flags'
 import { picker, pickOption } from '#/test/picker'
-import { chooses, emptied, id, partA, partB, partC, readBatch } from '#/test/records-stage'
+import { chooses, emptied, id, partA, partB, partC, readBatch, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
 import type { Save } from './draft'
@@ -381,6 +381,61 @@ it('stays closed when a fetch it was discarded with fails later', async () => {
   await act(async () => fetched.reject(new IntakeRequestError(503, 'unavailable')))
   expect(screen.queryByRole('region', { name: 'Datasheet file' })).toBeNull()
   expect(told).not.toHaveBeenCalled()
+})
+
+describe('a new Part that was started, but whose answer was lost', () => {
+  const before = same(`part:${partC}`)
+
+  /** The batch once Part C is a new one of this name, in Resistors. */
+  const startedAs = (name: string) =>
+    chooses(readBatch, partC, {
+      mode: 'create',
+      spec: {
+        name,
+        category: ref(901, 'category'),
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+
+  async function start() {
+    const user = userEvent.setup()
+    const page = open({ before })
+    page.save.mockResolvedValue(null)
+    await user.type(screen.getByLabelText('New Part name'), ' Film 47R ')
+    await pickOption(user, 'Existing category', 'Resistors')
+    await user.click(screen.getByRole('button', { name: 'Start a new Part' }))
+    expect(page.save).toHaveBeenCalledOnce()
+    expect(page.told).toHaveBeenLastCalledWith(true)
+    return page
+  }
+
+  it.each(['the batch', 'Records'])(
+    'is not unsaved once it is read, with %s first',
+    async (first) => {
+      const { told, show } = await start()
+      const after = same(`part:${partC}`, startedAs('Film 47R'))
+      show(
+        first === 'the batch'
+          ? { batch: after.batch, record: before.record }
+          : { batch: before.batch, record: after.record },
+      )
+      show(after)
+      expect(screen.queryByLabelText('New Part name')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
+      expect(told).toHaveBeenLastCalledWith(false)
+    },
+  )
+
+  it('stays unsaved when another Part was started instead', async () => {
+    const { told, show } = await start()
+    show(same(`part:${partC}`, startedAs('Film 10R')))
+    expect(screen.getByLabelText('New Part name')).toHaveValue(' Film 47R ')
+    expect(discard()).toBeVisible()
+    expect(told).toHaveBeenLastCalledWith(true)
+  })
 })
 
 it('carries on with the work once it can be saved again', async () => {

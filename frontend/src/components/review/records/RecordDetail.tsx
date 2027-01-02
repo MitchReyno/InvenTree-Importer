@@ -685,6 +685,7 @@ export function RecordDetail({
           return (
             <PartDecision
               batch={withReads(view.batch)}
+              latest={batch}
               subject={partId ? { partId } : { lotIds: view.record.lot_ids }}
               {...(proposed ? { proposed } : {})}
               save={save}
