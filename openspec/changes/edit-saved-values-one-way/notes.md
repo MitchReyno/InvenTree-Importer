@@ -126,3 +126,9 @@
   - A field turned off with the cursor in it sends no event in a browser. `SavedInput` tells the store then, and when it goes.
   - A saved form kept open had to follow later reads, and to ask once its parameter is removed. Both are in `settle`, and both are in the random orders.
   - Impact: `finished` has the same four callers, and none says why it calls. `using` is set by `enter` and `type`, and cleared by `leave` and `away`. A discard empties the form, so its field goes and is left. Every `leave(` and `onBlur` under `components/review/records` was read: the three forms of several parts use `SavedInput`, and the Part's own text has no form to empty, so it only leaves.
+- 2027-01-03T00:41:37+11:00 Review round 5 of PR-B1 (Claude Opus 5.6, `5838fae6d`): one blocking, two not. All are `Introduced`, and all are open. Work on PR-B1 stopped for the owner's decision.
+  - Blocking: a space is typed after a saved value, another client changes that value, and typing goes on. The field showed the old value throughout, but the edit takes the newest one as what it replaces. So the save goes over a value nobody was shown. It is `reopened` in `edits.ts`, from the fix for an old base described under PR-B1 above. Main asks in the same order of events.
+  - The random orders hold the right rule for it and reach it about once in 15,000 orders. CI runs 150, and the deep count is 1,500.
+  - In four of those 15,000 orders the test expects text to stay in a form that the store rightly empties, after another window took the focus.
+  - With it, rounds 2 to 5 each found a fault in the order of events in the store. This one can lose another client's saved value.
+  - \#2006 is the finding left from round 4. It is `Pre-existing`: before PR-B1 the server refused that save.
