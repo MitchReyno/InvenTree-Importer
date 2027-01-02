@@ -13,12 +13,9 @@ import {
   type Stage,
   type StageStep,
 } from '#/header/workSegments'
-import { EventTime, media, StatePill, VisuallyHidden, type WorkState } from '#/components/ui'
+import { EventTime, media, StatePill, VisuallyHidden } from '#/components/ui'
 
 type Session = HeaderWorkDto['active_sessions'][number]
-
-/** States whose reason says that nothing is happening. */
-const IDLE: ReadonlySet<WorkState> = new Set(['not_started', 'queued', 'paused'])
 
 /**
  * One stage: a link to its step page, or to Match when Match decides its state, with its count, state and a status line, which is its newest
@@ -38,7 +35,7 @@ export function StageRow({
   step: StageStep
   counts: BatchCounts | undefined
   sessions: Session[]
-  /** The row's read is current, so it can say that nothing has started. */
+  /** The row's read is current, so its reason is so now; the pill and count stay without it. */
   current?: boolean
   /** The status line was read after the last hint about status lines. */
   statusCurrent?: boolean
@@ -77,7 +74,7 @@ export function StageRow({
               {!statusCurrent && ' · Updating…'}
             </>
           ) : // A space keeps the line's height, so the rows don't jump on each change.
-          current || !IDLE.has(step.state) ? (
+          current ? (
             stageReason(stage, step, counts)
           ) : (
             '\u00a0'

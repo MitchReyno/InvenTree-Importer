@@ -69,23 +69,16 @@ test('a counted stage says how many lots are ready', () => {
   expect(row).toHaveTextContent('Paused at 3 of 5 lots')
 })
 
-test.each([
-  ['not_started', 'Not started yet'],
-  ['queued', 'Waiting to start'],
-  ['paused', 'Paused until you resume'],
-] as const)(
+test.each(['not_started', 'queued', 'paused', 'working', 'waiting_for_you', 'failed'] as const)(
   'a %s stage keeps its pill but not its reason once its read is behind',
-  (state, reason) => {
-    const row = show({ label: 'Research', state }, undefined, [], { current: false })
-    expect(row).not.toHaveTextContent(reason)
+  (state) => {
+    const step: StageStep = { label: 'Research', state }
+    const row = show(step, undefined, [], { current: false })
+    // The reason's own line, under the pill.
+    expect(row.lastElementChild?.textContent?.trim()).toBe('')
     expect(row).toHaveTextContent(WORK_STATE[state].word)
   },
 )
-
-test('a stage at work keeps its reason, which the popover’s note covers', () => {
-  const row = show({ label: 'Research', state: 'working' }, undefined, [], { current: false })
-  expect(row).toHaveTextContent('An agent is working on this step')
-})
 
 test('a status line older than the last status hint says it is updating', () => {
   const line = { text: 'Reading the datasheet', at: at(3) } as Session['latest_status']
