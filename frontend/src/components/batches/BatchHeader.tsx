@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import styled from 'styled-components'
 import { batchHref, type BatchRoute, type ProcessingStep } from '#/navigation/batch-route'
@@ -211,6 +211,13 @@ export function BatchHeader({
     }
   }, [archived, busy])
 
+  // Enter still held from choosing Archive must not press the Resume that takes its focus.
+  function refuseHeldKey(event: KeyboardEvent) {
+    if (event.repeat && event.key === 'Enter') {
+      event.preventDefault()
+    }
+  }
+
   function changeArchived() {
     handoff.current = archived
     onArchive()
@@ -244,7 +251,14 @@ export function BatchHeader({
           <Meta>{summary(batch, activeLotCount, attention)}</Meta>
           <Spacer />
           {archived ? (
-            <Button ref={resume} variant="ghost" size="sm" disabled={busy} onClick={changeArchived}>
+            <Button
+              ref={resume}
+              onKeyDown={refuseHeldKey}
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={changeArchived}
+            >
               Resume archived batch
             </Button>
           ) : (

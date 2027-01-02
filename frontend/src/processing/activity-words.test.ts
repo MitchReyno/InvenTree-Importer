@@ -42,7 +42,10 @@ function line(
 describe('activityHeadline', () => {
   it.each([
     [
-      { schema_version: 'examine-identity/2', candidates: [{ mpn: 'HEF4016BP' }] },
+      {
+        schema_version: 'examine-identity/2',
+        candidates: [{ mpn: 'HEF4016BP', confidence: 'high' }],
+      },
       'Examine identified HEF4016BP for [Packet A]',
     ],
     [
@@ -52,6 +55,16 @@ describe('activityHeadline', () => {
     [{ schema_version: 'images/1', images: [{}, {}] }, 'Examine chose 2 images for [Packet A]'],
   ])('says what a step proposed, and for which lot: %o', (proposal, expected) => {
     expect(line({ kind: 'proposal', proposal }, { links: [PACKET_A] })).toBe(expected)
+  })
+
+  it.each([
+    [undefined, 'Examine kept its earlier work for [Packet A]'],
+    [['images'], 'Examine updated its earlier work for [Packet A]'],
+  ])('says an output was carried over, not found again: changed %o', (patched_fields, expected) => {
+    const proposal = { schema_version: 'images/1', images: [{}, {}] }
+    const details = { kind: 'proposal', proposal, kept_from: id(8), patched_fields }
+
+    expect(line(details, { links: [PACKET_A] })).toBe(expected)
   })
 
   it('names a lot that has gone since', () => {

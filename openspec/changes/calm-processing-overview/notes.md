@@ -24,6 +24,8 @@ None.
 
 - **2027-01-03T20:10+11:00, PR-B, round 1 (GPT-6.2 Sol on 68bd9c4fc):** Two blocking, two not, all fixed. Enter held on the menu's button opened it and then chose its first item, so every actions menu now ignores a held key. Research was said to have found Part details when it only reported a gap in the catalogue; the words now come from the fields it gives, and a new field must be placed to compile. Focus is handed over only after the operator used the control, and once its replacement is enabled. The naming test gives each candidate a confidence. Impact: the two other menus gain the held-key rule and lose nothing.
 
+- **2027-01-03T21:00+11:00, PR-B, round 2 (GPT-6.2 Sol on 7e5a6b6ce):** Three blocking, one not, all fixed. Each blocking one was round 1's class again: words that claim more than was recorded. An MPN is now confirmed only at high confidence, identified at medium and suggested at low, output kept from before says so, and a conflict is "conflicting values". Every other phrase was then checked against all that its fields can hold. That changed one more: an identity settled without an MPN is "checked", not "confirmed". Session titles share the rule, so they change the same way. Enter still held after choosing Archive could press Resume, which now refuses a held key.
+
 ## Open items
 
 - Pre-existing: #2008, a failed attention read drops a Match question from Needs you.

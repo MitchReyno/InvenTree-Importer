@@ -36,6 +36,9 @@ type ResearchGiven = Exclude<
   'schema_version' | 'subject_id' | 'summary' | 'relies_on' | 'sources' | 'match_notes'
 >
 
+/** An MPN is confirmed only when read plainly from a source, not inferred or guessed. */
+const RESEARCHED_MPN = { high: 'confirmed', medium: 'identified', low: 'suggested' } as const
+
 const DETAILS: ProposalAction = { did: 'found', what: 'Part details' }
 
 /** What each field lets it claim, most telling first. A new field must be placed here to compile. */
@@ -47,7 +50,7 @@ const RESEARCH_GAVE = {
   description: DETAILS,
   parameters: DETAILS,
   datasheet: DETAILS,
-  conflicts: { did: 'found', what: 'sources that disagree' },
+  conflicts: { did: 'reported', what: 'conflicting values' },
   config_gaps: { did: 'reported', what: 'something missing in InvenTree’s setup' },
   tags: { did: 'suggested', what: 'tags' },
   notes: { did: 'recorded', what: 'notes' },
@@ -73,7 +76,7 @@ export function proposalAction(proposal: StageProposalDto): ProposalAction {
         return { did: 'recorded', what: 'markings' }
       }
       return {
-        did: likeliest?.confidence === 'low' ? 'suggested' : 'identified',
+        did: likeliest!.confidence === 'low' ? 'suggested' : 'identified',
         what: name,
         named: true,
       }
@@ -85,8 +88,12 @@ export function proposalAction(proposal: StageProposalDto): ProposalAction {
         return { did: 'couldn’t confirm', what: 'the identity' }
       }
       return proposal.mpn
-        ? { did: 'confirmed', what: proposal.mpn, named: true }
-        : { did: 'confirmed', what: 'the identity' }
+        ? {
+            did: RESEARCHED_MPN[proposal.mpn_evidence!.confidence],
+            what: proposal.mpn,
+            named: true,
+          }
+        : { did: 'checked', what: 'the identity' }
     case 'research/1':
       return researchAction(proposal)
     case 'images/1': {

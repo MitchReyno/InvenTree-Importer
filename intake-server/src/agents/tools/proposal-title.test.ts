@@ -55,8 +55,11 @@ describe('proposalTitle', () => {
   test('later steps say what they did', () => {
     const identity = (fields: object) => title({ schema_version: 'research-identity/1', ...fields })
 
-    assert.strictEqual(identity({ resolution: 'resolved', mpn: 'BC547B' }), 'Confirmed BC547B')
-    assert.strictEqual(identity({ resolution: 'resolved' }), 'Confirmed the identity for Packet B')
+    assert.strictEqual(
+      identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence: 'high' } }),
+      'Confirmed BC547B',
+    )
+    assert.strictEqual(identity({ resolution: 'resolved' }), 'Checked the identity for Packet B')
     assert.strictEqual(
       identity({ resolution: 'unresolved', mpn: 'BC547B' }),
       'Couldn’t confirm the identity for Packet B',

@@ -51,25 +51,26 @@ describe('proposalAction', () => {
     assert.strictEqual(research({ ...gap, parameters: [{}] }).what, 'Part details')
     assert.strictEqual(research({ datasheet: {} }).what, 'Part details')
     assert.strictEqual(research(gap).did, 'reported')
-    assert.strictEqual(research({ conflicts: [{}], notes: [{}] }).what, 'sources that disagree')
+    assert.strictEqual(research({ conflicts: [{}], notes: [{}] }).what, 'conflicting values')
     assert.deepEqual(research({ tags: [{}] }), { did: 'suggested', what: 'tags' })
     assert.deepEqual(research({ notes: [{}] }), { did: 'recorded', what: 'notes' })
     assert.strictEqual(research({}).what, 'no new Part details')
   })
 
-  test('later steps say what they did', () => {
+  test('an MPN is confirmed only when its source was read plainly', () => {
     const identity = (fields: object) =>
       action({ schema_version: 'research-identity/1', ...fields })
+    const mpn = (confidence: string) =>
+      identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence } })
 
-    assert.deepEqual(identity({ resolution: 'resolved', mpn: 'BC547B' }), {
-      did: 'confirmed',
-      what: 'BC547B',
-      named: true,
-    })
-    assert.strictEqual(
-      identity({ resolution: 'unresolved', mpn: 'BC547B' }).did,
-      'couldn’t confirm',
-    )
+    assert.deepEqual(mpn('high'), { did: 'confirmed', what: 'BC547B', named: true })
+    assert.strictEqual(mpn('medium').did, 'identified')
+    assert.strictEqual(mpn('low').did, 'suggested')
+    assert.strictEqual(identity({ resolution: 'resolved' }).did, 'checked')
+    assert.strictEqual(identity({ resolution: 'unresolved' }).did, 'couldn’t confirm')
+  })
+
+  test('images are counted', () => {
     assert.strictEqual(action({ schema_version: 'images/1', images: [{}] }).what, '1 image')
   })
 })

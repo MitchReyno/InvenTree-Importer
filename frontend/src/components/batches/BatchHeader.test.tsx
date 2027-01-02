@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event'
-import { act, render, screen, within } from '@testing-library/react'
+import { fireEvent, act, render, screen, within } from '@testing-library/react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { archiveBatch, batchActions } from '#/test/archive-batch'
@@ -519,6 +519,7 @@ describe('archiving from the header', () => {
     view.rerender(shown(true, onArchive))
     expect(resume).toHaveFocus()
     expect(screen.queryByRole('button', batchActions)).toBeNull()
+    expect(fireEvent.keyDown(resume, { key: 'Enter', repeat: true })).toBe(false)
     await user.keyboard('{Enter}')
     view.rerender(shown(false, onArchive))
     expect(screen.getByRole('button', batchActions)).toHaveFocus()
