@@ -3,11 +3,9 @@ import { readSessionWorkerConfig } from './worker-config.ts'
 
 describe('worker-config', () => {
   const DATABASE = 'postgresql://agent@127.0.0.1:5432/intake'
-  const SCHEDULER = 'postgresql://scheduler@127.0.0.1:5432/scheduler'
   const SCRIPTED = {
     INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
     INTAKE_PROCESSING_CHANNEL_SECRET: 'disposable-synthetic-channel-secret',
-    INTAKE_AGENT_SCHEDULER_DATABASE_URL: SCHEDULER,
     INTAKE_AGENT_DATABASE_URL: DATABASE,
     INTAKE_AGENT_STATE_ROOT: '/state',
   }
@@ -24,7 +22,6 @@ describe('worker-config', () => {
     assert.strictEqual(read.config.profileId, 'synthetic-session/1')
     assert.strictEqual(read.channelSecret, 'disposable-synthetic-channel-secret')
     assert.strictEqual(read.vmBridge, undefined)
-    assert.strictEqual(read.schedulerUrl, SCHEDULER)
     assert.strictEqual(read.agentDatabaseUrl, DATABASE)
     assert.strictEqual(read.host.stateRoot, '/state')
   })
@@ -64,19 +61,14 @@ describe('worker-config', () => {
       'session_agent_configuration_required',
     ],
     [
-      'no scheduler database',
-      { ...SCRIPTED, INTAKE_AGENT_SCHEDULER_DATABASE_URL: undefined },
-      'agent_database_required',
-    ],
-    [
-      'a remote scheduler database',
-      { ...SCRIPTED, INTAKE_AGENT_SCHEDULER_DATABASE_URL: 'postgresql://s@db.test:5432/s' },
-      'local_agent_database_required',
-    ],
-    [
       'no agent database',
       { ...SCRIPTED, INTAKE_AGENT_DATABASE_URL: undefined },
       'agent_database_required',
+    ],
+    [
+      'a remote agent database',
+      { ...SCRIPTED, INTAKE_AGENT_DATABASE_URL: 'postgresql://a@db.test:5432/a' },
+      'local_agent_database_required',
     ],
     [
       'a relative state root',
@@ -96,7 +88,6 @@ describe('worker-config', () => {
       ['INTAKE_PROCESSING_CHANNEL_SECRET', '', 'session_agent_configuration_required'],
       // Refused by the same code as the secret, so only its place before the rest is shown.
       ['INTAKE_VM_PAIR', '/pairing', 'session_agent_configuration_required'],
-      ['INTAKE_AGENT_SCHEDULER_DATABASE_URL', 'nonsense', 'local_agent_database_required'],
       ['INTAKE_AGENT_STATE_ROOT', undefined, 'private_agent_state_required'],
       ['INTAKE_AGENT_DATABASE_URL', undefined, 'agent_database_required'],
     ]

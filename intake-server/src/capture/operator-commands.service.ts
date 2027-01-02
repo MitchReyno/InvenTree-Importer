@@ -1,5 +1,6 @@
 import { activeMediaGroups } from '#/media/context.service.ts'
 import type { PoolClient } from 'pg'
+import { mayReplace } from '@invimport/contracts'
 import type {
   CaptureLotContextDto,
   BulkEditDto,
@@ -17,6 +18,7 @@ import {
   requireEachPlaced,
 } from './evidence-observations.service.ts'
 import { carriedStock } from './stock-details.service.ts'
+import { latestInstructions } from './review-context.service.ts'
 import { insertDisposition, insertInstruction } from './instructions.repository.ts'
 import { deleteSuggestedMemberships } from './lot-evidence.repository.ts'
 import { insertLineage, insertRetirement } from './lot-history.repository.ts'
@@ -265,6 +267,7 @@ export async function recordDisposition(
   })
 }
 
+/** Saves instructions over the text they were typed over, and refuses them once other text is saved. */
 export async function recordInstruction(
   client: PoolClient,
   scope: RevisionScope,
@@ -275,6 +278,11 @@ export async function recordInstruction(
     if (!active.some((group) => group.id === input.group_id)) {
       fail('group_not_found', 404)
     }
+  }
+  const latest = await latestInstructions(client, scope.batchId)
+  const saved = latest.find((record) => record.groupId === input.group_id)?.text ?? ''
+  if (!mayReplace(saved, { base: input.base, value: input.text })) {
+    fail('instructions_changed', 412)
   }
   try {
     await insertInstruction(client, {

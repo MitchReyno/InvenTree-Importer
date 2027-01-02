@@ -389,7 +389,7 @@ exit 2
     { timeout: 180_000 },
     async (t) => {
       useClock(t, fastClock(FAST_CLOCK_SPEED, undefined, { scaleWall: false }))
-      // 2 GiB holds one tool turn; the session limit allows two. Hold the first until the 30 s slot wait ends.
+      // 2 GiB holds one tool turn; the session limit allows two. The first is held while the second is tried.
       const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
         holdUntilRelease: true,
         memoryMib: 2048,
@@ -422,7 +422,19 @@ exit 2
         holdUntilRelease: true,
         admitUntilRelease: true,
       })
-      const pending = Promise.all(sessions.map((attemptId) => run(attemptId)))
+      // Until a guest reports the VM's memory it holds one turn, so the second session stays queued,
+      // and is tried again as each of the worker's passes does (`sessionStarts`).
+      const runWhenHeld = async (attemptId: string) => {
+        const deadline = Date.now() + 60_000
+        for (;;) {
+          const state = await run(attemptId)
+          if (state !== 'queued' || Date.now() > deadline) {
+            return state
+          }
+          await new Promise((settle) => setTimeout(settle, 100))
+        }
+      }
+      const pending = Promise.all(sessions.map(runWhenHeld))
       // Both turns have reached the driver, and the first's guest waits on admission.
       const reached = Date.now() + 60_000
       while (entered.count < 2) {

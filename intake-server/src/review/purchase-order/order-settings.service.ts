@@ -1,5 +1,11 @@
 import type { Pool, PoolClient } from 'pg'
-import type { CaptureSettingsIntentDto, CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  savedBatchSettings,
+  settingsAfter,
+  settingsIntent,
+  type CaptureSettingsIntentDto,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { hasEnded } from '#/execution/effects/order-steps.ts'
 import { captureInTransaction, type OrderSettingsHook } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
@@ -34,11 +40,16 @@ export function orderSettings(
   reader: OrderReader | undefined,
 ): OrderSettingsHook {
   return {
-    async before(batchId, settings) {
+    async before(batchId, change) {
       const left = await transaction(pool, async (client) => {
         const { snapshot } = await captureInTransaction(client, config, batchId)
         const was = snapshot.settings_intent?.value
-        return leavesOrder(was, settings)
+        const next = settingsAfter(savedBatchSettings(snapshot), change)
+        if ('changed' in next) {
+          // The save itself refuses it, under the batch's lock.
+          return null
+        }
+        return leavesOrder(was, settingsIntent(next.settings))
           ? heldOrder(client, config, snapshot.source_id, was)
           : null
       })
@@ -56,11 +67,11 @@ export function orderSettings(
     async allow(
       client: PoolClient,
       { source_id: sourceKey, ...before }: CaptureSnapshotDto,
-      change,
+      next,
       shown,
     ) {
       const was = before.settings_intent?.value
-      const now = change.intent
+      const now = settingsIntent(next.settings)
       if (refusedNumber(was, now)) {
         fail('order_number_too_long')
       }
@@ -85,7 +96,10 @@ export function orderSettings(
         }
         return shown.ended ? undefined : fail('order_already_made', 409)
       }
-      const changed = changedOrderFields({ intent: was, drafts: before.reference_drafts }, change)
+      const changed = changedOrderFields(
+        { intent: was, drafts: before.reference_drafts },
+        { intent: now, drafts: next.drafts },
+      )
       if (changed.length) {
         fail('order_already_made', 409, changed)
       }

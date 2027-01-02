@@ -58,7 +58,7 @@ Processing owns provider-neutral retained jobs, exact input attempts, proposals 
 Session inputs bind exact media manifest text/digests and typed note/version provenance. The public media module owns scoped reads, retention handles and immutable command pins.
 Human answers reuse capture validation and commit the edit, the session's inbox item and events together.
 
-PostgreSQL owns logical attempts and session slots; DBOS provides bounded delivery. Logical cancellation or stale input does not prove a child stopped. A session's slot is released only once its turn is confirmed gone.
+PostgreSQL owns logical attempts and session slots, and the session worker starts turns from them. Logical cancellation or stale input does not prove a child stopped. A session's slot is released only once its turn is confirmed gone.
 
 Processing UI exposes the approved subviews, pinned React Hook Form questions, scoped retained reads and separate global activity.
 The default `synthetic-session/1` profile is fixture-only. A separately supervised native profile runs Codex or Claude Code sessions, which return validated suggestions or questions through the session tools.

@@ -3,7 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running, inputOf } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from './session-runner.service.ts'
-import { wakePendingSessions } from './session-execution.service.ts'
+import { sweptStarts } from '#test/support/continuation.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import {
   UNKNOWN,
@@ -22,7 +22,7 @@ import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
 useSystemClock()
 
 describe('waking sessions Match holds', () => {
-  test('the wake sweep passes over sessions Match holds and wakes the runnable ones behind them', async (t) => {
+  test('a pass reads past sessions Match holds to the runnable ones behind them', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const crystal = await batch.lot('16 mhz crystal')
@@ -38,17 +38,7 @@ describe('waking sessions Match holds', () => {
       lot_ids: [crystal.id],
     })
     assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
-    // Every original command workflow has ended without claiming, so each queued session is due.
-    const enqueued: string[] = []
-    const scheduler = {
-      getWorkflow: async (workflowId: string) =>
-        workflowId.startsWith('resume:') ? undefined : { status: 'SUCCESS' },
-      enqueue: async (options: { workflowID: string }) => {
-        enqueued.push(options.workflowID)
-      },
-    }
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-    const woken = enqueued.map((workflowId) => workflowId.split(':')[1])
+    const woken = await sweptStarts(fixture)
     assert.deepEqual(
       woken.filter((attemptId) => held.includes(attemptId)),
       [],
@@ -59,7 +49,7 @@ describe('waking sessions Match holds', () => {
     )
   })
 
-  test('a worker never starts /7 work queued before Match, and the wake sweep passes over it', async (t) => {
+  test('a worker never starts /7 work queued before Match, and a pass reads past it', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, deps } = batch
     // A batch with no lead: its lot was never searched, and its Research was queued without Match.
@@ -73,19 +63,7 @@ describe('waking sessions Match holds', () => {
       [attempt],
     )
     assert.deepEqual(held.rows[0], { state: 'queued', turn_count: '0' })
-    const enqueued: string[] = []
-    const scheduler = {
-      getWorkflow: async (workflowId: string) =>
-        workflowId.startsWith('resume:') ? undefined : { status: 'SUCCESS' },
-      enqueue: async (options: { workflowID: string }) => {
-        enqueued.push(options.workflowID)
-      },
-    }
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-    assert.strictEqual(
-      enqueued.some((workflowId) => workflowId.includes(attempt)),
-      false,
-    )
+    assert.notInclude(await sweptStarts(fixture), attempt)
   })
 
   describe('waking a lot in identify mode', () => {
@@ -140,7 +118,7 @@ describe('waking sessions Match holds', () => {
         `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
         [crystal.evidence_observation_ids[0]],
       )
-      // Match also holds this member. The wake sweep must still dispatch its one repair,
+      // Match also holds this member. The pass must still read it for its one repair,
       // without granting a provider turn or giving that repair a place ahead of runnable work.
       await fixture.db.pool.query("UPDATE processing_match SET state='held' WHERE lot_id=$1", [
         crystal.id,
@@ -154,16 +132,7 @@ describe('waking sessions Match holds', () => {
         kind: 'chat',
         payload: { text: 'Read it again.' },
       })
-      const dispatched: string[] = []
-      const sweep = () =>
-        wakePendingSessions(fixture.runner.pool, fixture.config, {
-          getWorkflow: async () => null,
-          enqueue: async (_options: unknown, attemptId: string) => {
-            dispatched.push(attemptId)
-          },
-        } as never)
-      await sweep()
-      assert.ok(dispatched.includes(research.attemptId))
+      assert.include(await sweptStarts(fixture), research.attemptId)
 
       const turns = async () =>
         (
@@ -200,9 +169,7 @@ describe('waking sessions Match holds', () => {
         'queued',
       )
       assert.strictEqual(Number(await events()), eventsAfter)
-      dispatched.length = 0
-      await sweep()
-      assert.strictEqual(dispatched.includes(research.attemptId), false)
+      assert.notInclude(await sweptStarts(fixture), research.attemptId)
       const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
       const stale = await fixture.db.pool.query(
         'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',

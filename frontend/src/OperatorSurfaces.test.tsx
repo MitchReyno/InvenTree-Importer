@@ -20,6 +20,7 @@ import type { SettingsPorts } from './capture/types'
 import type { ProcessingClient } from './processing/types'
 import { ApiClientsProvider, BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
+import { savedSettings } from './test/saved-settings'
 
 /** Capture names its unsaved settings for the batch's notice. */
 const settingsChange = { label: 'the batch settings', discard: expect.any(Function) }
@@ -165,7 +166,10 @@ test('Custom instructions keep their version and autosave with the loaded revisi
   expect(dirty).toHaveBeenLastCalledWith(true, [settingsChange])
   await waitFor(() => expect(settings.instruct).toHaveBeenCalledTimes(1))
   expect(settings.instruct).toHaveBeenCalledWith(
-    'Same order, separate packets. Keep date codes apart.',
+    {
+      base: 'Same order, separate packets.',
+      text: 'Same order, separate packets. Keep date codes apart.',
+    },
     '8',
     expect.any(String),
   )
@@ -277,7 +281,7 @@ test('a settings acknowledgement cannot erase a sibling instruction draft', asyn
     save: vi.fn(
       (change) =>
         new Promise<CaptureSnapshotDto>((resolve) => {
-          acknowledge = () => resolve({ ...batch, title: change.title, revision: '13' })
+          acknowledge = () => resolve({ ...savedSettings(batch, change), revision: '13' })
         }),
     ),
     accept: vi.fn(),
@@ -307,7 +311,10 @@ test('a settings acknowledgement cannot erase a sibling instruction draft', asyn
   expect(instructions).toHaveValue('Same order, separate packets. Local draft')
   await waitFor(() =>
     expect(settings.instruct).toHaveBeenCalledWith(
-      'Same order, separate packets. Local draft',
+      {
+        base: 'Same order, separate packets.',
+        text: 'Same order, separate packets. Local draft',
+      },
       '13',
       expect.any(String),
     ),

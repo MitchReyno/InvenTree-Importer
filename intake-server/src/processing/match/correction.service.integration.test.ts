@@ -781,10 +781,7 @@ describe('the operator correcting an identity in Records', () => {
       'merged',
     ])
     await settleMatch(fixture, reader)
-    await wakePendingSessions(fixture.runner.pool, fixture.config, {
-      getWorkflow: async () => ({ status: 'SUCCESS' }),
-      enqueue: async () => undefined,
-    } as never)
+    await wakePendingSessions(fixture.runner.pool, fixture.config)
     assert.notStrictEqual(
       await runSessionTurn(batch.deps, await researchAttempt(), new AbortController().signal),
       'failed',

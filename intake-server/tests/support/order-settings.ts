@@ -18,7 +18,7 @@ export const orderSetting = (
   ...fields,
 })
 
-/** A save of a batch's settings that asks for an order from a supplier InvenTree has. */
+/** Settings that ask for an order from a supplier InvenTree has. */
 export function orderedSettings(
   supplier: Supplier,
   purchaseOrder: CapturePurchaseOrderDto | undefined,

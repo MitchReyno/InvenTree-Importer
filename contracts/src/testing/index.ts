@@ -24,7 +24,7 @@ export {
   type ProcessingStep,
 } from './processing.ts'
 export { batchRecords } from './records.ts'
-export { settingsSave } from './settings.ts'
+export { settingsSave, type SettingsOverrides } from './settings.ts'
 export { liveAgentSettings, liveChanged, liveReady, type StreamRead } from './live.ts'
 export {
   bootstrapProblem,

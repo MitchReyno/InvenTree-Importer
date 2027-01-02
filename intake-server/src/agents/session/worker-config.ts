@@ -2,7 +2,7 @@ import { nativeAgentHost } from '#/agents/environment.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
-import { localDatabaseUrl, schedulerDatabaseUrl } from './database-urls.ts'
+import { localDatabaseUrl } from './database-urls.ts'
 
 /**
  * The paired VM bridge this worker starts, or undefined without one. Checked before any
@@ -37,8 +37,7 @@ export function readSessionWorkerConfig(env: NodeJS.ProcessEnv) {
   }
   const { channelSecret } = config
   const vmBridge = vmBridgeConfiguration(env, config.profileId)
-  const schedulerUrl = schedulerDatabaseUrl(env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
   const host = nativeAgentHost(env)
   const agentDatabaseUrl = localDatabaseUrl(env.INTAKE_AGENT_DATABASE_URL)
-  return { config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl }
+  return { config, channelSecret, vmBridge, host, agentDatabaseUrl }
 }

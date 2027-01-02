@@ -425,7 +425,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - PR-B2b Round 11 (`gpt-6.2-sol` on `43f2ceea`, scoped to that test commit) was clean. Its one Minor, the held history response typed through an untyped mock, now uses `deferred<SessionHistoryDto>()`.
 
-- PR-B2b merged as #376 (`f8d6d121`) after CI passed on `b89f9e21`. A post-merge review of the squash commit (`gpt-6.2-sol`, at Mitch's request) found no merge loss from #338 or #375 and five Minor items, recorded as `#521` to `#525` (see open items), with `TODO(#521)` in `BriefBody.tsx`.
+- PR-B2b merged as #376 (`f8d6d121`) after CI passed on `b89f9e21`. A post-merge review of the squash commit (`gpt-6.2-sol`, at Mitch's request) found no merge loss from #338 or #375 and five Minor items, recorded as `#521` to `#525` (see open items), with #521 in `BriefBody.tsx`.
 
 - 2026-12-24: `#459`, `#460` and `#463` are fixed ahead of PR-B4, whose plan now starts from the result (design, "Built ahead of PR-B4").
   - Two rules conflicted: a named message must not reach another session, and the main spec's Start fresh scenarios give the fresh session the pending items. The coordinator chose to move unread messages only on an explicit Start fresh, from the approved specs. Mitch hasn't been asked separately.
@@ -845,3 +845,24 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - The server only adds fields every client already decodes, so the client level stays as it is.
   - Suppressing the activity note of a cancelled, superseded or cancelling attempt was already done (`sessionJobs` in `activity.service.ts`) and tested, so nothing is left of that item.
   - Impact check: searched every caller of `readSessionHistory` and every use of the two fields. Adversarial pass: a session with no rows; an empty page below the last; a page of exactly 200 rows with nothing older; a late row below a page's end; equal times across both streams; one session's pages and a whole job's.
+  - Round 1 (`fcf92b98b`): nothing. Merged as #1940 (`2ccfb8287`).
+- PR-B5f2 decisions:
+  - The plan tracked freshness per older page, with fences, re-anchored boundaries and a cursor handed from the drawer. One read of the whole range replaces all of it (design.md, "As built (PR-B5f2)"). `appendOlderPage` and the read registry's `merge`, which only Load older used, are gone.
+  - The range never follows a hint directly: each would restart a read of every page. It sets `liveReconcile: false` and paces itself.
+  - Sends settle by the newest page alone, as before; the range is left out of `settledReads`, or its slow read would hold them back.
+  - Check older history stays offered after it finds nothing, since a row can still be saved late below a full page.
+  - An open brief is a tracked read, so it says when a media change has overtaken it, and when it couldn't be read again, with a way to retry (Fixes #521). `ready` and reset already reread open briefs (`scopeReads` in `LiveUpdates.tsx`), and media frames already did (`live-relevance.ts`).
+  - State: nothing is stored beyond the two queries. `further` (a ref) is set for one Load older read and cleared when it ends.
+  - Impact check: searched every reader of the history keys (`settledReads`, live relevance, the drawer, the composer's `history`), every use of `merge` and every `briefQueryKey`. Adversarial pass: rows added, saved late and removed between any two pages of one read; a hint during Load older; a failure of either read; a remount with both cached; more than a page of new rows since the range was read; one session's page and a whole job's; an empty session.
+  - Also fixed here: a test added in #1926 (`Batch.reload.test.tsx`) failed when a slow run let the title's autosave fire, as its client had no `edit`.
+  - Round 1 (`cae54b52d`): three blocking (two pre-existing, one introduced) and two minor, introduced, all fixed.
+    - The first two blocking ones were one cause, how a newest page joins what is held. `joinNewest` now joins it to what both reads showed and keeps the oldest entry ever shown, which the range is read down to however much has arrived since. A page with nothing held below it keeps its own cursor.
+    - A brief's openings were numbered from one on every visit, so a later visit could show an earlier one's read. They are numbered across the page.
+    - A retry that failed again took focus from its button, and older entries were dated by when their read ended rather than started.
+    - Adversarial pass: bursts larger than a page before and after a range read; a range landing before and after a newest page; a session that fits one page; late rows at either end; two briefs open at once. The randomised test now checks that no burst loses the oldest entry shown.
+    - The deep random run then found two gaps in the fix itself: a session that had fitted one page, and rows saved together, which share a time. A page that leads back to itself now fails the read rather than looping; the server can't send one, but a fixture did.
+  - Round 2 (`512190825`, round 1's fixes): one blocking, introduced, and one minor, pre-existing, both fixed.
+    - Check older history could find a late row while the newest page was failing, and that row was then never read again. `needsRange` now counts a range newer than the page. The randomised test checks the rule itself: an entry from below the newest page always has the range on.
+    - A brief's retry moved focus although another media change had kept its button.
+    - Adversarial pass: a range newer and older than a page with nothing older, and one landing after the next page; a retry overtaken, failing and succeeding.
+  - Round 3 (`4168dfa0f`, round 2's fixes alone): one minor, introduced. A brief's retry button could go later, with a follow-up read, and take focus with it. It was the third finding about when that button goes, so focus now moves as the button leaves the page, whichever read took it away, and the card no longer predicts it.

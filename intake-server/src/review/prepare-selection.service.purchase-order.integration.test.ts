@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import type { ManualPreviewDto, PreparationNodeDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
@@ -60,7 +61,7 @@ describe('a purchase order through preparation and approval', () => {
   test('approval refuses an order whose settings changed since', async (t) => {
     const { prepared, approve, accepted, ordered } = await orderedBatch(t)
     const preview = await prepared()
-    await accepted(ordered({ receiving: 'link' }))
+    await accepted(await ordered({ receiving: 'link' }))
     const { status, value } = await approve(preview)
     assert.deepEqual([status, value.code], [409, 'stale_preparation'])
   })
@@ -68,15 +69,14 @@ describe('a purchase order through preparation and approval', () => {
   test('once approved, the batch keeps what the order is made with', async (t) => {
     const { prepared, approve, accepted, edit, ordered, refused } = await orderedBatch(t)
     assert.strictEqual((await approve(await prepared())).status, 200)
-    const renumbered = ordered()
-    renumbered.intent.order.reference = { mode: 'manual', value: 'SO-78' }
+    const renumbered = await ordered({}, { number: 'SO-78' })
     const { status, value } = await edit(renumbered)
     assert.deepEqual(
       [status, value.code, value.fields],
       [409, 'order_already_made', ['order_number']],
     )
-    assert.strictEqual(await refused(ordered({ enabled: false })), 'order_unsettled')
-    await accepted(ordered({ receiving: 'link' }))
+    assert.strictEqual(await refused(await ordered({ enabled: false })), 'order_unsettled')
+    await accepted(await ordered({ receiving: 'link' }))
   })
 
   test('a lot that could be either of two part numbers is blocked, with both named', async (t) => {
@@ -122,10 +122,12 @@ describe('a purchase order through preparation and approval', () => {
       },
     }
     const ask = (missing: 'link' | 'placeholder') =>
-      edit({
-        ...settings,
-        intent: { ...settings.intent, purchase_order: orderSetting({ missing_sku: missing }) },
-      })
+      edit(
+        settingsSave(capture.batch, {
+          ...settings,
+          intent: { ...settings.intent, purchase_order: orderSetting({ missing_sku: missing }) },
+        }),
+      )
     await ask('placeholder')
     const made = await prepared(both)
     assert.lengthOf(

@@ -18,6 +18,9 @@ import { routeIdContext } from '#/errors/foreign.ts'
 import { log } from '#/events/log.ts'
 import { answerRefusals } from '#/api/errors.ts'
 
+/** Refusals that reading the review again settles. */
+const REFRESHED = new Set(['revision_conflict', 'region_changed', 'instructions_changed'])
+
 const answerRefusal = answerRefusals({
   message: (code) => {
     if (code === 'payload_conflict') {
@@ -25,6 +28,9 @@ const answerRefusal = answerRefusals({
     }
     if (code === 'region_changed') {
       return 'The lot’s observations or their photos changed since. Nothing was applied.'
+    }
+    if (code === 'instructions_changed') {
+      return 'Other instructions were saved first. Yours have not been saved.'
     }
     return code === 'revision_conflict'
       ? 'Another client saved first. Your unsaved input has not been applied.'
@@ -34,7 +40,7 @@ const answerRefusal = answerRefusals({
     if (code === 'payload_conflict') {
       return 'none'
     }
-    return code === 'revision_conflict' || code === 'region_changed' ? 'refresh' : 'review'
+    return REFRESHED.has(code) ? 'refresh' : 'review'
   },
   wrap: (cause, request) =>
     new OperatorReviewFailed('operator_review_failed', { cause, context: routeIdContext(request) }),

@@ -1,10 +1,8 @@
-import { and, asc, eq, isNotNull, isNull, notExists, notInArray, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
-import { agentBatchPauses, agentSessions, agentSlots } from '#/agents/schema.ts'
-import { captureBatches } from '#/capture/schema.ts'
+import { agentSessions, agentSlots } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
-import { attemptNotHeld } from '#/processing/match/held.repository.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 
 type SlotRow = typeof agentSlots.$inferSelect
@@ -78,66 +76,6 @@ export function updateSlotClaimed(
       .update(agentSlots)
       .set({ attemptId, claimedAt })
       .where(and(eq(agentSlots.actorId, actorId), eq(agentSlots.slotIndex, slotIndex))),
-  )
-}
-
-export function selectQueuedSession(client: PoolClient, attemptId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        queuedAt: agentSessions.queuedSince,
-        subjectId: processingJobs.subjectId,
-      })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(eq(agentSessions.attemptId, attemptId)),
-  )
-}
-
-export function selectQueuedAhead(
-  client: PoolClient,
-  actorId: string,
-  targetId: string,
-  targetContextId: string,
-  lot: boolean,
-  queuedAt: Date | null,
-  attemptId: string,
-) {
-  const db = queryDatabase(client)
-  return executeDatabaseQuery(
-    db
-      .select({ attemptId: agentSessions.attemptId })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .leftJoin(agentSlots, eq(agentSlots.attemptId, agentSessions.attemptId))
-      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(
-        and(
-          // Archived or paused work does not run, so it holds no place in the queue.
-          eq(captureBatches.archived, false),
-          notExists(
-            db
-              .select({ batchId: agentBatchPauses.batchId })
-              .from(agentBatchPauses)
-              .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
-          ),
-          // The same queue this worker schedules; occupancy above still counts every slot.
-          eq(commands.actorId, actorId),
-          eq(commands.targetId, targetId),
-          eq(commands.targetContextId, targetContextId),
-          eq(agentSessions.sessionState, 'queued'),
-          // A cancelled attempt never runs, so it holds no place in the queue.
-          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          isNull(agentSlots.slotIndex),
-          sql`(${sql.join(claimOrder(), sql`, `)}) < (${lot}::boolean, ${queuedAt ? sql`${queuedAt.toISOString()}::timestamptz` : sql`now()`}, ${attemptId}::uuid)`,
-          // Nothing queues behind a lot stage Match holds, or a lot group all of whose lots it holds: it
-          // waits at its gate without a slot too.
-          attemptNotHeld(db, { slotOrder: true }),
-        ),
-      ),
   )
 }
 

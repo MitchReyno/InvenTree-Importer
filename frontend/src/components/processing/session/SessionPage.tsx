@@ -4,7 +4,16 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
-import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
+import {
+  Banner,
+  Button,
+  FilterChips,
+  LastChecked,
+  Link,
+  Small,
+  StandingNote,
+  media,
+} from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import { conversation, filterCount, type ConversationFilter } from '#/processing/session-history'
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
@@ -79,6 +88,8 @@ export function SessionPage(props: Props) {
   const { batchId, jobId, step, client } = props
   const {
     query,
+    history,
+    olderRead,
     loadOlder,
     older,
     refreshFailed,
@@ -99,7 +110,7 @@ export function SessionPage(props: Props) {
     setReveal(null)
   }, [reveal])
   // A page of one session shows that session alone: its header, dividers and answers.
-  const held = query.data && props.attemptId ? onlySession(query.data, props.attemptId) : query.data
+  const held = history && props.attemptId ? onlySession(history, props.attemptId) : history
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
   // The session a message goes to: the one this page names, or the job's own by Processing.
   const sendAttempt =
@@ -243,12 +254,16 @@ export function SessionPage(props: Props) {
               count: filterCount(entries, option.id),
             }))}
           />
-          {held.before && (
+          {held.below && (
             <Button size="sm" disabled={older === 'loading'} onClick={() => void loadOlder()}>
-              Load older
+              {held.before ? 'Load older' : 'Check older history'}
             </Button>
           )}
           {older === 'failed' && <Small role="alert">Older entries couldn’t be loaded.</Small>}
+          {older === 'none' && <Small role="status">Nothing older was found.</Small>}
+          {olderRead && (olderRead.polled || olderRead.standing !== 'current') && (
+            <OlderStanding {...olderRead} />
+          )}
         </Controls>
         <SessionConversation
           label="Session conversation"
@@ -287,6 +302,35 @@ export function SessionPage(props: Props) {
       </Side>
     ),
   })
+}
+
+/** Says that entries below the newest page are from an earlier read, with a way to read them now. */
+function OlderStanding({
+  at,
+  standing,
+  checkNow,
+}: {
+  at: number
+  standing: Standing
+  checkNow: () => void
+}) {
+  return (
+    <>
+      <Small>
+        Older entries:{' '}
+        {at > 0 ? (
+          <LastChecked at={at} standing={standing} />
+        ) : (
+          <StandingNote standing={standing} />
+        )}
+      </Small>
+      {standing === 'unavailable' && (
+        <Button size="sm" onClick={checkNow}>
+          Check again
+        </Button>
+      )}
+    </>
+  )
 }
 
 const Page = styled.div`

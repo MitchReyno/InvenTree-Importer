@@ -158,7 +158,9 @@ function mount(
   route = `${batchId}/processing/examine/${questionId}`,
   poll: number | false = false,
 ) {
-  const client = { read: vi.fn(read) } as unknown as Client
+  // What is typed saves itself on a slow run; that save stays unanswered.
+  const edit = vi.fn(() => new Promise<never>(() => undefined))
+  const client = { read: vi.fn(read), edit } as unknown as Client
   const processingRead = processingClient()
 
   const ui = (at: string) => (

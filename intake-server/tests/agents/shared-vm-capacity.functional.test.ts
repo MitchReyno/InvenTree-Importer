@@ -28,7 +28,7 @@ describe('shared-vm-capacity', () => {
    * limit is lifted and its first assertion must fail, which the control asserts.
    */
   const skip = smokeMode !== 'capacity'
-  /** How long one invocation of the runner may take: a slot wait, a guest's start and its end. */
+  /** How long one invocation of the runner may take: a guest's start and its end. */
   const RUN_MS = 300_000
 
   /** Awaits an invocation's result, bounded from just before the wait. */
@@ -85,7 +85,7 @@ describe('shared-vm-capacity', () => {
       assert.ok(world.world.commandsRecorded(session) >= 1, 'a held turn recorded its command')
     }
     // A returned invocation doesn't restart itself; the runner is invoked again, as the
-    // supervisor's wake sweep would.
+    // worker's next pass would.
     if ((await resultOf(Promise.resolve(extraRun), 'the extra invocation')) !== 'finished') {
       assert.equal(await resultOf(world.world.run(extra), 'the extra session'), 'finished')
     }

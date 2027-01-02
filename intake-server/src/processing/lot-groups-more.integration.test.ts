@@ -5,6 +5,9 @@ import { randomUUID } from 'node:crypto'
 import type { AgentSessionListDto, SessionHistoryDto } from '@invimport/contracts'
 
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
+import { selectSessionsAwaitingSlot } from '#/agents/session/session-starts.repository.ts'
+import { startableSessions } from '#/agents/session/session-starts.service.ts'
+import { startRules } from '#/agents/session/start-rules.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.service.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
@@ -179,12 +182,11 @@ describe('lot-groups', () => {
         payload: { text: 'How is the tray going?' },
       }),
     )
-    const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
-    await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
+    await wakePendingSessions(fixture.db.pool, fixture.config)
     assert.strictEqual(await sessionState(), parked)
     const settled = await settleClear(fixture)
     assert.strictEqual(settled.length, 1)
-    await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
+    await wakePendingSessions(fixture.db.pool, fixture.config)
     assert.strictEqual(await sessionState(), 'queued')
     const token = await running(fixture, attemptId)
     const inbox = await result(tools(batch).read_inbox(token, { after_seq: '0' }))
@@ -288,8 +290,7 @@ describe('lot-groups', () => {
         `page of ${job.job_id}`,
       )
     }
-    const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
-    await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
+    await wakePendingSessions(fixture.db.pool, fixture.config)
     const state = await fixture.db.pool.query<{ session_state: string }>(
       'SELECT session_state FROM agent_session WHERE attempt_id=$1',
       [attemptId],
@@ -547,33 +548,29 @@ describe('lot-groups', () => {
     )
   })
 
-  test('at concurrency one a queued group with only a stale pin leaves the slot to its peer', async (t) => {
+  test('at concurrency one a queued group with only a stale pin waits for no slot, though its claim still repairs it', async (t) => {
     const batch = await groupBatch(t, { research: 1, images: 1 })
     const { fixture, batchId } = batch
     const jobs = await stageJobs(fixture, batchId, 'research')
     const stale = jobs[0]
-    const next = jobs[1]
-    // Put the two groups ahead of all other queued work for this fixture.
-    await fixture.db.pool.query(
-      "UPDATE agent_session SET queued_since='2000-01-01Z',turn_count=1 WHERE attempt_id=$1",
-      [stale.attempt_id],
-    )
-    await fixture.db.pool.query(
-      "UPDATE agent_session SET queued_since='2000-01-02Z' WHERE attempt_id=$1",
-      [next.attempt_id],
-    )
-    const claim = () =>
-      transaction(fixture.runner.pool, (client) =>
-        claimSessionSlot(client, fixture.config, next.attempt_id!, () => 1),
+    const queue = async () => {
+      const sessions = await startableSessions(fixture.runner.pool, fixture.config)
+      const [slots] = await transaction(fixture.runner.pool, (client) =>
+        selectSessionsAwaitingSlot(client, startRules(fixture.config)),
       )
-    assert.strictEqual(await claim(), false)
+      return { read: sessions.map((session) => session.attemptId), waiting: slots.waiting }
+    }
+    const before = await queue()
     await fixture.db.pool.query(
       `UPDATE capture_evidence_observation SET revision=revision+1,
          readings=jsonb_set(readings, '{markings}', '["corrected"]') WHERE id IN
        (SELECT evidence_observation_id FROM capture_lot_evidence_observation WHERE lot_id=$1)`,
       [stale.lot_id],
     )
-    assert.strictEqual(await claim(), true)
+    const after = await queue()
+    assert.include(after.read, stale.attempt_id)
+    // Its Images group pins the same identity.
+    assert.strictEqual(after.waiting, before.waiting - 2)
   })
 
   test('a history pinned to a session shows that session after its lot has moved on', async (t) => {

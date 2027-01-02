@@ -35,12 +35,24 @@ describe('input currency', () => {
     const capture = manualInputFixture()
     const job = sealedJob(capture)
 
-    const currency = inputCurrency(config('synthetic-session/1'), job, capture, available)
+    const currency = inputCurrency(
+      config('synthetic-session/1'),
+      job,
+      capture,
+      available,
+      new Set(),
+    )
 
     assert.deepEqual(currency, { current: true })
     assert.strictEqual(currentJobState(job, currency), 'queued')
     const replaced = { ...job, currentAttemptId: randomUUID() }
-    const stale = inputCurrency(config('synthetic-session/1'), replaced, capture, available)
+    const stale = inputCurrency(
+      config('synthetic-session/1'),
+      replaced,
+      capture,
+      available,
+      new Set(),
+    )
     assert.deepEqual(stale, { current: false })
     assert.strictEqual(currentJobState(replaced, stale), 'superseded')
   })
@@ -54,23 +66,44 @@ describe('input currency', () => {
       job,
       { ...capture, archived: true },
       available,
+      new Set(),
     )
 
     assert.deepEqual(currency, { current: false })
+  })
+
+  test('a queued attempt whose first turn another handler version queued is blocked', () => {
+    const capture = manualInputFixture()
+    const scripted = config('synthetic-session/1')
+    const queued = sealedJob(capture)
+
+    assert.deepEqual(
+      inputCurrency(scripted, queued, capture, available, new Set([queued.attemptId])),
+      { current: true, blockedCode: 'worker_version_conflict' },
+    )
+    assert.deepEqual(inputCurrency(scripted, queued, capture, available, new Set()), {
+      current: true,
+    })
   })
 
   test('a queued attempt sealed for another profile is blocked, and a running one is not', () => {
     const capture = manualInputFixture()
     const queued = sealedJob(capture)
 
-    assert.deepEqual(inputCurrency(config('native-agent/3'), queued, capture, available), {
-      current: true,
-      blockedCode: 'worker_version_conflict',
-    })
+    assert.deepEqual(
+      inputCurrency(config('native-agent/3'), queued, capture, available, new Set()),
+      {
+        current: true,
+        blockedCode: 'worker_version_conflict',
+      },
+    )
     const running = { ...queued, state: 'running', attemptState: 'running' } as SelectedJob
-    assert.deepEqual(inputCurrency(config('native-agent/3'), running, capture, available), {
-      current: true,
-    })
+    assert.deepEqual(
+      inputCurrency(config('native-agent/3'), running, capture, available, new Set()),
+      {
+        current: true,
+      },
+    )
   })
 
   test('unavailable media blocks the job with its own code, whatever else holds', () => {
@@ -81,11 +114,11 @@ describe('input currency', () => {
     // Alone, each of these gives another answer: a current job, and a version conflict.
     const current = sealedJob(capture)
     assert.deepEqual(
-      inputCurrency(config('synthetic-session/1'), current, capture, unavailable),
+      inputCurrency(config('synthetic-session/1'), current, capture, unavailable, new Set()),
       expected,
     )
     assert.deepEqual(
-      inputCurrency(config('native-agent/3'), current, capture, unavailable),
+      inputCurrency(config('native-agent/3'), current, capture, unavailable, new Set()),
       expected,
     )
   })
@@ -96,7 +129,7 @@ describe('input currency', () => {
     for (const state of ['ready', 'failed', 'running'] as const) {
       const job = sealedJob(capture, { state, attemptState: state })
       const states = [capture, { ...capture, archived: true }].map((read) => {
-        const currency = inputCurrency(config('native-agent/3'), job, read, over)
+        const currency = inputCurrency(config('native-agent/3'), job, read, over, new Set())
         assert.strictEqual(currency.blockedCode, 'media_input_capacity')
         return currentJobState(job, currency)
       })
@@ -110,7 +143,7 @@ describe('input currency', () => {
     const job = sealedJob(capture, { inputBytes: other.bytes, inputDigest: other.digest })
 
     assert.throws(
-      () => inputCurrency(config('synthetic-session/1'), job, capture, available),
+      () => inputCurrency(config('synthetic-session/1'), job, capture, available, new Set()),
       /^invalid_contract$/,
     )
   })

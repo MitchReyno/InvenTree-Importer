@@ -53,7 +53,7 @@ Native host administration and provider-managed policy remain trusted deployment
 ## Supervision and recovery
 
 The web process only registers settings/history routes and queues Processing commands. It never launches a CLI or starts inference on page load or settings save.
-A separately started worker delivers the existing durable outbox to the pinned DBOS queue, with bounded concurrency and no inference retry.
+A separately started worker starts queued sessions from their own rows, with bounded concurrency and no inference retry.
 A per-actor PostgreSQL advisory lock prevents duplicate native supervisors.
 
 Streams have bounded frames, total output, stderr, runtime and process-group reap deadlines. Cancellation, supersession and shutdown abort the active adapter.
@@ -72,19 +72,29 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
   No turn is continued silently: after an abrupt stop, a running session still holds its slot until a check confirms its turn gone and releases it (see [held capacity](#held-capacity-at-startup)).
   That check runs when a worker starts, and again while a worker stays up for slots whose turns it is no longer driving. A released session is marked `interrupted`, unless its attempt was already cancelled.
 - **Slots** (`session/slots.service.ts`): a configurable limit (1–8, default 3) from Agent settings, lowered for a worker with a VM bridge to the [VM's turn capacity](#shared-vm-session-driver).
-  Claims are serialized per actor and [fenced](#fenced-writes) by the supervisor lock, and queued sessions start oldest first, with Examine lead sessions ahead of per-lot ones.
-  The resume sweep reads queued sessions oldest first.
-  Waiting and finished sessions hold no slot. `sessionSlotsToSpare` reads, without taking the claim's lock, how many more sessions could take a slot if they were queued now: the limit from Agent settings (not lowered to the VM's turn capacity), less the held slots, less the queued sessions already waiting for a slot.
+  Claims are serialized per actor and [fenced](#fenced-writes) by the supervisor lock. A claim takes any free slot, because [the worker's pass](#starting-queued-sessions) is the only order.
+  Waiting and finished sessions hold no slot. `sessionSlotsToSpare` reads, without taking the claim's lock, how many more sessions could take a slot if they were queued now: the limit from Agent settings (not lowered to the VM's turn capacity), less the held slots, less the queued sessions that could take a slot now.
   The [lot claim](../processing/ARCHITECTURE.md#lot-groups-bench-intake-input7) seals a group only while that is above zero.
   A held slot also records its turn and what that turn started outside the worker (migration `0040`): `none` from the claim, then `host` before the native driver starts a provider process, or `vm` with the exact command just before the VM driver sends it (`recordChild` on the driver context).
   Each record is committed before its effect and cleared with the slot.
 
 ### The worker's loop
 
-`session/worker-passes.ts` runs the session worker's steps in order, with half a second between passes: queue Examine leads, merge identity work, claim lots, dispatch, relay instructions and wake sessions.
+`session/worker-passes.ts` runs the session worker's steps in order, with half a second between passes: queue Examine leads, merge identity work, claim lots, relay instructions, wake idle sessions with work to do and start queued ones.
 A step that fails on a database timeout, lost connection or conflict is logged once as `session_worker_step_retrying` and left for the next pass, so the turns keep running. Every step must be safe to repeat after a commit whose answer was lost.
 Any other failure, or brief ones that last (`db/brief-failures.ts`), stops the worker as `session_agent_failed`, unless the failure has a code of its own (`session/worker-stop.ts`). Losing the supervisor lock ends the loop before its next step.
 This covers only failures that reach the loop. A step may handle its own, as its module describes.
+
+### Starting queued sessions
+
+A queued session is the only record that a turn is owed, so nothing is delivered or acknowledged. Each pass (`session/session-starts.service.ts`) reads up to 50 and claims them one after another, Examine leads first and then oldest first. It drives each started turn beside the loop.
+
+- **What it reads** (`session/session-starts.repository.ts`): sessions of its actor, target and context, of a profile it runs, with a current attempt, that aren't archived, paused or held by Match. A first turn must also have been queued by this handler version. Otherwise it never starts, and its job shows `worker_version_conflict`.
+- **First turns** check the retained command's version, account, attempt and exact bytes before the claim (`requireSessionCommand`).
+- **No free slot** ends the pass's claims. The next pass tries again, so a freed slot is taken within about half a second.
+- **A session that can't start** is set aside for a minute, in memory, so it holds nothing back. Queued again, it is tried at once. A turn put back before it ran is tried once more at once, as a note may have landed while it started. Put back twice running, as when every VM connection is busy, it waits a minute, and still counts as waiting for a slot.
+- **A brief database failure** ends the pass and sets nobody aside, unless the same session fails so twice running.
+- **A claim or turn that throws** is logged once as `session_start_retrying`, with its attempt and step, until a turn of that session ends normally.
 
 ### Held capacity at startup
 

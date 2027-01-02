@@ -24,7 +24,7 @@ import type { nativeTurn } from './shared-vm/turns/native-turn.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { executeSessionCommand } from '#/agents/session/session-execution.service.ts'
+import { workerStartSteps } from '#/agents/session/session-starts.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from './shared-vm/turns/guest-turn.ts'
@@ -480,25 +480,19 @@ describe('stage-profile-vm', () => {
     })
   }
 
-  test('the scheduler runs a normally queued command', { timeout: 120000 }, async (t) => {
+  test('the worker starts a normally queued session', { timeout: 120000 }, async (t) => {
     const batch = await vmStageBatch(t)
     const lot = await batch.lot('led 0603 red')
     const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
-    const {
-      rows: [command],
-    } = await batch.fixture.db.pool.query<{ workflow_id: string; payload_bytes: Buffer }>(
-      `SELECT c.workflow_id, c.payload_bytes FROM command c
-     JOIN processing_attempt a ON a.command_id=c.id WHERE a.id=$1`,
-      [research.attempt_id],
-    )
     let ran = 0
     const deps = { ...batch.deps, drivers: { 'shared-vm-agent/4': async () => void ran++ } }
-    await executeSessionCommand(
-      deps,
-      command.workflow_id,
-      JSON.parse(command.payload_bytes.toString('utf8')),
-      AbortSignal.timeout(30000),
-    )
+    const signal = AbortSignal.timeout(30000)
+    const steps = workerStartSteps(deps, signal)
+    const session = (await steps.read([])).find((entry) => entry.attemptId === research.attempt_id)
+    assert.ok(session, 'its row is read')
+
+    await steps.drive(session.attemptId, steps.claim(session))
+
     assert.strictEqual(ran, 1)
   })
 

@@ -77,11 +77,13 @@ import {
   type CaptureLotStockDto,
   type CaptureListQueryDto,
   type CaptureBatchSettingsChangeDto,
-  type CaptureSettingsIntentDto,
   type CaptureSnapshotDto,
   type CaptureObservationDto,
   type CaptureCreationNoticeDto,
   emptySettingsIntent,
+  savedBatchSettings,
+  settingsAfter,
+  type BatchSettingsState,
 } from '@invimport/contracts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
@@ -700,7 +702,7 @@ async function applyLockedCaptureEdit(
 
   switch (change.kind) {
     case 'batch_settings':
-      await applyBatchSettings(c, b, change, nextRevision)
+      await applyBatchSettingsChange(c, b, change, nextRevision)
       break
     case 'batch':
       await updateBatchTitleAndArchive(c, id, {
@@ -1028,34 +1030,26 @@ async function applyCatalogueDraftEdit(
 
 type BatchSettingsChange = Extract<CaptureEditDto['change'], { kind: 'batch_settings' }>
 
-/** Complete-state settings: Default location selection here, retained intent in its owner. */
+/** The batch's settings once a save is applied, refused when a value it replaces has changed. */
+function settingsSaved(batch: CaptureSnapshotDto, change: BatchSettingsChange) {
+  const next = settingsAfter(savedBatchSettings(batch), change)
+  return 'changed' in next ? fail('setting_changed', 412, next.changed) : next
+}
+
+/** Makes these the batch's settings: Default location selection here, the rest in its owner. */
 async function applyBatchSettings(
   c: PoolClient,
   b: Batch,
-  change: BatchSettingsChange,
+  current: CaptureSnapshotDto,
+  next: BatchSettingsState,
   nextRevision: string,
 ) {
-  const binding = {
-    actorId: b.actor_id,
-    targetId: b.target_id,
-    targetContextId: b.target_context_id,
-  }
-  const current = await snapshot(c, binding, b.id)
-  await setBatchTitle(c, b.id, change.title)
+  const { title, default_location: location } = next.settings
+  await setBatchTitle(c, b.id, title)
 
-  const requested = change.default_location
-  const selection: Selection = requested.mode === 'draft' ? unset : requested
+  const selection: Selection = location.mode === 'draft' ? unset : location
   if (canonical(selection) !== canonical(current.defaults.location)) {
     await insertSelection(c, b, null, 'location', selection, nextRevision)
-  }
-
-  if (change.stock_defaults !== undefined) {
-    await applyStockDefaults(
-      c,
-      { batchId: b.id, actorId: b.actor_id },
-      change.stock_defaults,
-      nextRevision,
-    )
   }
 
   const batchContext = current.context.find((record) => record.subject_id === null)
@@ -1066,12 +1060,43 @@ async function applyBatchSettings(
   ])
   await applyBatchSettingsIntent(
     c,
-    { batchId: b.id, ...binding },
-    change,
+    {
+      batchId: b.id,
+      actorId: b.actor_id,
+      targetId: b.target_id,
+      targetContextId: b.target_context_id,
+    },
+    next,
     { batchContext, namedByParts },
     nextRevision,
   )
 }
+
+async function applyBatchSettingsChange(
+  c: PoolClient,
+  b: Batch,
+  change: BatchSettingsChange,
+  nextRevision: string,
+) {
+  const current = await settingsSnapshot(c, b)
+  const next = settingsSaved(current, change)
+  if (change.stock_defaults !== undefined) {
+    await applyStockDefaults(
+      c,
+      { batchId: b.id, actorId: b.actor_id },
+      change.stock_defaults,
+      nextRevision,
+    )
+  }
+  await applyBatchSettings(c, b, current, next, nextRevision)
+}
+
+const settingsSnapshot = (c: PoolClient, b: Batch) =>
+  snapshot(
+    c,
+    { actorId: b.actor_id, targetId: b.target_id, targetContextId: b.target_context_id },
+    b.id,
+  )
 
 async function observeDefault(
   c: PoolClient,
@@ -1111,7 +1136,6 @@ async function observeDefault(
  * Batch settings pickers use, so the observations, selection, intent and context all agree.
  */
 async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: CreationDefaults) {
-  const base = emptySettingsIntent()
   const location = defaults.location
     ? {
         mode: 'set' as const,
@@ -1133,25 +1157,17 @@ async function applyCreationDefaults(c: PoolClient, b: Batch, defaults: Creation
           model: 'company' as const,
         },
       }
-    : base.supplier.selection
+    : emptySettingsIntent().supplier.selection
   if (defaults.location || defaults.supplier || defaults.autoTags) {
-    await applyBatchSettings(
-      c,
-      b,
-      {
-        kind: 'batch_settings',
-        title: b.title,
-        default_location: location,
-        intent: {
-          ...base,
-          supplier: { absent: false, selection: supplier },
-          shared_tags: { ...base.shared_tags, auto: defaults.autoTags },
-        },
-        notes: { batch: null, order: null },
-        drafts: [],
-      },
-      b.revision,
-    )
+    const current = await settingsSnapshot(c, b)
+    const saved = savedBatchSettings(current)
+    const settings = {
+      ...saved.settings,
+      default_location: location,
+      supplier: { absent: false, selection: supplier },
+      auto_tags: defaults.autoTags,
+    }
+    await applyBatchSettings(c, b, current, { ...saved, settings }, b.revision)
   }
   if (defaults.instructions) {
     await insertInstruction(c, {
@@ -1765,12 +1781,12 @@ export interface LeftOrder {
 /** Review's rules for the settings a purchase order is made with. */
 export interface OrderSettingsHook {
   /** Reads the order the save would stop using, before anything is locked. Null when none was read. */
-  before(batchId: string, settings: CaptureSettingsIntentDto): Promise<LeftOrder | null>
+  before(batchId: string, change: CaptureBatchSettingsChangeDto): Promise<LeftOrder | null>
   /** Refuses a save the batch's order rules out. */
   allow(
     client: PoolClient,
     before: CaptureSnapshotDto,
-    change: Pick<CaptureBatchSettingsChangeDto, 'intent' | 'drafts'>,
+    next: BatchSettingsState,
     left: LeftOrder | null,
   ): Promise<void>
 }
@@ -2041,11 +2057,16 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     async edit(id: string, key: string, input: CaptureEditDto) {
       const { change } = input
       const settings = change.kind === 'batch_settings' ? change : null
-      const left = settings && ((await hooks?.orderSettings.before(id, settings.intent)) ?? null)
+      const left = settings && ((await hooks?.orderSettings.before(id, settings)) ?? null)
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
         if (settings) {
-          await hooks?.orderSettings.allow(c, locked.snapshot, settings, left)
+          await hooks?.orderSettings.allow(
+            c,
+            locked.snapshot,
+            settingsSaved(locked.snapshot, settings),
+            left,
+          )
         }
         // A manufacturer drafted ahead of the answer carries its basis but answers nothing yet.
         const answers = input.field_basis && editedManufacturer(change)

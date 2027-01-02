@@ -75,7 +75,6 @@ describe('stale-slots', () => {
         INTAKE_VM_PORT: String(port),
         INTAKE_AGENT_PROTECTED_ORIGINS: 'http://127.0.0.1:1',
         INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
-        INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
         INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
         INTAKE_ACTOR_ID: fixture.config.actorId,
         INTAKE_TARGET_ID: fixture.config.targetId,
@@ -380,7 +379,7 @@ describe('stale-slots', () => {
       // The relay's next connection carries the removal check for the exact command.
       const prober = await guestPeer(t, root, port)
       assertSameCommand(await prober.frames.read(), command)
-      // Longer than the scheduler's own 10 s shutdown wait.
+      // Long enough that a worker that didn't wait would have gone.
       await delay(12_000)
       await prober.frames.send({ terminalOutcome: 'worker_removed' })
       const [code] = await first.exited

@@ -171,13 +171,34 @@ describe('operator-commands.service', () => {
     assert.isNull(tables.capture_lot!.at(-1)!.part_subject_id)
   })
 
+  test('an instruction replaces only the text it was typed over, in its own scope', async () => {
+    const { client, open, tables } = batch()
+    const scope = await open()
+    const instruct = (text: string, base: string) =>
+      recordInstruction(client, scope, { expected_revision: '1', group_id: null, text, base })
+
+    await expect(instruct('Count.', 'Weigh.')).rejects.toMatchObject({
+      code: 'instructions_changed',
+      statusCode: 412,
+    })
+    assert.isEmpty(tables.capture_instruction!)
+    await instruct('Count.', '')
+    await expect(instruct('Weigh.', '')).rejects.toMatchObject({ code: 'instructions_changed' })
+    assert.lengthOf(tables.capture_instruction!, 1)
+  })
+
   test('a failed instruction is a fault, not a missing group', async () => {
     const { client, open, tables } = batch()
     const scope = await open()
     delete tables.capture_instruction
 
     await expect(
-      recordInstruction(client, scope, { expected_revision: '1', group_id: null, text: 'Count.' }),
+      recordInstruction(client, scope, {
+        expected_revision: '1',
+        group_id: null,
+        text: 'Count.',
+        base: '',
+      }),
     ).rejects.toThrow('fake_tables_unknown_sql')
   })
 })
