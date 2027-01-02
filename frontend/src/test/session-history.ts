@@ -268,7 +268,7 @@ export function proposal(
       currentness,
     },
     {
-      summary: `Proposed ${summary}${currentness.state === 'current' ? '' : ` · ${currentness.state}`}`,
+      summary: `Researched ${summary}${currentness.state === 'current' ? '' : ` · ${currentness.state}`}`,
       links: [
         lotLink,
         {

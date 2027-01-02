@@ -1818,7 +1818,7 @@ export function sessionTools(context: SessionToolContext) {
               read_token,
               channelToken(context.config, principal.attemptId),
             )
-            if (grouped.acknowledged !== 'unchanged') {
+            if (grouped.acknowledged !== 'unchanged' || grouped.delivered) {
               await appendEvent(
                 client,
                 await batchStream(client, principal.batchId),
@@ -1834,9 +1834,9 @@ export function sessionTools(context: SessionToolContext) {
             principal.attemptId,
             BigInt(after_seq),
           )
-          // An open drawer or session page shows which inputs the session has read; an applied
+          // An open drawer or session page shows which inputs the session has or read; an applied
           // `match` mode changed Processing state too.
-          if (read.acknowledged !== 'unchanged') {
+          if (read.acknowledged !== 'unchanged' || read.delivered) {
             await appendEvent(
               client,
               await batchStream(client, principal.batchId),
