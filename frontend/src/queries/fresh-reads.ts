@@ -350,6 +350,11 @@ export class FreshReadRegistry {
     return this.#entries.get(hashKey(queryKey))?.verifiedData as T | undefined
   }
 
+  /** When the key's verifying read started, in the order `nextOrder` gives. */
+  verifiedOrder(queryKey: QueryKey) {
+    return this.#entries.get(hashKey(queryKey))?.verifiedRead?.startOrder
+  }
+
   /** Whether the key's query function goes through `track`, so `noteHint` fences its requests. */
   tracked(queryKey: QueryKey) {
     return (this.#entries.get(hashKey(queryKey))?.generations ?? 0) > 0

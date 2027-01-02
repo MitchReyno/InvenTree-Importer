@@ -284,12 +284,7 @@ export function ProcessingWorkspace({
     restored: restoredSnapshot,
   })
   const snapshotQuery = fresh.query
-  useSnapshotWriter(
-    'processing',
-    batch.id,
-    fresh.verified ? snapshotQuery.data : undefined,
-    fresh.verifiedRead,
-  )
+  useSnapshotWriter('processing', batch.id, fresh.verifiedData, fresh.verifiedOrder)
   const snapshot = fresh.data
   const fieldQuestions = useFieldQuestions(client, batch.id, view === 'examine')
   // Examine's values show how their lots use them, as Review does, from the same records.

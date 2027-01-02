@@ -151,12 +151,7 @@ export function RecordsStage({
       ? restoredRecords
       : undefined
   const fromSnapshot = restored !== undefined
-  useSnapshotWriter(
-    'records',
-    batch.id,
-    recordsFresh.verified ? query.data : undefined,
-    recordsFresh.verifiedRead,
-  )
+  useSnapshotWriter('records', batch.id, recordsFresh.verifiedData, recordsFresh.verifiedOrder)
   const records = query.data ?? lastGood.current ?? restored
   useReportRefreshing(records !== undefined && query.isFetching)
   const type: RecordTypeDto =
