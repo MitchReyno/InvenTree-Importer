@@ -3,6 +3,7 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { database } from '#/db/database.ts'
 import { loadRun } from './authority.service.ts'
+import { requireStillWanted } from '#/review/runner/still-wanted.service.ts'
 import { executeRun } from './apply.service.ts'
 import { sendRecordFiles } from './record-files/record-files-apply.service.ts'
 import { ExternalGate, WriterConnection } from './ownership.service.ts'
@@ -44,6 +45,11 @@ process.on(
       try {
         const authority = await loadRun(db.pool, input.runId)
         await writer.acquire(authority.plan.deploymentId)
+        // Under the writer's lock, as another runner inspects what this child was started for.
+        await requireStillWanted(db.pool, input.runId, {
+          dispatchId: input.dispatchId,
+          requestId: input.recordFiles?.requestId,
+        })
         const { mediaBlobRoot } = input
         const openMediaStore = mediaBlobRoot
           ? async () => BlobStore.initialize(mediaBlobRoot, await readMediaStoreIdentity(db.pool))

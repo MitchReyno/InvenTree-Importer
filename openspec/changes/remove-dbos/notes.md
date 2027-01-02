@@ -66,3 +66,64 @@ It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/In
 - **The fixture's logins.** A test counted four, one of them the scheduler's. There are three.
 
 **Round 3**, the same reviewer on `3f7fcc64a`: nothing blocking. Two of the three reads that show the version blocker had no test, and a caller could forget it silently. The argument is now required and both reads are tested. Two smoke-test comments still described the old wait.
+
+## PR-B: apply
+
+### Surprises
+
+- **A refused resume kept its source locked.** The sequence test found it. A resume takes the source again, and a refusal before the claim left it taken with nothing to send, so no other round of the batch could be approved until someone cancelled. The plan said it should stay. It is now released when the journal is settled, as an inspection already does, and the delta says so.
+- **A host claim now waits.** Two tests used another writer's host claim to make a launch fail without a child. That claim now keeps the dispatch queued (design D5), so they call the launch off instead.
+
+### Departures
+
+- **The writer's lock is held for each settlement, not once for the whole inspection.** It needs no third connection, and a runner that dies holding it holds it for one short transaction. A child that takes the lock between two settlements finds its own dispatch settled or keeps the rest waiting.
+- **Provenance files wait for a left host claim too.** The plan named only dispatches. Without this, each round's files would end as interrupted, one by one, after a crash.
+- **File requests left `sending` are ended in the same inspection.** The plan left them to the next pass. That pass still ends one whose own end wasn't recorded.
+
+### Where each old rule went
+
+| Rule                                                                        | Was tested in                           | Now                                                                                                   |
+| --------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Waits back off, are logged once and end at the first decision               | `dispatch-wait.test.ts`                 | `dispatch-loop.test.ts`                                                                               |
+| A wait survives a crash, and the dispatch is decided once                   | `dispatch-wait.dbos.functional.test.ts` | `dispatch-loop.sequence.integration.test.ts`. A restart tries at once, since the pauses are in memory |
+| A stop during a wait leaves the dispatch queued, and one during apply waits | `dispatch-wait.dbos.functional.test.ts` | `runner-main.functional.test.ts`                                                                      |
+| A writer that returns as the runner stops isn't claimed                     | `dispatch-wait.dbos.functional.test.ts` | `runner.service.functional.test.ts`, which already had it                                             |
+| A runner exits once its work has ended                                      | `runner-lifecycle.test.ts`              | The same file. Nothing of DBOS keeps the process open now                                             |
+| One pass delivers the oldest commands                                       | `runner.service.test.ts`                | `dispatch-loop.test.ts`, by the order taken                                                           |
+| The scheduler gets the retained command                                     | `manual-runner.functional.test.ts`      | Gone. An attempt still checks the command against its run                                             |
+
+### Impact check before review
+
+- **Readers of what moved:** `dispatchManualCommands`, `dispatchWhenReady`, `durableDispatch`, `dispatchWaits`, `drainRunner` and `exitOnceStopped` have no readers left.
+- **Siblings:** the session worker and the runner share one lock and fence (`workers/process-lock.service.ts`). Provenance files follow the same rules as a dispatch: taking up needs the lock, settling needs that no other runner has it, and their child checks its request.
+- **Order:** nothing is claimed and no file is sent before the inspection ends. Settling cancelled dispatches doesn't wait for it, and never touches a claimed one.
+- **State:** no field is added. `interrupted` gains a second reader, the pass over cancelled runs, which takes only a run's latest dispatch.
+- **Left behind:** commands still write an `outbox` row that nothing reads, and the runner's configuration still names the scheduler's URL. PR-C removes both.
+
+### Review
+
+**Round 1**, an independent reviewer on `3ca761c46`: no way found to a second write, a stuck run or an early release. Nine findings, all introduced here and all fixed.
+
+- The plan said a runner waits out a lost database. Its lock is in that database, so a restart ends it, and the next runner settles what it left. The documents now say so, and a process test covers it.
+- A refused dispatch's row was locked before the target, against the documented order.
+- `runner.md` said every settlement checks the runner's lock. The pass over cancelled runs doesn't need to, and it now says why. A few other sentences were out of date.
+- A start whose own command is damaged was said to be resumable. Only a resume's is.
+- A reason for waiting stayed on the page after the writer check passed while a left host claim still held the run back. Files had the same fault.
+- The page offered to cancel a complete round whose check was refused.
+- The kill and restart test raced a 5 s deadline under load, and could skip its last step.
+
+The sequence test makes no provenance-file events, no stop and no lock loss that the runner notices. Fixed cases in `runner-main.functional.test.ts`, `runner-lifecycle.test.ts` and the file pass's own sequence test cover those.
+
+**Round 2**, the same reviewer on `59a1cfef3`: eight findings closed and no new behaviour problem. The new database scenario said the next runner always settles the dispatch. The first one often does, before it exits. The scenario, the design and the test now say when each does.
+
+**Round 3**, the same reviewer on `7dcadf500`: closed, nothing new.
+
+### CI after round 3
+
+The full tiers failed on tests only.
+
+- **Files sent without being taken up.** The support that sends a round's files went straight from asking to sending. The child now refuses a request no runner has taken up, so the support takes it up first, as a pass does.
+- **The writer check's order.** A test expected the writer to be read for a dispatch that doesn't exist. Only a queued dispatch asks now.
+- **The `dbos` schema in a restored backup.** A recovery test expected it. Nothing makes that schema any more.
+
+**Round 4**, the same reviewer on `dd41362cc`, the test fixes and the merge of `main`: nothing blocking. Two gaps the change had left in the tests are closed: an attempt reads a designated writer before it claims, and a child refuses files no runner has taken up.

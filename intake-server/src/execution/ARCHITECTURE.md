@@ -43,7 +43,7 @@ Unknown creates block siblings, old recovery selections and later source rounds 
 
 `deliverStockCommand(pool, dbosClient, commandId)` validates retained original run/command authority before one bounded delivery through the foundation's public DBOS adapter.
 Scheduler identity/full arguments/version/queue must agree before outbox ACK. This does not start apply or grant a write.
-The manual API’s separately started scheduler handler independently binds the retained command and invokes `startApply` with trusted owned-fake deployment settings.
+The manual API’s separately started runner independently binds the retained command and invokes `startApply` with trusted owned-fake deployment settings.
 The executor module itself installs no scheduler daemon or HTTP route.
 
 ## Physical ownership and restore boundary
@@ -136,37 +136,7 @@ The activation of a designated deployment names `targetClass: "designated"`, whi
 
 The runner binds a designated profile to its deployment's designation at start (`bindDesignatedProfile`): origin, target, context and capability must match it, and only then does the profile gain the origin the transport writes to.
 
-### The runner's writer check, cancellation and stop
-
-Before claiming each dispatch, the runner's attempt (`attemptManualDispatch`) reads `GET /api/` and then `GET /api/user/me/` with the write token (`requireDesignatedWriter`).
-A server that no longer runs a version its capability supports (`server_version_unsupported`), or whose version can't be read (`server_version_unreadable`), leaves the dispatch queued, and its writer isn't read. A 401 to the version read is a refused token, so it counts as `writer_identity_unreadable`. The version isn't compared with the one recorded at designation, so an upgrade within the supported series needs no new designation.
-A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection or a statement, lock or idle-transaction timeout (`database_unavailable`) also leaves the dispatch queued and unclaimed, with nothing launched.
-The attempt records a writer reason on the queued dispatch (`safe_code`, which the run reports as `dispatch_waiting`) and returns `waiting`. A lost database is never recorded, since it can't be reported through that database; the attempt just waits.
-The runner reads its token once at start, so a replaced token takes effect only when the runner restarts.
-
-The workflow (`durableDispatch` in `review/runner/dispatch-wait.ts`) runs each attempt as a recorded DBOS step and waits with `DBOS.sleep`, from 2 s doubling to 1 min, so a restart resumes the wait and replays the attempts already made. It logs the first wait and the resumption once each (`manual_dispatch_waiting`, `manual_dispatch_resumed`).
-
-Cancellation doesn't wait for the queue or the writer. A dispatch is revoked once a cancellation is newer than its selection (`selectionRevoked` in `cancellation.service.ts`): any cancellation for a start, a version other than the one each recovery selection recorded for a recovery.
-The runner's loop settles every revoked, unclaimed dispatch each pass (`settleRevokedDispatches`), even while a waiting dispatch holds the queue's only worker, and an attempt checks the same rule before it claims, whatever the writer check said.
-
-A revoked dispatch is settled `finished` with `dispatch_cancelled`, nothing is sent, and the source is released with apply's own role through `settleRun`, which releases it only where the journal is safely settled. Until then the run shows `stopping`, with no writer reason, also when the revoked dispatch is a check on a run that needs checking; once it settles, the check is offered again.
-
-An attempt claims a queued dispatch, leaves it waiting or settles it; only the permanent refusals below leave one queued with nothing to deliver it again.
-Before the writer check's outcome is used, it settles a dispatch that may no longer run (`review/runner/dispatch-offer.ts`) as `finished` with `dispatch_not_offered`, releasing the source the same way.
-A check may always run. A barcode link's `resend_link` or `settle_without_link`, or a tags step's `resend_tags`, may run while `stepRecovery` still offers it, and an operator's answer while `answerOffered` does. Anything else may not run while a result is unknown or once the run is complete.
-Both link choices wait for the writer like any other dispatch: a settle sends no write, but its scan uses the write token and settles nothing without a readable server.
-
-The runner and the web's start, cancel and recover each take a per-run advisory lock (`lockRunDispatchDecision`) first and hold it through the decision or the claim, so a cancellation lands wholly before the decision or after the claim. One that lands after the claim authorises no further request, and apply still ends normally and releases a settled source.
-Every path that takes two of these locks takes them in this order: the dispatch-decision lock, the target, the source guard, the capture and batch, the run row, the dispatch row, then the stream head; the runner releases the source of a dispatch that will never run, or that was claimed and is only inspected, in apply's own transaction, before it locks the dispatch row.
-Every exclusive batch lock is `FOR NO KEY UPDATE`. A second change to a run in one transaction makes PostgreSQL check the run's batch again after the stream is locked, and `FOR UPDATE` would block that check, against this order.
-
-Permanent refusals (`apply_runner_profile_refused`, `manual_dispatch_authority_missing`, `manual_dispatch_binding_mismatch`) still fail the workflow, and a dispatch already claimed is only inspected, whatever the check says.
-An inspection launches nothing. It releases the source if the journal is settled, since apply may have ended before its own release, and settles the dispatch `finished` for a complete run or `interrupted` for any other. An attempt whose apply failed settles its dispatch the same way before it fails the workflow.
-Only the dispatch's own workflow inspects it. The loop that settles cancelled dispatches never releases the source of a claimed one, whose apply may be starting.
-If the dispatch can't be settled after apply, the attempt logs `manual_dispatch_settle_failed`. A lost database, or a refused login for the runner's or apply's role, waits with `database_unavailable`, so the next attempt inspects the dispatch; any other fault in the attempt that launched apply settles it `interrupted` and fails the workflow.
-The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dispatch holds back the ones behind it, which need the same writer; cancelled ones are settled by the loop instead.
-
-An attempt checks the runner's stop in its claim's transaction just before it writes the claim: a stop seen there means nothing is claimed (`runner_stopping`) and the dispatch stays queued, but a claim already under way may still commit and launch. The runner stops DBOS with a 30 s drain, then waits for every attempt still running (`drainRunner` in `review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits (`exitOnceStopped`). DBOS resumes a pending wait at the next start; the workflow's recovery limit is raised so a long wait is never dead-lettered.
+The [runner guide](runner.md) says how dispatches are taken, checked, cancelled and settled, and what a new runner does with an earlier one's.
 
 ### Effects deployments
 

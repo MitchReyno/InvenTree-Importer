@@ -10,6 +10,7 @@ import {
   PART_NUMBER_VECTORS,
   captureLot,
   EMPTY_CAPTURE,
+  testId,
 } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { LOT } from '#test/support/match-results.ts'
@@ -26,6 +27,7 @@ import {
   noteKeys,
   operatorKeys,
   operatorLot,
+  selectedPartPk,
   sayTheSame,
   searchable,
   searchedKeys,
@@ -263,6 +265,20 @@ describe('keys', () => {
     assert.isFalse(sayTheSame([read], [read, sku], []))
     assert.isFalse(sayTheSame([read, ipn], [read], []))
     assert.isFalse(sayTheSame([read], [{ ...read, manufacturer: 'Vishay' }], []))
+  })
+
+  test('a lot’s Part in Capture is one of this InvenTree, never another’s with the same number', () => {
+    const choice = { model: 'part', pk: '144', target_context_id: testId('d', 1) }
+    const snapshot = (made: object) =>
+      ({ parts: [{ id: 'part', choice: made }] }) as unknown as CaptureSnapshotDto
+    const on = { part_subject_id: 'part' }
+    const set = snapshot({ mode: 'set', value: choice })
+
+    assert.strictEqual(selectedPartPk(set, on, testId('d', 1)), '144')
+    assert.isUndefined(selectedPartPk(set, on, testId('d', 2)))
+    assert.isUndefined(selectedPartPk(set, { part_subject_id: null }, testId('d', 1)))
+    assert.isUndefined(selectedPartPk(set, undefined, testId('d', 1)))
+    assert.isUndefined(selectedPartPk(snapshot({ mode: 'unset' }), on, testId('d', 1)))
   })
 
   test('only a live lot the operator added with no evidence is theirs to identify', () => {

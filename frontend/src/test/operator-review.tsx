@@ -1,6 +1,7 @@
 // Fixtures and mounts shared by the OperatorReview component tests.
 
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import type { QueryClient } from '@tanstack/react-query'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, vi } from 'vitest'
@@ -277,6 +278,7 @@ export function renderReview(
     review?: OperatorReviewDto
     processing?: ProcessingClient
     batch?: typeof batch
+    cache?: QueryClient
   } = {},
 ) {
   const manual = manualClient()
@@ -297,6 +299,7 @@ export function renderReview(
         />
       </BatchCommandsProvider>
     </ApiClientsProvider>,
+    { cache: overrides.cache },
   )
   return { manual, operator, reload, edit, onDirtyChange, unmount: view.unmount }
 }

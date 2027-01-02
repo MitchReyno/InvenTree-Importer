@@ -10,11 +10,16 @@ import type {
 } from '@invimport/contracts'
 
 import { searchable } from './keys.ts'
+import { offeredParts, partInCapture, type CapturePart } from './outcome.ts'
 
 /** The question's one step; its options name what each answer does. */
 export const MATCH_STEP_ID = 'decision'
-/** Choice steps offer at most six options, so at most two Part candidates get their own. */
-const OPTION_PARTS = 2
+/** The most options a choice step offers. */
+const MAX_OPTIONS = 6
+/** The options every candidates question has: a new Part and already imported. */
+const OTHER_OPTIONS = 2
+/** Adds stock to the Part the lot is on in Capture, which no search found. */
+const OWN_PART_OPTION = 'add_stock_own'
 /** The longest option label a choice step may carry. */
 const OPTION_LABEL_CHARACTERS = 80
 
@@ -26,6 +31,8 @@ export interface MatchQuestionContent {
   steps: QuestionStepDto[]
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
+  /** The Part the lot was on in Capture. The app's own record: the API gives the question's words. */
+  capture_part?: CapturePart
   notes: MatchQuestionNoteDto[]
   contribution?: MatchContributionHitDto
 }
@@ -77,26 +84,24 @@ function missingText(candidate: MatchPartCandidateDto) {
   return [...lacks, ...unlisted].join(' ')
 }
 
-function partName(candidate: MatchPartCandidateDto) {
-  return candidate.part.ipn ? `${candidate.part.ipn} · ${candidate.part.name}` : candidate.part.name
+function partName({ ipn, name }: { ipn?: string; name: string }) {
+  return ipn ? `${ipn} · ${name}` : name
 }
+
+type LabelledPart = Pick<CapturePart, 'pk' | 'name' | 'ipn'>
 
 const FILL_ENDING = ", and fill what's missing"
 
-const labelName = ({ part }: MatchPartCandidateDto) => part.ipn ?? part.name
+const labelName = ({ ipn, name }: LabelledPart) => ipn ?? name
 
 /**
  * Names the Part, and what follows it. Every label must read differently, so the Part's number
  * follows a name that is cut to fit, that another offered Part shares, or that ends as a label
  * itself may: with a number or the fill ending.
  */
-function addStockLabel(
-  candidate: MatchPartCandidateDto,
-  offered: readonly MatchPartCandidateDto[],
-  ending = '',
-) {
+function addStockLabel(part: LabelledPart, offered: readonly LabelledPart[], ending = '') {
   const start = 'Add stock to '
-  const text = labelName(candidate)
+  const text = labelName(part)
   const name = [...text]
   const room = OPTION_LABEL_CHARACTERS - start.length - ending.length
   const shared = offered.filter((other) => labelName(other) === text).length > 1
@@ -104,27 +109,57 @@ function addStockLabel(
   if (name.length <= room && !shared && !endsLikeLabel) {
     return `${start}${text}${ending}`
   }
-  const number = ` (Part ${candidate.part.pk})`
+  const number = ` (Part ${part.pk})`
   const whole = name.length + number.length <= room
   const shown = whole ? text : `${name.slice(0, room - number.length - 1).join('')}…`
   return `${start}${shown}${number}${ending}`
 }
 
+interface MatchOption {
+  id: string
+  label: string
+  detail?: string
+  effect: MatchOptionEffect
+}
+
+type Found = Pick<MatchQuestionContent, 'candidates' | 'capture_part'>
+
+/** Adds stock to the lot's Part in Capture, when nothing found offers it and InvenTree has it. */
+function ownPartOptions(found: Found, offered: readonly LabelledPart[] = []): MatchOption[] {
+  const own = partInCapture(found)
+  if (own?.state !== 'active') {
+    return []
+  }
+  return [
+    {
+      id: OWN_PART_OPTION,
+      label: addStockLabel(own, [own, ...offered]),
+      detail: 'The Part it is on in Capture · a stock photo',
+      effect: { kind: 'decision', decision: 'add_stock', partPk: own.pk },
+    },
+  ]
+}
+
 /** The options a candidates question offers, each with what it does. */
-export function candidateOptions(candidates: readonly MatchCandidateDto[]) {
-  const options: { id: string; label: string; detail?: string; effect: MatchOptionEffect }[] = []
-  const offered = partCandidates(candidates).slice(0, OPTION_PARTS)
-  offered.forEach((candidate, index) => {
+export function candidateOptions(found: Found) {
+  const candidates = offeredParts(found.candidates)
+  const parts = candidates.map(({ part }) => part)
+  const options = ownPartOptions(found, parts)
+  const named = [...(options.length ? [found.capture_part!] : []), ...parts]
+  candidates.forEach((candidate, index) => {
+    // TODO(#1962): nothing says so when InvenTree marks this Part as inactive.
     options.push({
       id: `add_stock_${index + 1}`,
-      label: addStockLabel(candidate, offered),
+      label: addStockLabel(candidate.part, named),
       detail: 'No research · a stock photo',
       effect: { kind: 'decision', decision: 'add_stock', partPk: candidate.part.pk },
     })
-    if (fillable(candidate)) {
+    // With the lot's own Part offered too, there may be no room left to fill the second one.
+    const room = MAX_OPTIONS - OTHER_OPTIONS - (candidates.length - 1 - index)
+    if (fillable(candidate) && options.length < room) {
       options.push({
         id: `fill_gaps_${index + 1}`,
-        label: addStockLabel(candidate, offered, FILL_ENDING),
+        label: addStockLabel(candidate.part, named, FILL_ENDING),
         detail: 'Research only what InvenTree lacks · a stock photo',
         effect: { kind: 'decision', decision: 'fill_gaps', partPk: candidate.part.pk },
       })
@@ -147,13 +182,13 @@ export function candidateOptions(candidates: readonly MatchCandidateDto[]) {
   return options
 }
 
-/** The options of each question kind; only a candidates question offers add stock. */
-export function questionOptions(
-  kind: MatchQuestionKindDto,
-  candidates: readonly MatchCandidateDto[],
-) {
+/**
+ * The options of each question kind. One about candidates offers add stock to them, and it or one
+ * about a lost Part offers it to the lot's Part in Capture.
+ */
+export function questionOptions(kind: MatchQuestionKindDto, found: Found): MatchOption[] {
   if (kind === 'candidates') {
-    return candidateOptions(candidates)
+    return candidateOptions(found)
   }
   if (kind === 'contribution') {
     return [
@@ -172,6 +207,7 @@ export function questionOptions(
     ]
   }
   return [
+    ...(kind === 'target_lost' ? ownPartOptions(found) : []),
     {
       id: 'new_part',
       label: "It's a new Part",
@@ -192,6 +228,7 @@ function titleOf(
   candidates: readonly MatchCandidateDto[],
   lotLabel: string,
   searched: boolean,
+  own: CapturePart | undefined,
 ) {
   const parts = partCandidates(candidates)
   switch (kind) {
@@ -200,6 +237,11 @@ function titleOf(
     case 'unresolved':
       return `What is ${lotLabel}?`.slice(0, 120)
     case 'target_lost':
+      if (own) {
+        return own.state === 'active'
+          ? `Add this lot to ${own.ipn ?? own.name}?`.slice(0, 120)
+          : 'The Part this lot is on can no longer be used'
+      }
       return searched
         ? 'The Part this lot was going to add stock to no longer matches'
         : 'Match can no longer check the Part this lot is for'
@@ -217,11 +259,36 @@ function titleOf(
   }
 }
 
+const NOTHING_TO_SEARCH =
+  'Match has no identifiers to search InvenTree with for this lot, for example because its photos were moved away or show no part number.'
+
+/**
+ * Why the lot's Part in Capture is asked about. A question stays open while photos leave or come
+ * back, so the words have to be true of a lot with and without them.
+ */
+function ownPartText(own: CapturePart, searched: boolean, found = false) {
+  const on = `This lot is on ${partName(own)} in Capture`
+  switch (own.state) {
+    case 'gone':
+      return `${on}, which is no longer in InvenTree.`
+    case 'inactive':
+      return `${on}, which InvenTree now marks as inactive.`
+    case 'active':
+      if (found) {
+        return `${on}, which is one of the Parts Match found.`
+      }
+      return searched
+        ? `${on}, but what Match now knows about the lot didn't find that Part. Check that it is the right one before you add stock to it.`
+        : `${on}. ${NOTHING_TO_SEARCH} So it can't check that the Part is the right one.`
+  }
+}
+
 function reasonOf(
   kind: MatchQuestionKindDto,
   candidates: readonly MatchCandidateDto[],
   contribution: MatchContributionHitDto | undefined,
   searched: boolean,
+  own: CapturePart | undefined,
 ) {
   if (kind === 'contribution') {
     return contribution?.readable
@@ -231,9 +298,11 @@ function reasonOf(
   if (kind === 'unresolved') {
     return 'Match had nothing it could search InvenTree with. Research and Images wait for your answer.'
   }
+  if (kind === 'target_lost' && own) {
+    return `${ownPartText(own, searched)} Research and Images wait for your answer.`.slice(0, 2048)
+  }
   if (kind === 'target_lost' && !searched) {
-    // Kept while photos leave or come back, so it has to be true of a lot with and without them.
-    return "Match has no identifiers to search InvenTree with for this lot, for example because its photos were moved away. So it can't tell whether the Part chosen for the lot is right, or what that Part is missing. If the lot has no photos, you can still add stock to that Part without filling anything in: take the lot off the Part in Capture and choose the Part again. Research and Images wait for your answer."
+    return `${NOTHING_TO_SEARCH} Research and Images wait for your answer.`
   }
   if (kind === 'target_lost') {
     return 'Match searched again and found no candidates, so the add stock decision no longer has its Part. Research and Images wait for your answer.'
@@ -243,15 +312,16 @@ function reasonOf(
   }
   const lines = candidates.map((candidate) =>
     candidate.kind === 'part'
-      ? [partName(candidate), missingText(candidate)].filter(Boolean).join(' — ')
+      ? [partName(candidate.part), missingText(candidate)].filter(Boolean).join(' — ')
       : `${candidate.lot_label} in ${candidate.batch_title}, not yet approved`,
   )
-  return [
+  const found = partCandidates(candidates).some(({ part }) => part.pk === own?.pk)
+  // The page shows the first line alone, and lists the candidates itself.
+  const first = [
+    ...(own ? [ownPartText(own, searched, found)] : []),
     'Match found these before any research or photos. Research and Images for this lot wait for your answer.',
-    ...lines,
   ]
-    .join('\n')
-    .slice(0, 2048)
+  return [first.join(' '), ...lines].join('\n').slice(0, 2048)
 }
 
 /** The question for one lot, from what the search found. */
@@ -263,14 +333,16 @@ export function matchQuestion(
     candidates: MatchCandidateDto[]
     notes: MatchQuestionNoteDto[]
     contribution?: MatchContributionHitDto
+    capture_part?: CapturePart
   },
 ): MatchQuestionContent {
-  const options = questionOptions(kind, found.candidates)
+  const options = questionOptions(kind, found)
   const searched = searchable(found.keys)
+  const own = partInCapture(found)
   return {
     kind,
-    title: titleOf(kind, found.candidates, lotLabel, searched),
-    reason: reasonOf(kind, found.candidates, found.contribution, searched),
+    title: titleOf(kind, found.candidates, lotLabel, searched, own),
+    reason: reasonOf(kind, found.candidates, found.contribution, searched, own),
     steps: [
       {
         id: MATCH_STEP_ID,
@@ -289,6 +361,7 @@ export function matchQuestion(
     ],
     keys: found.keys,
     candidates: found.candidates,
+    ...(found.capture_part ? { capture_part: found.capture_part } : {}),
     notes: found.notes,
     ...(found.contribution ? { contribution: found.contribution } : {}),
   }

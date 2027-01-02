@@ -19,8 +19,14 @@ Physical apply SHALL start only from the explicit runner process after a durable
 #### Scenario: Database lost as apply ends
 
 - **GIVEN** a claimed dispatch whose apply has ended
-- **WHEN** the intake database is unreachable as the runner settles the dispatch
+- **WHEN** the intake database fails as the runner settles the dispatch, and the runner keeps its lock
 - **THEN** the runner tries again until the database returns, launches nothing more, settles the dispatch from the journal and releases the source if the journal is settled.
+
+#### Scenario: Database restarted during apply
+
+- **GIVEN** a claimed dispatch whose apply is running
+- **WHEN** the intake database ends every connection
+- **THEN** apply sends nothing more, and the runner exits with an error once apply has ended. It settles the dispatch from the journal first if the database is back and no other runner holds the lock, and otherwise the next runner does.
 
 ### Requirement: One apply runner for a deployment
 
@@ -36,7 +42,7 @@ An apply runner SHALL hold its deployment's runner lock before it takes or inspe
 
 - **GIVEN** a runner whose apply process is running
 - **WHEN** the runner's lock connection is lost
-- **THEN** apply stops before its next step, no other dispatch starts, and the next runner settles the dispatch from the journal.
+- **THEN** apply stops before its next step, no other dispatch starts, and the dispatch is settled from the journal by this runner if no other holds the lock, and otherwise by the one that does.
 
 #### Scenario: Lock lost without the runner noticing
 
@@ -66,7 +72,7 @@ A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as
 
 #### Scenario: Refused before the claim
 
-- **GIVEN** a queued dispatch whose stored command doesn't match its run, and another queued behind it
+- **GIVEN** a queued resume whose own stored command doesn't match its run, and another queued behind it
 - **WHEN** the runner takes it
 - **THEN** it is settled as interrupted with `dispatch_refused`, nothing is sent, the run needs checking and can be resumed, and the next dispatch runs.
 
@@ -80,7 +86,7 @@ A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as
 
 - **GIVEN** a run that was cancelled and then resumed
 - **WHEN** the resumed dispatch is refused
-- **THEN** the run needs checking and keeps its source until the operator cancels it again.
+- **THEN** the run needs checking until it is resumed or cancelled again, the earlier cancellation ends nothing, and the source is free, as it was before the resume.
 
 #### Scenario: Refused after the claim
 

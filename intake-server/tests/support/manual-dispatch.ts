@@ -7,7 +7,7 @@ import type { Pool } from 'pg'
 import {
   attemptManualDispatch,
   settleRevokedDispatches,
-  type DispatchWork,
+  type AttemptOptions,
 } from '#/review/runner/runner.service.ts'
 import type { WriterWait } from '#/review/runner/dispatch-wait.ts'
 import { applyInProcess } from './in-process-apply.ts'
@@ -72,12 +72,13 @@ async function approvedRun(fixture: ManualFixture, { capture, lots = ['a'] }: Ap
 export async function newestDispatch(fixture: ManualFixture, runId: string) {
   const command = (
     await fixture.db.pool.query(
-      'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+      'SELECT d.id,c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
       [runId],
     )
   ).rows[0]
   return {
     runId,
+    dispatchId: command.id as string,
     workflowId: command.workflow_id as string,
     payload: JSON.parse(command.payload_bytes.toString('utf8')) as unknown,
     served: (await fixture.fake.records()).length,
@@ -224,18 +225,12 @@ export function attemptDispatch(
   dispatch: StartedDispatch,
   checkWriter: () => Promise<void>,
   pool = fixture.runner.pool,
-  stopping = () => false,
-  work?: DispatchWork,
+  options: Omit<AttemptOptions, 'checkWriter'> = {},
 ) {
-  return attemptManualDispatch(
-    pool,
-    fixture.runnerConfig,
-    dispatch.workflowId,
-    dispatch.payload,
+  return attemptManualDispatch(pool, fixture.runnerConfig, dispatch.workflowId, dispatch.payload, {
     checkWriter,
-    stopping,
-    work,
-  )
+    ...options,
+  })
 }
 
 /** The run's only dispatch. */

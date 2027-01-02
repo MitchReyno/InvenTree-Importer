@@ -43,7 +43,7 @@ Later consumers use reviewed public contracts. Within the intake server, a modul
 
 ## Supervised stock execution
 
-The [execution module](intake-server/src/execution/ARCHITECTURE.md) owns immutable approvals, run journals, physical exclusion, cancellation and external activation and restore witnesses. DBOS delivers work. It cannot confer writer ownership.
+The [execution module](intake-server/src/execution/ARCHITECTURE.md) owns immutable approvals, run journals, physical exclusion, cancellation and external activation and restore witnesses. The runner delivers work. That alone cannot confer writer ownership.
 The web process cannot apply a plan. Only a separately configured runner can dispatch against an explicitly designated target. Keep protected inventory read-only. See [local writer setup](docs/development.md#writing-to-the-local-development-inventree).
 
 Designated writes exist: a real InvenTree server an operator has designated, such as the writable local stack, runs approved `bench-effects-plan/5` plans under `inventree-effects/2`.

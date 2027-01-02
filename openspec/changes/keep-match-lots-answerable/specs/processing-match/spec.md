@@ -111,7 +111,52 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **WHEN** the operator moves all its photos to another lot
 - **THEN** neither Examine's identifiers nor the cross-reference become the operator's.
 
+### Requirement: Add stock needs an InvenTree Part
+
+The match question SHALL offer add stock, and add stock and fill what's missing, only for a candidate with an InvenTree Part. It SHALL also offer add stock to the Part the lot is on, as "A question offers the Part the lot is on" says. A candidate that is only another unapproved lot SHALL be shown as a competing lot, with the other options.
+
+#### Scenario: Candidate only in another batch
+
+- **GIVEN** a lot on no existing Part, whose only candidate is an unapproved lot in another batch, with no InvenTree Part
+- **WHEN** the match question is asked
+- **THEN** it shows the other lot as competing and offers new Part, already imported and something else, but not add stock.
+
 ## ADDED Requirements
+
+### Requirement: A question offers the Part the lot is on
+
+When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
+
+#### Scenario: Nothing to search with
+
+- **GIVEN** a lot with photos for which Examine reads only a description
+- **WHEN** the operator puts it on an existing Part and Match asks about it
+- **THEN** the question offers add stock to that Part
+- **AND** once answered so, the lot can be prepared, and Check again keeps the decision.
+
+#### Scenario: Another Part found
+
+- **GIVEN** a lot the operator put on RES-0144, whose photos Examine then reads as the MPN of RES-0201
+- **WHEN** Match asks about it
+- **THEN** the question offers add stock to both, and says the lot is on RES-0144.
+
+#### Scenario: The Part changed in Capture before the answer
+
+- **GIVEN** that question, open
+- **WHEN** the operator moves the lot to another Part or takes it off, and then answers with the Part it was on
+- **THEN** the answer is refused.
+
+#### Scenario: The Part goes from InvenTree after the answer
+
+- **GIVEN** a lot answered as add stock to the Part it is on
+- **WHEN** that Part is deleted or made inactive in InvenTree
+- **THEN** preparation blocks the lot, and Check again asks about it without offering that Part.
+
+#### Scenario: The Part of a lot without photos goes from InvenTree
+
+- **GIVEN** a lot without photos that the operator put on an existing Part
+- **WHEN** that Part is deleted in InvenTree and Match searches the lot again
+- **THEN** Match asks what the lot is, says the Part is gone, and takes an answer.
 
 ### Requirement: A lot that loses its photos can still be decided
 
@@ -128,7 +173,7 @@ When a lot the operator added loses the photos Examine identified it from, and i
 - **GIVEN** a lot Examine identified, decided as fill what's missing on an existing Part
 - **WHEN** the operator moves all its photos to another lot
 - **THEN** Match asks about the lot and says why
-- **AND** taking the lot off the Part and choosing the Part again decides it as add stock
+- **AND** the question offers add stock to the Part, and taking the lot off it and choosing it again decides the same
 - **AND** adding another lot to the batch leaves the question open.
 
 #### Scenario: Being decided again when the photos left

@@ -169,7 +169,7 @@ export function useFreshRead<T>({
     refetchIntervalInBackground,
     placeholderData:
       keepPrevious === 'unless-failed'
-        ? keepUnlessFailed
+        ? keepUnlessFailed(registry)
         : keepPrevious
           ? keepPreviousData
           : undefined,
@@ -261,11 +261,17 @@ export function useFreshRead<T>({
   }
 }
 
-/** `keepPreviousData`, except after the previous key's last read failed. */
-const keepUnlessFailed = (<T>(
-  previous: T | undefined,
-  previousQuery?: { state: { status: string } },
-) => (previousQuery?.state.status === 'error' ? undefined : previous)) as typeof keepPreviousData
+/** `keepPreviousData`, except after the previous key's last read failed or outlasted its deadline. */
+const keepUnlessFailed = (registry: ReturnType<typeof freshReads>) =>
+  (<T>(
+    previous: T | undefined,
+    previousQuery?: { queryKey: QueryKey; state: { status: string } },
+  ) =>
+    previousQuery &&
+    (previousQuery.state.status === 'error' ||
+      registry.unavailableSinceRead(previousQuery.queryKey))
+      ? undefined
+      : previous) as typeof keepPreviousData
 
 function freshPhase({
   failed,
