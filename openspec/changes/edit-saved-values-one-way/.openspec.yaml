@@ -1,0 +1,17 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Maintenance
+  priority: High
+  size: XL
+  decision: Proposed
+  # Becomes a prerequisite once it is on main: settings-name-what-they-replace.
+  prerequisites: []
+  conditions: The owner approves the plan and its product choices. The first PR
+    of settings-name-what-they-replace (#1912) has merged, which adds the shared
+    rule.
+  intent: Every form that edits a saved value decides for itself what is
+    unsaved, what changed since and whose value it holds. Put those decisions
+    in one place on the page, and have the server refuse a save over a value
+    that changed since.
+  evidence: "Known issues #1426, #1698, #1900, #1905, #1908, #1931 and #1933, and the trial in #1912."
