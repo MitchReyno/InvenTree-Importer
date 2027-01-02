@@ -865,3 +865,4 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Check older history could find a late row while the newest page was failing, and that row was then never read again. `needsRange` now counts a range newer than the page. The randomised test checks the rule itself: an entry from below the newest page always has the range on.
     - A brief's retry moved focus although another media change had kept its button.
     - Adversarial pass: a range newer and older than a page with nothing older, and one landing after the next page; a retry overtaken, failing and succeeding.
+  - Round 3 (`4168dfa0f`, round 2's fixes alone): one minor, introduced. A brief's retry button could go later, with a follow-up read, and take focus with it. It was the third finding about when that button goes, so focus now moves as the button leaves the page, whichever read took it away, and the card no longer predicts it.

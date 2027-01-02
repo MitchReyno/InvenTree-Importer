@@ -1,4 +1,4 @@
-import { useRef, useState, type SyntheticEvent } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 import styled from 'styled-components'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SessionHistoryBriefDto, SessionHistoryBriefRefDto } from '@invimport/contracts'
@@ -7,7 +7,7 @@ import { useRetainedPollInterval, useServerScope } from '#/context'
 import { briefRefSummary, briefSummaryId } from '#/processing/brief-view'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { readFailed, useReadStanding } from '#/queries/standing'
+import { useReadStanding } from '#/queries/standing'
 import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { BriefBody } from './BriefBody'
@@ -73,7 +73,6 @@ export function BriefCard({
   const [opening, setOpening] = useState(0)
   // Set while the operator's retry is in flight, so its button stays where their focus is.
   const [retrying, setRetrying] = useState(false)
-  const retryButton = useRef<HTMLButtonElement>(null)
   const queryKey = briefQueryKey(scope, batchId, jobId, reference.attempt_id, opening)
   const recovery = useRecoveryInterval(queryKey, open, pollInterval)
   const query = useQuery({
@@ -97,13 +96,8 @@ export function BriefCard({
 
   async function retry() {
     setRetrying(true)
-    const result = await query.refetch()
-    // The button goes once the brief is read; focus follows only if the operator is still on it.
-    const stillOnRetry = document.activeElement === retryButton.current
+    await query.refetch()
     setRetrying(false)
-    if (result.isSuccess && !readFailed(queryClient, queryKey) && stillOnRetry) {
-      document.getElementById(summaryId)?.focus()
-    }
   }
 
   return (
@@ -121,7 +115,7 @@ export function BriefCard({
           failed={query.isError}
           retrying={retrying}
           retry={() => void retry()}
-          retryButton={retryButton}
+          onRetryGone={() => document.getElementById(summaryId)?.focus()}
         />
       )}
     </BriefDisclosure>

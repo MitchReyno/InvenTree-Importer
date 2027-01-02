@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef } from 'react'
 import styled from 'styled-components'
 import type { SessionHistoryBriefDto } from '@invimport/contracts'
 import { Button } from '#/components/ui'
@@ -13,7 +13,7 @@ export function BriefBody({
   failed,
   retrying,
   retry,
-  retryButton,
+  onRetryGone,
 }: {
   /** The brief as this opening of the card read it. */
   brief: SessionHistoryBriefDto | undefined
@@ -23,30 +23,56 @@ export function BriefBody({
   /** The operator's retry is in flight; its button stays so their focus isn't lost. */
   retrying: boolean
   retry: () => void
-  retryButton: RefObject<HTMLButtonElement | null>
+  /** The retry button went while it had focus, which needs somewhere to go. */
+  onRetryGone: () => void
 }) {
   const retryable = failed || retrying || standing === 'unavailable'
 
-  // One note in every state, so its button and the focus on it stay as a retry lands.
+  // One note in every state, so its button stays as a retry lands.
   return (
     <>
       {(!brief || retryable || standing !== 'current') && (
         <Note role={!brief && retryable ? 'alert' : 'status'}>
           {noteText(brief !== undefined, retryable)}
-          {retryable && (
-            <Button
-              ref={retryButton}
-              size="sm"
-              aria-disabled={retrying || undefined}
-              onClick={retrying ? undefined : retry}
-            >
-              {retrying ? 'Trying again…' : 'Try again'}
-            </Button>
-          )}
+          {retryable && <RetryButton retrying={retrying} retry={retry} onGone={onRetryGone} />}
         </Note>
       )}
       {brief && <BriefContent item={brief} />}
     </>
+  )
+}
+
+function RetryButton({
+  retrying,
+  retry,
+  onGone,
+}: {
+  retrying: boolean
+  retry: () => void
+  onGone: () => void
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  const gone = useEffectEvent(onGone)
+  // Run just before the button leaves the page, whichever read took it away.
+  useLayoutEffect(() => {
+    const shown = button.current
+
+    return () => {
+      if (shown && document.activeElement === shown) {
+        gone()
+      }
+    }
+  }, [])
+
+  return (
+    <Button
+      ref={button}
+      size="sm"
+      aria-disabled={retrying || undefined}
+      onClick={retrying ? undefined : retry}
+    >
+      {retrying ? 'Trying again…' : 'Try again'}
+    </Button>
   )
 }
 
