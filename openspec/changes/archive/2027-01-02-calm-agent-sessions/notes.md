@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivered task 1, PR-B task 2, and PR-C delivers task 3. Task 4 remains.
+Every task is delivered: #1950 (history), #1969 (page layout) and #1986 (questions). This archive closes the change.
 
 ## Changes to the plan
 
@@ -62,4 +62,6 @@ None.
 
 - Introduced by PR-B: #1984, a session message in flight across midnight can sit under the wrong day. Left because it is rare and corrects itself.
 
-- Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.
+- Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. PR 1945 of [bi-028-push-agent-activity-live](../../bi-028-push-agent-activity-live/proposal.md) has since made the page read older entries again, so the mark catches up.
+
+- Not measured: how often agents suggest quantities. The `ask` tool tells them to, and the plain number field shows when they don't.
