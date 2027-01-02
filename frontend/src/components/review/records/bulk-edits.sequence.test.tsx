@@ -21,7 +21,7 @@ import { maker, observationOf, template } from '#/test/inventree-picks'
 import { chooses, emptied, id, partA, partB, readBatch as shared, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
-import type { Save } from './draft'
+import type { RecordSave } from './draft'
 
 /*
  * Random orders of picks, their reads ending, other operators' saves, the page reading the batch
@@ -166,7 +166,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     ? { ...first, target: null, mapped: { model: form.model, pk } }
     : undefined
 
-  const save: Save = async (change) => {
+  const save: RecordSave = async (change) => {
     saved += 1
     if (change.kind !== 'record' || !('base_parts' in change.operation)) {
       throw new Error('another edit was sent')
@@ -400,10 +400,10 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       },
     },
     take: {
-      when: () => ready('Take the new value'),
+      when: () => ready('Use the saved one'),
       do: () => {
         leftOut.clear()
-        return act(async () => void fireEvent.click(button('Take the new value')!))
+        return act(async () => void fireEvent.click(button('Use the saved one')!))
       },
     },
     discard: {
@@ -444,7 +444,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
         expect(question(), 'asked with nothing begun').toBeNull()
       }
       if (reading() || button(DISCARD)) {
-        for (const closed of ['Save', 'Keep mine', 'Take the new value']) {
+        for (const closed of ['Save', 'Keep mine', 'Use the saved one']) {
           expect(ready(closed), `${closed} during a read, or with nothing to change`).toBe(false)
         }
       }

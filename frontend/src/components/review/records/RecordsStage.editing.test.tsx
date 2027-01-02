@@ -2,12 +2,24 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
 import { describe, expect, it, vi } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { RecordsStage } from './RecordsStage'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
-import { batch, entry, id, open, partA, partB, partC, records, ref } from '#/test/records-stage'
-import { stage } from '#/test/records-page'
+import {
+  batch,
+  entry,
+  id,
+  open,
+  partA,
+  partB,
+  partC,
+  readBatch,
+  records,
+  ref,
+} from '#/test/records-stage'
+import { recordSaved, stage } from '#/test/records-page'
 
 /** Part A's one parameter, as the batch holds it. */
 const carbon = {
@@ -15,6 +27,9 @@ const carbon = {
   category_mapping: ref(905, 'category_parameter'),
   value: 'Carbon',
 }
+
+/** Saves each edit without the page reading the batch again, so every edit is over the first one. */
+const saved = async () => true
 
 describe('RecordsStage, editing a record', () => {
   it('maps a shared company to another in the same role, stating every Part it reaches', async () => {
@@ -98,7 +113,7 @@ describe('RecordsStage, editing a record', () => {
 
   it('edits a Part’s name and clears its description; each field shows who proposed it', async () => {
     const user = userEvent.setup()
-    const { edit } = stage()
+    const { lastChange } = stage()
     await open(user, /^Parts/, 'Carbon film resistor')
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
 
@@ -121,7 +136,7 @@ describe('RecordsStage, editing a record', () => {
     await user.clear(name)
     await user.type(name, ' Carbon resistor ')
     await user.click(within(detail).getByRole('button', { name: 'Save name' }))
-    expect(edit).toHaveBeenCalledWith({
+    expect(lastChange()).toEqual({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
       operation: { op: 'set_name', value: 'Carbon resistor', base: 'Carbon film resistor' },
@@ -129,7 +144,7 @@ describe('RecordsStage, editing a record', () => {
 
     await user.clear(within(detail).getByLabelText('Description'))
     await user.click(within(detail).getByRole('button', { name: 'Save description' }))
-    expect(edit).toHaveBeenLastCalledWith({
+    expect(lastChange()).toEqual({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
       operation: { op: 'set_description', value: null, base: 'Through-hole' },
@@ -191,7 +206,7 @@ describe('RecordsStage, editing a record', () => {
 
   it('moves a Part to another category, mapping or dropping each parameter', async () => {
     const user = userEvent.setup()
-    const { edit } = stage()
+    const { edit } = stage(saved)
     await open(user, /^Parts/, 'Carbon film resistor')
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
     await pickOption(user, 'Move to category', 'Capacitors', detail)
@@ -236,7 +251,7 @@ describe('RecordsStage, editing a record', () => {
 
   it('edits, removes and adds parameters, and replaces tags', async () => {
     const user = userEvent.setup()
-    const { edit } = stage()
+    const { edit, lastChange } = stage(saved)
     await open(user, /^Parts/, 'Carbon film resistor')
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
     const target = { kind: 'parameter', part_subject_id: partA, template_pk: '201' }
@@ -283,7 +298,7 @@ describe('RecordsStage, editing a record', () => {
     await user.clear(tags)
     await user.type(tags, 'THT, Bin 4, THT')
     await user.click(within(detail).getByRole('button', { name: 'Save tags' }))
-    expect(edit).toHaveBeenLastCalledWith({
+    expect(lastChange()).toEqual({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
       operation: { op: 'set_tags', tags: ['THT', 'Bin 4'], base: ['SMD'] },
@@ -392,7 +407,7 @@ describe('RecordsStage, editing a record', () => {
 
   it('offers only templates a Part can use, and saves a description on one trimmed line', async () => {
     const user = userEvent.setup()
-    const { edit } = stage()
+    const { lastChange } = stage()
     await open(user, /^Parameter templates/, 'Composition')
     expect(
       within(screen.getByLabelText('Use another template')).queryByRole('option', {
@@ -405,7 +420,7 @@ describe('RecordsStage, editing a record', () => {
     await user.clear(description)
     await user.type(description, '  Axial,   1/4 W  ')
     await user.click(screen.getByRole('button', { name: 'Save description' }))
-    expect(edit).toHaveBeenLastCalledWith({
+    expect(lastChange()).toEqual({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
       operation: { op: 'set_description', value: 'Axial, 1/4 W', base: 'Through-hole' },
@@ -415,15 +430,15 @@ describe('RecordsStage, editing a record', () => {
   it('holds every other save while one is in flight', async () => {
     const user = userEvent.setup()
 
-    let finish: (saved: boolean) => void = () => {}
+    let finish: (saved: CaptureSnapshotDto) => void = () => {}
 
     const edit = vi.fn(
       () =>
-        new Promise<boolean>((resolve) => {
+        new Promise<CaptureSnapshotDto>((resolve) => {
           finish = resolve
         }),
     )
-    stage(edit)
+    const { lastChange } = stage(edit)
     await open(user, /^Parts/, 'Carbon film resistor')
     const name = screen.getByLabelText('Name')
     await user.clear(name)
@@ -434,7 +449,7 @@ describe('RecordsStage, editing a record', () => {
     await user.click(screen.getByRole('button', { name: 'Save name' }))
 
     expect(screen.getByRole('button', { name: 'Save tags' })).toBeDisabled()
-    finish(true)
+    finish(recordSaved(readBatch, lastChange()!))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save tags' })).toBeEnabled())
     expect(edit).toHaveBeenCalledTimes(1)
   })

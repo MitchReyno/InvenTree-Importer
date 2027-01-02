@@ -39,3 +39,17 @@ test('inside a labelled fieldset it is no group of its own', () => {
   expect(screen.queryByRole('radiogroup')).toBeNull()
   expect(screen.getAllByRole('radio')).toHaveLength(2)
 })
+
+test('the way out can hold a field of its own', () => {
+  render(
+    <OptionRow
+      name="count"
+      options={options}
+      escape={{ id: 'other', title: 'Another', field: <input aria-label="Another number" /> }}
+      value="other"
+      onChange={vi.fn()}
+    />,
+  )
+
+  expect(screen.getByRole('textbox', { name: 'Another number' })).toBeVisible()
+})

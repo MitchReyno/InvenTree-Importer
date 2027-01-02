@@ -174,3 +174,17 @@ test('a read that fails gives the move up', async () => {
   expect(form(LABELS)).toBeVisible()
   expect(form(LABELS)).not.toContainElement(document.activeElement as HTMLElement)
 })
+
+test('a conversation’s question shows its row only while no form asks it', () => {
+  const row = { closed: <p>Asked: How many?</p>, asking: <p>Open lot in Review</p> }
+  const { update } = show({ fresh: false, row })
+  expect(screen.getByText('Asked: How many?')).toBeVisible()
+  expect(screen.queryByText('Open lot in Review')).toBeNull()
+
+  update({ fresh: true })
+  expect(screen.queryByText('Asked: How many?')).toBeNull()
+  expect(screen.getByText('Open lot in Review')).toBeVisible()
+
+  update({ questions: [] })
+  expect(screen.getByText('Asked: How many?')).toBeVisible()
+})

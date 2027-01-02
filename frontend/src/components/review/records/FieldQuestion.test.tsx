@@ -85,4 +85,51 @@ describe('FieldQuestion', () => {
       expect(report).toHaveBeenLastCalledWith(false)
     },
   )
+
+  it('holds the listed answers while one is typed, so choosing one never drops it', async () => {
+    const user = userEvent.setup()
+    const answerField = vi.fn<FieldAnswerCommand>(async () => identityBatch())
+    const quantity: FieldQuestionDto = {
+      ...question,
+      field: 'quantity',
+      step: {
+        ...question.step,
+        answer: {
+          kind: 'choice',
+          options: [
+            { id: '0', label: 'Keep 25' },
+            { id: '1', label: '33' },
+          ],
+          other: true,
+        },
+      },
+    }
+    render(
+      <BatchCommandsProvider value={batchCommands({ answerField })}>
+        <FieldQuestion
+          batch={identityBatch()}
+          field="quantity"
+          asked={{ field: 'quantity', line: 'question' }}
+          question={quantity}
+          disabled={false}
+          report={vi.fn()}
+          onKept={vi.fn()}
+        />
+      </BatchCommandsProvider>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Answer Quantity' }))
+    const typed = screen.getByRole('textbox', { name: 'Something else' })
+    await user.type(typed, '40')
+    expect(screen.getByRole('button', { name: '33' })).toBeDisabled()
+    expect(screen.getByText(/Save or clear what you typed/)).toBeVisible()
+
+    await user.clear(typed)
+    await user.click(screen.getByRole('button', { name: '33' }))
+    expect(answerField).toHaveBeenCalledExactlyOnceWith({
+      lot_id: question.lot_id,
+      field: 'quantity',
+      basis: question.basis,
+      answer: { kind: 'choice', option_id: '1' },
+    })
+  })
 })

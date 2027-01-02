@@ -6,6 +6,7 @@ import { parseBatchRoute } from '#/navigation/batch-route'
 import { RecordsStage } from './RecordsStage'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { ReadsBatch } from '#/test/live-batch'
 import { batch, entry, id, open, partA, records } from '#/test/records-stage'
 import { stage, stageWith } from '#/test/records-page'
 
@@ -140,6 +141,7 @@ describe('RecordsStage, what it shows', () => {
     }
     render(
       <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+        <ReadsBatch batch={batch} />
         <RecordsStage
           batch={batch}
           client={{ read: vi.fn(async () => reasoned) }}

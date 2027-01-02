@@ -157,8 +157,12 @@ function stepOf(
         detail: optionDetail(value),
       }
     })
+    // A count can always be one the evidence doesn't give.
     const typed =
-      offered.length > CHOICE_MAX_OPTIONS || field.question?.free_text === true || !field.determined
+      field.field === 'quantity' ||
+      offered.length > CHOICE_MAX_OPTIONS ||
+      field.question?.free_text === true ||
+      !field.determined
     step = { ...base, answer: { kind: 'choice', options, other: typed } }
     named = values.filter((value) => !value.editable || value.text.trim() === '')
   } else {

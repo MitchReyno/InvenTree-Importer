@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivered task 1 and PR-B delivers task 2. Tasks 3 and 4 remain.
+Every task is delivered: #1950 (history), #1969 (page layout) and #1986 (questions). This archive closes the change.
 
 ## Changes to the plan
 
@@ -15,6 +15,8 @@ None.
 - **2027-01-02T16:40+11:00, PR-A:** Readers of history summaries are the history rows, the drawer and recent activity, which takes an answer's text from its summary and nothing from a proposal's. Links that move to an entry now open the group around it. A group of several lots hid that some were provisional, so it now counts them. An unread message shows Delivered only while its session can still read it.
 
 - **2027-01-02T20:10+11:00, PR-B:** The drawer shares the history rows, bubbles and dividers, so days and clock-only times apply only where the page asks for them. Hiding a lone attempt's divider applies to both; a failed one keeps it, since it holds the failure, raw output and Start fresh. `attemptFailed` is now the one rule for that. Briefs and a group's own entries follow the same times. Links in the side panels drop their verb, and the agent-reported mark moved out of every web link.
+
+- **2027-01-03T04:00+11:00, PR-C:** A number answer is the same value picked or typed, so what applies, summarises and delivers answers is unchanged. Every reader of a number step's answer kind was listed: the attention projection, briefs, answer summaries and dedupe read only its kind or the answer. Match's form shares the stepped form and has no number steps. A quantity field question now always takes a typed number, and the field answer already checked that `other` allows one. `QuestionCard` is shared with Match and the gallery; Match's candidates take the whole width, so its card keeps its layout.
 
 ## Review rounds
 
@@ -48,8 +50,18 @@ None.
 
 - **2027-01-03T02:30+11:00, PR-B, round 11 (GPT-6.2 Sol on b5ab8b73c):** Two findings marked blocking, both from this change and both needing a message in flight or unconfirmed across midnight: it can sit below the new day under a repeated heading, and a retry after midnight takes the retry's day. Below the agreed bar of normal use, since only a heading is wrong and only until the history returns the message, so both went to #1984.
 
+- **2027-01-03T05:30+11:00, PR-C, round 1 (GPT-6.2 Sol on 4bb3e5545):** One blocking finding and three not, all from this change. Picking a suggestion overwrote a typed number. The pick is now its own field and the quantity is worked out from both, so neither loses the other. An asked question no longer links to itself, the field for another number sits beside its radio's label instead of inside it, and the fixture's question comes from one source with the links the server sends. Impact: `quantityOf` is the only reader of the two fields, used by the check, the fix message and the answer; `OptionRow`'s other users pass no field.
+
+- **2027-01-03T06:10+11:00, PR-C, round 2 (GPT-6.2 Sol on d72480be0):** One blocking finding and one not, both from this change. In Records a listed answer saves when chosen, so choosing one dropped a typed quantity, which more questions now take. The listed answers wait while something is typed, and the form says why. The fixture's question now has one time in both reads. Impact: the same form asks about packaging, condition and date code, which had the same loss before this change and follow the same rule now; the MPN question has its own form, which only fills in fields.
+
+- **2027-01-03T06:50+11:00, PR-C, round 3 (GPT-6.2 Sol on d797adad7):** No blocking findings. Two not, both from this change and both fixed. Match passed its candidates as pictures, so they were squeezed into half of a wide card; they now have a slot of their own across it. The fixture's question lacked the map link the server adds. Impact: every `QuestionCard` and `SteppedAnswerForm` was listed: session questions pass pictures, the two Match forms pass candidates or nothing, and the gallery passes close-ups.
+
+- **2027-01-03T07:20+11:00, PR-C, round 4 (GPT-6.2 Sol on 05b045170):** No blocking findings. One not, from this change: no test would catch Match's candidates going back beside the answer. Match's form test now checks they aren't in the pictures column. The width itself is one grid rule and has no browser check.
+
 ## Open items
 
 - Introduced by PR-B: #1984, a session message in flight across midnight can sit under the wrong day. Left because it is rare and corrects itself.
 
-- Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.
+- Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. PR 1945 of [bi-028-push-agent-activity-live](../../bi-028-push-agent-activity-live/proposal.md) has since made the page read older entries again, so the mark catches up.
+
+- Not measured: how often agents suggest quantities. The `ask` tool tells them to, and the plain number field shows when they don't.

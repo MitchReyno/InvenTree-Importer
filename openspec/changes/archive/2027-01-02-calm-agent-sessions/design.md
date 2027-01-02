@@ -24,6 +24,14 @@ Entries between two messages are gathered by what the agent did. A row sits at i
 
 The transaction that first gives a message sends `session_changed` once, after its last release, because stream rows are locked last. The release row is the existing record of an item given to a session.
 
+### A number step suggests quantities
+
+A number step carries optional suggestions, and picking one gives the same answer as typing it. Asking agents to use a choice step instead was rejected: a choice is saved as a note and leaves the lot's quantity alone. A suggestion gives no basis, because only the operator knows whether they counted. Agents are told in one clause of the `ask` tool, since a wider change to their instructions needs measuring first.
+
+### The form decides whether its question shows
+
+On the session page the form asks the question, so the entry's row is redundant while it shows. Only `DrawerAnswers` knows when that is: before a verified read, or after the answer, there is no form. It takes the row and shows it in those cases, so a question is never missing.
+
 ## State, authority and failure behavior
 
 No persisted state is added. A message whose session ended keeps its existing outcomes, not delivered or not confirmed, and never shows Delivered.

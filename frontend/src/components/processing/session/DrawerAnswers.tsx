@@ -7,6 +7,7 @@ import {
 } from '@invimport/contracts'
 import { OPEN_MODAL_SELECTOR } from '#/components/ui'
 import { space, typeVar } from '#/theme/generated/tokens'
+import type { QuestionRow } from './ConversationRow'
 import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer'
 
 /** A question as its form pinned it, with the capture revision the answer is checked against. */
@@ -37,6 +38,8 @@ type Props = {
   reportFor: (questionId: string) => (dirty: boolean) => void
   /** Where a question without a form yet goes, such as its link to the step page. */
   fallback: (question: ProcessingQuestionDto) => ReactNode
+  /** In a conversation, the question's own row: shown while no form asks it, or its links with one. */
+  row?: QuestionRow
   /** An answer saved just before Processing remounted: focus the next question once it shows. */
   focusNext?: boolean
   /** The latest Processing read failed or is paused. */
@@ -91,6 +94,7 @@ export function DrawerAnswers(props: Props) {
     answer,
     reportFor,
     fallback,
+    row,
     focusNext = false,
     readFailed = false,
   } = props
@@ -190,8 +194,11 @@ export function DrawerAnswers(props: Props) {
     ...kept.map((id) => ({ id })),
   ]
 
+  const asking = rows.some(({ id }) => current[id] !== undefined)
+
   return (
     <Answers ref={container}>
+      {!asking && row?.closed}
       {rows.map(({ id, question }) => {
         const pin = current[id]
         if (pin) {
@@ -200,6 +207,7 @@ export function DrawerAnswers(props: Props) {
 
         return question ? <span key={id}>{fallback(question)}</span> : null
       })}
+      {asking && row?.asking}
     </Answers>
   )
 }
