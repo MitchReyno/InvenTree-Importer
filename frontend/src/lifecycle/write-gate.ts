@@ -8,6 +8,11 @@ import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
  */
 export type WriteBlock = 'update_required' | 'no_database' | 'history_changed' | 'no_access'
 
+/** Whether the page must be reloaded for an update, given what blocks it. */
+export function requiresUpdate(blocked: WriteBlock | null) {
+  return blocked === 'update_required'
+}
+
 /** Whether a block stops dismissal without explicit discard because writes can no longer reach the current view. */
 export function isBoundaryBlock(reason: WriteBlock | null) {
   return reason === 'history_changed' || reason === 'update_required'
@@ -160,7 +165,7 @@ export function createWriteGate(
   let access = true
   let accessLosses = 0
 
-  const isUpdateRequired = () => blocked === 'update_required'
+  const updateRequired = () => requiresUpdate(blocked)
 
   const listeners = new Set<() => void>()
   // Whether this page has observed no history yet, explicit `none` (no DB), or a history UUID.
@@ -441,7 +446,7 @@ export function createWriteGate(
     // ask bootstrap to distinguish a rollback from a transient proxy failure.
     if (observed.kind !== 'unobserved' && named === null) {
       onUnqualified?.()
-      if (isUpdateRequired()) {
+      if (updateRequired()) {
         throw new WritesBlocked('update_required')
       }
       throw new UnqualifiedHistory(response.status)
@@ -504,6 +509,7 @@ export function createWriteGate(
       }
       return access ? blocked : 'no_access'
     },
+    updateRequired,
     latch,
     setAccess,
     /**
