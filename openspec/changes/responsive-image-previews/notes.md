@@ -19,8 +19,14 @@ PR-A delivers listed preview sizes, skeletons and the larger view. Only the sync
 ## Review
 
 - **Scope:** sizes listed by every read of an image, photo-view sizes and cache, `srcset` on every surface, the skeleton, and the larger view from a page, a popover or another dialog.
+
 - **Non-goals:** a size below 320 px, changes to how renditions are made, and larger views for images inside links or checkbox rows.
+
 - **Blocking bar:** a fault an operator meets in normal use: a wrong, missing, cut-off or permanently loading image, a lost click or focus, or a client and server that disagree on sizes.
+
+- **Round 1, 2027-01-02, commit 365e2f7a9 (fresh Opus 5.6 agent):** 0 blocking, 8 non-blocking, all fixed. Kept sizes no longer remount the image, question pictures keep a loaded size as the other viewers do, every surface that opens larger has a test, `sizes` covers narrow screens, and the delta and contracts guide are complete.
+
+- **Impact of the fixes:** `pictureKey` is read only by `LoadingImage`. The rule "keep the loaded size when a sharper one fails" applies to every zooming view: `EvidenceViewer`, `ImagePreviewDialog` and `useRetriedImage` (question pictures and crops). `FigureWholePage` keeps one `sizes` value at every zoom, so it never changes size.
 
 ## Open items
 

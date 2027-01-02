@@ -33,6 +33,9 @@ describe('ObservationSource', () => {
       'href',
       batchHref('b', { tab: 'processing', step: 'examine' }),
     )
+    expect(
+      screen.getByRole('button', { name: 'Enlarge: Crop of the observation: RES 10K 1%' }),
+    ).toBeVisible()
   })
 
   it('shows a document’s lines by their reading alone', () => {

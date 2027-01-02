@@ -7,6 +7,7 @@
 **Exclude** — Read [testing policy](../TESTING.md) for general test selection and [architecture](../ARCHITECTURE.md) for application ownership.
 
 `src/index.ts` registers strict runtime schemas; `src/scalars.ts` retains the unchanged shared exact scalars. `src/capture.ts` owns manual-capture DTOs, and `src/manual.ts` owns exact review/preparation/approval/run/activity DTOs.
+`src/media.ts` owns `ImageSizes`, the sizes a read lists for an image, and `imageSizes()`, which gives them. `viewSizes()` in `src/media-geometry.ts` does so for a rendered view.
 `generated/openapi.json`, `generated/api.d.ts` and clients are reproducible outputs (`pnpm contracts:generate`; verify with `pnpm contracts:check`).
 Clients validate returned DTOs; TS declarations alone never validate data. OpenAPI advertises implemented health/bootstrap, capture and manual review/preparation/approval/run/start/cancel/recover/activity endpoints.
 Earlier generic worker components remain tested contracts, not active provider routes or authorization. JSON Schema Draft 2020-12 worker envelopes are independently versioned `bench-intake-worker/1`, distinct from HTTP `bench-intake-app/1` and canonical encoding `bench-intake-canonical/1`.

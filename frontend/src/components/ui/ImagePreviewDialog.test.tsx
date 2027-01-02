@@ -47,9 +47,13 @@ it('enlarges a tiny region only so far', () => {
 
 it('keeps the size that loaded when a sharper one fails', () => {
   show()
-  fireEvent.load(picture())
-  fireEvent.error(picture())
+  const shown = picture()
+  fireEvent.load(shown)
+  fireEvent.error(shown)
   expect(picture()).not.toHaveAttribute('srcset')
+  // The same element, or the image would flash its skeleton.
+  expect(picture()).toBe(shown)
+  expect(shown).not.toHaveAttribute('data-loading')
   expect(screen.queryByRole('alert')).toBeNull()
 
   fireEvent.error(picture())

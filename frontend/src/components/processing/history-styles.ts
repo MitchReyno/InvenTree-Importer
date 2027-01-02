@@ -14,8 +14,7 @@ export const Muted = styled.span`
   color: ${color.muted};
 `
 
-/** A history crop's box: constant, so an entry never changes height when its crop loads. */
-/** The box a history entry's image fits in. */
+/** A history image's box: constant, so an entry never changes height when its image loads. */
 export const ENTRY_CROP = { width: 240, height: 160 }
 
 export const EntryCrop = styled.span`

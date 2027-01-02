@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import styled from 'styled-components'
-import { color, radius } from '#/theme/generated/tokens'
+import { breakpoint, color, radius } from '#/theme/generated/tokens'
 import type { InboxWorkflowDto } from '@invimport/contracts'
-import { EnlargeButton, LoadingImage } from '#/components/ui'
+import { belowCondition, EnlargeButton, LoadingImage } from '#/components/ui'
 import { coverSizes, previewImage } from '#/media/images'
 import type { Size } from '#/media/photo-frame'
 
@@ -10,6 +10,7 @@ export function BatchThumbnail({
   batchId,
   thumbnail,
   box,
+  compactBox = box,
   enlarge = false,
   unreadable = false,
 }: {
@@ -17,6 +18,8 @@ export function BatchThumbnail({
   thumbnail?: InboxWorkflowDto['thumbnail']
   /** The box the photo covers, in CSS pixels; the parent sets it as `--thumbnail-*`. */
   box: Size
+  /** Its box on a compact screen, when that differs. */
+  compactBox?: Size
   /** Whether the photo opens larger; not inside a row that is a link. */
   enlarge?: boolean
   /** The batch's records can't be read, so whether it has a photo isn't known. */
@@ -24,9 +27,12 @@ export function BatchThumbnail({
 }) {
   const [failed, setFailed] = useState<string | null>(null)
   const unavailable = unreadable || Boolean(thumbnail)
-  const photo = thumbnail && failed !== thumbnail.preview_id && (
+  const sizes =
+    thumbnail &&
+    `${belowCondition(breakpoint.compact)} ${coverSizes(compactBox, thumbnail)}, ${coverSizes(box, thumbnail)}`
+  const photo = thumbnail && sizes && failed !== thumbnail.preview_id && (
     <LoadingImage
-      {...previewImage(batchId, thumbnail, 'thumbnail', coverSizes(box, thumbnail))}
+      {...previewImage(batchId, thumbnail, 'thumbnail', sizes)}
       alt={thumbnail.label}
       loading="lazy"
       onError={() => setFailed(thumbnail.preview_id)}

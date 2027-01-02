@@ -57,6 +57,7 @@ test('a ready crop shows its picture, and says once it has loaded', () => {
 
   expect(picture).toHaveAttribute('src', '/crop/1/view')
   expect(picture).toHaveAttribute('srcset', '/crop/1/thumb 480w, /crop/1/view 1400w')
+  expect(screen.getByRole('button', { name: 'Enlarge: Crop 1' })).toBeVisible()
   expect(container.firstElementChild).toHaveTextContent(/^$/)
   expect(onLoaded).not.toHaveBeenCalled()
   fireEvent.load(picture)

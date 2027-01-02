@@ -21,7 +21,7 @@ test('a batch shows its photo, or which of the two reasons it has none', () => {
   const { rerender } = render(<BatchThumbnail batchId={H.batch} box={box} thumbnail={bag} />)
   const image = screen.getByAltText('Bench bag')
   // A portrait photo covers the box at its width, which the listed sizes are offered for.
-  expect(image).toHaveAttribute('sizes', '72px')
+  expect(image).toHaveAttribute('sizes', expect.stringMatching(/\) 72px, 72px$/))
   expect(image).toHaveAttribute(
     'srcset',
     expect.stringMatching(/size=thumb 240w, .*size=card 720w/),

@@ -211,9 +211,10 @@ export function retriedImage(image: ImageAttributes, attempt: number): ImageAttr
 
 /** Which picture a URL shows, whatever its size or retry, so a sharper copy is the same picture. */
 export function pictureKey(src: string) {
-  const [path, query = ''] = src.split('?', 2)
-  const rest = query.split('&').filter((part) => part && !/^(size|retry)=/.test(part))
-  return [path, ...rest].join('&')
+  // `currentSrc` is absolute where the app's own URLs are relative.
+  const { pathname, search } = new URL(src, 'http://relative')
+  const query = search.slice(1).split('&')
+  return [pathname, ...query.filter((part) => part && !/^(size|retry)=/.test(part))].join('&')
 }
 
 /** The `sizes` width for an image fitted whole inside a fixed box. */

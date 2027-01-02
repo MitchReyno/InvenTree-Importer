@@ -32,7 +32,7 @@ Every image SHALL show the loading skeleton in its own box until its file has lo
 
 ### Requirement: Small images open a larger view
 
-An image shown smaller than it can be seen SHALL open a larger view of itself when clicked, or with Enter or Space, unless it is part of another control or its surface already opens a viewer. The larger view SHALL zoom and pan as other zoomable previews do, name the image, and return focus to the image when it closes.
+An image shown smaller than it can be seen SHALL open a larger view of itself when clicked, or with Enter or Space, unless it is part of another control, such as a link or a checkbox's label, or its surface already opens a viewer. The crop and region editors, deleted files and the files named in a delete confirmation are also left out. The larger view SHALL zoom and pan as other zoomable previews do, name the image, and return focus to the image when it closes.
 
 #### Scenario: History photo
 

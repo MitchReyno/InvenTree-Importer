@@ -150,6 +150,7 @@ test('prepared output is shown only for this submitted derivation ID and exact r
     'src',
     expect.stringContaining(output.pages[0].preview_id),
   )
+  expect(screen.getByRole('button', { name: /^Enlarge: Retained output/ })).toBeVisible()
   const mismatch = { ...change.recipe, source_digest: 'b'.repeat(64) }
   view.rerender(
     <MediaCropDialog

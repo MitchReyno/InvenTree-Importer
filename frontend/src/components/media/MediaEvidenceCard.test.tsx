@@ -212,3 +212,9 @@ test('pages are cut from a PDF original, even one too long to preview, and progr
   await userEvent.click(document.getByRole('button', { name: 'Cut pages' }))
   expect(onExtract.mock.calls).toEqual([[long, { first_page: 7, last_page: 7 }]])
 })
+
+test('each page opens larger', async () => {
+  show([original])
+  await userEvent.click(screen.getByRole('button', { name: 'Enlarge: a.jpg, original, page 1' }))
+  expect(screen.getByRole('dialog', { name: 'a.jpg, original, page 1' })).toBeVisible()
+})

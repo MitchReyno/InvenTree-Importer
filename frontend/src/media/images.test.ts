@@ -164,6 +164,7 @@ describe('pictureKey', () => {
   it('is the same at every size and retry, and differs by revision and picture', () => {
     expect(pictureKey('/a?size=thumb')).toBe(pictureKey('/a'))
     expect(pictureKey('/a?size=thumb&rev=1')).toBe(pictureKey('/a?rev=1'))
+    expect(pictureKey('http://app.test/a?size=view')).toBe(pictureKey('/a'))
     expect(pictureKey('/a?size=view&retry=1')).toBe(pictureKey('/a'))
     const keys = ['/a', '/b', '/a?rev=1', '/a?rev=2'].map(pictureKey)
     expect(new Set(keys).size).toBe(4)
