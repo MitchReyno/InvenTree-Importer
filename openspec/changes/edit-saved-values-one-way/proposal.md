@@ -61,7 +61,7 @@ Not in scope:
 - Sending a command once after a lost reply when it isn't an edit: #1695, #1855 and #1561.
 - The settings pages. Agents has one form with its own rule. The InvenTree token can't be read back, so there is nothing to compare. Batch defaults isn't on a batch page, and its server has no key to try a save again with, so #1404 gets a fix of its own.
 - Bulk edit and Restructure. They compare a preview, which is the right check for many lots at once. They only join the list of unsaved work.
-- Files selected to group or move, which aren't a value.
+- Files selected to group or move, and lots ticked to add to InvenTree. They choose what a command acts on, and aren't a value.
 - Keeping unsaved edits through a browser reload, as now.
 - Changing what any value means, or how a form looks beyond the one notice.
 

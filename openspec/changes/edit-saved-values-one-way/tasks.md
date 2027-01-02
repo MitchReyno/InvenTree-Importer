@@ -15,18 +15,18 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                                | Prerequisites                                        |
-| ---- | ---------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- |
-| 1    | Feature          | Hold the edits of a Part's text in one store                           | The trial's first PR merged                          |
-| 2    | Fix              | Move the other Records fields                                          | PR-A                                                 |
-| 3    | Fix              | Finish Records, and take its unsaved work from the store               | PR-B                                                 |
-| 4    | Fix              | The server compares lots, Parts and exclusions                         | PR-C and the owner's answer at the first stop point  |
-| 5    | Fix              | Move Review's lots, and keep one open while it has an edit             | PR-D                                                 |
-| 6    | Fix              | The Map and Examine name what they replace                             | PR-E and the owner's answer at the second stop point |
-| 7    | Fix              | A group's name and location, and a file's note, name what they replace | PR-E and the owner's answer at the second stop point |
-| 8    | Fix              | Processing keeps what is typed when something else is saved            | PR-F and PR-G                                        |
-| 9    | Refactor         | Decide on Capture's settings form, and remove the old hooks            | PR-H                                                 |
-| 10   | Sync and archive | Specs synced and change archived                                       | Every other PR merged                                |
+| Task | Type             | Outcome                                                                             | Prerequisites                                        |
+| ---- | ---------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| 1    | Feature          | Hold the edits of a Part's text in one store                                        | The trial's first PR merged                          |
+| 2    | Fix              | Move the other Records fields                                                       | PR-A                                                 |
+| 3    | Fix              | Finish Records, and take its unsaved work from the store                            | PR-B                                                 |
+| 4    | Fix              | The server compares lots, Parts and exclusions                                      | PR-C and the owner's answer at the first stop point  |
+| 5    | Fix              | Move Review's lots, and keep one open while it has an edit                          | PR-D                                                 |
+| 6    | Fix              | The Map and Examine name what they replace                                          | PR-E and the owner's answer at the second stop point |
+| 7    | Fix              | A group's name and location, a file's note and an attachment name what they replace | PR-E and the owner's answer at the second stop point |
+| 8    | Fix              | Processing keeps what is typed when something else is saved                         | PR-F and PR-G                                        |
+| 9    | Refactor         | Decide on Capture's settings form, and remove the old hooks                         | PR-H                                                 |
+| 10   | Sync and archive | Specs synced and change archived                                                    | Every other PR merged                                |
 
 ## PR delivery map
 
@@ -38,7 +38,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | PR-D   | The server compares lots, Parts and exclusions                                                                            | 4                       | The contract changes on both sides at once, and the page otherwise behaves as before   | PR-C and the owner's answer at the first stop point  | Base `main`; branch `fix/edit-saved-values-one-way-lots-server`; subject `fix(edit-saved-values-one-way): refuse a lot or Part saved over a newer one`    | Independent review of the exact head, CI green                                                                              |
 | PR-E   | Move Review's lots, and keep one open while it has an edit                                                                | 5                       | The second page, on top of a server that compares                                      | PR-D                                                 | Base `main`; branch `fix/edit-saved-values-one-way-lots`; subject `fix(edit-saved-values-one-way): keep a lot open while it has unsaved work`             | Independent review of the exact head, CI green                                                                              |
 | PR-F   | The Map and Examine name what they replace                                                                                | 6                       | Both use the same region forms                                                         | PR-E and the owner's answer at the second stop point | Base `main`; branch `fix/edit-saved-values-one-way-map`; subject `fix(edit-saved-values-one-way): hold the Map's picks and readings as edits`             | Independent review of the exact head, CI green                                                                              |
-| PR-G   | A group's name and location, and a file's note, name what they replace                                                    | 7                       | The files have their own revision, lock and sender                                     | PR-E and the owner's answer at the second stop point | Base `main`; branch `fix/edit-saved-values-one-way-groups`; subject `fix(edit-saved-values-one-way): refuse a group's name saved over a newer one`        | Independent review of the exact head, CI green                                                                              |
+| PR-G   | A group's name and location, a file's note and an attachment name what they replace                                       | 7                       | The files have their own revision, lock and sender                                     | PR-E and the owner's answer at the second stop point | Base `main`; branch `fix/edit-saved-values-one-way-groups`; subject `fix(edit-saved-values-one-way): refuse a group's name saved over a newer one`        | Independent review of the exact head, CI green                                                                              |
 | PR-H   | Processing keeps what is typed when something else is saved                                                               | 8                       | The last page that holds a batch back                                                  | PR-F and PR-G                                        | Base `main`; branch `fix/edit-saved-values-one-way-processing`; subject `fix(edit-saved-values-one-way): keep what is typed on Processing through a save` | Independent review of the exact head, CI green                                                                              |
 | PR-I   | Decide on Capture's settings form, and remove the old hooks                                                               | 9                       | Ends the time with two ways                                                            | PR-H                                                 | Base `main`; branch `refactor/edit-saved-values-one-way-settings`; subject `refactor(edit-saved-values-one-way): remove the old ways to hold an edit`     | Independent review of the exact head, CI green                                                                              |
 | PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 10                      | Closes the change once all delivered work has merged                                   | Every other bundle merged                            | Base `main`; branch `docs/edit-saved-values-one-way-archive`; subject `docs(edit-saved-values-one-way): sync specs and archive`                           | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.5 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
 
-- [ ] 1.6 Add the lint list with every file that still uses an old hook.
+- [ ] 1.6 Add the table that answers for every kind of change, the clients' types that follow it, and the lint list with every file that still uses an old hook.
 
 - [ ] 1.7 Update `frontend/ARCHITECTURE.md` with who owns an edit.
 
@@ -99,7 +99,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.3 Move each form, and give the Part decision a base, also when it is saved unchanged.
 
-- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863).
+- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), and a read that lands meanwhile doesn't end it.
 
 - [ ] 2.5 Move `FieldQuestion` off `useDraft`.
 
@@ -183,7 +183,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.2 GREEN: move the forms, and keep a lot open while it has an edit.
 
-- [ ] 5.3 Find what relies on the remount and on holding a batch back, then remove both. Ready to add and Added share that key, and keep their reset.
+- [ ] 5.3 Find what relies on the remount and on holding a batch back in Lots and Records, then remove both. Ready to add and Added share that key, and keep their reset.
 
 - [ ] 5.4 Delete `useFieldEdit` and `useInputReport`.
 
@@ -211,15 +211,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.2 Add bases for a region's place and readings, and raise the client level.
 
-- [ ] 6.3 Move the forms, and delete `useReplan`, `Replan` and `useRegionChoice`.
+- [ ] 6.3 Move the forms, stop holding a batch back on the Map, and delete `useReplan`, `Replan` and `useRegionChoice`. What others use from those files stays.
 
 ## 7. Groups and files
 
 - PR delivery: PR-G.
 
-- Outcome: A group's name and location, and a file's note, name what they replace.
+- Outcome: A group's name and location, a file's note and an attachment name what they replace.
 
-- Scope and approach: `EvidenceGroup`, `MediaTextEditor`, `GroupLocationControl`, `useEvidenceWorkspace`, and `media/edit.service.ts`.
+- Scope and approach: `EvidenceGroup`, `MediaTextEditor`, `GroupLocationControl`, `SubjectAttachmentChoice`, `useEvidenceWorkspace`, and `media/edit.service.ts`.
 
 - Prerequisites: Task 5.
 
@@ -231,9 +231,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: The name saves on leaving the field, so its notice must not take the focus.
 
-- [ ] 7.1 RED then GREEN: refuse a group's name, its location and a file's note over a newer one. Raise the client level.
+- [ ] 7.1 RED then GREEN: refuse a group's name, its location, a file's note and an attachment over a newer one. Raise the client level.
 
-- [ ] 7.2 Put `useEvidenceWorkspace` behind the sender interface.
+- [ ] 7.2 Put `useEvidenceWorkspace` behind the sender interface, and keep its request and key in `useBatchStores`.
 
 - [ ] 7.3 Move the forms, and let a new group's name, page ranges, crops and uploads join the list.
 
@@ -261,7 +261,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.2 RED then GREEN: typed input stays through a save beside it (#1698).
 
-- [ ] 8.3 Put the instructions' command behind the sender interface, and use one editor on Processing and for groups.
+- [ ] 8.3 Put the instructions' command behind the sender interface, keep its request and key in `useBatchStores`, and use one editor on Processing and for groups.
 
 - [ ] 8.4 Let answers, messages and image choices join the list, then stop holding a batch back.
 

@@ -68,7 +68,7 @@ An edit SHALL stay until it is saved, until the saved value is the same, or unti
 
 ### Requirement: The page knows all its unsaved work
 
-Every value chosen or typed and not saved SHALL count as unsaved, from the moment it differs from the saved one until it no longer does. Leaving SHALL ask exactly when something is unsaved.
+Every value chosen or typed to be saved in the batch, and not saved yet, SHALL count as unsaved, from the moment it differs from the saved one until it no longer does. Leaving SHALL ask exactly when something is unsaved.
 
 #### Scenario: A pick that waits for its button
 

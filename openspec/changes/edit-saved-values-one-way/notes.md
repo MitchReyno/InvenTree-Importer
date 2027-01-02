@@ -5,3 +5,7 @@
   - Three were holders or senders left out: answers and messages in Records, a file's note, and the two ways to save that don't go through `commit`.
   - Batch defaults doesn't fit, because it isn't on a batch's page and its server can't answer a save twice. #1404 gets its own fix.
   - \#1933 was wrong and is closed. A typed group name holds newer files back, so the save is refused.
+- 2027-01-02T15:54:48+11:00 Review round 2 of the plan (Claude Opus 5.6, `459ef7cf5`): five blocking, seven not. All fixed in the plan.
+  - Both rounds found holders the search had missed. A list kept by hand also stopped `forms-keep-their-revision`. So the contract's own kinds of change are now the list, in one table that must answer for each to compile.
+  - Files and instructions answer a repeated request with the state as it is by then. An answer is now taken as a read, and never as proof of what is saved.
+  - A save whose values have no base is no longer sent again by itself. An attachment would have been replaced unseen that way.
