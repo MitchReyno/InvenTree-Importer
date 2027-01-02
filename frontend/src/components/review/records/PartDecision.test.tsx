@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { picker, pickOption } from '#/test/picker'
-import { batch as records, id, partC, ref } from '#/test/records-stage'
+import { batch as records, chooses, id, partC, readBatch, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { PartDecision } from './PartDecision'
@@ -15,7 +15,16 @@ type Props = Parameters<typeof PartDecision>[0]
 
 function show(props: Pick<Props, 'subject'> & Partial<Props>) {
   const save = vi.fn<Save>(async () => true)
-  render(<PartDecision batch={batch} save={save} disabled={false} report={vi.fn()} {...props} />)
+  render(
+    <PartDecision
+      batch={batch}
+      latest={batch}
+      save={save}
+      disabled={false}
+      report={vi.fn()}
+      {...props}
+    />,
+  )
 
   return save
 }
@@ -82,4 +91,27 @@ test('a blank name can’t start one', async () => {
   await userEvent.clear(name)
   await userEvent.type(name, '  ')
   expect(start()).toBeDisabled()
+})
+
+test.each([
+  ['all its lots have the new Part', LOTS, false],
+  ['one of them has another Part', [...LOTS, id(101)], true],
+])('a start whose answer was lost, read back when %s', async (_when, lotIds, unsaved) => {
+  const report = vi.fn()
+  const props = {
+    batch: readBatch,
+    save: async () => null,
+    disabled: false,
+    report,
+    subject: { lotIds },
+  }
+  const { rerender } = render(<PartDecision {...props} latest={readBatch} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'Film 47R')
+  await pickOption(userEvent.setup(), 'Existing category', 'Resistors')
+  await userEvent.click(start())
+  expect(report).toHaveBeenLastCalledWith(true)
+
+  const latest = chooses(readBatch, partC, { mode: 'create', spec: spec('Film 47R') })
+  rerender(<PartDecision {...props} latest={latest} />)
+  expect(report).toHaveBeenLastCalledWith(unsaved)
 })
