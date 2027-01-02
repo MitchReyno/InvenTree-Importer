@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { CatalogueCoverageDto, CatalogueRecordDto } from '@invimport/contracts'
+import type { CatalogueCheck } from '#/catalogue/check'
 import { SearchablePicker } from './SearchablePicker'
 import {
   coverageText,
@@ -24,6 +25,8 @@ type Props = {
   coverage: CatalogueCoverageDto | null
   status: 'idle' | 'loading' | 'ready' | 'unavailable'
   search: PickerSearch
+  /** When the open menu's records were last read from InvenTree, and how that read stands. */
+  check?: CatalogueCheck
   onChange: (record: CatalogueRecordDto) => void
   onCreate?: (name: string) => void
   onMenuOpen?: () => void
@@ -64,6 +67,7 @@ export function SearchableReferencePicker({
   coverage,
   status,
   search,
+  check,
   onChange,
   onCreate,
   onMenuOpen,
@@ -78,6 +82,7 @@ export function SearchableReferencePicker({
     candidates,
     status,
     search,
+    check,
   })
 
   const options = useMemo<Option[]>(() => {
@@ -119,7 +124,8 @@ export function SearchableReferencePicker({
       }
       getOptionValue={optionKey}
       disabled={disabled}
-      loading={status === 'loading' || searching}
+      loading={status === 'loading' || searching || check?.standing === 'updating'}
+      check={check}
       onMenuOpen={onMenuOpen}
       onMenuClose={onMenuClose}
       loadingMessage={() => `Searching ${noun}…`}

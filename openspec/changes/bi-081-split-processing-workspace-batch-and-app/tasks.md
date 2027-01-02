@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: none.
 
-- Acceptance: the Batch tests in the design pass unchanged; the new tests pass; the screenshot diff shows no change.
+- Acceptance: the Batch tests in the design pass unchanged; the new tests pass; the screenshot diff shows no change on the pages it can capture (#1782).
 
 - TDD approach: write the new tests against the moved code first with hand-written expected values.
 

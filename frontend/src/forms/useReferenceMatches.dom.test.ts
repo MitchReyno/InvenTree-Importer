@@ -96,6 +96,52 @@ test('nothing is asked while InvenTree is unavailable', async () => {
   expect(now().searching).toBe(false)
 })
 
+test('a change under way keeps what was found but not what was missing, until asked again', async () => {
+  const candidates = [category('7', 'Relays')]
+  const search = vi.fn<PickerSearch>(async () => ({
+    results: [category('70', 'Diodes 7')],
+    exact: null,
+    absent: '7',
+  }))
+  const { found, now, ask } = matching(search, { candidates })
+
+  const known = (hint: number, more: Partial<Asked> = {}) =>
+    ask({ input: '7', candidates, check: { at: 1, standing: 'current', hint }, ...more })
+
+  known(1)
+  await settle()
+  expect(found()).toEqual(['70'])
+
+  known(2, { status: 'unavailable' })
+  expect(found()).toContain('7')
+  expect(found()).toContain('70')
+  expect(now()).toMatchObject({ searched: false, absent: undefined })
+  await settle()
+  expect(search).toHaveBeenCalledTimes(1)
+
+  known(2)
+  await settle()
+  expect(search).toHaveBeenCalledTimes(2)
+  expect(found()).toEqual(['70'])
+})
+
+test('changes that keep coming never starve a slow search', async () => {
+  const search = vi.fn<PickerSearch>(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve({ results: [category('2', 'Relays')], exact: null }), 1_000)
+      }),
+  )
+  const { found, now, ask } = matching(search)
+  for (let hint = 1; hint <= 12; hint += 1) {
+    ask({ input: 'relay', check: { at: 1, standing: 'updating', hint } })
+    await act(() => vi.advanceTimersByTimeAsync(200))
+  }
+  expect(found()).toEqual(['2'])
+  await act(() => vi.advanceTimersByTimeAsync(3_000))
+  expect(now()).toMatchObject({ searching: false, searched: true })
+})
+
 test('partial records say how many of how many', () => {
   expect(coverageText({ loaded: 500, total: 1200, truncated: true }, 'categories')).toContain(
     '500 of 1,200 categories',

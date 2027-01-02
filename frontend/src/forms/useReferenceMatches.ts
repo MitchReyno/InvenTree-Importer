@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CatalogueCoverageDto, CatalogueRecordDto } from '@invimport/contracts'
 import { rankReferences, type RankTier } from '#/capture/reference-rank'
+import type { CatalogueCheck } from '#/catalogue/check'
 
 export type PickerSearch = (
   query: string,
@@ -31,69 +32,110 @@ export function coverageText(coverage: CatalogueCoverageDto | null, noun: string
 type Asked = {
   input: string
   candidates: readonly CatalogueRecordDto[]
+  /** `unavailable` asks nothing: InvenTree couldn't be read, or there is none to read. */
   status: 'idle' | 'loading' | 'ready' | 'unavailable'
   search: PickerSearch
+  /** The open menu's last read: a newer one, or a hint since, means the typed search is asked again. */
+  check?: CatalogueCheck
+}
+
+type Answer = {
+  results: readonly CatalogueRecordDto[]
+  exact: CatalogueRecordDto | null
+  absent?: string
+  failed: boolean
+}
+
+type Remote = Answer & {
+  search: PickerSearch
+  query: string
+  /** What was known of InvenTree when it was asked. */
+  asOf: string
 }
 
 /**
  * The InvenTree records matching a picker's typed text: the loaded candidates and a debounced
- * search of InvenTree, ranked together. An answer for text since replaced is dropped.
+ * search of InvenTree, ranked together. An answer for text since replaced is dropped. One that a
+ * change may have overtaken is shown until the search is answered again, but finds nothing absent.
  */
-export function useReferenceMatches({ input, candidates, status, search }: Asked) {
-  const [remote, setRemote] = useState<{
-    search: PickerSearch
-    query: string
-    results: readonly CatalogueRecordDto[]
-    exact: CatalogueRecordDto | null
-    absent?: string
-    failed: boolean
-  } | null>(null)
+export function useReferenceMatches({ input, candidates, status, search, check }: Asked) {
+  const unavailable = status === 'unavailable'
+  const [remote, setRemote] = useState<Remote | null>(null)
   const [searching, setSearching] = useState(false)
-  const generation = useRef(0)
+  const query = input.trim()
+  const known = `${check?.at ?? ''}:${check?.hint ?? ''}`
+  const latest = useRef(known)
+  const askAgain = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    const query = input.trim()
-    const mine = ++generation.current
     // An answer lasts while its text does, so it isn't taken for one to the same text typed later.
     setRemote((last) => (last?.search === search && last.query === query ? last : null))
-    if (!query || status === 'unavailable') {
+    if (!query || unavailable) {
       setSearching(false)
       return
     }
     const controller = new AbortController()
-    setSearching(true)
-    const timer = setTimeout(() => {
-      search(query, controller.signal).then(
-        (result) => {
-          if (generation.current === mine) {
-            setRemote({ search, query, ...result, failed: false })
-            setSearching(false)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let asking = false
+
+    function ask() {
+      // One under way is let finish, then asked again: steady changes would otherwise starve it.
+      if (asking) {
+        return
+      }
+      asking = true
+      setSearching(true)
+      timer = setTimeout(() => {
+        const asOf = latest.current
+
+        const settle = (answer: Answer) => {
+          if (controller.signal.aborted) {
+            return
           }
-        },
-        () => {
-          if (generation.current === mine) {
-            setRemote({ search, query, results: [], exact: null, failed: true })
+          asking = false
+          setRemote({ search, query, asOf, ...answer })
+          if (latest.current === asOf) {
             setSearching(false)
+          } else {
+            ask()
           }
-        },
-      )
-    }, SEARCH_DEBOUNCE_MS)
+        }
+
+        search(query, controller.signal).then(
+          (result) => settle({ ...result, failed: false }),
+          () => settle({ results: [], exact: null, failed: true }),
+        )
+      }, SEARCH_DEBOUNCE_MS)
+    }
+
+    askAgain.current = ask
+    ask()
+
     return () => {
+      askAgain.current = null
       clearTimeout(timer)
       controller.abort()
     }
-  }, [input, search, status])
+  }, [query, search, unavailable])
 
-  const query = input.trim()
+  useEffect(() => {
+    if (latest.current !== known) {
+      latest.current = known
+      askAgain.current?.()
+    }
+  }, [known])
+
   const current = remote?.search === search && remote.query === query ? remote : null
+  const answered = current !== null && !current.failed && current.asOf === known
+  const absent = answered ? current.absent : undefined
   const matches = useMemo<ReferenceMatch[]>(() => {
     const merged = new Map(candidates.map((record) => [record.pk, record]))
     for (const record of current?.results ?? []) {
       merged.set(record.pk, record)
     }
     // The ID is looked up after both lists are read, so its answer is the newest.
-    if (current?.absent) {
-      merged.delete(current.absent)
+    if (absent) {
+      merged.delete(absent)
     }
     const exact = current?.exact ?? null
     if (exact) {
@@ -107,15 +149,15 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
       ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
     ]
-  }, [candidates, query, current])
+  }, [candidates, query, current, absent])
 
   return {
     matches,
     searching,
     searchFailed: current?.failed ?? false,
     /** InvenTree has answered for the text typed now. */
-    searched: current !== null && !current.failed,
+    searched: answered,
     /** The exact ID typed, once InvenTree says it has no such record to offer. */
-    absent: current?.absent,
+    absent,
   }
 }
