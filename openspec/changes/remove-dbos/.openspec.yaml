@@ -1,0 +1,15 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  # Estimate: L. Three pull requests (sessions, apply, leftovers), and the apply one needs restart and sequence tests.
+  type: Maintenance
+  priority: Medium
+  size: L
+  decision: Planned
+  conditions: The full plan is reviewed before any code changes. BI-033
+    (`bi-033-provision-grants-once`) holds its scheduler parts until this is
+    done.
+  prerequisites: []
+  intent: The intake server keeps each session turn and apply dispatch in its
+    own tables and hands a copy to DBOS, then compares the two. Remove
+    DBOS, sessions first and apply second, and run both from the app's tables.
