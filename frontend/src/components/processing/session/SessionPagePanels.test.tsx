@@ -1,6 +1,7 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
-import type { SessionHistoryEntryDto } from '@invimport/contracts'
+import type { MediaEvidenceDto, SessionHistoryEntryDto } from '@invimport/contracts'
+import { photoEvidence, photoVersion } from '#/test/media-evidence'
 import { render } from '#/test/render'
 import { H, photoView, proposal } from '#/test/session-history'
 import { SessionPagePanels } from './SessionPagePanels'
@@ -66,4 +67,52 @@ test('panels stay while older history can still be checked', () => {
   const { photos } = show([], 'possible')
 
   expect(photos.getByText(/Older history can still be checked/)).toBeVisible()
+})
+
+const pictured = (id: string, version: string, preview: string, name: string): MediaEvidenceDto =>
+  photoEvidence(1, name, {
+    id,
+    versions: [
+      photoVersion(2, 1, {
+        id: version,
+        evidence_id: id,
+        pages: [{ page: 1, width: 4000, height: 3000, preview_id: preview }],
+      }),
+    ],
+  })
+
+test('a photo the batch still holds is pictured, and one it does not is named', () => {
+  const preview = '70000000-0000-4000-8000-000000000001'
+  render(
+    <SessionPagePanels
+      entries={[
+        photoView(3, 3),
+        photoView(2, 2),
+        photoView(1, 1, { evidence: H.evidence2, version: H.version2, photo: 'Reel' }),
+      ]}
+      evidence={[pictured(H.evidence, H.version, preview, 'MCU close-up')]}
+      context={context}
+    />,
+  )
+
+  const tile = screen.getByRole('link', { name: 'MCU close-up 2 views' })
+  expect(tile).toHaveAttribute('href', expect.stringContaining(H.evidence))
+  expect(within(tile).getByRole('img')).toHaveAttribute('src', expect.stringContaining(preview))
+  expect(screen.getByRole('link', { name: 'Reel' })).toHaveTextContent('Reel')
+})
+
+test('a picture that fails to load gives way to its name', () => {
+  render(
+    <SessionPagePanels
+      entries={[photoView(1, 1)]}
+      evidence={[
+        pictured(H.evidence, H.version, '70000000-0000-4000-8000-000000000001', 'MCU close-up'),
+      ]}
+      context={context}
+    />,
+  )
+  fireEvent.error(screen.getByRole('img'))
+
+  expect(screen.queryByRole('img')).toBeNull()
+  expect(screen.getByRole('link', { name: 'MCU close-up' })).toHaveTextContent('MCU close-up')
 })

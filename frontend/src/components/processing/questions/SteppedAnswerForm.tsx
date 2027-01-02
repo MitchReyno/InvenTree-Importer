@@ -47,8 +47,8 @@ export type SteppedAnswerFormProps<Input> = {
   blockedReason?: string
   /** How a step's assumption reads while the question is open. */
   assumptionText: (assumption: string) => string
-  /** What sending the answer does, beside Send. */
-  consequence: string
+  /** What sending the answer does, beside Send, where that isn't plain from the question. */
+  consequence?: string
   debugRows: { label: string; value: string }[]
   /** The answer the drafts make, checked against its contract. */
   buildInput: (drafts: readonly StepDraft[]) => Input
@@ -336,7 +336,7 @@ export function SteppedAnswerForm<Input>({
                 </Button>
               )}
             </Actions>
-            {!advancing && <Small>{consequence}</Small>}
+            {!advancing && consequence && <Small>{consequence}</Small>}
           </>
         }
         secondary={

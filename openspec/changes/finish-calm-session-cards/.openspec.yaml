@@ -1,0 +1,9 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Improvement
+  priority: Medium
+  size: S
+  decision: In progress
+  intent: Finish the session page and question card as designed, with photos shown as
+    pictures and less text around an answer.

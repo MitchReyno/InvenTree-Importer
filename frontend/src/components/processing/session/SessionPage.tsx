@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+import type { MediaEvidenceDto, ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import {
@@ -63,6 +63,8 @@ type Props = {
   /** The job as the batch's Processing read has it; absent until read or once it has left. */
   job: ProcessingJobDto | undefined
   subjectLabel: (id: string | null) => string
+  /** The batch's files, which picture the photos the session used. */
+  evidence?: readonly MediaEvidenceDto[]
   /** Whether the subject is a live lot, so the header can link it in Review. */
   isLot: (id: string | null) => boolean
   /** The batch's agents are paused, so a lot's queued work reads Paused. */
@@ -364,6 +366,7 @@ export function SessionPage(props: Props) {
     side: (
       <SessionPagePanels
         entries={entries}
+        evidence={props.evidence}
         older={held.before ? 'remain' : held.below ? 'possible' : undefined}
         context={context}
       />

@@ -1,9 +1,15 @@
+import type { ReactNode } from 'react'
 import styled from 'styled-components'
-import type { SessionHistoryEntryDto, SessionHistoryLinkDto } from '@invimport/contracts'
+import type {
+  MediaEvidenceDto,
+  SessionHistoryEntryDto,
+  SessionHistoryLinkDto,
+} from '@invimport/contracts'
 import { Small } from '#/components/ui'
 import { citedSources, viewedPhotos } from '#/processing/session-history'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { HistoryLink, type HistoryContext } from '#/components/processing/history/HistoryLink'
+import { PhotoTile, photoPreview } from './PhotoTile'
 
 const NOT_LOADED = {
   remain: 'Older entries are not loaded yet, so earlier ones may be missing.',
@@ -17,11 +23,14 @@ const NOT_LOADED = {
 export function SessionPagePanels({
   entries,
   older,
+  evidence,
   context,
 }: {
   entries: readonly SessionHistoryEntryDto[]
   /** Older entries are known to remain, or a check could still find some. */
   older?: keyof typeof NOT_LOADED
+  /** The batch's files, which picture its photos; a photo not among them is named instead. */
+  evidence?: readonly MediaEvidenceDto[]
   context: HistoryContext
 }) {
   const photos = viewedPhotos(entries)
@@ -39,30 +48,58 @@ export function SessionPagePanels({
         <Panel aria-label="Photos it viewed">
           <h3>Photos it viewed</h3>
           {older && <Small>{NOT_LOADED[older]}</Small>}
-          <ul>
-            {photos.map((photo) => (
-              <li key={JSON.stringify(photo.link)}>
-                <HistoryLink link={photo.link} context={context} labelOnly />
-                {photo.views > 1 && <Small> · {photo.views} views</Small>}
-              </li>
-            ))}
-          </ul>
+          <Listed items={photos} evidence={evidence} context={context} />
         </Panel>
       )}
       {(sources.length > 0 || older) && (
         <Panel aria-label="Sources it cited">
           <h3>Sources it cited</h3>
           {older && <Small>{NOT_LOADED[older]}</Small>}
-          <ul>
-            {sources.map((source) => (
-              <li key={JSON.stringify(source.link)}>
-                <HistoryLink link={source.link} context={context} labelOnly />
-              </li>
-            ))}
-          </ul>
+          <Listed items={sources} evidence={evidence} context={context} />
         </Panel>
       )}
     </Side>
+  )
+}
+
+/** Photos as small pictures, then everything without one by name. */
+function Listed({
+  items,
+  evidence,
+  context,
+}: {
+  items: readonly { link: SessionHistoryLinkDto; views?: number }[]
+  evidence?: readonly MediaEvidenceDto[]
+  context: HistoryContext
+}) {
+  const named: (typeof items)[number][] = []
+  const tiles: ReactNode[] = []
+  for (const item of items) {
+    const previewId = photoPreview(item.link, evidence)
+    if (item.link.kind === 'capture_evidence' && previewId) {
+      tiles.push(
+        <li key={JSON.stringify(item.link)}>
+          <PhotoTile link={item.link} previewId={previewId} views={item.views} context={context} />
+        </li>,
+      )
+    } else {
+      named.push(item)
+    }
+  }
+  return (
+    <>
+      {tiles.length > 0 && <Tiles>{tiles}</Tiles>}
+      {named.length > 0 && (
+        <ul>
+          {named.map(({ link, views = 1 }) => (
+            <li key={JSON.stringify(link)}>
+              <HistoryLink link={link} context={context} labelOnly />
+              {views > 1 && <Small> · {views} views</Small>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
 
@@ -95,5 +132,11 @@ const Panel = styled.section`
     list-style: none;
     display: grid;
     gap: ${space[2]};
+  }
+`
+
+const Tiles = styled.ul`
+  && {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 `
