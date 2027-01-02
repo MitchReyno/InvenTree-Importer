@@ -56,6 +56,8 @@ None.
 
 - **2027-01-03T06:50+11:00, PR-C, round 3 (GPT-6.2 Sol on d797adad7):** No blocking findings. Two not, both from this change and both fixed. Match passed its candidates as pictures, so they were squeezed into half of a wide card; they now have a slot of their own across it. The fixture's question lacked the map link the server adds. Impact: every `QuestionCard` and `SteppedAnswerForm` was listed: session questions pass pictures, the two Match forms pass candidates or nothing, and the gallery passes close-ups.
 
+- **2027-01-03T07:20+11:00, PR-C, round 4 (GPT-6.2 Sol on 05b045170):** No blocking findings. One not, from this change: no test would catch Match's candidates going back beside the answer. Match's form test now checks they aren't in the pictures column. The width itself is one grid rule and has no browser check.
+
 ## Open items
 
 - Introduced by PR-B: #1984, a session message in flight across midnight can sit under the wrong day. Left because it is rare and corrects itself.
