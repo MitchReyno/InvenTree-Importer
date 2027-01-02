@@ -113,14 +113,14 @@ vi.mock('./inbox.repository.ts', () => {
     },
     insertAck: async (_client: unknown, row: (typeof db.acks)[number]) => db.acks.push(row),
     // The statement keeps only a group's instruction or a message naming its session, once each,
-    // and returns the batch of a message given for the first time.
+    // and says whether a message is new among them.
     insertItemReleases: async (_client: unknown, ids: string[]) => {
       const given = db.items
         .filter(({ id, expectedAttemptId }) => ids.includes(id) && expectedAttemptId !== null)
         .map(({ id }) => id)
         .filter((id) => !db.released.includes(id))
       db.released.push(...given)
-      return { rows: given.length ? [{ batch_id: 'batch', stream_id: 'stream' }] : [] }
+      return { rows: [{ message: given.length > 0 }] }
     },
     selectPendingCount: async (
       _client: unknown,
@@ -428,16 +428,13 @@ describe('a session’s inbox', () => {
       assert.strictEqual(await acknowledgeSessionInbox(client, LINEAGE, READER, 1n), 'modes')
     })
 
-    test('open pages are told once that a message was given, and not of other items', async () => {
+    test('a read says when it gives a message for the first time, and not for other items', async () => {
+      const delivers = async () => (await readSessionInbox(client, LINEAGE, READER, 0n)).delivered
       await send('for anyone')
-      const sent = db.events
-      await read(0n)
-      assert.strictEqual(db.events, sent)
+      assert.isFalse(await delivers())
       await send('a', { attemptId: READER })
-      const before = db.events
-      await read(0n)
-      await read(0n)
-      assert.strictEqual(db.events, before + 1)
+      assert.isTrue(await delivers())
+      assert.isFalse(await delivers())
     })
 
     test('nothing given records no release', async () => {

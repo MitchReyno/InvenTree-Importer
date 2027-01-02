@@ -272,17 +272,16 @@ export async function lockInboxBatch(client: PoolClient, lineageId: string) {
 
 /**
  * Records items as given to their session: a group's instruction, so an ungroup can't withdraw it,
- * and a message naming its session, so Start fresh can't give it to a second one. An open history
- * shows a message as delivered from then on, so its batch's readers are told.
+ * and a message naming its session, so Start fresh can't give it to a second one. Returns whether
+ * a message was given for the first time, which an open history shows: the caller tells the batch's
+ * readers once, after its last release, since the stream row is locked last.
  */
 export async function releaseInboxItems(client: PoolClient, itemIds: readonly string[]) {
   if (!itemIds.length) {
-    return
+    return false
   }
   const { rows } = await insertItemReleases(client, itemIds)
-  for (const batch of rows) {
-    await appendEvent(client, batch.stream_id, 'session_changed', { batch_id: batch.batch_id })
-  }
+  return rows[0]!.message
 }
 
 /**
@@ -423,7 +422,7 @@ export async function readSessionInbox(
   const acknowledged = await acknowledgeSessionInbox(client, lineageId, reader, afterSeq)
   const acked = await ackedSeq(client, lineageId)
   const rows = await selectDeliverableItems(client, lineageId, reader, acked, INBOX_READ_LIMIT)
-  await releaseInboxItems(
+  const delivered = await releaseInboxItems(
     client,
     rows.map((row) => row.id),
   )
@@ -437,7 +436,7 @@ export async function readSessionInbox(
       created_at: row.createdAt.toISOString(),
     } as SessionInboxItemDto)
   }
-  return { items, acknowledged }
+  return { items, acknowledged, delivered }
 }
 
 export async function sessionInboxItem(

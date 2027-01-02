@@ -364,9 +364,9 @@ export function lockLineageBatch(client: PoolClient, lineageId: string) {
   )
 }
 
-/** Records the releases and returns the batches where a message was given for the first time. */
+/** Records the releases, and says whether a message naming its session is among the new ones. */
 export function insertItemReleases(client: PoolClient, itemIds: readonly string[]) {
-  return client.query<{ batch_id: string; stream_id: string }>(
+  return client.query<{ message: boolean }>(
     `WITH released AS (
        INSERT INTO public.agent_session_inbox_release(item_id)
        SELECT i.id FROM public.agent_session_inbox i
@@ -375,12 +375,8 @@ export function insertItemReleases(client: PoolClient, itemIds: readonly string[
             OR i.expected_attempt_id IS NOT NULL)
        ON CONFLICT (item_id) DO NOTHING
        RETURNING item_id)
-     SELECT DISTINCT b.id AS batch_id, b.stream_id
-       FROM released r
-       JOIN public.agent_session_inbox i ON i.id=r.item_id
-       JOIN public.agent_session_lineage l ON l.id=i.session_lineage_id
-       JOIN public.capture_batch b ON b.id=l.batch_id
-      WHERE i.expected_attempt_id IS NOT NULL`,
+     SELECT EXISTS (SELECT 1 FROM released r JOIN public.agent_session_inbox i ON i.id=r.item_id
+                     WHERE i.expected_attempt_id IS NOT NULL) AS message`,
     [itemIds],
   )
 }

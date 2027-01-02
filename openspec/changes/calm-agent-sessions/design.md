@@ -20,7 +20,9 @@ Entries between two messages are gathered by what the agent did. A row sits at i
 
 ### Delivery is worked out, not stored
 
-`delivered` is set on an unread message when `agent_session_inbox_release` holds it and its session can still read it. Only messages that name their session, and group instructions, get a release row, so an answer goes from Sent to Read. The first release of a message sends `session_changed`, or an open page would not learn of it until the message was read. The release row is the existing record of an item given to a session.
+`delivered` is set on an unread message when `agent_session_inbox_release` holds it and its session can still read it. Only messages that name their session, and group instructions, get a release row, so an answer goes from Sent to Read. Delivered means its session has taken the message, as that row already means for Start fresh and for a message left unconfirmed. A turn that is ending can take one it never shows its agent; the message stays unread with that session, which gets it again when it resumes. A separate record of what the provider accepted was rejected: it would be a second account of the same handover for a wait of seconds.
+
+The transaction that first gives a message sends `session_changed` once, after its last release, because stream rows are locked last. The release row is the existing record of an item given to a session.
 
 ## State, authority and failure behavior
 

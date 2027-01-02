@@ -20,6 +20,8 @@ None.
 
 - **2027-01-02T17:25+11:00, PR-A, round 2 (GPT-6.2 Sol on d931388d3):** One blocking and one non-blocking finding, both from this change. Nothing told an open page that a message had been given to its session, so a live page could go from Sent to Read. The first release of a message now sends `session_changed` in the same transaction. A group of identities said Identified when some lots had only markings, so it now says Examined, and grouped facts say Checked for the same reason. Impact: all four callers of `releaseInboxItems` hold the batch's share lock and already append this event for acknowledgements; a repeated release returns no row, so it sends nothing.
 
+- **2027-01-02T18:20+11:00, PR-A, round 3 (GPT-6.2 Sol on 55530e3ed):** One finding marked blocking and three not. A message taken as a turn ends shows Delivered although its agent hasn't seen it. Kept, and defined in the spec and design: the session holds it, it is unread, and the app already words that row so. Sending the event from inside the release could deadlock two reads of one group, and its query crossed module ownership. The event now goes once, last, from each delivery's own transaction. Rule for both rounds: the mark says what the release row says, and the transaction that writes it announces it last. All four releases were checked against it.
+
 ## Open items
 
-None.
+- Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

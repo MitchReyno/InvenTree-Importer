@@ -703,17 +703,12 @@ describe('session-history', () => {
       const before = await sessionChangedXmins(fixture, batchId)
       await call('read_inbox', token, { after_seq: answerSeq })
       const after = await sessionChangedXmins(fixture, batchId)
-      // One for the cursor and one for the message this read gives for the first time.
-      assert.strictEqual(after.length, before.length + 2)
+      assert.strictEqual(after.length, before.length + 1)
       const cursor = await fixture.db.pool.query<{ xmin: string }>(
         'SELECT xmin::text FROM agent_session_cursor WHERE session_lineage_id=$1',
         [session.job],
       )
-      assert.deepEqual(
-        after.slice(-2),
-        [cursor.rows[0].xmin, cursor.rows[0].xmin],
-        'published in the same transaction',
-      )
+      assert.strictEqual(after.at(-1), cursor.rows[0].xmin, 'published in the same transaction')
       // A read that doesn't move the cursor publishes nothing.
       await call('read_inbox', token, { after_seq: answerSeq })
       assert.strictEqual((await sessionChangedXmins(fixture, batchId)).length, after.length)
