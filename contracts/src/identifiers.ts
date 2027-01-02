@@ -85,10 +85,28 @@ export function sameCompanyName(left: string, right: string) {
   )
 }
 
+/** Whether a key alone can find the lot's Part: an MPN or type with its maker, NSN, IPN or SKU. */
+export function strongKey(key: MatchKeyDto) {
+  switch (key.kind) {
+    case 'mpn':
+      return key.manufacturer !== undefined || key.manufacturer_pk !== undefined
+    case 'sku':
+      // A house or distributor number with no supplier can't find a Part alone.
+      return key.house_number !== true
+    case 'type':
+    case 'nsn':
+    case 'ipn':
+      return true
+    case 'batch_code':
+      return false
+  }
+}
+
 /**
  * Whether Match's latest search already searched every confirmed identifier as strongly as the
  * operator confirmed it: an MPN with an agreeing maker, and a SKU. A maker the operator adds to a
- * weak MPN, or a SKU never searched, changes the keys a search uses, so it isn't covered.
+ * weak MPN, or a SKU never searched, changes the keys a search uses, so it isn't
+ * covered. Nor is a SKU that is only a house number with nothing else to search by.
  */
 export function confirmedSearched(
   confirmed: readonly MatchKeyDto[],
@@ -107,7 +125,10 @@ export function confirmedSearched(
     }
     if (key.kind === 'sku') {
       return searched.some(
-        (other) => other.kind === 'sku' && partNumber(other.sku) === partNumber(key.sku),
+        (other) =>
+          other.kind === 'sku' &&
+          (strongKey(other) || searched.some(strongKey)) &&
+          partNumber(other.sku) === partNumber(key.sku),
       )
     }
     return true

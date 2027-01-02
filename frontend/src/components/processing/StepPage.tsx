@@ -3,7 +3,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, WorkStep } from '#/processing/source'
 import type { StepSummary } from '#/processing/lot-steps'
-import type { Standing } from '#/queries/standing'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, space, type } from '#/theme/generated/tokens'
 import {
   linkTouchArea,
@@ -26,6 +26,8 @@ type Props = {
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
   sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  /** How the session list's read stands, before it has given any rows too. */
+  sessionsStanding?: Standing
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
@@ -60,6 +62,7 @@ export function StepPage({
   focus,
   onOpenSession,
   sessionList,
+  sessionsStanding = 'current',
   sessionRecovery,
   sessionStatusStale,
   help,
@@ -85,7 +88,8 @@ export function StepPage({
         <Title>{label}</Title>
         {help && <HelpButton label={`About ${label}`} explanation={help} />}
         {modelWarning}
-        <StandingNote standing={standing} />
+        {/* The session rows and their count are the list's own, and their pauses Processing's. */}
+        <StandingNote standing={worstStanding([standing, sessionsStanding])} />
         <FieldNote>{[said, sessionCount(sessions.length)].filter(Boolean).join(' · ')}</FieldNote>
         <CaptureLink href={batchHref(batchId, { tab: 'capture' })}>Evidence in Capture</CaptureLink>
       </Head>

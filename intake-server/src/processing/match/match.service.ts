@@ -14,19 +14,15 @@ import { lockCaptureForInputs } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
-import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import {
   choiceChanged,
   chosenPartPk,
   recordOperatorChoice,
   recordOwnParts,
 } from './choice.service.ts'
-import {
-  correctedIdentity,
-  correctionStands,
-  followCorrections,
-  recordIdentityCorrections,
-} from './correction.service.ts'
+import { recordIdentityCorrections } from './correction.service.ts'
+import { followCorrections, identityNow } from './identity-now.service.ts'
 import { answerRefusal } from './answers.service.ts'
 import { contributionReleased } from './local-reads.service.ts'
 import { searchKeysOf } from './identity.service.ts'
@@ -50,7 +46,7 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { selectSearchResult } from './searches.repository.ts'
-import { tellStaleAmendments, withoutStaleAmendments } from './stale-amendments.service.ts'
+import { tellStaleAmendments } from './stale-amendments.service.ts'
 import { selectBatchQuestion, selectOpenQuestionRequest } from './questions.repository.ts'
 import { updateMatchReopened } from './match.repository.ts'
 
@@ -59,47 +55,6 @@ async function baseCurrent(client: PoolClient, identity: MatchIdentityDto) {
   return (
     identity.kind === 'operator' || (await pinnedIdentityCurrent(client, [identity.proposal_id]))
   )
-}
-
-/**
- * What Match searches a lot with now: Examine's stable identity, or, for a lot the operator added
- * without evidence, the identifiers they confirmed. None for a lot Examine hasn't identified.
- */
-async function identityNow(
-  client: PoolClient,
-  snapshot: CaptureSnapshotDto,
-  lotId: string,
-  row: MatchRow | undefined,
-): Promise<
-  | (Awaited<ReturnType<typeof searchKeysOf>> & Awaited<ReturnType<typeof operatorIdentity>>)
-  | undefined
-> {
-  const lot = snapshot.lots.find((candidate) => candidate.id === lotId && !candidate.retired)
-  if (!lot) {
-    return undefined
-  }
-  // An operator's correction of an Examine lot stands over Examine's identity.
-  if (row && (await correctionStands(client, snapshot, lot, row))) {
-    return correctedIdentity(client, snapshot, lot, row)
-  }
-  if (operatorLot(lot)) {
-    const keys = await operatorKeysNow(client, snapshot, lot, row)
-    const next = await operatorIdentity(client, row, keys)
-    // The amendments merged into an unchanged operator identity add their keys.
-    return { ...next, ...(await searchKeysOf(client, next.identity, keys)) }
-  }
-  const [stable] = await stableIdentityOf(client, snapshot.id, lotId)
-  if (!stable) {
-    return undefined
-  }
-  // Research's amendments and notes stay merged while Examine's identity is the same one, but for
-  // an amendment that went stale.
-  const known = row ? decodeIdentity(row) : undefined
-  const identity: MatchIdentityDto =
-    known?.kind === 'examine' && known.proposal_id === stable
-      ? await withoutStaleAmendments(client, known)
-      : { kind: 'examine', proposal_id: stable }
-  return { identity, ...(await searchKeysOf(client, identity)), changed: true }
 }
 
 /**
@@ -402,6 +357,18 @@ async function undecidedChoices(
 }
 
 /**
+ * After a Review command that moved lots or edited them in bulk: corrections begin and end with it
+ * as with an edit, since a lot's own draft and no Part have the same binding, so no sweep finds a
+ * move between them. Runs in the command's transaction, before it publishes.
+ */
+export async function matchFollowsReview(client: PoolClient, after: CaptureSnapshotDto) {
+  if (await readsMatch(client)) {
+    await recordIdentityCorrections(client, after, 'each alone')
+    await followCorrections(client, after)
+  }
+}
+
+/**
  * After an operator's Capture edit: a lot they added without evidence enters Match from the
  * identifiers they confirmed, as a revisioned operator identity, whenever those change, and their
  * choice of an existing Part for it is Match's add stock decision for that Part. Any lot bound to
@@ -458,7 +425,12 @@ export function matchCaptureHooks(config: ProcessingConfig) {
       if (change.kind === 'start_part') {
         await recordOwnParts(client, after, change.lot_ids)
       }
-      await recordIdentityCorrections(client, after)
+      // A lot moved onto a draft says nothing of the lots already on it.
+      await recordIdentityCorrections(
+        client,
+        after,
+        change.kind === 'lot' ? 'each alone' : 'together',
+      )
       await followCorrections(client, after)
     },
   }

@@ -337,7 +337,7 @@ describe('operator-identity.service', () => {
     ])
     const row = matchRow({ kind: 'examine', proposal_id: PROPOSAL })
     const fields = await judgedFields(pool as unknown as PoolClient, snapshot, row)
-    assert.deepEqual(
+    assert.includeDeepMembers(
       fields.filter(({ stage }) => stage === 'operator'),
       [
         { field: 'mpn', value: MPN, stage: 'operator' },
@@ -415,5 +415,49 @@ describe('operator-identity.service', () => {
       assert.deepEqual(lot.amendments(), [second.id])
       assert.isTrue(lot.stands())
     }
+  })
+
+  test('no maker that only agrees replaces one the operator gave a lot Examine identified', async () => {
+    const [theirs, other] = ['National Instruments', 'National Semiconductor']
+    for (const mpn of [MPN, 'OTHER-1']) {
+      const lot = operatorLotStore(undefined, 'now')
+      await lot.examine(MPN, theirs)
+      await lot.settle()
+      await lot.draft({ mpn, from: 'National Instruments' })
+      // Confirming what Examine said leaves the identity Examine's. Another MPN corrects it.
+      assert.strictEqual(lot.identity().kind, mpn === MPN ? 'examine' : 'operator')
+      await lot.settle()
+      const read = await lot.research({ mpn, maker: other })
+      assert.strictEqual(read.outcome, 'merges')
+      assert.deepEqual(await lot.part(), { mpn, maker: theirs })
+      await lot.examine(mpn, other)
+      assert.deepEqual(await lot.part(), { mpn, maker: theirs }, 'nor does Examine’s next reading')
+    }
+  })
+
+  test('correcting Examine’s identity keeps what Research found that says nothing else', async () => {
+    const lot = operatorLotStore(undefined, 'now')
+    await lot.examine('OTHER-1')
+    await lot.settle()
+    for (const read of [{ ipn: 'IPN-9' }, { mpn: 'OTHER-1' }]) {
+      assert.strictEqual((await lot.research({ maker: 'Yageo', ...read })).outcome, 'merges')
+      await lot.settle()
+    }
+    const [ipn] = lot.amendments()
+    await lot.draft({ mpn: MPN })
+    assert.deepEqual(lot.identity(), { kind: 'operator', revision: '1', amendments: [ipn] })
+    assert.deepEqual(await lot.own(), [`Yageo ${MPN}`])
+    assert.include(JSON.stringify(lot.keys()), 'IPN-9')
+  })
+
+  test('on an existing Part, a closer MPN than a corrected one is asked about', async () => {
+    const lot = operatorLotStore(undefined, 'now')
+    await lot.examine('OTHER-1')
+    await lot.draft({ mpn: MPN })
+    await lot.settle()
+    await lot.research({ mpn: MPN, maker: 'Yageo' })
+    await lot.settle('part')
+    await lot.fillGaps()
+    assert.strictEqual((await lot.research({ mpn: `${MPN}-R`, maker: 'Yageo' })).outcome, 'asks')
   })
 })

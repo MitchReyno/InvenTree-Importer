@@ -27,6 +27,8 @@ type RowProps = {
   loadFailure?: FailureLoader
   /** False while a status hint is newer than the read that supplied the status line. */
   statusCurrent?: boolean
+  /** False while the row's read is behind, so it can't say that no slot is held. */
+  current?: boolean
   /** Why Start fresh can't be offered now. */
   freshReason: string | undefined
   rawOutput?: RawOutputReader
@@ -44,6 +46,7 @@ export function AgentSessionCell({
   names,
   loadFailure,
   statusCurrent = true,
+  current = true,
   freshReason,
   rawOutput,
 }: RowProps) {
@@ -56,7 +59,7 @@ export function AgentSessionCell({
   // TODO(#1296): every listed attempt has a session, so this is always true.
   const hasPage = session.session_state !== null
   const notes = [
-    session.state === 'waiting_for_user' && 'holds no slot',
+    current && session.state === 'waiting_for_user' && 'holds no slot',
     session.occupies_lane &&
       ENDED.has(session.state) &&
       'still holds its slot until the command is confirmed stopped',

@@ -10,6 +10,7 @@ import {
 } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
 import { serverQueryKey } from '#/queries/scope'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import {
@@ -24,6 +25,7 @@ import {
   PageStack,
   ReadState,
   Skeleton,
+  StandingNote,
   HelpButton,
 } from '#/components/ui'
 import { FILTER_LABELS, NOTHING_MATCHES, plural, type SessionListRead } from '#/agents/session-list'
@@ -31,8 +33,8 @@ import { useSessionList } from '#/agents/useSessionList'
 import { freshEligibility } from '#/processing/fresh-eligibility'
 import {
   SETTINGS_VERIFY_MS,
-  useRecentSettings,
   useSettingsCatchUp,
+  useSettingsStanding,
 } from '#/processing/useSettingsCatchUp'
 import { PauseButton } from './PauseButton'
 import { PauseAllAgents } from './PauseAllAgents'
@@ -65,14 +67,14 @@ type Props = {
   }
 }
 
-function renderDefaultProvider(settings: {
-  data?: AgentSettingsDto
-  isError: boolean
-  fetchStatus: string
-  refetch: () => Promise<unknown>
-}) {
-  const unavailable = settings.isError || settings.fetchStatus === 'paused'
-  if (unavailable) {
+function renderDefaultProvider(
+  settings: {
+    data?: AgentSettingsDto
+    refetch: () => Promise<unknown>
+  },
+  standing: Standing,
+) {
+  if (standing === 'unavailable') {
     return (
       <Muted role="status">
         Unavailable{' '}
@@ -85,7 +87,11 @@ function renderDefaultProvider(settings: {
   if (settings.data) {
     const provider = settings.data.default_provider
     if (!provider) {
-      return <span>No model chosen</span>
+      return standing === 'current' ? (
+        <span>No model chosen</span>
+      ) : (
+        <StandingNote standing={standing} />
+      )
     }
     const label = provider === 'codex' ? 'Codex' : 'Claude Code'
     return (
@@ -164,11 +170,11 @@ export function AgentSessions({ client }: Props) {
     queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'agent-sessions') })
 
   const [filter, setFilter] = useState<AgentSessionFilter>('needs_attention')
-  // Global history can include streams beyond the bounded live subscription.
+  // A live hint reads it again; it polls while hints are off or don't cover every batch.
   const sessionList = useSessionList(client.sessions, {
     filter,
     includeDisplay: true,
-    refetchInterval: poll === false ? 10000 : poll,
+    refetchInterval: poll,
   })
   const { fresh, rows, statusStale, rowStale, rowFailed } = sessionList
   // Until the chosen filter's first read lands, the last one keeps the summary and chips in place.
@@ -182,7 +188,7 @@ export function AgentSessions({ client }: Props) {
     refetchInterval: SETTINGS_VERIFY_MS,
   })
   const settings = settingsFresh.query
-  const settingsRecent = useRecentSettings(settings.dataUpdatedAt)
+  const settingsStanding = useSettingsStanding(settingsFresh)
   useSettingsCatchUp(
     rows.map((row) => row.start_fresh),
     serverQueryKey(scope, 'agent-sessions'),
@@ -196,8 +202,8 @@ export function AgentSessions({ client }: Props) {
       { current: !rowStale.has(session.job_id), failed: rowFailed.has(session.job_id) },
       {
         revision: settings.data?.revision,
-        current: settingsFresh.nonStatusCurrent && settingsRecent,
-        failed: settingsFresh.phase === 'failed',
+        current: settingsStanding === 'current',
+        failed: settingsStanding === 'unavailable',
       },
     )
 
@@ -213,7 +219,9 @@ export function AgentSessions({ client }: Props) {
     }
   }
 
-  const limit = settings.data?.session_concurrency
+  // A limit that can't be read is left out, rather than shown as the one in force.
+  const limit = settingsStanding === 'unavailable' ? undefined : settings.data?.session_concurrency
+  const listCurrent = sessionList.standing === 'current'
 
   const inUse = list?.totals.slots_in_use ?? 0
   const queued = list?.totals.queued ?? 0
@@ -229,6 +237,14 @@ export function AgentSessions({ client }: Props) {
             label="About Agents"
             explanation="Every agent session across your batches. Open a batch's Processing to see its steps and chat with it."
           />
+          {list && (
+            <StandingNote
+              standing={worstStanding([
+                sessionList.standing,
+                limit === undefined ? 'current' : settingsStanding,
+              ])}
+            />
+          )}
         </TitleRow>
         {list && (
           <Button as="a" href="#settings">
@@ -260,18 +276,16 @@ export function AgentSessions({ client }: Props) {
                     ))}
                   </Slots>
                 )}
-                <Muted aria-busy={!fresh.nonStatusCurrent}>
+                <Muted>
                   {limit === undefined
                     ? `${inUse} slots in use`
                     : `${inUse} of ${limit} slots in use`}
                   {queued > 0 && ` · ${queued} queued`}
-                  {/* A session change may have moved the totals; status traffic doesn't. */}
-                  {!fresh.nonStatusCurrent && ' · Updating…'}
                 </Muted>
               </Block>
               <Block>
                 <Label>Default for new sessions</Label>
-                {renderDefaultProvider(settings)}
+                {renderDefaultProvider(settings, settingsStanding)}
               </Block>
               <Block>
                 <BlockHead>
@@ -305,8 +319,7 @@ export function AgentSessions({ client }: Props) {
               value={filter}
               onChange={(value) => setFilter(value as AgentSessionFilter)}
             />
-            {!selected && <FieldNote role="status">Updating…</FieldNote>}
-            {selected && groups.length === 0 && (
+            {selected && listCurrent && groups.length === 0 && (
               <FieldNote>No sessions match this filter.</FieldNote>
             )}
             {selected?.batches_truncated && (
@@ -328,7 +341,8 @@ export function AgentSessions({ client }: Props) {
                   <Collapsed key={batch.batch_id} aria-label={title}>
                     <h2>{title}</h2>
                     <Muted>
-                      {plural(batch.sessions, 'session')} · {NOTHING_MATCHES[filter]}
+                      {plural(batch.sessions, 'session')}
+                      {listCurrent && ` · ${NOTHING_MATCHES[filter]}`}
                     </Muted>
                     {batch.archived && <Pill tone="neutral">Archived</Pill>}
                     {processing}
@@ -370,6 +384,7 @@ export function AgentSessions({ client }: Props) {
                       names={batchNames}
                       loadFailure={client.failure}
                       statusStale={statusStale}
+                      rowBehind={(jobId) => rowStale.has(jobId) || rowFailed.has(jobId)}
                       freshReason={freshReason}
                       rawOutput={rawOutputReader(client)}
                     />
