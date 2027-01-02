@@ -168,12 +168,17 @@ export function examineLead(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
   )
 }
 
-/** Each subject's newest status line across its live session jobs: finished or ended ones are history. */
+/**
+ * Each subject's newest status line across its live session jobs: cancelled, finished or ended
+ * ones are history.
+ */
 export function subjectStatuses(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
   const newest = new Map<string, Job>()
   for (const job of snapshot.jobs) {
     if (
       job.subject_id === null ||
+      // A lot cancelled out of a group keeps the group's session, which goes on without it.
+      job.state === 'cancelled' ||
       !job.session_state ||
       job.session_state === 'finished' ||
       ENDED_SESSIONS.has(job.session_state) ||

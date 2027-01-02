@@ -5,7 +5,6 @@ import {
   type LiveFrameDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
-import { ENDED_SESSIONS } from './source'
 
 export type ProgressFrame = Extract<LiveFrameDto, { type: 'progress' }>
 type ChangedFrame = Extract<LiveFrameDto, { type: 'changed' }>
@@ -122,30 +121,18 @@ export class ProgressBuffer {
   }
 }
 
-/** What a row of a session read says about its attempt and its newest line. */
+/** What a row of a session read says about its attempt's newest line. */
 interface StatusRow {
   attempt_id?: string
-  state: string
-  session_state?: string | null
   latest_status?: { text: string; at: string; seq?: string } | null
 }
 
-const ENDED_ATTEMPTS: ReadonlySet<string> = new Set(['cancelled', 'superseded'])
-
-/** The line to show in place of the row's own, if one was pushed after it. */
+/** The line a read made now would have in place of the row's own, if one was pushed after it. */
 function newerLine(row: StatusRow, lines: PushedLines) {
   const pushed = row.attempt_id === undefined ? undefined : lines.get(row.attempt_id)
-  const live =
-    row.session_state &&
-    row.session_state !== 'finished' &&
-    !ENDED_SESSIONS.has(row.session_state) &&
-    !ENDED_ATTEMPTS.has(row.state)
-  if (!pushed || !live) {
-    return undefined
-  }
   const own = row.latest_status
   // A line with no sequence comes from an earlier server and can't be compared.
-  if (own && (own.seq === undefined || BigInt(own.seq) >= BigInt(pushed.seq))) {
+  if (own && pushed && (own.seq === undefined || BigInt(own.seq) >= BigInt(pushed.seq))) {
     return undefined
   }
 
@@ -154,6 +141,9 @@ function newerLine(row: StatusRow, lines: PushedLines) {
 
 /**
  * A session read's row with its attempt's newest pushed line, if that is newer than the row's own.
+ * It is the row a read made now would return, whatever its session's state, so each display goes
+ * on deciding for itself which sessions' lines to show.
+ *
  * A read that failed or paused shows its own lines only, so callers leave its rows alone. One that
  * is reading again keeps the pushed line, and its own standing says it is updating.
  */

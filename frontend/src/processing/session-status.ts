@@ -58,7 +58,7 @@ export function useSessionStatuses(
     keepPrevious: 'unless-failed',
   })
   const query = fresh.query
-  const unusable = query.isError || query.fetchStatus === 'paused'
+  const unusable = fresh.standing === 'unavailable'
   const snapshot = usePushedSnapshot(query.data, !unusable)
   // Old lines would read as current, so a failed or paused read drops them.
   if (!enabled || unusable || !snapshot) {

@@ -465,7 +465,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a pushed status line with outbox sequence 41 for the current, eligible attempt
 - **WHEN** a fresh read whose latest status for that attempt has sequence 40 lands
-- **THEN** the pushed line stays shown, and a read with sequence 41 or later replaces it. If the owning read is being read again, the line stays and shows as updating. If that read failed or paused, or the attempt is no longer eligible, the line is hidden regardless of sequence.
+- **THEN** the pushed line stays shown, and a read with sequence 41 or later replaces it. If the owning read is being read again, the line stays and shows as updating. If that read failed or paused, or its display leaves the session's line out, the line is hidden regardless of sequence.
 
 #### Scenario: Owning read fails or the session ends
 
@@ -483,7 +483,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a window with a status line and the session's cancellation
 - **WHEN** the frames arrive
-- **THEN** the line is not shown as current while the post-hint read is pending. It stays hidden as current activity when that read shows the attempt cancelled or superseded, even if its session still reports `running`, or when that read fails.
+- **THEN** the line is not shown as current while the post-hint read is pending. It stays hidden as current activity when that read shows the lot cancelled, even if its session still reports `running`, or when that read fails. A lot that reads as superseded only because its input changed, while its session goes on, keeps showing the session's line.
 
 #### Scenario: Late row with no pushed summary
 

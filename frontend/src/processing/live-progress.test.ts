@@ -131,10 +131,10 @@ describe('a row with a pushed line', () => {
       'Unnumbered',
     ],
     ['another attempt', { ...row, attempt_id: 'later' }, 'Line 40'],
-    ['a finished session', { ...row, session_state: 'finished' }, 'Line 40'],
-    ['a stopping session', { ...row, session_state: 'cancelling' }, 'Line 40'],
-    ['a cancelled attempt still reported running', { ...row, state: 'cancelled' }, 'Line 40'],
-    ['a replaced attempt', { ...row, state: 'superseded' }, 'Line 40'],
+    // The display decides whether an ended session's line shows, as it does for a read's own.
+    ['a stopping session', { ...row, session_state: 'cancelling' }, 'Line 41'],
+    // A lot whose new photo is still being prepared, while its session goes on.
+    ['input that is no longer current', { ...row, state: 'superseded' }, 'Line 41'],
   ])('whose read has %s shows the right one', (_case, read, shown) => {
     expect(withPushedLine(read, lines).latest_status?.text).toBe(shown)
   })
