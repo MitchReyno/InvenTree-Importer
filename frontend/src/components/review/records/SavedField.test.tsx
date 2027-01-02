@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { partName } from '#/edits/part-text'
@@ -81,4 +81,16 @@ test('a Part with nothing to save a value on keeps what was typed, turned off', 
   expect(box()).toBeDisabled()
   expect(box()).toHaveValue('Carbon film resistor 1%')
   expect(button('Save name')).toBeDisabled()
+})
+
+test('what is typed after another window had the focus joins on to what was typed', async () => {
+  show()
+  await userEvent.type(box(), ' ')
+  // A browser sends this when its window loses the focus. The field stays the active one.
+  fireEvent.blur(box())
+  await userEvent.keyboard('1%')
+  expect(box()).toHaveValue('Carbon film resistor 1%')
+  await userEvent.type(box(), ' ')
+  await userEvent.tab()
+  expect(box()).toHaveValue('Carbon film resistor 1%')
 })

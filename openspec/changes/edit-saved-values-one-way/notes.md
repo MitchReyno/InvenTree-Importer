@@ -62,3 +62,7 @@
   - "An earlier save is unconfirmed" stayed after a read had settled that save. A read is a new way for a save to end, and only one of the three messages about it was cleared. `Batch` now remembers what it last said of an unanswered save, and that goes with the save.
   - A form inside a closed one couldn't read how a save ended, because "offer no reload" and "nothing can be read" were one value. They are two now: `ClosedFormContext` and `ReloadContext`.
   - Impact: every `setError` in `commit` was read, and those that leave a request waiting now go through `sayUnanswered`. The two forms that hid the reload (`KeptForm`, `BoughtAs`) and the two that offer it (`SavedField`, `useRecordSave`) all follow the new context.
+- 2027-01-02T21:23:06+11:00 Review round 5 of PR-A (Claude Opus 5.6, `d29979108`): nothing blocking, two not. Both fixed.
+  - Switching to another window counted as leaving the field, so a space just typed was dropped and the next word joined the last. `SavedField` now leaves only when the field is no longer the active element. PR-B's typed fields get this by using it.
+  - After **Keep mine** on a refused save, the offer to load current values appeared, though there was nothing left to load. The page's own notice still says to choose until the next save, and waits for PR-C.
+  - Impact: `leave` is also called when a field is turned off or goes, which needs no check. `DescriptionField` passes its event on, and its one editable user is `PartDescriptionField`.

@@ -184,8 +184,8 @@ test('a refused save keeps the edit, which can be saved again', async () => {
   expect(look()).toMatchObject({ value: 'Mine', standing: 'edited', canSave: true, refused: true })
 })
 
-test('what was refused is forgotten with its edit, on a load and on the next save', async () => {
-  const { edits, server, sender, refused, never, type, look } = page()
+test('what was refused is forgotten with its edit, once answered, on a load and on the next save', async () => {
+  const { edits, server, sender, refused, never, type, look, others } = page()
 
   const refuse = async () => {
     type('Mine')
@@ -202,12 +202,17 @@ test('what was refused is forgotten with its edit, on a load and on the next sav
   edits.loaded(server.read())
   expect(look()).toMatchObject({ refused: false, value: 'Mine too' })
   await refuse()
+  others('Theirs')
+  expect(look()).toMatchObject({ standing: 'clash', refused: true })
+  edits.keepMine(name)
+  expect(look()).toMatchObject({ standing: 'edited', refused: false })
+  await refuse()
   const token = edits.pick(name, 'Mine too')
   edits.loaded(server.read())
   edits.picked(name, token, undefined)
   expect(look()).toMatchObject({ refused: false, value: 'Mine too' })
   await refuse()
-  type(ORIGINAL)
+  type('Theirs')
   type('Another')
   expect(look().refused).toBe(false)
   await refuse()

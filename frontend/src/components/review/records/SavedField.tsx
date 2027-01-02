@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { FocusEventHandler, ReactNode } from 'react'
 import { Button, SavedElsewhere, Small } from '#/components/ui'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 import { useRetryReload, useRecordSaving } from '#/context'
@@ -12,7 +12,7 @@ type Field<Value> = {
   value: Value
   disabled: boolean
   onText: (text: string) => void
-  onLeave: () => void
+  onLeave: FocusEventHandler<HTMLElement>
 }
 
 type Props<Value> = {
@@ -51,7 +51,12 @@ export function SavedField<Value>({
         value: held.value,
         disabled: disabled || held.gone,
         onText: held.type,
-        onLeave: held.leave,
+        // Another window taking the focus leaves the field active, and what is typed next joins on.
+        onLeave: ({ currentTarget }) => {
+          if (document.activeElement !== currentTarget) {
+            held.leave()
+          }
+        },
       })}
       {held.standing === 'clash' && (
         <SavedElsewhere

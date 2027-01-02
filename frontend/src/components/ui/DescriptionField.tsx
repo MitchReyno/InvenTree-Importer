@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { type FocusEventHandler, useId, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { TextArea } from '#/forms/inputs'
@@ -17,7 +17,7 @@ type DescriptionFieldProps = {
   /** Makes the description editable; without it the value is read-only. */
   onChange?: (value: string) => void
   /** The operator left the editable description. */
-  onLeave?: () => void
+  onLeave?: FocusEventHandler<HTMLElement>
   /** The text InvenTree will store, when it differs from the draft (such as trimmed); it is counted. */
   counted?: string
   /** Holds an editable description while its save is in flight. */

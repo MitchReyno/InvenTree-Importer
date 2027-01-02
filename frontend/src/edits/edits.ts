@@ -48,7 +48,7 @@ interface Edit {
   text?: string
   /** False once the value is what is saved, while its field still shows what was typed. */
   open: boolean
-  /** Its last save saved nothing. Goes with the edit, the next save, or a load. */
+  /** Its last save saved nothing. Goes with the edit, **Keep mine**, the next save, or a load. */
   refused?: boolean
   /** The pick being read. Only the read holding this token may end it. */
   pick?: { token: number; before: Edit | undefined }
@@ -306,7 +306,7 @@ export function createEdits() {
       const edit = edits.get(key)
       const saved = savedOf(key)
       if (edit?.open && saved !== undefined && !inFlight(key)) {
-        put(key, { ...edit, base: saved })
+        put(key, { ...edit, base: saved, refused: false })
         changed()
       }
     },
