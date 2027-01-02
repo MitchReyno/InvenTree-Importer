@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { freshReads } from './fresh-reads'
+import { useReadAfterHint } from './useReadAfterHint'
 
 /**
  * How a shown value stands: `current`, `updating` while a newer read is due, or `unavailable` while
@@ -43,6 +44,17 @@ export function readFailed(client: QueryClient, key: QueryKey) {
     state?.fetchStatus === 'paused' ||
     freshReads(client).unavailableSinceRead(key)
   )
+}
+
+/** How what one read says stands, status lines aside, for a read not made by `useFreshRead`. */
+export function useReadStanding(key: QueryKey): Standing {
+  const failed = useReadFailed(key)
+  const current = useReadAfterHint(key, 'nonStatus')
+  if (failed) {
+    return 'unavailable'
+  }
+
+  return current ? 'current' : 'updating'
 }
 
 /** `readFailed` for a read another screen owns, following the cache. */

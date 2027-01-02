@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { freshReads } from '#/queries/fresh-reads'
+import { useReadStanding } from '#/queries/standing'
 import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
@@ -94,7 +95,6 @@ export function useSessionPageHistory(
     attemptId ?? 'all',
   )
   const [older, setOlder] = useState<'idle' | 'loading' | 'failed'>('idle')
-  const registry = freshReads(queryClient)
   const refetchInterval = useRecoveryInterval(queryKey, true, pollInterval)
   const query = useQuery({
     queryKey,
@@ -109,7 +109,7 @@ export function useSessionPageHistory(
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
   // Load older writes the cache, which clears the query's error; the registry keeps the failure.
-  const unavailable = registry.unavailableSinceRead(queryKey)
+  const standing = useReadStanding(queryKey)
 
   async function loadOlder() {
     const cursor = queryClient.getQueryData<HeldHistory>(queryKey)?.before
@@ -136,6 +136,8 @@ export function useSessionPageHistory(
     loadOlder,
     older,
     /** The newest page's last re-read failed or paused; what is shown is the last copy. */
-    refreshFailed: query.isRefetchError || query.fetchStatus === 'paused' || unavailable,
+    refreshFailed: standing === 'unavailable',
+    /** How the newest page stands, status lines aside. */
+    standing,
   }
 }

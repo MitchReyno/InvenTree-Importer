@@ -8,6 +8,7 @@ import { S, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history, sentAttempt } from '#/test/session-history'
 import { debugModeController } from '#/debug/debug-mode'
 import { SessionRowItem } from '#/components/processing/session/SessionRowItem'
+import { shownSession } from '#/processing/shown-session'
 import { SessionPageHeader } from '#/components/processing/session/SessionPageHeader'
 import { AttemptDivider } from '#/components/processing/session/AttemptDivider'
 import { SessionPanel } from '#/components/processing/session/SessionPanel'
@@ -115,19 +116,22 @@ function header(
     ...(failure ? { failure } : {}),
   })
   const attempt = sentAttempt(given)
+  const session: Parameters<typeof SessionPageHeader>[0]['session'] = {
+    batch_id: H.batch,
+    job_id: H.job,
+    stage: 'research',
+    subject_id: H.lot,
+    current_attempt_id: H.attempt,
+    inbox_acked_seq: '0',
+    attempts: [attempt],
+    start_fresh: { allowed: false, reason: 'session_not_replaceable' },
+  }
   return (
     <SessionPageHeader
       title="Research · Lot one"
-      session={{
-        batch_id: H.batch,
-        job_id: H.job,
-        stage: 'research',
-        subject_id: H.lot,
-        current_attempt_id: H.attempt,
-        inbox_acked_seq: '0',
-        attempts: [attempt],
-        start_fresh: { allowed: false, reason: 'session_not_replaceable' },
-      }}
+      session={session}
+      shown={shownSession(session, 'current', { job: undefined, standing: 'current' })}
+      standing="current"
       rawOutput={read}
     />
   )
@@ -192,6 +196,7 @@ test("a failed session's drawer offers Raw output for its current attempt", asyn
       job={{ id: H.job, stage: 'research', attempt_id: H.attempt } as never}
       client={client}
       composer={composerGate()}
+      standing="current"
     />,
   )
 

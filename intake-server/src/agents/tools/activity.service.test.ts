@@ -20,6 +20,7 @@ const batch = vi.hoisted(() => ({
   context: undefined as HistoryContext | undefined,
   statuses: new Map<string, { text: string; at: string; seq: string }>(),
   acked: [] as object[],
+  states: [] as { attemptId: string; state: string }[],
 }))
 vi.mock('#/capture/capture.service.ts', async (original) => ({
   ...(await original<object>()),
@@ -39,6 +40,10 @@ vi.mock('./history.repository.ts', async (original) => ({
     return { rows: batch.rows }
   },
 }))
+vi.mock('#/agents/reads.service.ts', async (original) => ({
+  ...(await original<object>()),
+  sessionStatesOf: async () => batch.states,
+}))
 vi.mock('./inbox.repository.ts', async (original) => ({
   ...(await original<object>()),
   selectAckedSeqs: async () => ({ rows: batch.acked }),
@@ -49,7 +54,10 @@ vi.mock('./history-entries.service.ts', () => ({
     return batch.entries
   },
 }))
-vi.mock('./outbox.service.ts', () => ({ latestStatuses: async () => batch.statuses }))
+vi.mock('./outbox.service.ts', () => ({
+  latestStatuses: async (_client: unknown, attempts: string[]) =>
+    new Map([...batch.statuses].filter(([attempt]) => attempts.includes(attempt))),
+}))
 
 describe('a batch’s activity', () => {
   const [LEAD, LOT_JOB, OTHER] = [testId('3', 1), testId('3', 2), testId('3', 3)]
@@ -96,6 +104,7 @@ describe('a batch’s activity', () => {
       stage,
       subject_id,
       current_attempt_id: attempt,
+      attempt_stands: true,
     })
     Object.assign(batch, {
       jobs: [
@@ -106,6 +115,7 @@ describe('a batch’s activity', () => {
       sessions: new Set([LEAD, LOT_JOB]),
       rows: [row(LOT_JOB, LOT_ATTEMPT, '2'), row(LEAD, LEAD_ATTEMPT, '1')],
       entries: [entry(LOT_ATTEMPT, '2'), entry(LEAD_ATTEMPT, '1')],
+      states: [{ attemptId: LOT_ATTEMPT, state: 'running' }],
       asked: [],
       context: undefined,
       statuses: new Map([[LOT_ATTEMPT, { text: 'Waiting for the count', at: AT, seq: '3' }]]),
@@ -127,6 +137,15 @@ describe('a batch’s activity', () => {
         { job_id: LEAD, stage: 'examine', subject_id: null, note: null },
       ],
     )
+  })
+
+  test('the last status of an attempt stopped or being stopped is no note', async () => {
+    const notes = async () => (await read()).activity.entries.map(({ agent_note }) => agent_note)
+    batch.states = [{ attemptId: LOT_ATTEMPT, state: 'cancelling' }]
+    assert.deepEqual(await notes(), [null, null])
+    batch.states = []
+    batch.jobs = batch.jobs.map((job) => ({ ...job, attempt_stands: false }))
+    assert.deepEqual(await notes(), [null, null])
   })
 
   test('only jobs with a session are read, each against its own inbox position', async () => {

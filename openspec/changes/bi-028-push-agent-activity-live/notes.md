@@ -775,3 +775,15 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Pre-existing, minor: a reread of a list under way after a failure still read as unavailable, and the Overview's sessions card stayed hidden when the list's first read failed with no rows to show.
     - Shared rule: a line is "Updating…" only while its group is otherwise current and a read is due. Searched every `statusCurrent` and `statusStale`. Processing's own fallback rows and the masthead's Details list broke it too and are fixed; its stage rows already kept it; Capture drops its lines after a failure.
     - Adversarial pass: a hint then a failure, a failure then a hint, a later page failing alone, recovery after each, and both reads failing together.
+  - Round 4 (`30ee3d09d`, round 3's fixes alone): nothing blocking. Declined one minor point: with only a later page failed, a first-page row can say "Updating…" under "Status unavailable", and both are true. So a line's mark goes by its own page's read, not the group's as round 3's shared rule put it. Merged as #1906 (`43b1a4fe4`).
+- PR-B5d5 decisions:
+  - `shownSession` is the one answer to what a session's drawer and page say of its state. When Processing's read names the session, its state and standing are used; otherwise the history's are. The state pill, working mark and current activity all take it.
+  - A session is at work only when its attempt is neither cancelled nor replaced. Its session can read as running until the worker stops.
+  - The state pill shows from Processing before the history has landed, or when it can't be read. The title and facts still wait for the history.
+  - The working mark has no note beside it, so it shows only while current. The current-activity line, for screen readers, is the running attempt's own; it is marked busy while a read is due, so an unchanged line isn't read out again, and goes once a read has failed.
+  - "No status yet" shows only from a current read of the whole history.
+  - The transcript's "could not be refreshed" follows the read registry, so it also covers a read that ran out of time.
+  - Raw output reads only while open and never retries by itself, so its two reads stand by the query alone: updating while read again, unavailable once that fails.
+  - Server: the activity feed gives no agent note for an attempt that is cancelled, replaced or being cancelled. It is a reply's content, not what a write accepts, so the client level stays.
+  - Impact check: searched every use of `attemptPill`, `current_attempt_id`, `useNewestHistory`, `useSessionPageHistory` and `batchJobAttempts` (only the feed calls it). Failure details and the Raw output button still go by the history, which carries the cause.
+  - Adversarial pass: Processing and the history each failing, held or landing first; a page linked to an older session; a job whose session was replaced before the history says so; a drawer kept open after its session left; a parked lot; a profile switch that leaves the current attempt without a session; raw output under steady status lines, which don't re-read it.

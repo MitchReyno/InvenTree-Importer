@@ -1248,6 +1248,7 @@ export function ProcessingWorkspace({
       }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
       verified={!waitingForRead}
+      standing={standing}
       composer={{
         ...composerGate(pageJob),
         startFresh: () => {
@@ -1725,6 +1726,8 @@ export function ProcessingWorkspace({
                       read={client.history}
                       subjectLabel={subjectLabel}
                       paused={snapshot?.paused === true}
+                      currentJob={waitingForRead ? undefined : drawerJob}
+                      standing={standing}
                       attemptId={drawerAttempt}
                     />
                     {closeBlocked && (
@@ -1790,6 +1793,7 @@ export function ProcessingWorkspace({
                         rawOutputTurn: client.rawOutputTurn,
                       }}
                       currentJob={waitingForRead ? undefined : drawerJob}
+                      standing={standing}
                       attemptId={drawerAttempt}
                       composer={{
                         ...composerGate(sessionJob),

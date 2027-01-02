@@ -7,9 +7,10 @@ import type {
   RawOutputTurnListDto,
   RawOutputTurnSummaryDto,
 } from '@invimport/contracts'
-import { Button, Dialog, SegmentedControl, Spinner } from '#/components/ui'
+import { Button, Dialog, SegmentedControl, Spinner, StandingNote } from '#/components/ui'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 /** The two reads the dialog makes: an attempt's turn list, and one turn's text when it's shown. */
@@ -116,6 +117,15 @@ function turnLabel(turn: RawOutputTurnSummaryDto) {
   return `Turn ${turn.turn} · ${STATE_WORDS[turn.settled_state] ?? turn.settled_state}`
 }
 
+/** How a read held by the open dialog stands; one never read says so in its own place. */
+function heldStanding(read: { isError: boolean; fetchStatus: string }): Standing {
+  if (read.isError || read.fetchStatus === 'paused') {
+    return 'unavailable'
+  }
+
+  return read.fetchStatus === 'fetching' ? 'updating' : 'current'
+}
+
 function download(text: string, name: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const anchor = document.createElement('a')
@@ -150,6 +160,7 @@ export function RawOutputDialog({
     ...OPEN_ONLY,
   })
   const turns = list.data?.turns ?? []
+  const listStanding = heldStanding(list)
   // The newest turn by default: a current failure's turn is always the newest (`failure_turn`).
   // A chosen turn a refreshed list no longer holds falls back to the newest.
   const chosenListed = turns.some((turn) => turn.turn === chosenTurn)
@@ -185,13 +196,18 @@ export function RawOutputDialog({
       onClose={onClose}
     >
       <Body>
-        {list.isError && <p role="status">Raw output is unavailable right now.</p>}
+        {list.isError && !list.data && <p role="status">Raw output is unavailable right now.</p>}
         {list.isPending && (
           <p role="status">
             <Spinner /> Loading turns…
           </p>
         )}
-        {list.data && turns.length === 0 && <p>This session has no turns yet.</p>}
+        {list.data && turns.length === 0 && (
+          <p>
+            {listStanding === 'current' && 'This session has no turns yet.'}
+            <StandingNote standing={listStanding} />
+          </p>
+        )}
         {list.data && turns.length > 0 && (
           <>
             <TurnRow>
@@ -207,6 +223,12 @@ export function RawOutputDialog({
                   </option>
                 ))}
               </select>
+              <StandingNote
+                standing={worstStanding([
+                  listStanding,
+                  turnRead.data ? heldStanding(turnRead) : 'current',
+                ])}
+              />
             </TurnRow>
             {olderHidden && (
               <Muted>
@@ -217,7 +239,7 @@ export function RawOutputDialog({
             {shownSummary && !shownSummary.available && (
               <p>No output is saved for this turn. Output is kept for 14 days.</p>
             )}
-            {shownSummary?.available && turnRead.isError && (
+            {shownSummary?.available && turnRead.isError && !turnRead.data && (
               <p role="status">This turn’s output is unavailable right now.</p>
             )}
             {shownSummary?.available && turnRead.isPending && (
