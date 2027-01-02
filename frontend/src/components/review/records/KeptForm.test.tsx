@@ -2,7 +2,10 @@ import { useRef } from 'react'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { ReloadContext } from '#/context'
+import { ClosedFormContext, ReloadContext } from '#/context'
+import { createEdits } from '#/edits/edits'
+import { partName } from '#/edits/part-text'
+import { partA, readBatch } from '#/test/records-stage'
 import { captureSnapshot } from '@invimport/contracts/testing'
 import { SaveRow, useFieldDraft, useRecordSave } from './draft'
 import { KeptForm } from './KeptForm'
@@ -109,4 +112,28 @@ it('offers no reload for a refused save once nothing can be saved', async () => 
   rerender(record(null))
   expect(value()).toHaveValue('Carbon film')
   expect(reload()).toBeNull()
+})
+
+it('reads how a save ended before it drops a form, also inside one that closed', async () => {
+  const load = vi.fn(async () => true)
+  const edits = createEdits()
+  edits.read(readBatch)
+  const name = partName(partA)
+  edits.type(name, 'Mine', name.read(readBatch)!)
+  await edits.save(name, { send: async () => null, forget: () => {} })
+
+  const record = (saved: string | null) => (
+    <ReloadContext.Provider value={load}>
+      <ClosedFormContext.Provider value={true}>
+        <Record saved={saved} />
+      </ClosedFormContext.Provider>
+    </ReloadContext.Provider>
+  )
+
+  const { rerender } = render(record('Carbon'), { edits })
+  await userEvent.type(value()!, ' film')
+  rerender(record(null))
+  await userEvent.click(screen.getByRole('button', { name: 'Discard this change' }))
+  expect(load).toHaveBeenCalledOnce()
+  expect(value()).toBeNull()
 })

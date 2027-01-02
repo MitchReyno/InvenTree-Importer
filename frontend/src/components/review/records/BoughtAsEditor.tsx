@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { sameValue, type BoughtAsDto, type CaptureSnapshotDto } from '@invimport/contracts'
-import { FieldChanged } from '#/components/capture/FieldChanged'
+import { SavedElsewhere } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { boughtAsChoices, pickedValue, type BoughtAsRead } from '#/records/bought-as'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
@@ -69,7 +69,7 @@ export function BoughtAsEditor({
         }}
       />
       {draft.changed && (
-        <FieldChanged
+        <SavedElsewhere
           label="What it was bought as"
           now={
             choices.find(({ value }) => value === pickedValue(read, read.chosen))?.label ??

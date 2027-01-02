@@ -8,10 +8,9 @@ import {
   type CapturePartSpecDto,
 } from '@invimport/contracts'
 import { existingPk, linkChoices, templateChoices } from '#/records/catalogue-drafts'
-import { Button } from '#/components/ui'
+import { Button, SavedElsewhere } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
-import { FieldChanged } from '#/components/capture/FieldChanged'
 import { MappingPicker } from '#/components/capture/MappingPicker'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { SaveRow, sendNoted, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
@@ -71,7 +70,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
         />
       </Label>
       {changed && (
-        <FieldChanged
+        <SavedElsewhere
           label={name}
           now={parameter.value}
           disabled={disabled || busy}
@@ -244,7 +243,7 @@ export function NewParameter({
         </>
       )}
       {template && changed && (
-        <FieldChanged
+        <SavedElsewhere
           label={template.label}
           now={added.value}
           disabled={disabled || busy || reading}

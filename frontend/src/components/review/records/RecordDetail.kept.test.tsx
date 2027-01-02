@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import {
   DEFAULT_DECISION_SETTINGS,
   projectRecords,
@@ -18,13 +18,14 @@ import { BatchCommandsProvider, type ApiClients } from '#/context'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
+import { ReadsBatch } from '#/test/live-batch'
 import { maker, observationOf } from '#/test/inventree-picks'
 import { flagsClient, problemFlag } from '#/test/lot-flags'
 import { picker, pickOption } from '#/test/picker'
 import { chooses, emptied, id, partA, partB, partC, readBatch, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
-import type { Save } from './draft'
+import type { RecordSave } from './draft'
 
 const LOT = id(101)
 
@@ -264,9 +265,10 @@ function open({
   clients,
   observe,
 }: Pick<Form, 'before' | 'clients'> & { observe?: CaptureObserve }) {
-  const save = vi.fn<Save>(async () => true)
+  const save = vi.fn<RecordSave>(async () => true)
   const told = vi.fn()
-  const commands = batchCommands(observe ? { observe } : {})
+  const editOrUnknown = vi.fn(async () => null)
+  const commands = batchCommands({ editOrUnknown, ...(observe ? { observe } : {}) })
 
   let show: (state: State) => void = () => {}
 
@@ -276,6 +278,7 @@ function open({
     show = setState
     return (
       <BatchCommandsProvider value={commands}>
+        <ReadsBatch batch={state.batch} />
         <RecordDetail
           {...state}
           save={save}
@@ -288,7 +291,7 @@ function open({
   }
 
   render(<Stage />, { clients })
-  return { save, told, show: (state: State) => act(() => show(state)) }
+  return { save, editOrUnknown, told, show: (state: State) => act(() => show(state)) }
 }
 
 const notice = (why: RegExp) =>
@@ -311,21 +314,24 @@ const cases = Object.entries(forms).flatMap(([name, form]) =>
   }),
 )
 
+/** Whether the page was last told of unsaved work, named or not. */
+const unsaved = (told: Mock) => told.mock.lastCall?.[0]
+
 describe.each(cases)('$name, with $first read first', ({ form, between, changes }) => {
   it('stays with its unsaved work once it can’t be saved, until that is discarded', async () => {
     const user = userEvent.setup()
     const { told, save, show } = open(form)
     await form.begin(user)
     expect(form.work()).not.toBeNull()
-    expect(told).toHaveBeenLastCalledWith(true)
+    expect(unsaved(told)).toBe(true)
     show(between)
     expect(notice(form.why)).toHaveLength(changes ? 1 : 0)
     expect(form.work()).not.toBeNull()
-    expect(told).toHaveBeenLastCalledWith(true)
+    expect(unsaved(told)).toBe(true)
     show(form.after)
     expect(notice(form.why)).toHaveLength(1)
     expect(form.work()).not.toBeNull()
-    expect(told).toHaveBeenLastCalledWith(true)
+    expect(unsaved(told)).toBe(true)
     for (const button of screen.queryAllByRole('button', {
       name: /^(Save|Start|Use|Try|Retire)/,
     })) {
@@ -334,7 +340,7 @@ describe.each(cases)('$name, with $first read first', ({ form, between, changes 
     await user.click(discard())
     expect(form.work()).toBeNull()
     expect(notice(form.why)).toHaveLength(0)
-    expect(told).toHaveBeenLastCalledWith(false)
+    expect(unsaved(told)).toBe(false)
     expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()
     expect(save).not.toHaveBeenCalled()
   })
@@ -434,13 +440,13 @@ describe('a new Part that was started, but whose answer was lost', () => {
     show(same(`part:${partC}`, startedAs('Film 10R')))
     expect(screen.getByLabelText('New Part name')).toHaveValue(' Film 47R ')
     expect(discard()).toBeVisible()
-    expect(told).toHaveBeenLastCalledWith(true)
+    expect(unsaved(told)).toBe(true)
   })
 })
 
 it('carries on with the work once it can be saved again', async () => {
   const user = userEvent.setup()
-  const { save, show } = open({ before: part })
+  const { editOrUnknown, show } = open({ before: part })
   await user.type(screen.getByLabelText('Name'), ' 1%')
   show(same(`part:${partA}`, cleared))
   expect(screen.getByLabelText('Name')).toBeDisabled()
@@ -448,7 +454,8 @@ it('carries on with the work once it can be saved again', async () => {
   show(same(`part:${partA}`, chooses(cleared, partA, choice)))
   expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Save name' }))
-  expect(save).toHaveBeenCalledExactlyOnceWith(
+  expect(editOrUnknown).toHaveBeenCalledOnce()
+  expect(editOrUnknown.mock.calls[0]).toContainEqual(
     expect.objectContaining({
       operation: { op: 'set_name', value: 'Carbon film resistor 1%', base: 'Carbon film resistor' },
     }),
@@ -476,7 +483,7 @@ it('shows the record a pick was reading when the form closed, once it is read', 
   expect(picker('Use another manufacturer').closest('[class*="control"]')).toHaveTextContent(
     'Kemet',
   )
-  expect(told).toHaveBeenLastCalledWith(true)
+  expect(unsaved(told)).toBe(true)
 })
 
 it('closes a form whose only work was a read that failed', async () => {
@@ -501,7 +508,7 @@ describe.each(Object.entries(forms))('%s, in a record the batch no longer has', 
     await form.begin(userEvent.setup())
     show(dropped)
     expect(form.work()).not.toBeNull()
-    expect(told).toHaveBeenLastCalledWith(true)
+    expect(unsaved(told)).toBe(true)
     // The page's own notice says why, and discards everything in the record.
     expect(notice(form.why)).toHaveLength(0)
     expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
@@ -661,7 +668,7 @@ describe('a parameter on its Part', () => {
     await userEvent.type(screen.getByLabelText('Composition'), ' film')
     await userEvent.click(screen.getByRole('button', { name: 'Remove Composition' }))
     expect(screen.getByLabelText('Composition')).toHaveValue('Carbon film')
-    expect(told).toHaveBeenLastCalledWith(true)
+    expect(unsaved(told)).toBe(true)
   })
 })
 
@@ -678,5 +685,5 @@ it('keeps the reason typed for a flag whose lot is retired', async () => {
   expect(screen.getByRole('button', { name: 'Resolve problem' })).toBeDisabled()
   expect(screen.getByText(/so your reason can’t be sent/)).toBeVisible()
   expect(screen.getByLabelText('How did you settle it?')).toHaveValue('It is 0805')
-  expect(told).toHaveBeenLastCalledWith(true)
+  expect(unsaved(told)).toBe(true)
 })

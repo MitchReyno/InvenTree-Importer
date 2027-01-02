@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import { Button } from '#/components/ui'
+import { Button } from './Button'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
@@ -16,12 +16,12 @@ type Props = {
  * A field saved by someone else since the operator began editing it. Nothing is saved over
  * it until they keep their value or take the new one.
  */
-export function FieldChanged({ label, now, disabled = false, onKeep, onTake }: Props) {
+export function SavedElsewhere({ label, now, disabled = false, onKeep, onTake }: Props) {
   return (
     <Changed role="group" aria-label={`${label} changed since you started editing`}>
       <span>Changed since you started editing: now {now}.</span>
       <Button size="sm" variant="ghost" disabled={disabled} onClick={onTake}>
-        Take the new value
+        Use the saved one
       </Button>
       <Button size="sm" disabled={disabled} onClick={onKeep}>
         Keep mine

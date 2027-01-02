@@ -63,8 +63,13 @@ export function useDirtySources(onDirtyChange?: DirtyReport) {
     [],
   )
 
-  /** Lets go of every source, whose later reports are ignored. Their forms must close with it. */
+  /**
+   * Drops every named change, and lets go of every source, whose later reports are ignored. Their
+   * forms must close with it.
+   */
   const clear = useCallback(() => {
+    // One the batch's edits hold outlives its form.
+    namedChanges(sources.current).forEach(({ discard }) => discard())
     sources.current.clear()
     callbacks.clear()
     setVersion((version) => version + 1)

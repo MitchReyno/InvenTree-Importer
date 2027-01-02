@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
-import {
-  sameValue,
-  type CaptureEditDto,
-  type CaptureSnapshotDto,
-  type RecordChangeDto,
-} from '@invimport/contracts'
+import { sameValue, type CaptureEditDto, type CaptureSnapshotDto } from '@invimport/contracts'
 import type { EditBasis, Replan } from '#/capture/types'
+import type { FormChange } from '#/edits/kinds'
 import {
   editFieldDraft,
   keepFieldDraft,
@@ -18,7 +14,7 @@ import {
 import { refusal } from '#/records/model'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from '#/components/ui'
-import { useRecordReload, useRecordSaving } from '#/context'
+import { useRetryReload, useRecordSaving } from '#/context'
 import { useUnsaved } from './useUnsaved'
 
 /**
@@ -27,13 +23,16 @@ import { useUnsaved } from './useUnsaved'
  * `replan` plans the edit again when the batch moved on, and `given` is the whole answer it is
  * part of. It gives false when nothing was saved, and null when its answer was lost.
  */
-export type Save = (
-  change: CaptureEditDto['change'],
+export type Save<Change extends CaptureEditDto['change'] = FormChange> = (
+  change: Change,
   basis?: EditBasis,
   after?: string,
   replan?: Replan,
   given?: string,
 ) => Promise<CaptureSnapshotDto | boolean | null>
+
+/** The save of a whole record, which confirms proposed values too. */
+export type RecordSave = Save<CaptureEditDto['change']>
 
 /**
  * A local draft that reports itself dirty until it matches the saved value again. While clean it
@@ -184,15 +183,19 @@ export async function sendNoted<T, D extends { sent?: T }, R>(
  * draft and offers to load current values, so the operator retries explicitly. `onSaved` clears
  * a draft that does not follow the saved value, such as a choice to map.
  */
-export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: () => void) {
+export function useRecordSave<Change extends CaptureEditDto['change'] = FormChange>(
+  batch: CaptureSnapshotDto,
+  save: Save<Change>,
+  onSaved?: () => void,
+) {
   const [problem, setProblem] = useState('')
   const [unsaved, setUnsaved] = useState(false)
   const [busy, setBusy] = useState(false)
-  const reload = useRecordReload()
+  const reload = useRetryReload()
   const { setSaving } = useRecordSaving()
 
   async function send(
-    change: RecordChangeDto | CaptureEditDto['change'],
+    change: Change,
     basis?: EditBasis,
     after?: string,
     replan?: Replan,

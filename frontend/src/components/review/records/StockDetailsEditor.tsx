@@ -8,7 +8,7 @@ import {
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { CheckboxLabel, Fieldset, TextField } from '#/forms'
-import { Small } from '#/components/ui'
+import { Small, SavedElsewhere } from '#/components/ui'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import {
   CHANGED_SINCE,
@@ -30,7 +30,6 @@ import {
 } from '#/records/stock-details'
 import { space, type } from '#/theme/generated/tokens'
 import { STOCK_DETAILS_UNAPPLIED } from '#/capture/stock-details-note'
-import { FieldChanged } from '#/components/capture/FieldChanged'
 import { SaveRow, useRecordSave, type Save } from './draft'
 import { StockFieldUndecided } from './StockFieldUndecided'
 
@@ -135,7 +134,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
     const mode = modes[field]
     if (conflict) {
       return (
-        <FieldChanged
+        <SavedElsewhere
           label={label}
           now={conflict.now}
           disabled={off}

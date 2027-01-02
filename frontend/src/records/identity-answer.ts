@@ -1,8 +1,8 @@
-import type { CaptureEditDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { FormChange } from '#/edits/kinds'
 import { severalCompanies } from '#/capture/command-refusal'
 import { categoryChoices, manufacturerNamed } from './catalogue-drafts'
 
-type Change = CaptureEditDto['change']
 type Category = CapturePartSpecDto['category']
 
 /** What the operator answered for a lot's MPN and manufacturer, with a new Part's name and category. */
@@ -68,7 +68,7 @@ export function identityAnswerEdits(
   newId: () => string,
   /** The batch the operator answered on, when the edits are planned on a later one. */
   seen: CaptureSnapshotDto = batch,
-): { edits: Change[]; manufacturerName: string | null } | { problem: string } {
+): { edits: FormChange[]; manufacturerName: string | null } | { problem: string } {
   const mpn = answer.mpn.trim()
   const name = answer.manufacturer.trim()
   if (!mpn || !name) {
