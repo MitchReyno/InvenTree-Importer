@@ -4,12 +4,23 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
-import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
+import {
+  Banner,
+  Button,
+  FilterChips,
+  LastChecked,
+  Link,
+  Small,
+  StandingNote,
+  media,
+} from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import { conversation, filterCount, type ConversationFilter } from '#/processing/session-history'
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
+import { shownSession } from '#/processing/shown-session'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { space } from '#/theme/generated/tokens'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionComposer, type ComposerGate } from './SessionComposer'
@@ -25,6 +36,7 @@ import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
 import { SessionPagePanels } from './SessionPagePanels'
 import { SessionSkeleton } from './SessionSkeleton'
+import { UnreadSessionState } from './UnreadSessionState'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 const FILTERS: { id: ConversationFilter; label: string }[] = [
@@ -60,6 +72,8 @@ type Props = {
   composer: ComposerGate
   /** Whether the batch's Processing read is this page's own, so `job` names its real session. */
   verified: boolean
+  /** How that Processing read stands. */
+  standing: Standing
 }
 
 const isNotFound = (error: unknown) =>
@@ -72,12 +86,15 @@ const isNotFound = (error: unknown) =>
  */
 export function SessionPage(props: Props) {
   const { batchId, jobId, step, client } = props
-  const { query, loadOlder, older, refreshFailed } = useSessionPageHistory(
-    client.history,
-    batchId,
-    jobId,
-    props.attemptId,
-  )
+  const {
+    query,
+    history,
+    olderRead,
+    loadOlder,
+    older,
+    refreshFailed,
+    standing: historyStanding,
+  } = useSessionPageHistory(client.history, batchId, jobId, props.attemptId)
   const [filter, setFilter] = useState<ConversationFilter>('all')
   // An entry to bring into view once the filter that showed it has been cleared.
   const [reveal, setReveal] = useState<string | null>(null)
@@ -87,13 +104,14 @@ export function SessionPage(props: Props) {
       return
     }
     const target = document.getElementById(reveal)
+    openEnclosing(target)
     const focusable = target?.querySelector<HTMLElement>(':scope > summary') ?? target
     focusable?.scrollIntoView?.({ block: 'center' })
     focusable?.focus()
     setReveal(null)
   }, [reveal])
   // A page of one session shows that session alone: its header, dividers and answers.
-  const held = query.data && props.attemptId ? onlySession(query.data, props.attemptId) : query.data
+  const held = history && props.attemptId ? onlySession(history, props.attemptId) : history
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
   // The session a message goes to: the one this page names, or the job's own by Processing.
   const sendAttempt =
@@ -152,9 +170,16 @@ export function SessionPage(props: Props) {
   )
 
   if (!held) {
-    const unavailable = query.isError || query.fetchStatus === 'paused'
+    const unavailable = historyStanding === 'unavailable'
 
     return frame({
+      header: (
+        <UnreadSessionState
+          job={props.verified ? props.job : undefined}
+          standing={props.standing}
+          attemptId={props.attemptId}
+        />
+      ),
       main: unavailable ? (
         <div role="alert">
           <Banner tone="bad">Session history is unavailable.</Banner>
@@ -183,10 +208,10 @@ export function SessionPage(props: Props) {
   const lots = groupLots(current, props.subjectLabel)
   const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
   const shown = shownLots(lots)
-  const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
-  // Processing says first that the session it names has stopped; the history describes any other.
-  const named = props.verified && props.job?.attempt_id === session.current_attempt_id
-  const working = (named ? props.job?.session_state : sessionState) === 'running'
+  const state = shownSession(session, historyStanding, {
+    job: props.verified ? props.job : undefined,
+    standing: props.standing,
+  })
   const shownPending = unreadPendingSends(pending, held)
   const { startFresh, freshDisabled } = props.composer
   // One its lot moved on from, pinned or not, is history.
@@ -198,6 +223,9 @@ export function SessionPage(props: Props) {
         <SessionPageHeader
           title={title}
           session={session}
+          shown={state}
+          // The lots below come from the history.
+          standing={shown ? worstStanding([state.standing, historyStanding]) : state.standing}
           rawOutput={props.rawOutput}
           lotHref={
             props.isLot(session.subject_id)
@@ -227,17 +255,21 @@ export function SessionPage(props: Props) {
               count: filterCount(entries, option.id),
             }))}
           />
-          {held.before && (
+          {held.below && (
             <Button size="sm" disabled={older === 'loading'} onClick={() => void loadOlder()}>
-              Load older
+              {held.before ? 'Load older' : 'Check older history'}
             </Button>
           )}
           {older === 'failed' && <Small role="alert">Older entries couldn’t be loaded.</Small>}
+          {older === 'none' && <Small role="status">Nothing older was found.</Small>}
+          {olderRead && (olderRead.polled || olderRead.standing !== 'current') && (
+            <OlderStanding {...olderRead} />
+          )}
         </Controls>
         <SessionConversation
           label="Session conversation"
           items={conversation({ ...held, entries: questions.entries })}
-          working={working}
+          working={state.running && state.standing === 'current'}
           pending={shownPending}
           filter={filter}
           context={context}
@@ -271,6 +303,35 @@ export function SessionPage(props: Props) {
       </Side>
     ),
   })
+}
+
+/** Says that entries below the newest page are from an earlier read, with a way to read them now. */
+function OlderStanding({
+  at,
+  standing,
+  checkNow,
+}: {
+  at: number
+  standing: Standing
+  checkNow: () => void
+}) {
+  return (
+    <>
+      <Small>
+        Older entries:{' '}
+        {at > 0 ? (
+          <LastChecked at={at} standing={standing} />
+        ) : (
+          <StandingNote standing={standing} />
+        )}
+      </Small>
+      {standing === 'unavailable' && (
+        <Button size="sm" onClick={checkNow}>
+          Check again
+        </Button>
+      )}
+    </>
+  )
 }
 
 const Page = styled.div`
@@ -307,6 +368,15 @@ const Controls = styled.div`
   align-items: center;
   gap: ${space[3]};
 `
+
+/** Opens the groups an entry sits in, since a closed one can't be scrolled to or focused. */
+function openEnclosing(target: HTMLElement | null) {
+  let group = target?.parentElement?.closest('details')
+  while (group) {
+    group.open = true
+    group = group.parentElement?.closest('details')
+  }
+}
 
 /** The read as one session's: its attempt headers narrowed to that session's. */
 function onlySession<T extends { session: SessionHistoryDto['session'] }>(

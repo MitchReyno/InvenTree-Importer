@@ -364,14 +364,19 @@ export function lockLineageBatch(client: PoolClient, lineageId: string) {
   )
 }
 
+/** Records the releases, and says whether a message naming its session is among the new ones. */
 export function insertItemReleases(client: PoolClient, itemIds: readonly string[]) {
-  return client.query(
-    `INSERT INTO public.agent_session_inbox_release(item_id)
-     SELECT i.id FROM public.agent_session_inbox i
-      WHERE i.id = ANY($1::uuid[])
-        AND ((i.kind='instruction' AND i.payload->>'group_id' IS NOT NULL)
-          OR i.expected_attempt_id IS NOT NULL)
-     ON CONFLICT (item_id) DO NOTHING`,
+  return client.query<{ message: boolean }>(
+    `WITH released AS (
+       INSERT INTO public.agent_session_inbox_release(item_id)
+       SELECT i.id FROM public.agent_session_inbox i
+        WHERE i.id = ANY($1::uuid[])
+          AND ((i.kind='instruction' AND i.payload->>'group_id' IS NOT NULL)
+            OR i.expected_attempt_id IS NOT NULL)
+       ON CONFLICT (item_id) DO NOTHING
+       RETURNING item_id)
+     SELECT EXISTS (SELECT 1 FROM released r JOIN public.agent_session_inbox i ON i.id=r.item_id
+                     WHERE i.expected_attempt_id IS NOT NULL) AS message`,
     [itemIds],
   )
 }

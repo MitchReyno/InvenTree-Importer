@@ -7,9 +7,10 @@ import type {
   RawOutputTurnListDto,
   RawOutputTurnSummaryDto,
 } from '@invimport/contracts'
-import { Button, Dialog, SegmentedControl, Spinner } from '#/components/ui'
+import { Button, Dialog, SegmentedControl, Spinner, StandingNote } from '#/components/ui'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 /** The two reads the dialog makes: an attempt's turn list, and one turn's text when it's shown. */
@@ -42,10 +43,19 @@ const STATE_WORDS: Record<string, string> = {
 
 /**
  * Read only while the dialog is open: closing cancels a read in flight (each read takes its
- * query's signal) and keeps nothing, and nothing retries. Live refreshes may read again while
- * it's open; the text shown always follows the list's latest availability.
+ * query's signal) and keeps nothing. Live refreshes may read again while it's open, a failed read
+ * included; the text shown always follows the list's latest availability.
  */
 const OPEN_ONLY = { retry: false, gcTime: 0, staleTime: Infinity } as const
+
+/** A turn's output is saved just after it ends, which no live hint says. */
+const SAVE_RECHECK_MS = 3000
+
+/** The newest turn has no output, which may only not be saved yet. */
+const awaitsOutput = (list: RawOutputTurnListDto | undefined) => list?.turns[0]?.available === false
+
+const NOT_SAVED =
+  'No output is saved for this turn. It is saved shortly after a turn ends, and kept for 14 days.'
 
 function bytes(count: number) {
   if (count < 1024) {
@@ -116,6 +126,15 @@ function turnLabel(turn: RawOutputTurnSummaryDto) {
   return `Turn ${turn.turn} · ${STATE_WORDS[turn.settled_state] ?? turn.settled_state}`
 }
 
+/** How a read held by the open dialog stands; one never read says so in its own place. */
+function heldStanding(read: { isError: boolean; fetchStatus: string }): Standing {
+  if (read.isError || read.fetchStatus === 'paused') {
+    return 'unavailable'
+  }
+
+  return read.fetchStatus === 'fetching' ? 'updating' : 'current'
+}
+
 function download(text: string, name: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const anchor = document.createElement('a')
@@ -147,9 +166,13 @@ export function RawOutputDialog({
   const list = useQuery({
     queryKey: serverQueryKey(scope, 'raw-output-list', attemptId),
     queryFn: ({ signal }) => reader.rawOutput(attemptId, signal),
+    refetchInterval: (query) => (awaitsOutput(query.state.data) ? SAVE_RECHECK_MS : false),
     ...OPEN_ONLY,
   })
   const turns = list.data?.turns ?? []
+  const held = heldStanding(list)
+  // A list rechecked every few seconds isn't said to be updating each time.
+  const listStanding = held === 'updating' && awaitsOutput(list.data) ? 'current' : held
   // The newest turn by default: a current failure's turn is always the newest (`failure_turn`).
   // A chosen turn a refreshed list no longer holds falls back to the newest.
   const chosenListed = turns.some((turn) => turn.turn === chosenTurn)
@@ -161,6 +184,7 @@ export function RawOutputDialog({
     enabled: shownSummary?.available === true,
     ...OPEN_ONLY,
   })
+  const turnStanding = turnRead.data ? heldStanding(turnRead) : 'current'
   // A turn the latest list reads as unavailable shows no text, even one read before it expired.
   const turnText = shownSummary?.available && turnRead.data?.available ? turnRead.data : undefined
   const shownText = turnText ? turnText[stream] : ''
@@ -185,13 +209,18 @@ export function RawOutputDialog({
       onClose={onClose}
     >
       <Body>
-        {list.isError && <p role="status">Raw output is unavailable right now.</p>}
+        {list.isError && !list.data && <p role="status">Raw output is unavailable right now.</p>}
         {list.isPending && (
           <p role="status">
             <Spinner /> Loading turns…
           </p>
         )}
-        {list.data && turns.length === 0 && <p>This session has no turns yet.</p>}
+        {list.data && turns.length === 0 && (
+          <p>
+            {listStanding === 'current' && 'This session has no turns yet.'}
+            <StandingNote standing={listStanding} />
+          </p>
+        )}
         {list.data && turns.length > 0 && (
           <>
             <TurnRow>
@@ -207,6 +236,7 @@ export function RawOutputDialog({
                   </option>
                 ))}
               </select>
+              <StandingNote standing={worstStanding([listStanding, turnStanding])} />
             </TurnRow>
             {olderHidden && (
               <Muted>
@@ -214,10 +244,10 @@ export function RawOutputDialog({
                 not shown.
               </Muted>
             )}
-            {shownSummary && !shownSummary.available && (
-              <p>No output is saved for this turn. Output is kept for 14 days.</p>
+            {shownSummary && !shownSummary.available && listStanding === 'current' && (
+              <p>{NOT_SAVED}</p>
             )}
-            {shownSummary?.available && turnRead.isError && (
+            {shownSummary?.available && turnRead.isError && !turnRead.data && (
               <p role="status">This turn’s output is unavailable right now.</p>
             )}
             {shownSummary?.available && turnRead.isPending && (
@@ -225,8 +255,8 @@ export function RawOutputDialog({
                 <Spinner /> Loading turn {shownTurn}…
               </p>
             )}
-            {turnRead.data && !turnRead.data.available && (
-              <p>No output is saved for this turn. Output is kept for 14 days.</p>
+            {turnRead.data && !turnRead.data.available && turnStanding === 'current' && (
+              <p>{NOT_SAVED}</p>
             )}
             {turnText && (
               <>

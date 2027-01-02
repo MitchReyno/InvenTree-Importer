@@ -28,9 +28,9 @@ From when a merged amendment goes stale until the lot has been matched again wit
 #### Scenario: Research that began with the dropped amendment had finished
 
 - **GIVEN** a lot with two merged amendments giving the same identifiers, whose Research began with both and has finished
-- **WHEN** the first goes stale and is dropped, and the new match lets Research run
-- **THEN** Research starts again on the new identity, once.
-- **AND** the same holds when its session had failed after finishing, whichever of the drop and the recovery comes first.
+- **WHEN** the first goes stale and is dropped
+- **THEN** Research stays finished with its output, in the same session, and is told of the drop there
+- **AND** when its group had failed after it finished, its output still counts, whichever of the drop and the recovery comes first.
 
 #### Scenario: Check again before the drop
 
@@ -111,17 +111,92 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **WHEN** the operator moves all its photos to another lot
 - **THEN** neither Examine's identifiers nor the cross-reference become the operator's.
 
+### Requirement: Add stock needs an InvenTree Part
+
+The match question SHALL offer add stock, and add stock and fill what's missing, only for a candidate with an InvenTree Part. It SHALL also offer add stock to the Part the lot is on, as "A question offers the Part the lot is on" says. A candidate that is only another unapproved lot SHALL be shown as a competing lot, with the other options.
+
+#### Scenario: Candidate only in another batch
+
+- **GIVEN** a lot on no existing Part, whose only candidate is an unapproved lot in another batch, with no InvenTree Part
+- **WHEN** the match question is asked
+- **THEN** it shows the other lot as competing and offers new Part, already imported and something else, but not add stock.
+
 ## ADDED Requirements
+
+### Requirement: A question offers the Part the lot is on
+
+When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
+
+#### Scenario: Nothing to search with
+
+- **GIVEN** a lot with photos for which Examine reads only a description
+- **WHEN** the operator puts it on an existing Part and Match asks about it
+- **THEN** the question offers add stock to that Part
+- **AND** once answered so, the lot can be prepared, and Check again keeps the decision.
+
+#### Scenario: Another Part found
+
+- **GIVEN** a lot the operator put on RES-0144, whose photos Examine then reads as the MPN of RES-0201
+- **WHEN** Match asks about it
+- **THEN** the question offers add stock to both, and says the lot is on RES-0144.
+
+#### Scenario: The Part changed in Capture before the answer
+
+- **GIVEN** that question, open
+- **WHEN** the operator moves the lot to another Part or takes it off, and then answers with the Part it was on
+- **THEN** the answer is refused.
+
+#### Scenario: The Part goes from InvenTree after the answer
+
+- **GIVEN** a lot answered as add stock to the Part it is on
+- **WHEN** that Part is deleted or made inactive in InvenTree
+- **THEN** preparation blocks the lot, and Check again asks about it without offering that Part.
+
+#### Scenario: The Part of a lot without photos goes from InvenTree
+
+- **GIVEN** a lot without photos that the operator put on an existing Part
+- **WHEN** that Part is deleted in InvenTree and Match searches the lot again
+- **THEN** Match asks what the lot is, says the Part is gone, and takes an answer.
+
+### Requirement: A lot that loses its photos can still be decided
+
+When a lot the operator added loses the photos Examine identified it from, and it is on an existing Part, an add stock decision in force for that Part SHALL stay. A decision to fill what's missing SHALL NOT, and with no decision in force Match SHALL ask what the lot is. That question SHALL say that the lot has nothing left to search with, and how to add its stock to the Part.
+
+#### Scenario: Add stock decided before the photos left
+
+- **GIVEN** a lot Examine identified, decided as add stock on an existing Part
+- **WHEN** the operator moves all its photos to another lot
+- **THEN** it stays add stock on that Part, also after Check again.
+
+#### Scenario: Fill what's missing decided before the photos left
+
+- **GIVEN** a lot Examine identified, decided as fill what's missing on an existing Part
+- **WHEN** the operator moves all its photos to another lot
+- **THEN** Match asks about the lot and says why
+- **AND** the question offers add stock to the Part, and taking the lot off it and choosing it again decides the same
+- **AND** adding another lot to the batch leaves the question open.
+
+#### Scenario: Being decided again when the photos left
+
+- **GIVEN** a lot Examine identified, decided as add stock, which the operator then chose to decide again
+- **WHEN** they move all its photos to another lot before answering
+- **THEN** Match asks about the lot and records no decision of its own.
 
 ### Requirement: A correction stands until it is withdrawn
 
-An operator's correction of a lot Examine identified SHALL stand until they withdraw it, also after a New Part decision and when Examine publishes again. Once withdrawn, the lot SHALL go back to Examine's identity. While none is current, Match SHALL ask what the lot is, SHALL keep what Research finds, and SHALL take an answer or search again wherever the lot moves. No finding, and no later identity from Examine, SHALL replace an MPN or manufacturer confirmed on such a lot's draft.
+An operator's correction of a lot Examine identified SHALL stand until they withdraw it, also after a New Part decision, without the lot's photos and when Examine publishes again. Once withdrawn, Examine's identity SHALL apply. While none is current, Match SHALL ask what the lot is, SHALL keep what Research finds, and SHALL take an answer or search again wherever the lot moves. No finding, and no later identity from Examine, SHALL replace an MPN or manufacturer confirmed on such a lot's draft.
 
 #### Scenario: Decided again as New Part after a correction
 
 - **GIVEN** a lot whose MPN the operator corrected, decided as add stock
 - **WHEN** they decide it again as New Part, and Examine then publishes again or they use Check again
 - **THEN** the lot keeps the corrected MPN and the decision stays in force.
+
+#### Scenario: Photos that leave and come back
+
+- **GIVEN** a lot whose MPN the operator corrected, decided as add stock
+- **WHEN** they move all its photos away and back, and Examine reads another MPN
+- **THEN** the lot keeps the operator's MPN and the decision.
 
 #### Scenario: Withdrawn, then moved
 
@@ -158,6 +233,12 @@ An operator's correction of a lot Examine identified SHALL stand until they with
 - **GIVEN** a lot whose draft confirmed an MPN that only Research had read
 - **WHEN** Research's amendment goes stale
 - **THEN** the lot is searched again with that MPN as the operator's, and Research and the Examine lead are told what was dropped.
+
+#### Scenario: A confirmed MPN that only an alias still gives
+
+- **GIVEN** a lot for which Examine read a manufacturer and a number as an alias, and Research named that number as its MPN
+- **WHEN** the operator confirms the MPN on the lot's draft, and Research's amendment goes stale
+- **THEN** it stays the lot's MPN.
 
 #### Scenario: A manufacturer that only agrees with the draft's
 

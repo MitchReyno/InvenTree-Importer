@@ -69,9 +69,13 @@ export function selectBatchJobAttempts(client: PoolClient, batchId: string) {
     stage: HistoryJob['stage']
     subject_id: string | null
     current_attempt_id: string
+    /** The attempt is neither replaced nor cancelled. */
+    attempt_stands: boolean
   }>(
-    `SELECT j.id, j.stage, j.subject_id, j.current_attempt_id
+    `SELECT j.id, j.stage, j.subject_id, j.current_attempt_id,
+            COALESCE(a.state NOT IN ('cancelled','superseded'), false) AS attempt_stands
        FROM public.processing_job j
+       LEFT JOIN public.processing_attempt a ON a.id=j.current_attempt_id
       WHERE j.batch_id=$1`,
     [batchId],
   )

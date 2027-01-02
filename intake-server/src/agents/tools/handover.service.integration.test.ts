@@ -4,12 +4,7 @@ import { executedTuples, fullCorpus, runs, testCleanup } from '@invimport/test-k
 import { type SessionHistoryDto } from '@invimport/contracts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import {
-  generator,
-  jobRevision,
-  recordingScheduler,
-  scriptedRunner,
-} from '#test/support/continuation.ts'
+import { generator, jobRevision, scriptedRunner } from '#test/support/continuation.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
@@ -84,14 +79,19 @@ describe('handover.service', () => {
           expected_revision: await jobRevision(fixture, jobId),
           ...(attemptId ? { attempt_id: attemptId } : {}),
         }),
+      /** How many session changes the batch's readers were told of. */
+      sessionEvents: async () => {
+        const { rows } = await fixture.db.pool.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id
+            WHERE b.id=$1 AND e.kind='session_changed'`,
+          [batchId],
+        )
+        return rows[0].count
+      },
       release: (jobId: string) => requeueLot(fixture, batchId, jobId),
       claim: () => claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED),
       turn: async (attemptId: string, driver: (turn: SessionTurn) => Promise<void>) => {
-        await wakePendingSessions(
-          fixture.runner.pool,
-          fixture.config,
-          recordingScheduler().scheduler,
-        )
+        await wakePendingSessions(fixture.runner.pool, fixture.config)
         return runner.claim(attemptId, async (turn) => driver(turn))
       },
       history: async (jobId: string, attemptId?: string) => {
@@ -127,9 +127,10 @@ describe('handover.service', () => {
     if (!entry) {
       return null
     }
-    const { read: seen, undelivered, moved_from, moved_to } = entry
+    const { read: seen, delivered, undelivered, moved_from, moved_to } = entry
     return {
       read: seen,
+      ...(delivered ? { delivered } : {}),
       ...(undelivered ? { undelivered } : {}),
       ...(moved_from ? { moved_from } : {}),
       ...(moved_to !== undefined ? { moved_to } : {}),
@@ -259,6 +260,34 @@ describe('handover.service', () => {
     assert.deepEqual(await old(), {
       read: false,
       moved_to: (await group.lot(a.job_id)).attempt_id,
+    })
+  })
+
+  test('giving a message tells open pages once, and the history then says it was delivered', async (t) => {
+    const group = await chatGroup(t)
+    const [a] = await group.lots()
+    const attempt = a.attempt_id!
+    await group.send(a.job_id, attempt, 'Count again')
+    assert.deepEqual(standing(await group.history(a.job_id, attempt), 'Count again'), {
+      read: false,
+    })
+
+    await group.turn(attempt, async (turn) => {
+      const before = await group.sessionEvents()
+      const given = await turn.nextDelivery()
+      assert.include(given?.text, 'Count again')
+      assert.strictEqual(await group.sessionEvents(), before + 1)
+      assert.deepEqual(standing(await group.history(a.job_id, attempt), 'Count again'), {
+        read: false,
+        delivered: true,
+      })
+
+      turn.onDelivered(given!.seq)
+      await readAll(turn)
+    })
+
+    assert.deepEqual(standing(await group.history(a.job_id, attempt), 'Count again'), {
+      read: true,
     })
   })
 
@@ -506,6 +535,11 @@ describe('handover.service', () => {
           assert.strictEqual(shown.moved_to, undefined, label)
           reached.notDelivered += shown.undelivered === 'not_delivered' ? 1 : 0
           reached.unconfirmed += shown.undelivered === 'unconfirmed' ? 1 : 0
+          assert.strictEqual(
+            shown.delivered,
+            !shown.read && reading && given ? true : undefined,
+            `${label}: with the session, unread`,
+          )
           const ended = given ? 'unconfirmed' : 'not_delivered'
           assert.strictEqual(
             shown.undelivered,

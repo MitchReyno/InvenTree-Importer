@@ -1,0 +1,26 @@
+schema: bench-intake
+created: 2026-12-22
+skip_specs: true
+x-planning:
+  id: BI-081
+  allocation:
+    request: 8337e46e-c2b0-4b7a-bf07-3db51d7b3be7
+    runId: "50809307396"
+  type: Maintenance
+  # Decided Medium (Mitch, 2026-12-22).
+  priority: Medium
+  # Plain-function moves and two contiguous App hooks with tests, three small PRs; the wider split was dropped in review round 1.
+  size: M
+  decision: Done
+  delivery:
+    mergedImplementation: "#1797"
+    acceptance: "#1787, #1794 and #1797 delivered the three parts. Every CI job that
+      ran on 25f9741b8, the last head to merge, passed except Test speed, which is
+      #1914 and also fails on main. The last code review found nothing blocking."
+  prerequisites: []
+  conditions: None. BI-028's PR-B4, PR-B5 and PR-C change reads, command gates
+    and status lines in these files. Whichever lands second takes the other in.
+  intent: Move the plain decisions of `ProcessingWorkspace.tsx`, `Batch.tsx`
+    and `App.tsx` into tested functions, move App's bootstrap lifecycle and
+    feature clients into hooks at the same hook position, and name the
+    update-required rule once, without changing behaviour or pixels.

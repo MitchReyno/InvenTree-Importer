@@ -154,7 +154,7 @@ describe('what Match holds back', () => {
     assert.strictEqual((await gate()).allowed, false)
   })
 
-  test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is gone', async (t) => {
+  test('binding an operator lot to a previously observed Part records add stock, and is asked about if the Part is gone', async (t) => {
     const { fixture, fake, reader } = await matchFixture(t)
     const { capture, a } = await operatorLots(fixture, MPN)
     assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
@@ -170,24 +170,19 @@ describe('what Match holds back', () => {
     )!
     assert.deepEqual(before.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
     assert.strictEqual(before.target?.part_pk, '29')
-    const priorReads = (await fake.records()).length
     await fake.fault('part_not_found')
-    assert.deepEqual(await settleMatch(fixture, reader), ['unavailable'])
-    const reads = (await fake.records()).slice(priorReads)
-    assert.deepEqual(
-      reads.map((read) => [read.method, new URL(read.path, fake.origin).pathname]),
-      [['GET', '/api/part/29/']],
-    )
+    assert.deepEqual(await settleMatch(fixture, reader), ['question'])
     const lot = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
-    assert.strictEqual(lot.outcome?.revision, before.outcome?.revision)
-    assert.strictEqual(lot.state, 'unavailable')
+    assert.strictEqual(lot.state, 'question')
     assert.deepEqual(lot.waits, ['research', 'images'])
-    assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
-    assert.strictEqual(lot.target?.part_pk, '29')
-    assert.strictEqual(openQuestion(await matchOf(fixture, capture.batch.id), a.id), undefined)
     assert.strictEqual((await gate()).allowed, false)
+    const question = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
+    assert.strictEqual(question.kind, 'target_lost')
+    assert.include(question.reason, 'no longer in InvenTree')
+    const path = `/batches/${capture.batch.id}/match/questions/${question.id}/answers`
+    assert.strictEqual((await fixture.http(path, answer(question, 'new_part'))).status, 200)
   })
 
   /** A draft Part of the batch confirming `mpn` with the observed maker. */

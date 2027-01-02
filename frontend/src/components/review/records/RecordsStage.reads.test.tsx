@@ -7,21 +7,30 @@ import type {
   CaptureSnapshotDto,
   ExistingPartHoldingsDto,
 } from '@invimport/contracts'
-import { applyRecordChange, type CaptureEditDto } from '@invimport/contracts'
+import {
+  applyRecordChange,
+  DEFAULT_DECISION_SETTINGS,
+  effectiveSettingsIntent,
+  projectRecords,
+  type CaptureEditDto,
+} from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
+import { splitLot } from '#/test/split-lot'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { CompanyDecision } from './CompanyDecision'
 import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
-import { batch, context, open, partA, records } from '#/test/records-stage'
+import { pickOption } from '#/test/picker'
+import { batch, context, open, partA, partC, readBatch, records } from '#/test/records-stage'
 import {
   confirmedTolerance,
+  DIGIKEY,
   holdings,
   LOT_1,
   makerPart,
@@ -747,7 +756,10 @@ describe('CompanyDecision', () => {
     await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
     expect(await screen.findByText('This record was not found in InvenTree.')).toBeVisible()
     act(() => gate.latch('update_required'))
-    expect(screen.getByText('This record was not found in InvenTree.')).toBeVisible()
+    expect(screen.queryByText('This record was not found in InvenTree.')).toBeNull()
+    expect(
+      screen.getByText('This record was not in InvenTree when it was last checked.'),
+    ).toBeVisible()
     expect(
       screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
     ).toBeVisible()
@@ -937,6 +949,124 @@ describe('an existing Part’s changes', () => {
     expect(screen.queryByLabelText('New value for Tolerance')).toBeNull()
     expect(screen.getByText(/^Choose a record/)).toBeVisible()
     expect(dirty).toHaveBeenLastCalledWith(false)
+    expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
+  })
+
+  it('keeps what a lot was bought as, unsaved, when the lot is retired and its record goes', async () => {
+    const dirty = vi.fn()
+    const option = { pack_size: '1', placeholder: false, from_other_lot: false }
+    // The server refuses a retired lot (`askedForLot`, review/purchase-order/lot-bought-as.service.ts).
+    const boughtAs = vi.fn(async () => ({
+      state: 'read' as const,
+      supplier_name: 'DigiKey',
+      basis: { part: { pk: '144' }, supplier: { pk: DIGIKEY.pk }, numbers: ['X-1'] },
+      options: [
+        { ...option, choice: { pk: '1' }, number: 'M-CT' },
+        { ...option, choice: { pk: '2' }, number: 'M-ND' },
+      ],
+      outcome: 'unclear' as const,
+      found: null,
+      chosen: null,
+    }))
+    const settings_intent = {
+      value: {
+        ...effectiveSettingsIntent(partBatch),
+        supplier: {
+          absent: false,
+          selection: { mode: 'existing' as const, reference: DIGIKEY },
+        },
+        purchase_order: {
+          enabled: true,
+          draft_id: context,
+          receiving: 'link' as const,
+          missing_sku: 'ask' as const,
+        },
+      },
+      default_location_draft: null,
+      version: '2',
+      actor_id: partBatch.actor_id,
+      created_at: '2026-12-20T10:00:00.000Z',
+    }
+
+    const page = (revision: string, retired: boolean) => {
+      const capture = {
+        ...partBatch,
+        settings_intent,
+        revision,
+        lots: retired ? splitLot(partBatch.lots, LOT_1) : partBatch.lots,
+      }
+
+      const read = async () => ({
+        ...records,
+        ...projectRecords({
+          capture,
+          processing: undefined,
+          lotGroups: null,
+          settings: DEFAULT_DECISION_SETTINGS,
+        }),
+      })
+
+      return (
+        <RecordsStage
+          batch={capture}
+          client={{ read, boughtAs }}
+          onDirtyChange={dirty}
+          initialType="stock_item"
+          initialRecord={LOT_1}
+        />
+      )
+    }
+
+    const view = render(page('9', false))
+    await screen.findByRole('combobox', { name: 'This lot was bought as' })
+    await pickOption(userEvent.setup(), 'This lot was bought as', /M-ND/)
+    view.rerender(page('10', true))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByText(/M-ND/)).toBeVisible()
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    expect(boughtAs).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['a field', () => screen.findByLabelText('New Part name')],
+    ['the way back', () => screen.findByRole('link', { name: 'Records' })],
+  ])('gives the list the focus %s had when a read has its record no more', async (_what, held) => {
+    const capture = (excluded: boolean) => ({
+      ...readBatch,
+      revision: excluded ? '10' : '9',
+      // A Part only excluded lots use isn't listed (contracts/src/records-projection.ts).
+      lots: readBatch.lots.map((lot) =>
+        excluded && lot.part_subject_id === partC
+          ? { ...lot, excluded: { reason: 'Counted twice', at: '2026-12-20T10:00:00.000Z' } }
+          : lot,
+      ),
+    })
+
+    const page = (now: CaptureSnapshotDto) => (
+      <RecordsStage
+        batch={now}
+        client={{
+          read: async () => ({
+            ...records,
+            ...projectRecords({
+              capture: now,
+              processing: undefined,
+              lotGroups: null,
+              settings: DEFAULT_DECISION_SETTINGS,
+            }),
+          }),
+        }}
+        onDirtyChange={vi.fn()}
+        initialType="part"
+        initialRecord={partC}
+      />
+    )
+
+    const view = render(page(capture(false)))
+    const focused = await held()
+    act(() => focused.focus())
+    view.rerender(page(capture(true)))
+    expect(await screen.findByText(/^Choose a record/)).toBeVisible()
     expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
   })
 

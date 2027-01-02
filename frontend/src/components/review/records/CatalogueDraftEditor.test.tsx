@@ -274,12 +274,6 @@ describe('CatalogueDraftEditor', () => {
 
 describe('creating a proposed manufacturer as a draft', () => {
   const partId = id(10)
-  const company = {
-    observation_id: id(909),
-    target_context_id: id(3),
-    model: 'company',
-    pk: '12',
-  }
   const batch = {
     ...batchWith({}, '4'),
     parts: [
@@ -298,7 +292,8 @@ describe('creating a proposed manufacturer as a draft', () => {
               pk: '81',
             },
             parameters: [],
-            manufacturer: { company, mpn: 'R-9' },
+            // A Part with a maker has none proposed (contracts/src/records-projection.ts).
+            manufacturer: null,
             supplier: null,
             tags: [],
           },
@@ -328,7 +323,7 @@ describe('creating a proposed manufacturer as a draft', () => {
       },
     }) as unknown as BatchRecordDto
 
-  it('drafts it and makes it the Part’s maker in one save, from the maker the page showed', async () => {
+  it('drafts it and makes it the Part’s maker in one save', async () => {
     const user = userEvent.setup()
     const save = vi.fn<(change: unknown) => Promise<boolean>>(async () => true)
     render(
@@ -355,7 +350,7 @@ describe('creating a proposed manufacturer as a draft', () => {
         op: 'set_mpn',
         company: { draft_id: change.drafts[0].draft_id, kind: 'manufacturer' },
         mpn: 'R-10',
-        base: { company, mpn: 'R-9' },
+        base: null,
       },
     })
   })

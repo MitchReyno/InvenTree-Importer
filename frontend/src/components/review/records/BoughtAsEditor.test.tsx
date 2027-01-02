@@ -42,6 +42,7 @@ function show(fields: Partial<BoughtAsRead> = {}, ready = true) {
       batch={partBatch}
       lotId={LOT_1}
       read={{ ...READ, ...now }}
+      latest={{ ...READ, ...now }}
       ready={ready}
       save={save}
       disabled={false}

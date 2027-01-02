@@ -18,7 +18,7 @@ An idle session is woken by `override` and `value` notices alone once the newest
 
 Count and same-item corrections no longer make the identity stale: they reach the facts, and the lead is told to publish the facts again. Reading and region corrections still make the identity stale and release the lot, as today. Joining or leaving the lot, evidence removal and retirement are unchanged.
 
-This is an interim. Mitch's intent for a reading or region change is not release: the existing Research or Images session should be told that the lot went stale and why, and decide on a full or partial redo, either marking its earlier output valid for the new revision or publishing a revised one. That belongs to a new change, [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/), not this one. Design D6.
+This is an interim. Mitch's intent for a reading or region change is not release: the existing Research or Images session should be told that the lot went stale and why, and decide on a full or partial redo, either marking its earlier output valid for the new revision or publishing a revised one. That belongs to a new change, [`revalidate-stale-lots-in-session`](../2027-01-02-revalidate-stale-lots-in-session/), not this one. Design D6.
 
 ### NS-4. Whether the originator is told of every override: A (2026-12-21)
 
@@ -36,7 +36,7 @@ What exists, checked on 2026-12-21: `ask` (`agents/tools/handlers.service.ts`) p
 
 ### NS-7. Whether an unchanged identity republish still releases the lot: deferred (2026-12-21)
 
-Deferred to [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/).
+Deferred to [`revalidate-stale-lots-in-session`](../2027-01-02-revalidate-stale-lots-in-session/).
 
 ### NS-8. In-turn delivery: B, keep today's steering (2026-12-21)
 
@@ -1469,5 +1469,5 @@ Pre-existing:
 
 Owned by other changes:
 
-- The interim release on a reading or region change (NS-3, NS-7): [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/).
+- The interim release on a reading or region change (NS-3, NS-7): [`revalidate-stale-lots-in-session`](../2027-01-02-revalidate-stale-lots-in-session/).
 - Recording which attempt acknowledged an item, if it needs proof that a session never saw a lot: [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) (design "Reuse by BI-068").

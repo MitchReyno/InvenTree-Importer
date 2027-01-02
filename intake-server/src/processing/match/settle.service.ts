@@ -21,25 +21,29 @@ import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
+  chosenImages,
   coveredOf,
   IDENTIFY_MODES,
+  foundFor,
   nextStep,
+  operatorsChoice,
   outcomeRecord,
   questionCoveredOf,
   type MatchResult,
   type MatchStanding,
 } from './outcome.ts'
+import { selectedPartPk } from './keys.ts'
 import { matchQuestion } from './questions.ts'
 import { staleOpening } from './amendment-currentness.service.ts'
 import { tellStaleAmendments } from './stale-amendments.service.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   requestKeysDigest,
-  outcomePinned,
   currentOutcome,
   decodeIdentity,
   latestOutcome,
   sameBinding,
+  standingOutcome,
   decodeRequest,
   lockMatch,
   type MatchRequest,
@@ -93,16 +97,8 @@ export async function standingOf(
   row: MatchRow,
   snapshot?: CaptureSnapshotDto,
 ): Promise<MatchStanding> {
-  // Only an outcome decided for this identity and key set stands; none is carried to another.
-  const inForce = await currentOutcome(client, row)
-  const outcome =
-    inForce && (await outcomePinned(client, row, inForce, row.searchGeneration))
-      ? inForce
-      : undefined
+  const outcome = await standingOutcome(client, row)
   const recorded = await latestOutcome(client, row.lotId)
-
-  const chosen = async (generation: bigint) =>
-    (await requestReason(client, row.lotId, generation)) === 'operator_choice'
 
   const question = await openQuestion(client, row)
   const content = question ? decodeQuestionContent(question) : undefined
@@ -114,12 +110,12 @@ export async function standingOf(
             outcome: outcome.outcome,
             covered: outcome.covered,
             targetPartPk: outcome.targetPartPk,
-            chosen: await chosen(outcome.generation),
+            chosen: operatorsChoice(outcome),
           },
         }
       : {}),
     ...(recorded
-      ? { recorded: { outcome: recorded.outcome, chosen: await chosen(recorded.generation) } }
+      ? { recorded: { outcome: recorded.outcome, chosen: operatorsChoice(recorded) } }
       : {}),
     ...(snapshot ? { captureTarget: captureTargetOf(snapshot, row.lotId) } : {}),
     ...(question && content
@@ -190,7 +186,7 @@ export async function questionPinned(
 }
 
 /** Why a request of the lot was made. */
-export async function requestReason(client: PoolClient, lotId: string, generation: bigint) {
+async function requestReason(client: PoolClient, lotId: string, generation: bigint) {
   const rows = await selectRequestBytes(client, lotId, generation.toString())
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).reason : undefined
 }
@@ -540,8 +536,11 @@ export async function settleInTransaction(
     return 'discarded' as const
   }
   const standing = await standingOf(client, row, snapshot)
-  const step = nextStep(result, standing)
-  const lotLabel = snapshot.lots.find((lot) => lot.id === request.lot_id)?.label ?? 'this lot'
+  const lot = snapshot.lots.find((candidate) => candidate.id === request.lot_id)
+  // TODO(#1963): the lot's Part is missing when the lot left it and came back during the search.
+  const found = foundFor(result, selectedPartPk(snapshot, lot, config.targetContextId))
+  const step = nextStep(found, standing)
+  const lotLabel = lot?.label ?? 'this lot'
   const covered = coveredOf(result)
   let outcomeRevision = row.outcomeRevision
   switch (step.kind) {
@@ -564,7 +563,7 @@ export async function settleInTransaction(
       break
     }
     case 'question': {
-      const question = matchQuestion(step.questionKind, lotLabel, result)
+      const question = matchQuestion(step.questionKind, lotLabel, found)
       const opened = await openMatchQuestion(client, row, question, generation)
       outcomeRevision = opened.revision
       await updateRow(client, row.lotId, {
@@ -580,22 +579,14 @@ export async function settleInTransaction(
     case 'keep': {
       const kept = (await currentOutcome(client, row))!
       let outcome = kept.outcome
-      const image = result.chosenPartImage
-      if (
-        standing.outcome?.chosen &&
-        image &&
-        image.pk === kept.targetPartPk &&
-        (outcome.images.mode !== 'stock' || outcome.images.part_image === image.present)
-      ) {
+      const images = chosenImages(standing, result.chosenPartImage)
+      if (images) {
         outcome = await recordOutcome(client, row, {
           basis: kept.outcome.basis,
-          modes: {
-            research: kept.outcome.research,
-            images: { stage: 'images', mode: 'stock', part_image: !image.present },
-          },
+          modes: { research: kept.outcome.research, images },
           covered: kept.covered,
           generation: kept.generation,
-          targetPartPk: image.pk,
+          targetPartPk: kept.targetPartPk ?? undefined,
         })
         outcomeRevision = BigInt(outcome.revision)
       }

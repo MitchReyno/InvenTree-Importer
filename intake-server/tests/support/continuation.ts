@@ -13,6 +13,7 @@ import {
 import { type Fixture } from '../support/lot-pipeline.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
+import { startableSessions } from '#/agents/session/session-starts.service.ts'
 import {
   runSessionTurn,
   type SessionDriver,
@@ -20,6 +21,8 @@ import {
 } from '#/agents/session/session-runner.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { runs } from '@invimport/test-kit'
+import type { Pool } from 'pg'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { captureRevision } from './batch-routes.ts'
 
 /**
@@ -91,16 +94,17 @@ export const REPLACEABLE = new Set([
   'waiting_for_login',
 ])
 
-/** A test double for DBOS that records what the wake sweep enqueues. */
-export function recordingScheduler() {
-  const enqueued: string[] = []
-  const scheduler = {
-    getWorkflow: async () => null,
-    enqueue: async (_options: unknown, attemptId: string) => {
-      enqueued.push(attemptId)
-    },
-  }
-  return { enqueued, scheduler: scheduler as never }
+/**
+ * Wakes idle sessions with work to do, as the worker's pass does, and gives the attempts it would
+ * start next, in order (`sessionStarts`, `src/agents/session/session-starts.service.ts`).
+ */
+export async function sweptStarts(fixture: {
+  runner: { pool: Pool }
+  config: ProcessingConfig
+}): Promise<string[]> {
+  await wakePendingSessions(fixture.runner.pool, fixture.config)
+  const sessions = await startableSessions(fixture.runner.pool, fixture.config)
+  return sessions.map((session) => session.attemptId)
 }
 
 export async function setArchived(
@@ -244,8 +248,7 @@ export async function probe(
   }
   const step = async (sends: boolean): Promise<Step> => {
     const sent = sends ? await submit() : null
-    const { enqueued, scheduler } = recordingScheduler()
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    const starts = await sweptStarts(fixture)
     let turn = false
     let delivered = false
     const claim = await runner.claim(attemptId, async (session) => {
@@ -255,7 +258,7 @@ export async function probe(
         session.onDelivered(item.seq)
       }
     })
-    return { sent, woke: enqueued.includes(attemptId), claim, turn, delivered }
+    return { sent, woke: starts.includes(attemptId), claim, turn, delivered }
   }
   const before = await step(true)
   if (before.turn) {

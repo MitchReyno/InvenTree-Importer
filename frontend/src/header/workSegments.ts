@@ -175,11 +175,11 @@ const OWN_WORDS: Partial<Record<string, string>> = {
  */
 export function attemptPill(attempt: {
   state: ProcessingJobDto['state']
-  session_state: SessionStateDto | null
-  continuation: SessionContinuationDto
+  session_state?: SessionStateDto | null
+  continuation?: SessionContinuationDto
 }): WorkPill {
   // A session kept as history reads so; a superseded attempt already says Replaced.
-  const { action } = attempt.continuation
+  const action = attempt.continuation?.action
   if (action === 'replaced' || (action === 'history' && attempt.state !== 'superseded')) {
     return CONTINUATION_WORDS[action]
   }

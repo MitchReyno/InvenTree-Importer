@@ -270,7 +270,7 @@ describe('runner.service', () => {
       const dispatch = await startedDispatch(fixture)
       const lifecycle = runnerLifecycle()
       const attempt = lifecycle.track(() =>
-        attemptDispatch(fixture, dispatch, writer('ok'), fixture.runner.pool, lifecycle.stopping),
+        attemptDispatch(fixture, dispatch, writer('ok'), undefined, lifecycle),
       )
       await until(
         'the dispatch is claimed',
@@ -562,7 +562,7 @@ async function sequenceAttempt(
         run.dispatch,
         writer(step.check, during),
         runner.db.pool,
-        runner.lifecycle.stopping,
+        runner.lifecycle,
       ),
     )
     .finally(() => {

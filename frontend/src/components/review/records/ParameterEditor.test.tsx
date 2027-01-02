@@ -1,10 +1,24 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { listedOptions, picker, pickOption } from '#/test/picker'
+import type {
+  CaptureObservationDto,
+  CapturePartSpecDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { ReloadContext } from '#/context'
+import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { batch, id, partA, ref } from '#/test/records-stage'
-import { renderGaining, template, unanswered } from '#/test/inventree-picks'
+import { deferred } from '#/test/deferred'
+import {
+  mappingObservation,
+  observationOf,
+  readId,
+  renderGaining,
+  template,
+  unanswered,
+  withRemapped,
+} from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { NewParameter, ParameterEditor, parameterTarget } from './ParameterEditor'
@@ -51,14 +65,16 @@ function edit(value = 'Carbon') {
   const report = vi.fn()
 
   const editor = (next: string) => (
-    <ParameterEditor
-      batch={holding([{ ...composition, value: next }])}
-      partId={partA}
-      parameter={{ ...composition, value: next }}
-      save={save}
-      disabled={false}
-      report={report}
-    />
+    <ReloadContext.Provider value={async () => true}>
+      <ParameterEditor
+        batch={holding([{ ...composition, value: next }])}
+        partId={partA}
+        parameter={{ ...composition, value: next }}
+        save={save}
+        disabled={false}
+        report={report}
+      />
+    </ReloadContext.Provider>
   )
 
   const view = render(editor(value))
@@ -91,6 +107,19 @@ test('a parameter is removed as it was read', async () => {
   const { save } = edit()
   await userEvent.click(button('Remove Composition'))
   expect(save.mock.calls).toEqual([[change('201', { op: 'remove_parameter', base: composition })]])
+})
+
+test('a refused removal says nothing more once a later save is accepted', async () => {
+  const { save } = edit()
+  save.mockResolvedValueOnce(false)
+
+  const retry = () => screen.queryByRole('button', { name: /^Load current values/ })
+
+  await userEvent.click(button('Remove Composition'))
+  expect(retry()).toBeVisible()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Composition' }), ' film')
+  await userEvent.click(button('Save Composition'))
+  expect(retry()).toBeNull()
 })
 
 test('a value saved elsewhere must be kept or taken first', async () => {
@@ -249,4 +278,114 @@ test('the mapping and the newer value wait while another template is being read'
   expect(button('Take the new value')).toBeDisabled()
   expect(button('Keep mine')).toBeDisabled()
   expect(picker('Mapping in this category')).toBeDisabled()
+})
+
+test('its mapping is found in InvenTree too, and nothing is added until it is read', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const tolerance = { pk: '501', category: '81', template: '401' }
+  const slow = deferred<CaptureObservationDto | null>()
+  const start = holding([composition])
+  const { user } = renderGaining(
+    (next) => (
+      <NewParameter
+        batch={next}
+        partId={partA}
+        spec={specIn(next)}
+        save={save}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: start,
+      inventree: [template('401', 'Tolerance', '%')],
+      mappings: [tolerance],
+      read: async (model) =>
+        model === 'category_parameter'
+          ? slow.promise
+          : observationOf(template('401', 'Tolerance', '%'), start),
+    },
+  )
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 401 (#501)')
+  await user.type(screen.getByRole('textbox', { name: 'Value' }), '1')
+  expect(button('Add parameter')).toBeDisabled()
+  await act(async () => slow.resolve(mappingObservation(tolerance, start)))
+  await user.click(button('Add parameter'))
+
+  const read = (pk: string, model: string) => ({
+    observation_id: readId(pk),
+    target_context_id: start.target_context_id,
+    model,
+    pk,
+  })
+
+  expect(save.mock.calls).toEqual([
+    [
+      change('401', {
+        op: 'set_parameter',
+        template: read('401', 'parameter_template'),
+        category_mapping: read('501', 'category_parameter'),
+        value: '1',
+        base: null,
+      }),
+    ],
+  ])
+})
+
+test('a mapping’s read that ends first doesn’t end the wait for a template', async () => {
+  const mapping = { pk: '311', category: '81', template: '202' }
+  const slow = deferred<CaptureObservationDto | null>()
+  const start = holding([composition])
+  const { user } = renderGaining(
+    (next) => (
+      <NewParameter
+        batch={next}
+        partId={partA}
+        spec={specIn(next)}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: {
+        ...start,
+        observations: start.observations.filter(({ model }) => model !== 'category_parameter'),
+      },
+      inventree: [template('401', 'Tolerance', '%')],
+      mappings: [mapping],
+      read: (model) => (model === 'category_parameter' ? slow.promise : new Promise(() => {})),
+    },
+  )
+  await pickOption(user, 'Add a parameter', 'Resistor type')
+  await user.type(screen.getByRole('textbox', { name: 'Value' }), 'Film')
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 202 (#311)')
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  await act(async () => slow.resolve(mappingObservation(mapping, start)))
+  expect(pickerText('Mapping in this category')).toBe('Category 81 / template 202')
+  expect(button('Add parameter')).toBeDisabled()
+})
+
+test('a mapping read again for another template can’t be added with', async () => {
+  const { user, change } = renderGaining(
+    (next) => (
+      <NewParameter
+        batch={next}
+        partId={partA}
+        spec={specIn(next)}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch: holding([composition]) },
+  )
+  await pickOption(user, 'Add a parameter', 'Resistor type')
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
+  await user.type(screen.getByRole('textbox', { name: 'Value' }), 'Film')
+  expect(button('Add parameter')).toBeEnabled()
+  change((now) => withRemapped(now, '311', '299'))
+  expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
+  expect(button('Add parameter')).toBeDisabled()
 })

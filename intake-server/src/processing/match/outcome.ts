@@ -1,4 +1,4 @@
-import { canonicalRecord } from '@invimport/contracts/json'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import type {
   DecidedTarget,
   MatchCandidateDto,
@@ -28,6 +28,16 @@ export interface PartIdentity {
   complete: boolean
 }
 
+/** The InvenTree Part the lot is on in Capture, as Match last read it. */
+export interface CapturePart {
+  pk: string
+  name: string
+  ipn?: string
+  has_image: boolean
+  /** Only an active one is offered: `gone` is no longer in InvenTree. */
+  state: 'active' | 'inactive' | 'gone'
+}
+
 /** What one settled search found, retained with its request. */
 export interface MatchResult {
   schema_version: 'bench-intake-match-result/1'
@@ -43,6 +53,8 @@ export interface MatchResult {
   chosenPartImage?: { pk: string; present: boolean }
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
+  /** The Part the lot was on in Capture when it was searched, whether the search found it or not. */
+  capture_part?: CapturePart
   /** What each Part found or chosen lists, which a decision for that Part gives the lot. */
   part_identities?: PartIdentity[]
   contribution?: MatchContributionHitDto
@@ -102,12 +114,53 @@ export function coveredOf(result: Pick<MatchResult, 'candidates' | 'contribution
   return canonicalRecord(items.sort())
 }
 
+/** A choice step offers at most six options, so at most two Part candidates get their own. */
+export const OPTION_PARTS = 2
+
+/** The Part candidates a question has options for. */
+export function offeredParts(candidates: readonly MatchCandidateDto[]) {
+  return candidates
+    .filter((candidate): candidate is MatchPartCandidateDto => candidate.kind === 'part')
+    .slice(0, OPTION_PARTS)
+}
+
+/** What a question says of the lot's Part in Capture, unless its candidates' options offer it. */
+export function partInCapture({
+  candidates,
+  capture_part: part,
+}: Pick<MatchResult, 'candidates' | 'capture_part'>) {
+  return offeredParts(candidates).some((offered) => offered.part.pk === part?.pk) ? undefined : part
+}
+
+/** A search's findings for the Part the lot is on in Capture now, which may have changed since. */
+export function foundFor(result: MatchResult, partPk: string | undefined): MatchResult {
+  const { capture_part: part, ...found } = result
+  return part && part.pk === partPk ? result : found
+}
+
+/**
+ * Whether a decision adds stock to a Part no search had found: the operator's own choice. Its Part
+ * isn't among those the decision covers.
+ */
+export function operatorsChoice({
+  covered,
+  targetPartPk,
+}: {
+  covered: string
+  targetPartPk: string | null
+}) {
+  const items = strictJson(covered) as string[]
+  return targetPartPk !== null && !items.some((item) => item.startsWith(`part:${targetPartPk}:`))
+}
+
 /**
  * What an open question shows, as canonical text: what a decision covers, and each candidate's
  * verdict, matched keys, gaps and stock quantities, so a repeat search that changes any of them
  * asks afresh rather than leaving a question answerable for figures it no longer shows.
  */
-export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'contribution'>) {
+export function questionCoveredOf(
+  result: Pick<MatchResult, 'candidates' | 'contribution' | 'capture_part'>,
+) {
   // Each candidate as the question quotes it: its verdict, what matched and every gap.
   const quoted = result.candidates.map((candidate) =>
     canonicalRecord(
@@ -124,7 +177,8 @@ export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'cont
         : { lot_id: candidate.lot_id, matched_by: candidate.matched_by },
     ),
   )
-  return canonicalRecord([coveredOf(result), ...quoted.sort()])
+  const own = partInCapture(result)
+  return canonicalRecord([coveredOf(result), ...quoted.sort(), ...(own ? [{ ...own }] : [])])
 }
 
 /** The modes identifying a lot sets: Research identifies it, and Images waits for Match. */
@@ -136,7 +190,7 @@ export const IDENTIFY_MODES: Pick<MatchOutcomeDto, 'research' | 'images'> = {
 /** The stage modes a decision sets, given the Part it targets. */
 export function decisionModes(
   decision: MatchDecisionDto,
-  candidate: MatchPartCandidateDto | undefined,
+  candidate: Pick<MatchPartCandidateDto, 'part' | 'missing'> | undefined,
 ): Pick<MatchOutcomeDto, 'research' | 'images'> {
   if (decision === 'already_imported') {
     return {
@@ -204,7 +258,7 @@ export interface MatchStanding {
     outcome: MatchOutcomeDto
     covered: string
     targetPartPk: string | null
-    /** The operator's own choice of an existing Part in Capture, decided without a search. */
+    /** The operator's own choice of an existing Part, which no search had found (`operatorsChoice`). */
     chosen?: boolean
   }
   /**
@@ -302,6 +356,34 @@ function choiceStands(standing: MatchStanding) {
   )
 }
 
+/** Whether the Part the operator chose is gone from InvenTree, or inactive, since they chose it. */
+function choiceLost(result: MatchResult, standing: MatchStanding) {
+  // Their choice for a lot with no photos takes any Part that can be read.
+  return (
+    choiceStands(standing) &&
+    !result.chosenPartImage &&
+    result.capture_part !== undefined &&
+    result.capture_part.state !== 'active'
+  )
+}
+
+/**
+ * How a kept choice's Images works once its Part's detail was read: on its stock alone, or on the
+ * Part's picture too when it has none. Undefined when nothing changes.
+ */
+export function chosenImages(
+  { outcome: kept }: MatchStanding,
+  image: MatchResult['chosenPartImage'],
+): MatchOutcomeDto['images'] | undefined {
+  if (!kept?.chosen || !image || image.pk !== kept.targetPartPk) {
+    return undefined
+  }
+  const { images } = kept.outcome
+  return images.mode === 'stock' && images.part_image !== image.present
+    ? undefined
+    : { stage: 'images', mode: 'stock', part_image: !image.present }
+}
+
 /**
  * The rule a settled search follows. A hit on the lot's own approved contribution or a candidate
  * asks the operator, unless the decision or the open question already covers exactly the same;
@@ -360,6 +442,9 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
     standing.captureTarget !== outcomeTarget(standing.outcome) &&
     (!standing.outcome || checksTarget(standing.outcome.outcome))
   ) {
+    return asking(result.candidates.length ? 'candidates' : 'target_lost')
+  }
+  if (choiceLost(result, standing)) {
     return asking(result.candidates.length ? 'candidates' : 'target_lost')
   }
   if (result.candidates.length) {

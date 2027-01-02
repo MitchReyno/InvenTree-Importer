@@ -295,11 +295,11 @@ The server SHALL report the database's history identity in bootstrap, in every `
 - **WHEN** it reconnects and sees the new history identity
 - **THEN** it treats the scope as a restored-history boundary, and a command it had prepared before is refused by the server.
 
-#### Scenario: Queued resend across a restore
+#### Scenario: Unconfirmed settings save across a restore
 
-- **GIVEN** an Agent Settings save waiting to resend after an unknown outcome
+- **GIVEN** an Agent Settings save whose outcome is unknown, which only the operator's Try again sends again
 - **WHEN** a restored-history boundary is detected
-- **THEN** the resend is abandoned, no POST is sent, and the draft is kept for comparison.
+- **THEN** the save is never sent to the restored history, and the draft is kept until the operator discards it.
 
 ### Requirement: Targeted live reconciliation
 
@@ -333,13 +333,13 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 - **GIVEN** a session page with an older history page loaded and a Load older request in flight
 - **WHEN** a complete `status`-only frame arrives whose `min_sort` falls below the newest page's boundary, because a status row committed late
-- **THEN** the affected older page is shown as retained and reread, and the in-flight Load older response, requested before the hint, isn't merged.
+- **THEN** the older entries show as updating and are reread with every page above them, in one read; an in-flight Load older read still lands, and its entries show as updating until that reread.
 
 #### Scenario: Mixed window with a late status row
 
 - **GIVEN** a session page with an older history page loaded
 - **WHEN** a window names `review` and `status`, and its status row committed below the newest page's boundary
-- **THEN** the `status` part is judged as in a `status`-only frame (by `min_sort` if progress is complete, otherwise as `sessions`), so the older page is retained and reread, alongside the `review` refetches.
+- **THEN** the `status` part is judged as in a `status`-only frame (by `min_sort` if progress is complete, otherwise as `sessions`), so the older entries show as updating and are reread, alongside the `review` refetches.
 
 #### Scenario: Count matches but a session was left out
 
@@ -387,7 +387,7 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 - **GIVEN** a new query-key family that is not in the client's classification
 - **WHEN** any `ready` or `changed` frame arrives
-- **THEN** that read loses its freshness and command proof, and is refetched automatically only if its fetcher is registered as read-only; either way, the frontend test suite fails naming the family.
+- **THEN** that read loses its freshness and command proof, and is refetched automatically only if its fetcher is registered as read-only; passing a family that is missing from the client's typed list to `serverQueryKey` doesn't compile, so this is the fallback for a key of the page's scope built without it.
 
 #### Scenario: Revisionless command and an unrelated hint
 
@@ -441,7 +441,7 @@ Before a window's `changed` frame the server SHALL send one `progress` frame per
 
 ### Requirement: Pushed progress stays display-only
 
-Published progress SHALL live in an overlay kept apart from retained reads. Its content MUST NOT enable, disable or verify any command, and MUST NOT be written into a retained read. Incomplete delivery widens display relevance only; command and cached-proof relevance follow committed topics and coverage boundaries. The overlay SHALL follow its read's display rules, yield to any read with the same or a newer status sequence, and hide status lines while their owning read is stale.
+Published progress SHALL live in an overlay kept apart from retained reads. Its content MUST NOT enable, disable or verify any command, and MUST NOT be written into a retained read. Incomplete delivery widens display relevance only; command and cached-proof relevance follow committed topics and coverage boundaries. The overlay SHALL follow its read's display rules, yield to any read with the same or a newer status sequence, and show a line over a stale read only as updating.
 
 #### Scenario: Status line without a summary read
 
@@ -465,7 +465,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a pushed status line with outbox sequence 41 for the current, eligible attempt
 - **WHEN** a fresh read whose latest status for that attempt has sequence 40 lands
-- **THEN** the pushed line stays shown, and a read with sequence 41 or later replaces it. If the owning read isn't fresh or the attempt is no longer eligible, the line is hidden regardless of sequence.
+- **THEN** the pushed line stays shown, and a read with sequence 41 or later replaces it. If the owning read is being read again, the line stays and shows as updating. If that read failed or paused, or its display leaves the session's line out, the line is hidden regardless of sequence.
 
 #### Scenario: Owning read fails or the session ends
 
@@ -483,7 +483,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a window with a status line and the session's cancellation
 - **WHEN** the frames arrive
-- **THEN** the line is not shown as current while the post-hint read is pending. It stays hidden as current activity when that read shows the attempt cancelled or superseded, even if its session still reports `running`, or when that read fails.
+- **THEN** the line is not shown as current while the post-hint read is pending. It stays hidden as current activity when that read shows the lot cancelled, gone from its session's group or kept only as the session's history, even if that session still reports `running`, or when that read fails. A lot that reads as superseded only because its input changed, while its session goes on, keeps showing the session's line.
 
 #### Scenario: Late row with no pushed summary
 
@@ -495,7 +495,7 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** a session page holding exactly one full newest page and no older page
 - **WHEN** a relevant frame arrives with no usable progress for the transcript (for example a late reply whose summary was omitted), and the newest-page refresh fails
-- **THEN** the page offers Check older history from its bottom-of-page cursor, and the drawer link carries that cursor to the full page, with no entry ID needed.
+- **THEN** the page still offers Check older history, and the drawer links to the full page for it, with no entry ID or cursor needed.
 
 #### Scenario: Snapshot trails a steady stream of status
 

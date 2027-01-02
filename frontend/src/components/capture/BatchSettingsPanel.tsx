@@ -72,7 +72,9 @@ import { useBatchOrder } from '#/capture/useBatchOrder'
 import { revisionAfter } from '#/operator/revision-after'
 import { useSaveQueue } from '#/capture/useSaveQueue'
 import { holdsSettings, orderSpent } from '#/changes/orders'
-import { useWritesBlocked } from '#/context'
+import { useWriteGate, useWritesBlocked } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
+import { refusedForAccess } from '#/operator/command-failure'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { DefaultLocationField } from './DefaultLocationField'
 import { HeldSupplier } from './HeldSupplier'
@@ -107,6 +109,16 @@ const RECONCILE_RETRY_MS = 2000
 const LOGO_UNCONFIRMED = 'Logo upload not confirmed. Retry the same upload or reload saved values.'
 const LOGO_HELD = 'The logo isn’t uploaded yet. It goes with Try again, once you have access.'
 const LOGO_REFUSED = 'The logo was refused. Choose a PNG or JPEG image within the size limit.'
+
+/** Reads what an upload is checked against. Nothing was sent if that fails, so it can be retried. */
+async function readMediaRevision(read: () => Promise<string>) {
+  try {
+    return await read()
+  } catch (error) {
+    const held = refusedForAccess(error) || error instanceof WritesBlocked
+    throw held ? error : new Error('media_revision_unread', { cause: error })
+  }
+}
 
 /** The settings an order is made with. */
 const ORDER_MADE_WITH = ['supplier', 'order_number', 'purchase_date'] as const
@@ -165,6 +177,7 @@ export function BatchSettingsPanel({
   const files = useRef(new Map<string, File>())
   // By the upload's key, so that sending one again repeats it exactly.
   const mediaRevisions = useRef(new Map<string, string>())
+  const gate = useWriteGate()
   const connected = ports?.connected ?? false
   // The mounting read is current; only a later reconnection must reconcile before writes.
   const reconciled = useRef(connected)
@@ -186,6 +199,7 @@ export function BatchSettingsPanel({
   const latest = useRef({
     ports,
     attachLogo,
+    logoRefused,
     batch,
     savedInstructions,
     savedSettings,
@@ -195,6 +209,7 @@ export function BatchSettingsPanel({
     latest.current = {
       ports,
       attachLogo,
+      logoRefused,
       batch,
       savedInstructions,
       savedSettings,
@@ -225,9 +240,18 @@ export function BatchSettingsPanel({
     }
     if (logoLane) {
       queue.register<LogoPayload, LogoResult>('logo', {
-        send: async (payload, _revision, key) => {
+        send: async (payload, _revision, key, stillWanted) => {
           const { mediaRevision, uploadLogo } = latest.current.ports!
-          const revision = mediaRevisions.current.get(key) ?? (await mediaRevision!())
+          const accessHeld = gate?.watchAccess()
+          const revision =
+            mediaRevisions.current.get(key) ?? (await readMediaRevision(mediaRevision!))
+          if (!stillWanted()) {
+            throw new Error('logo_no_longer_wanted')
+          }
+          // TODO(#1930): Try again pressed before the read answers has to be pressed again.
+          if (accessHeld?.() === false) {
+            throw new WritesBlocked('no_access')
+          }
           mediaRevisions.current.set(key, revision)
           const file = files.current.get(payload.upload_id)!
           const receipt = await uploadLogo!(file, 'Supplier logo', revision, key)
@@ -239,13 +263,13 @@ export function BatchSettingsPanel({
         onRejected: ({ upload_id }) => {
           // One chosen since is still to be sent.
           if (queue.waiting<LogoPayload>('logo')?.upload_id === upload_id) {
-            setLogo({ state: 'failed', message: LOGO_REFUSED })
             queue.discard('logo')
+            latest.current.logoRefused()
           }
         },
       })
     }
-  }, [queue, hasPorts, instructionLane, logoLane])
+  }, [queue, gate, hasPorts, instructionLane, logoLane])
 
   // Only drafts nothing has been sent for can be dropped here; sent or unconfirmed saves keep
   // their own recovery, so they stay unsaved work the notice doesn't name.
@@ -379,7 +403,7 @@ export function BatchSettingsPanel({
     if (composing.current) {
       return
     }
-    show(afterChange(currentDraft(), waitingLogo()?.draft_id))
+    show(afterChange(currentDraft()))
     const values = getValues()
     const change = settingsChange(values, values.base, current)
     if (change === 'invalid') {
@@ -404,7 +428,7 @@ export function BatchSettingsPanel({
   }
 
   function queueInstructions({ immediate = false } = {}) {
-    show(afterChange(currentDraft(), waitingLogo()?.draft_id))
+    show(afterChange(currentDraft()))
     const edit = instructionsEdit()
     if (edit === 'invalid') {
       queue.invalid('instructions')
@@ -443,6 +467,7 @@ export function BatchSettingsPanel({
   }
 
   function uploadLogo(file: File, draftId: string) {
+    // TODO(#1935): a file too large to upload should be refused here, before anything is read.
     const upload_id = crypto.randomUUID()
     files.current.set(upload_id, file)
     setLogo({ state: 'uploading' })
@@ -457,17 +482,32 @@ export function BatchSettingsPanel({
     schedule()
   }
 
-  /** What this save changed is now what those fields were taken from. */
-  function savedSettings(snapshot: Snapshot, change: CaptureBatchSettingsChangeDto) {
-    show(afterSave(currentDraft(), change, savedValues(snapshot, '')))
-    setValue('stockBase', stockDefaults(snapshot.stock))
+  /** A supplier kept only for this logo has nothing left to keep. */
+  function logoRefused() {
+    setLogo({ state: 'failed', message: LOGO_REFUSED })
+    // Once composing ends, the settings are compared again.
+    if (!composing.current) {
+      show(afterChange(currentDraft()))
+      restateSettings(batch)
+    }
+  }
+
+  /** Says again what the settings would change; when that is sent stays as it was. */
+  function restateSettings(current: Snapshot) {
     const values = getValues()
-    const waiting = settingsChange(values, values.base, snapshot)
+    const waiting = settingsChange(values, values.base, current)
     if (waiting === 'invalid') {
       queue.invalid('settings')
     } else {
       queue.restate('settings', waiting)
     }
+  }
+
+  /** What this save changed is now what those fields were taken from. */
+  function savedSettings(snapshot: Snapshot, change: CaptureBatchSettingsChangeDto) {
+    show(afterSave(currentDraft(), change, savedValues(snapshot, '')))
+    setValue('stockBase', stockDefaults(snapshot.stock))
+    restateSettings(snapshot)
     ports!.accept(snapshot)
   }
 
@@ -603,7 +643,6 @@ export function BatchSettingsPanel({
     const { draft, conflicts } = mergeSaved(now, savedValues(snapshot, instructionsIn(review)), {
       units,
       permitted: new Set(units),
-      logoFor: waitingLogo()?.draft_id,
     })
     // A draft changed since the press wasn't the one allowed, so the conflict stays.
     const changed = conflicts.some((unit) => !sameUnit(unit, now.values, pressed.values))
@@ -747,7 +786,7 @@ export function BatchSettingsPanel({
         />
       )}
       {state.blocked === 'conflict' && (
-        <Button disabled={keeping} onClick={() => void keepEdits()}>
+        <Button busy={keeping} onClick={() => void keepEdits()}>
           Keep my edits and save them over the newer version
         </Button>
       )}
@@ -860,7 +899,7 @@ export function BatchSettingsPanel({
               observe={observe}
               disabled={!editable}
               logo={shownLogo}
-              onUploadLogo={ports?.uploadLogo ? uploadLogo : undefined}
+              onUploadLogo={logoLane ? uploadLogo : undefined}
               onChange={(supplier, drafts) => {
                 setValue('intent.supplier', supplier)
                 setValue('drafts', drafts)

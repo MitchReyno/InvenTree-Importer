@@ -13,6 +13,7 @@ import {
   renderGaining,
   supplier,
   template,
+  withRemapped,
 } from '#/test/inventree-picks'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id } from '#/test/records-stage'
@@ -142,7 +143,7 @@ test('a parameter is added with its template and mapping, or taken away', async 
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
   expect(screen.getByText(/^Choose a template\./)).toBeVisible()
-  expect(screen.getByText('Choose an observed mapping.')).toBeVisible()
+  expect(screen.getByText('Choose a mapping.')).toBeVisible()
 
   await pick('Parameter template', /^Composition/)
   await pick('Category parameter mapping', /^Category 81 \/ template 201/)
@@ -220,6 +221,33 @@ test('a new batch’s Part takes its manufacturer, supplier and template from In
   })
 })
 
+test('a parameter’s mapping is found in InvenTree once its category and template are chosen', async () => {
+  const { Form, submit } = partForm()
+  const { user } = renderGaining((shown) => <Form shown={shown} />, {
+    batch: {
+      ...batch,
+      parts: [],
+      lots: [],
+      observations: batch.observations.filter(({ model }) => model === 'category'),
+    },
+    inventree: [template('401', 'Tolerance', '%')],
+    mappings: [
+      { pk: '501', category: '81', template: '401' },
+      { pk: '502', category: '82', template: '401' },
+    ],
+  })
+  await user.type(screen.getByRole('textbox', { name: 'New Part name' }), 'R')
+  await press('Add mapped parameter')
+  await user.type(screen.getByRole('textbox', { name: 'Parameter value' }), '1')
+  await pickOption(user, 'Parameter template', 'Tolerance · % (#401)')
+  await pickOption(user, 'Existing category', /^Resistors/)
+  await pickOption(user, 'Category parameter mapping', 'Category 81 / template 401 (#501)')
+  await press('Save')
+  expect(submit.mock.lastCall![0].parameters).toEqual([
+    { templateId: readId('401'), mappingId: readId('501'), value: '1' },
+  ])
+})
+
 test('a template InvenTree has turned off isn’t offered', async () => {
   show()
   await press('Add mapped parameter')
@@ -245,4 +273,41 @@ test('the form is told of a read until the last of two ends', async () => {
   expect(onReading).toHaveBeenLastCalledWith(true)
   await act(async () => reads['700'].resolve(observationOf(mouser, batch)))
   expect(onReading).toHaveBeenLastCalledWith(false)
+})
+
+test('only mappings for the category and template are offered, and one for another can’t be saved', async () => {
+  const { Form, submit } = partForm()
+  const { user, change } = renderGaining((shown) => <Form shown={shown} />, { batch })
+
+  const offered = async () => {
+    await user.click(picker('Category parameter mapping'))
+    const options = listedOptions()
+    await user.keyboard('{Escape}')
+    return options
+  }
+
+  await user.type(screen.getByRole('textbox', { name: 'New Part name' }), 'R')
+  await pickOption(user, 'Existing category', /^Resistors/)
+  await press('Add mapped parameter')
+  await user.type(screen.getByRole('textbox', { name: 'Parameter value' }), 'Film')
+  await pickOption(user, 'Parameter template', /^Composition/)
+  expect(await offered()).toEqual(['Not chosen', 'Category 81 / template 201'])
+  await pickOption(user, 'Category parameter mapping', 'Category 81 / template 201')
+
+  await pickOption(user, 'Parameter template', /^Resistor type/)
+  expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
+  await press('Save')
+  expect(submit).not.toHaveBeenCalled()
+  expect(screen.getByText(/^Choose a mapping for this category and template\./)).toBeVisible()
+
+  await pickOption(user, 'Parameter template', /^Composition/)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText(/^Choose a mapping for this category/)).toBeNull()
+
+  await pickOption(user, 'Parameter template', /^Resistor type/)
+  await pickOption(user, 'Category parameter mapping', 'Category 81 / template 202')
+  expect(screen.queryByRole('alert')).toBeNull()
+  change((now) => withRemapped(now, '311', '299'))
+  await press('Save')
+  expect(submit).not.toHaveBeenCalled()
 })

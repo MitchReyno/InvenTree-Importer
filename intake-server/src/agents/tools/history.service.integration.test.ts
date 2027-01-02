@@ -896,7 +896,7 @@ describe('session-history', () => {
         state: 'provisional',
         question_ids: [own.id!, leads.id!].sort(),
       })
-      assert.strictEqual(older.summary, 'Proposed ATmega328P-AU · provisional')
+      assert.strictEqual(older.summary, 'Researched Packet A · provisional')
       const questionLinks = older.links.filter((link) => link.kind === 'question')
       assert.deepEqual(questionLinks.map((link) => link.kind === 'question' && link.label).sort(), [
         'Is packet A one reel?',
@@ -1144,6 +1144,7 @@ describe('session-history', () => {
       const seen: string[] = []
       const times: string[] = []
       let before: string | undefined
+      let bottom: string | undefined
       let pages = 0
       do {
         const page = await readHistory(fixture, batchId, session.job, before)
@@ -1152,6 +1153,13 @@ describe('session-history', () => {
         assert.strictEqual(page.session.attempts.length, 2)
         seen.push(...page.entries.map((entry) => entry.id))
         times.push(...page.entries.map((entry) => entry.at))
+        // Every page says where it ends; only a full one can have pushed a row below it.
+        assert.ok(page.bottom_cursor)
+        assert.strictEqual(page.page_full, page.entries.length === 200)
+        if (page.before) {
+          assert.strictEqual(page.bottom_cursor, page.before)
+        }
+        bottom = page.bottom_cursor
         before = page.before
         assert.ok(page.entries.length <= 200)
       } while (before)
@@ -1159,6 +1167,21 @@ describe('session-history', () => {
       assert.strictEqual(seen.length, 420)
       assert.strictEqual(new Set(seen).size, 420)
       assert.deepEqual(times, [...times].sort().reverse())
+      // Below the oldest page there is nothing, until a row older than it commits late.
+      const below = await readHistory(fixture, batchId, session.job, bottom)
+      assert.deepEqual(below.entries, [])
+      assert.strictEqual(below.bottom_cursor, bottom)
+      assert.strictEqual(below.page_full, false)
+      await fixture.db.pool.query(
+        `INSERT INTO agent_session_outbox(session_id,seq,kind,payload,created_at)
+         VALUES ($1, 151, 'status', '{"text":"Late"}', timestamptz '2026-11-24 09:59:00+00')`,
+        [retry.attempt],
+      )
+      const late = await readHistory(fixture, batchId, session.job, bottom)
+      assert.deepEqual(
+        late.entries.map((entry) => entry.summary),
+        ['Late'],
+      )
       // The newest page again, with nothing new, still carries the metadata and cursor.
       const again = await readHistory(fixture, batchId, session.job)
       assert.strictEqual(again.session.inbox_acked_seq, '0')
@@ -1667,9 +1690,11 @@ describe('session-history', () => {
 
       const history = await readHistory(fixture, capture.batch.id, session.job)
       const proposals = entriesOf(history, 'proposal')
-      const bySummary = new Map(proposals.map((entry) => [entry.summary, entry]))
-      const first = bySummary.get('Proposed Committed first')!
-      const second = bySummary.get('Proposed Started first')!
+      const bySummary = new Map(
+        proposals.map((entry) => [details(entry, 'proposal').proposal.summary, entry]),
+      )
+      const first = bySummary.get('Committed first')!
+      const second = bySummary.get('Started first')!
       assert.ok(Date.parse(second.at) < Date.parse(first.at), 'created earlier, sequenced later')
       const [read] = entriesOf(history, 'web_read')
       assert.strictEqual(entriesOf(history, 'web_read').length, 1)

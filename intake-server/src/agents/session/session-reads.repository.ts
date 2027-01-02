@@ -1,6 +1,6 @@
 import type { ProcessingStateDto, SessionStateDto } from '@invimport/contracts'
 import { commandInScope } from '#/db/command.repository.ts'
-import { and, asc, eq, gt, inArray, notExists, notInArray, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, notExists, or, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import {
   agentBatchPauses,
@@ -335,23 +335,21 @@ export function selectContinuationFacts(
   )
 }
 
-export function selectSessionCommand(pool: Pool, id: string) {
+/** The retained command an attempt was queued with. */
+export function selectSessionCommand(pool: Pool, attemptId: string) {
   return executeDatabaseQuery(
     queryDatabase(pool)
       .select({
-        workflowId: commands.workflowId,
-        queueName: commands.queueName,
         handlerVersion: commands.handlerVersion,
         actorId: commands.actorId,
         targetId: commands.targetId,
         targetContextId: commands.targetContextId,
         payloadBytes: commands.payloadBytes,
         payloadDigest: commands.payloadDigest,
-        attemptId: processingAttempts.id,
       })
       .from(commands)
       .innerJoin(processingAttempts, eq(processingAttempts.commandId, commands.id))
-      .where(eq(commands.id, id)),
+      .where(eq(processingAttempts.id, attemptId)),
   )
 }
 
@@ -395,52 +393,6 @@ export function selectPendingLineages(pool: Pool, config: Scope, limit: number) 
         ),
       )
       .orderBy(asc(agentSessions.sessionLineageId))
-      .limit(limit),
-  )
-}
-
-export function selectWakeCandidates(
-  pool: Pool,
-  actorId: string,
-  targetId: string,
-  targetContextId: string,
-  limit: number,
-) {
-  const db = queryDatabase(pool)
-  return executeDatabaseQuery(
-    db
-      .select({
-        attemptId: agentSessions.attemptId,
-        lineageId: agentSessions.sessionLineageId,
-        turnCount: agentSessions.turnCount,
-        workflowId: commands.workflowId,
-      })
-      .from(agentSessions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
-      .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
-      .where(
-        and(
-          eq(captureBatches.archived, false),
-          // A paused batch's sessions are not woken until Resume.
-          notExists(
-            db
-              .select({ batchId: agentBatchPauses.batchId })
-              .from(agentBatchPauses)
-              .where(eq(agentBatchPauses.batchId, processingAttempts.batchId)),
-          ),
-          eq(commands.actorId, actorId),
-          eq(commands.targetId, targetId),
-          eq(commands.targetContextId, targetContextId),
-          eq(agentSessions.sessionState, 'queued'),
-          notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
-          // A lot group takes one while any of its lots is not held.
-          attemptNotHeld(db),
-        ),
-      )
-      .orderBy(asc(agentSessions.queuedSince), asc(agentSessions.attemptId))
       .limit(limit),
   )
 }

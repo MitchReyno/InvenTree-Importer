@@ -465,6 +465,24 @@ test('one conversation in time order, with a divider for each attempt', async ()
   expect(items.filter((row) => row.dataset.now)).toHaveLength(1)
 })
 
+test('a web read opens the group its proposal sits in, and moves to that proposal', async () => {
+  const user = userEvent.setup()
+  const [replaced] = proposal(1, 1, { pages: [] })
+  mount(client(() => Promise.resolve(history([...proposal(2, 3), replaced]))))
+  await screen.findByRole('list', { name: 'Session conversation' })
+  const list = within(conversationOf())
+  const group = list.getByText('Researched ATmega328P-AU · 1 earlier version').closest('details')!
+  expect(group.open).toBe(false)
+
+  await user.click(list.getByText('Read ww1.microchip.com'))
+  await user.click(screen.getByRole('button', { name: 'Show the proposal that cites it' }))
+
+  await waitFor(() => expect(group.open).toBe(true))
+  const cited = document.getElementById(`outbox:${H.attempt}:2`)!
+  expect(group).toContainElement(cited)
+  expect(document.activeElement?.parentElement).toBe(cited)
+})
+
 test('filter chips narrow the conversation, and Load older adds the older page above', async () => {
   const user = userEvent.setup()
   const newest = history([photoView(3, 5), chat(2, 4, 'Hello'), ...proposal(2, 3)], {
@@ -492,13 +510,13 @@ test('filter chips narrow the conversation, and Load older adds the older page a
   expect(getComputedStyle(shown('Hello').closest('li')!).display).toBe('none')
   await user.click(screen.getByRole('button', { name: /^Web,/ }))
   expect(shown('Read ww1.microchip.com')).toBeVisible()
-  expect(shown('Proposed ATmega328P-AU')).not.toBeVisible()
+  expect(shown('Researched ATmega328P-AU')).not.toBeVisible()
   // A web read leads back to the proposal that cites it, clearing the filter.
   await user.click(shown('Read ww1.microchip.com'))
   await user.click(screen.getByRole('button', { name: 'Show the proposal that cites it' }))
-  expect(shown('Proposed ATmega328P-AU')).toBeVisible()
+  expect(shown('Researched ATmega328P-AU')).toBeVisible()
   await waitFor(() =>
-    expect(document.activeElement?.textContent).toContain('Proposed ATmega328P-AU'),
+    expect(document.activeElement?.textContent).toContain('Researched ATmega328P-AU'),
   )
   await user.click(screen.getByRole('button', { name: /^All,/ }))
 
@@ -511,17 +529,13 @@ test('filter chips narrow the conversation, and Load older adds the older page a
   expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
 })
 
-test('loading older entries after a failed re-read still says the history could not be refreshed', async () => {
+test('a failed re-read says so, and so does Load older while the history can’t be read', async () => {
   const user = userEvent.setup()
   const newest = history([status(3, 3, 'Three')], { before: 'older-1' })
   const older = history([status(1, 1, 'One')])
   let fail = false
   const processing = client((before) =>
-    before
-      ? Promise.resolve(older)
-      : fail
-        ? Promise.reject(new Error('offline'))
-        : Promise.resolve(newest),
+    fail ? Promise.reject(new Error('offline')) : Promise.resolve(before ? older : newest),
   )
   const { invalidate } = mount(processing)
   await screen.findByText('Three')
@@ -530,8 +544,9 @@ test('loading older entries after a failed re-read still says the history could 
   expect(await screen.findByText(/could not be refreshed/)).toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Load older' }))
-  await screen.findByText('One')
+  expect(await screen.findByText('Older entries couldn’t be loaded.')).toBeInTheDocument()
   expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument()
+  expect(screen.getByText('Three')).toBeInTheDocument()
 })
 
 test('a failed re-read of the newest page retries on its own, with no further frame or focus', async () => {
@@ -562,7 +577,7 @@ test('a failed re-read of the newest page retries on its own, with no further fr
 test('a change re-reads the newest page, keeping loaded older entries without duplicates', async () => {
   const user = userEvent.setup()
   let newest = history([status(3, 3, 'Three'), status(2, 2, 'Two')], { before: 'older-1' })
-  const older = history([status(1, 1, 'One')])
+  let older = history([status(1, 1, 'One')])
   const processing = client((before) => Promise.resolve(before ? older : newest))
   const { invalidate } = mount(processing)
   await screen.findByText('Three')
@@ -570,6 +585,7 @@ test('a change re-reads the newest page, keeping loaded older entries without du
   await screen.findByText('One')
 
   newest = history([status(4, 4, 'Four'), status(3, 3, 'Three')], { before: 'older-2' })
+  older = history([status(2, 2, 'Two'), status(1, 1, 'One')])
   await invalidate()
   await screen.findByText('Four')
   expect(screen.getAllByText('Three')).toHaveLength(1)
@@ -577,15 +593,14 @@ test('a change re-reads the newest page, keeping loaded older entries without du
   expect(screen.getByText('Two')).toBeInTheDocument()
   expect(screen.getByText('One')).toBeInTheDocument()
 
-  // More than a page arrived: the older entries go, and Load older continues from the new page.
+  // More than a page arrived: the whole range is read down to what was showing, leaving no gap.
   newest = history([status(6, 6, 'Six'), status(5, 5, 'Five')], { before: 'older-5' })
+  older = history([4, 3, 2, 1].map((n) => status(n, n, ['One', 'Two', 'Three', 'Four'][n - 1])))
   await invalidate()
   await screen.findByText('Six')
-  expect(screen.queryByText('One')).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Load older' }))
-  await waitFor(() =>
-    expect(processing.history).toHaveBeenLastCalledWith(H.batch, H.job, 'older-5'),
-  )
+  for (const text of ['Five', 'Four', 'Three', 'Two', 'One']) {
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  }
 })
 
 test('a re-read refreshes a proposal’s links, shows another tab’s chat and what the session read', async () => {
@@ -598,8 +613,8 @@ test('a re-read refreshes a proposal’s links, shows another tab’s chat and w
   )
   const processing = client(() => Promise.resolve(newest))
   const { invalidate } = mount(processing)
-  await screen.findByText('Proposed ATmega328P-AU · provisional')
-  expect(screen.getByText('Not read yet')).toBeInTheDocument()
+  await screen.findByText('Researched ATmega328P-AU · provisional')
+  expect(screen.getByText('Sent')).toBeInTheDocument()
 
   // A matching question answered in another job, a chat from another tab and an acknowledgement.
   newest = history([
@@ -609,8 +624,8 @@ test('a re-read refreshes a proposal’s links, shows another tab’s chat and w
   ])
   await invalidate()
   await screen.findByText('Sent from another tab')
-  expect(screen.getByText('Proposed ATmega328P-AU')).toBeInTheDocument()
-  expect(screen.queryByText('Not read yet')).toBeNull()
+  expect(screen.getByText('Researched ATmega328P-AU')).toBeInTheDocument()
+  expect(screen.queryByText('Sent')).toBeNull()
 })
 
 test('the message box sends once to the session’s inbox, and the message shows as yours', async () => {
@@ -964,8 +979,8 @@ test('the header names the session, and debug details show only in debug mode', 
 
 test('the photos and sources panels say older entries are not loaded, then list them', async () => {
   const user = userEvent.setup()
-  const newest = history([status(2, 2, 'Working')], { before: 'older-1' })
-  const older = history([photoView(1, 1), ...proposal(1, 1)])
+  const newest = history([status(3, 3, 'Working')], { before: 'older-1' })
+  const older = history([...proposal(2, 2), photoView(1, 1)])
   mount(client((before) => Promise.resolve(before ? older : newest)))
   const photos = await screen.findByRole('region', { name: 'Photos it viewed' })
   const sources = screen.getByRole('region', { name: 'Sources it cited' })

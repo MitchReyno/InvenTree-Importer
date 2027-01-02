@@ -558,6 +558,7 @@ export function appServer(
       )
     }
     app.accepted.push(request.path)
+    // The server answers 412 or 409 to a base that isn't saved. Here it throws, which fails the test.
     app.batch = editedRead(app.batch, (read) => savedSettings(read, change, read.revision))
     return app.batch
   })

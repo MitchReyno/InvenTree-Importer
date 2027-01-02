@@ -77,8 +77,6 @@ function agentChildEnvironment({
     INTAKE_SYNTHETIC_ROUTE: resolved.syntheticRoute,
     INTAKE_AGENT_STATE_ROOT: join(root, 'agents'),
     INTAKE_AGENT_DATABASE_URL: state.processingUrl,
-    INTAKE_AGENT_SCHEDULER_DATABASE_URL:
-      state.version === 1 ? state.runnerConfig.schedulerDatabaseUrl : state.schedulerUrl,
     ...(writerUrl ? { INTAKE_AGENT_WRITER_DATABASE_URL: writerUrl } : {}),
     // The image tools take their decoder slots from the host's shared local owner.
     INTAKE_MEDIA_DECODER_IMAGE: decoderImage,

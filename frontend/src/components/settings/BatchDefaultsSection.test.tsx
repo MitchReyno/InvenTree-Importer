@@ -1,6 +1,6 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { BatchDefaultsDto, CatalogueModelDto, CatalogueRecordDto } from '@invimport/contracts'
 import { fixtureScope, render } from '#/test/render'
@@ -8,6 +8,7 @@ import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import type { BatchDefaultsClient, CatalogueClient } from '#/catalogue/types'
+import { SETTINGS_VERIFY_MS } from '#/processing/useSettingsCatchUp'
 import { BatchDefaultsSection } from './BatchDefaultsSection'
 import { BatchDefaultsForm } from './BatchDefaultsForm'
 
@@ -334,4 +335,43 @@ test('a save refused for access keeps the choice and saves once access is back',
   await user.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText(/^Saved\./)).toBeVisible()
   expect(api.batchDefaults.save.mock.calls[1]).toEqual(api.batchDefaults.save.mock.calls[0])
+})
+
+test('a save in another tab shows within 45 s, unless the form holds a choice', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const api = await renderDefaults()
+  expect(await screen.findByText(/^Last checked at/)).toBeVisible()
+  const stored = await api.batchDefaults.read()
+
+  const elsewhere = (revision: string, label: string) => ({
+    ...stored,
+    revision,
+    supplier: { pk: '90', label, status: 'found' as const },
+  })
+
+  api.batchDefaults.read.mockResolvedValue(elsewhere('8', 'Another tab’s'))
+  await act(() => vi.advanceTimersByTimeAsync(SETTINGS_VERIFY_MS))
+  expect(await screen.findByText(/Another tab’s/)).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'No supplier' }))
+  expect(screen.queryByText(/^Last checked at/)).toBeNull()
+  api.batchDefaults.read.mockResolvedValue(elsewhere('9', 'A third’s'))
+  await act(() => vi.advanceTimersByTimeAsync(SETTINGS_VERIFY_MS))
+  expect(screen.queryByText(/A third’s/)).toBeNull()
+})
+
+test('a save reads the defaults again, so the form soon says they are current', async () => {
+  const api = await renderDefaults()
+  const reads = api.batchDefaults.read.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: 'No supplier' }))
+  api.batchDefaults.read.mockResolvedValue({
+    revision: '4',
+    location: null,
+    supplier: null,
+  } as BatchDefaultsDto)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(api.batchDefaults.read.mock.calls.length).toBeGreaterThan(reads))
+  await waitFor(() => expect(screen.queryByText('Updating…')).toBeNull())
+  expect(screen.getByText(/^Last checked at/)).toBeVisible()
 })

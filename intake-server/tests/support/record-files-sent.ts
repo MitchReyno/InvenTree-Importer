@@ -3,7 +3,11 @@ import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { StageEffectsPlanInput } from '#/execution/effects/stage-effects-plan.ts'
 import { encodeRecordBasis, type RecordBasis } from '#/execution/record-files/basis.ts'
 import type { EncodedEvidenceArchive } from '#/execution/record-files/evidence-archive.ts'
-import { endRequest, requestFiles } from '#/execution/record-files/record-file-requests.service.ts'
+import {
+  endRequest,
+  requestFiles,
+  takeUpRequest,
+} from '#/execution/record-files/record-file-requests.service.ts'
 import { latestFiles, runFiles } from '#/execution/record-files/record-files.service.ts'
 import type { Effects } from './effects-fixture.ts'
 import { sendFilesInProcess } from './in-process-apply.ts'
@@ -30,7 +34,11 @@ export async function reserveWithFiles(
     plan,
     /** One request, ended as the runner ends one, however its sending ends. */
     async send(options: Parameters<typeof sendFilesInProcess>[3] = {}) {
-      const requestId = await transaction(pool, (client) => requestFiles(client, runId, null, 1n))
+      const requestId = await transaction(pool, async (client) => {
+        const id = await requestFiles(client, runId, null, 1n)
+        await takeUpRequest(client, id, 1n)
+        return id
+      })
       try {
         const input = {
           requestId,

@@ -1,13 +1,15 @@
 import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
-import { EventTime, Link, StatePill } from '#/components/ui'
+import { EventTime, Link } from '#/components/ui'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
-import { attemptPill } from '#/header/workSegments'
 import { modelName } from '#/processing/model-name'
 import { attemptsOldestFirst, earlierAttemptsOf } from '#/processing/session-history'
+import type { ShownSession } from '#/processing/shown-session'
 import type { SessionLot } from '#/processing/source'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { SessionLots } from './SessionLots'
+import { SessionState } from './SessionState'
 
 type Metadata = SessionHistoryDto['session']
 type Attempt = Metadata['attempts'][number]
@@ -38,11 +40,16 @@ function sameDay(a: string, b: string) {
  */
 export function SessionDrawerHeader({
   session,
+  shown,
+  historyStanding,
   fullSession,
   lots,
   paused = false,
 }: {
   session: Metadata
+  shown: ShownSession
+  /** How the history stands, which the lots and the earlier attempts come from. */
+  historyStanding: Standing
   fullSession: string
   /** The shown session's lots when it serves a lot group of more than one, or while Match holds one. */
   lots?: readonly SessionLot[]
@@ -50,9 +57,7 @@ export function SessionDrawerHeader({
 }) {
   const ordered = attemptsOldestFirst(session.attempts)
   const first = ordered[0]
-  const current =
-    session.attempts.find((attempt) => attempt.id === session.current_attempt_id) ??
-    ordered[ordered.length - 1]
+  const current = shown.attempt
   const end = current.ended?.at
   // Numbers repeat across a group's anchor lots, IDs don't.
   const earlier = earlierAttemptsOf(session, current.id)
@@ -60,7 +65,10 @@ export function SessionDrawerHeader({
   return (
     <Header aria-label="Session details">
       <Facts>
-        <StatePill {...attemptPill(current)} />
+        <SessionState
+          facts={current}
+          standing={lots ? worstStanding([shown.standing, historyStanding]) : shown.standing}
+        />
         <span>
           {modelWords(current)} · {RUNS_ON[current.runs_on]} · {webWords(current)} ·{' '}
           <EventTime at={first.queued_at} />
@@ -75,7 +83,12 @@ export function SessionDrawerHeader({
         {earlier.length > 0 && (
           <>
             <span>Attempt {current.number} ·</span>
-            <EarlierAttempts count={earlier.length} attempts={earlier} brief />
+            <EarlierAttempts
+              count={earlier.length}
+              attempts={earlier}
+              standing={historyStanding}
+              brief
+            />
           </>
         )}
         <Link href={fullSession}>Open full session</Link>

@@ -126,6 +126,9 @@ export function batchTarget(question: MatchQuestionDto) {
   return part ? partName(part) : undefined
 }
 
+/** The option that adds stock to the Part the lot is on in Capture, which no search found. */
+const OWN_PART_OPTION = 'add_stock_own'
+
 /** What the operator decided, from Match's record of the answer. */
 export function answerWords(question: MatchQuestionDto, answer: MatchAnswerRecordDto) {
   if (answer.text) {
@@ -134,6 +137,13 @@ export function answerWords(question: MatchQuestionDto, answer: MatchAnswerRecor
   const part = partCandidates(question.candidates).find(
     (candidate) => candidate.part.pk === answer.part_pk,
   )
+  const [step] = question.steps
+  const options = step?.answer.kind === 'choice' ? step.answer.options : []
+  const own = options.find((option) => option.id === OWN_PART_OPTION)
+  // Match didn't find the lot's own Part, so only the option's label names it.
+  if (answer.decision === 'add_stock' && !part && own) {
+    return own.label
+  }
   const name = part ? partName(part) : 'the existing Part'
   switch (answer.decision) {
     case 'add_stock':

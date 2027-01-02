@@ -1,3 +1,4 @@
+import { worstStanding, type Standing } from '#/queries/standing'
 import type { UseQueryResult } from '@tanstack/react-query'
 import {
   defaultLocationDraft,
@@ -97,6 +98,15 @@ export function existingRead(
     pendingKeys: 'pendingKeys' in query ? query.pendingKeys : undefined,
     closed: 'closed' in query ? query.closed : undefined,
   }
+}
+
+/** How the values looked up for the locations shown stand together. */
+export function checksStanding(
+  query: ExistingValuesState | UseQueryResult<RecordExistingValuesDto> | undefined,
+): Standing {
+  const checks = query && 'checks' in query ? query.checks : undefined
+
+  return worstStanding([...(checks?.values() ?? [])].map(({ standing }) => standing))
 }
 
 export type LocationPath =

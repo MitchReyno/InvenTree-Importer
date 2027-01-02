@@ -148,8 +148,8 @@ Rows page 50 at a time, ordered by that attempt's queue time, with an opaque cur
 
 `pause.service.ts` keeps a paused batch as a row in `agent_batch_pause` (migration `0029`), set and cleared by `PUT /api/v1/batches/:id/agents/pause` and, for every live batch of the account at once, `PUT /api/v1/agents/pause`.
 Both lock the batch row exclusively, which orders them against a turn's claim: the claim holds that row shared, then finds the pause and leaves the session queued.
-While paused, a queued session claims no slot and holds no place in the slot queue, and the wake sweep neither resumes a waiting or finished session with unread inbox items nor wakes a queued one.
-A turn already running finishes its turn. Nothing is cancelled: queued sessions, answers and chat stay as they are, a worker restart reads the same row, and after Resume the next wake delivers what waited.
+While paused, a queued session claims no slot and holds no place in the slot queue, and the worker neither wakes a waiting or finished session with unread inbox items nor starts a queued one.
+A turn already running finishes its turn. Nothing is cancelled: queued sessions, answers and chat stay as they are, a worker restart reads the same row, and after Resume the next pass delivers what waited.
 The session list marks each session of a paused batch and lists the account's paused batches.
 
 ## Batch instructions reach the sessions

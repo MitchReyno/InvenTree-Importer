@@ -268,7 +268,7 @@ export function proposal(
       currentness,
     },
     {
-      summary: `Proposed ${summary}${currentness.state === 'current' ? '' : ` · ${currentness.state}`}`,
+      summary: `Researched ${summary}${currentness.state === 'current' ? '' : ` · ${currentness.state}`}`,
       links: [
         lotLink,
         {
@@ -372,6 +372,8 @@ export function history(
   entries: SessionHistoryEntryDto[],
   {
     before,
+    bottom_cursor,
+    page_full,
     attempts = [attemptHeader()],
     acked = '100',
     startFresh = { allowed: true },
@@ -379,6 +381,8 @@ export function history(
     stream_cursor = { stream_id: H.stream, sequence: '1' },
   }: {
     before?: string
+    bottom_cursor?: string
+    page_full?: boolean
     attempts?: GivenAttempt[]
     acked?: string
     startFresh?: StartFreshEligibilityDto
@@ -404,6 +408,8 @@ export function history(
     entries,
     ...(briefs ? { briefs } : {}),
     ...(before ? { before } : {}),
+    ...(bottom_cursor ? { bottom_cursor } : {}),
+    ...(page_full === undefined ? {} : { page_full }),
     stream_cursor,
   }
   validate('SessionHistory', page)

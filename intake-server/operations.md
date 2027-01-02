@@ -30,7 +30,7 @@ pnpm build
 pnpm db:intake preview:manual
 ```
 
-The explicit fixture creates one random owned DB, synthetic restricted roles, persistent fake, actual web and separate DBOS/apply runner.
+The explicit fixture creates one random owned DB, synthetic restricted roles, persistent fake, actual web and separate apply runner.
 It reserves 4330 before allocation and fails if occupied. Reuse the current owner’s preview instead of invoking it again.
 Safe live ownership metadata is written to ignored `.amp/in/artifacts/T04-preview.json`; no secret is emitted.
 
@@ -77,9 +77,9 @@ Migration `0078` replaces `request_model_catalog_refresh` with a function of the
 
 `GET /api/v1/health` is liveness. `GET /api/v1/readiness` checks current target context and exact migration hashes without inventory requests and returns redacted local-mode diagnostics or 503.
 Web startup quarantines an unknown/missing/changed migration set before registering application routes. Deploy compatible code only after draining old processes.
-A stale DBOS handler/plan remains refused by the existing version/digest authority; no automatic plan upgrade exists. SIGTERM drains the web, terminates its projection sockets and closes its own pools.
+A stale handler or plan remains refused by the existing version/digest authority; no automatic plan upgrade exists. SIGTERM drains the web, terminates its projection sockets and closes its own pools.
 A web process still alive 10 s after its drain began, held by a database that stalls rather than fails, writes `web_drain_timed_out` and exits 1.
-The separately launched runner stops new delivery and waits for its existing workflow shutdown; do not replace a surviving physical child or steal its retained claim.
+The separately launched runner takes nothing new and waits for the apply it has running. A second runner for the same deployment refuses to start. Do not replace a surviving physical child or steal its retained claim.
 Startup, drain and refusal records carry fixed event codes. A startup refusal for an unknown `INTAKE_LOG_LEVEL` carries only its code; any other startup refusal also carries the refusing error's record, within the usual record caps (message, PostgreSQL fields, stack and causes), with auth tokens, keys and connection-string passwords redacted, so a quoted database URL keeps its host and database name.
 
 This is still single-host restricted development setup. No remote deployment, production identity, native inference, service-account bypass or release-ready qualification is provided.

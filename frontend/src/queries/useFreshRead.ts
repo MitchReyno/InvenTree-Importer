@@ -61,6 +61,8 @@ export interface FreshReadOptions<T> {
   enabled?: boolean
   /** Milliseconds, or how to work them out from the data as each read lands. */
   refetchInterval?: number | false | ((data: T | undefined) => number | false)
+  /** Keeps that interval while another browser tab is in front. */
+  refetchIntervalInBackground?: boolean
   /** A page's own test of the data, such as a matching capture revision, for the `current` phase. */
   current?: (data: T) => boolean
   /** Display-only data restored from session storage; shown while the query has none. */
@@ -83,8 +85,6 @@ export interface FreshRead<T> {
   verified: boolean
   /** Verified, and not failed or paused. Commands that carry a revision gate on this. */
   commandsReady: boolean
-  /** Identifies the verified read shown; it changes with each new one, even of equal data. */
-  verifiedRead?: number
   /**
    * The start order of the last network read made since this observer mounted. Unlike `verified`, a
    * later failure keeps it, so it says what the page has learned, not what a command may rely on.
@@ -106,6 +106,13 @@ export interface FreshRead<T> {
   reason?: FreshReason
   /** The same tests on the cache as it is now, for a check at dispatch. */
   commandsReadyNow: () => boolean
+  /**
+   * As `commandsReadyNow`, for a screen that shows `verifiedData` and sends a revision with each
+   * command: a retained read a hint overtook may have landed since, but what is shown still stands.
+   */
+  verifiedDataReadyNow: () => boolean
+  /** When `verifiedData`'s read started, in the registry's order. */
+  verifiedOrder: number | undefined
   settledAfterHintNow: () => boolean
   /** `current` checked on the cache now: verified, settled, the shown read, and the page's test. */
   currentNow: () => boolean
@@ -120,6 +127,7 @@ export function useFreshRead<T>({
   queryFn,
   enabled = true,
   refetchInterval,
+  refetchIntervalInBackground,
   current,
   restored,
   keepPrevious = false,
@@ -158,9 +166,10 @@ export function useFreshRead<T>({
       typeof refetchInterval === 'function'
         ? ({ state }) => recoveryInterval(client, queryKey, enabled, refetchInterval(state.data))
         : recoveryInterval(client, queryKey, enabled, refetchInterval),
+    refetchIntervalInBackground,
     placeholderData:
       keepPrevious === 'unless-failed'
-        ? keepUnlessFailed
+        ? keepUnlessFailed(registry)
         : keepPrevious
           ? keepPreviousData
           : undefined,
@@ -188,20 +197,26 @@ export function useFreshRead<T>({
   })
 
   const renderedRead = registry.adoptedOrder(queryKey)
+  const verifiedOrder = verified ? registry.verifiedOrder(queryKey) : undefined
   const lastRead = registry.lastReadOrder(queryKey)
   const readSinceMount =
     enabled && mountOrder !== undefined && lastRead !== undefined && lastRead > mountOrder
 
+  function healthyNow() {
+    registry.checkCoverage()
+    const state = client.getQueryState(queryKey)
+
+    return (
+      state?.status === 'success' &&
+      state.fetchStatus !== 'paused' &&
+      !registry.unavailableSinceRead(queryKey)
+    )
+  }
+
   // At dispatch the cache must still hold the read this render showed: a newer one may have
   // changed what the command would act on, so the operator sees it first.
   function readyNow(test: 'verified' | 'afterHint') {
-    registry.checkCoverage()
-    const state = client.getQueryState(queryKey)
-    const healthy =
-      state?.status === 'success' &&
-      state.fetchStatus !== 'paused' &&
-      !registry.unavailableSinceRead(queryKey) &&
-      registry.adoptedOrder(queryKey) === renderedRead
+    const healthy = healthyNow() && registry.adoptedOrder(queryKey) === renderedRead
     const proven =
       test === 'verified'
         ? registry.verified(queryKey, mountOrder) && registry.showsVerified(queryKey)
@@ -215,7 +230,6 @@ export function useFreshRead<T>({
     restored: query.data === undefined && restored !== undefined,
     phase,
     verified,
-    verifiedRead: verified ? renderedRead : undefined,
     lastRead: readSinceMount ? lastRead : undefined,
     // A control dispatches from what it shows, so it waits while a retained read is on screen.
     commandsReady: verified && !failed && registry.showsVerified(queryKey),
@@ -228,8 +242,14 @@ export function useFreshRead<T>({
         ? 'current'
         : 'updating',
     verifiedData: verified ? registry.verifiedData<T>(queryKey) : undefined,
+    verifiedOrder,
     reason: freshReason(failed, verified),
     commandsReadyNow: () => readyNow('verified'),
+    verifiedDataReadyNow: () =>
+      enabled &&
+      healthyNow() &&
+      registry.verified(queryKey, mountOrder) &&
+      registry.verifiedOrder(queryKey) === verifiedOrder,
     settledAfterHintNow: () => readyNow('afterHint'),
     currentNow: () => {
       const state = client.getQueryState<T>(queryKey)
@@ -241,11 +261,17 @@ export function useFreshRead<T>({
   }
 }
 
-/** `keepPreviousData`, except after the previous key's last read failed. */
-const keepUnlessFailed = (<T>(
-  previous: T | undefined,
-  previousQuery?: { state: { status: string } },
-) => (previousQuery?.state.status === 'error' ? undefined : previous)) as typeof keepPreviousData
+/** `keepPreviousData`, except after the previous key's last read failed or outlasted its deadline. */
+const keepUnlessFailed = (registry: ReturnType<typeof freshReads>) =>
+  (<T>(
+    previous: T | undefined,
+    previousQuery?: { queryKey: QueryKey; state: { status: string } },
+  ) =>
+    previousQuery &&
+    (previousQuery.state.status === 'error' ||
+      registry.unavailableSinceRead(previousQuery.queryKey))
+      ? undefined
+      : previous) as typeof keepPreviousData
 
 function freshPhase({
   failed,

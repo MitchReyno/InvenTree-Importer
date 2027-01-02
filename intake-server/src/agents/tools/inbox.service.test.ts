@@ -112,13 +112,16 @@ vi.mock('./inbox.repository.ts', () => {
       db.cursor = acked
     },
     insertAck: async (_client: unknown, row: (typeof db.acks)[number]) => db.acks.push(row),
-    // The statement keeps only a group's instruction or a message naming its session.
-    insertItemReleases: async (_client: unknown, ids: string[]) =>
-      db.released.push(
-        ...db.items
-          .filter(({ id, expectedAttemptId }) => ids.includes(id) && expectedAttemptId !== null)
-          .map(({ id }) => id),
-      ),
+    // The statement keeps only a group's instruction or a message naming its session, once each,
+    // and says whether a message is new among them.
+    insertItemReleases: async (_client: unknown, ids: string[]) => {
+      const given = db.items
+        .filter(({ id, expectedAttemptId }) => ids.includes(id) && expectedAttemptId !== null)
+        .map(({ id }) => id)
+        .filter((id) => !db.released.includes(id))
+      db.released.push(...given)
+      return { rows: [{ message: given.length > 0 }] }
+    },
     selectPendingCount: async (
       _client: unknown,
       _lineage: string,
@@ -423,6 +426,15 @@ describe('a session’s inbox', () => {
       await fill(1)
       db.modes = true
       assert.strictEqual(await acknowledgeSessionInbox(client, LINEAGE, READER, 1n), 'modes')
+    })
+
+    test('a read says when it gives a message for the first time, and not for other items', async () => {
+      const delivers = async () => (await readSessionInbox(client, LINEAGE, READER, 0n)).delivered
+      await send('for anyone')
+      assert.isFalse(await delivers())
+      await send('a', { attemptId: READER })
+      assert.isTrue(await delivers())
+      assert.isFalse(await delivers())
     })
 
     test('nothing given records no release', async () => {

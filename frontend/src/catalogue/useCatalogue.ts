@@ -4,9 +4,11 @@ import type { CatalogueModelDto } from '@invimport/contracts'
 import { type PickerSearch } from '#/forms'
 import { serverQueryKey } from '#/queries/scope'
 import { useServerScope } from '#/context'
+import { freshReads } from '#/queries/fresh-reads'
+import { useReadStanding } from '#/queries/standing'
+import { useRecoveryInterval } from '#/queries/useFreshRead'
+import { CATALOGUE_CHECK_MS, type CatalogueCheck } from './check'
 import type { CatalogueClient } from './types'
-
-const CANDIDATE_STALE_MS = 5 * 60_000
 
 export type CatalogueStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
 
@@ -54,9 +56,11 @@ export function useCatalogue(
   })
   const isOpen = openDemand.key === identityKey && openDemand.count > 0
   const queryEnabled = enabled && isOpen && client !== undefined
+  const refetchInterval = useRecoveryInterval(queryKey, queryEnabled, CATALOGUE_CHECK_MS)
+  const standing = useReadStanding(queryKey)
   const candidates = useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: freshReads(queryClient).track(queryKey, async () => {
       const result =
         batchId === null
           ? await client!.candidatesAll(model)
@@ -65,9 +69,10 @@ export function useCatalogue(
         throw new Error('catalogue_scope_mismatch')
       }
       return result
-    },
+    }),
     enabled: queryEnabled,
-    staleTime: CANDIDATE_STALE_MS,
+    staleTime: CATALOGUE_CHECK_MS,
+    refetchInterval,
     retry: false,
   })
   const onMenuOpen = useCallback(() => {
@@ -105,6 +110,17 @@ export function useCatalogue(
   /** Drops the records loaded earlier, once a read has shown them out of date. */
   const forget = () => void queryClient.resetQueries({ queryKey, exact: true })
 
+  // Only an open menu shows these records, and only it has them read again.
+  const check: CatalogueCheck | undefined =
+    queryEnabled && candidates.data
+      ? {
+          at: candidates.dataUpdatedAt,
+          standing,
+          // Read on each render: `useRecoveryInterval` renders again on a hint.
+          hint: freshReads(queryClient).lastHint(queryKey),
+        }
+      : undefined
+
   return {
     candidates: candidates.data?.candidates ?? [],
     coverage: candidates.data?.coverage ?? null,
@@ -115,6 +131,8 @@ export function useCatalogue(
       candidates.isError,
       candidates.isSuccess,
     ),
+    /** When the open menu's records were last read; absent while it is closed or unread. */
+    check,
     search,
     onMenuOpen,
     onMenuClose,

@@ -59,6 +59,7 @@ const PATH_PARAMETER_SCHEMAS = {
       'resourceId',
     ].map((name) => [name, Id]),
   ),
+  category_pk: PositivePk,
   field: AskingFieldName,
   index: { type: 'integer', minimum: 1, maximum: 5 },
   lot_id: Id,
@@ -334,6 +335,9 @@ async function main() {
       },
       '/api/v1/batches/{id}/catalogue/{model}/candidates': {
         get: get('CatalogueCandidates', CATALOGUE_SNAPSHOT_TIMEOUT_MS),
+      },
+      '/api/v1/batches/{id}/categories/{category_pk}/mappings': {
+        get: get('CategoryMappings', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/catalogue/{model}': {
         get: {

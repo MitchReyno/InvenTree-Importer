@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { useMemo, useState, type Ref } from 'react'
 import type {
   CaptureObservationDto,
   CaptureSnapshotDto,
@@ -6,10 +6,10 @@ import type {
   CatalogueRecordDto,
   InventoryModelDto,
 } from '@invimport/contracts'
-import { useIntentTicket } from '#/capture/useIntentTicket'
+import { useReadIntoBatch } from '#/capture/useReadIntoBatch'
 import { useCatalogue } from '#/catalogue/useCatalogue'
 import { Small } from '#/components/ui'
-import { useApiClients, useBatchCommands } from '#/context'
+import { useApiClients } from '#/context'
 import { coverageText, NOT_CHOSEN, SearchablePicker, useReferenceMatches } from '#/forms'
 import { matchingGroups, type CatalogueOption } from '#/records/catalogue-options'
 
@@ -82,40 +82,20 @@ export function CataloguePicker({
   status,
   inputRef,
 }: Props) {
-  const { observe } = useBatchCommands()
   const catalogue = useCatalogue(useApiClients().catalogue, batch.id, model, !disabled)
   const [input, setInput] = useState('')
-  const [reading, setReading] = useState('')
-  const [problem, setProblem] = useState('')
-  const intent = useIntentTicket()
-  // A read outlives the render it began in, and the form may have changed since.
-  const latestChange = useRef(onChange)
-  latestChange.current = onChange
-  const latestReading = useRef(onReading)
-  latestReading.current = onReading
-  const isReading = Boolean(reading)
-  const told = useRef(false)
-
-  const tellEnded = () => {
-    if (told.current) {
-      told.current = false
-      latestReading.current?.(false)
-    }
-  }
-
-  // After the render that gives the choice, so the form has it before the read ends.
-  useEffect(() => {
-    if (!isReading) {
-      tellEnded()
-    }
+  const { read, cancel, reading, problem } = useReadIntoBatch({
+    unfit,
+    onRead: (observation) => onChange(observation.id, observation),
+    onUnfit: () => catalogue.forget(),
+    onReading,
   })
-  // Also when the picker goes before the read does, even in the render that began it.
-  useEffect(() => tellEnded, [])
   const { matches, searching, searchFailed, searched, absent } = useReferenceMatches({
     input,
     candidates: catalogue.candidates,
     status: catalogue.status,
     search: catalogue.search,
+    check: catalogue.check,
   })
 
   const records = useMemo(() => matches.map(({ record }) => record), [matches])
@@ -133,40 +113,17 @@ export function CataloguePicker({
   const nothingChosen = clearable && value === ''
   const chosen = nothingChosen ? undefined : own.find((option) => option.value === value)
 
-  async function choose({ value: next, record }: CatalogueOption) {
-    const ticket = intent.take()
-    setProblem('')
-    if (!record) {
-      setReading('')
-      // react-select reports a pick of the chosen option too; that changes nothing.
-      if (next !== value) {
-        onChange(next)
-      } else {
-        onReselect?.()
-      }
+  function choose({ value: next, record }: CatalogueOption) {
+    if (record) {
+      void read(reads, record)
       return
     }
-    setReading(record.name)
-    if (!told.current) {
-      told.current = true
-      onReading?.(true)
-    }
-    const observation = await observe(reads, record.pk, undefined, () => intent.isCurrent(ticket))
-    if (!intent.isCurrent(ticket)) {
-      return
-    }
-    setReading('')
-    if (!observation) {
-      setProblem(`“${record.name}” could not be read into this batch. The earlier choice is kept.`)
-      return
-    }
-    // The list can be older than the read.
-    const reason = unfit(observation)
-    if (reason) {
-      setProblem(`“${record.name}” ${reason}. The earlier choice is kept.`)
-      catalogue.forget()
+    cancel()
+    // react-select reports a pick of the chosen option too; that changes nothing.
+    if (next !== value) {
+      onChange(next)
     } else {
-      latestChange.current(observation.id, observation)
+      onReselect?.()
     }
   }
 
@@ -189,12 +146,18 @@ export function CataloguePicker({
         value={chosen ?? null}
         inputValue={input}
         onInputChange={setInput}
-        onChange={(option) => void choose(option)}
+        onChange={choose}
         getOptionLabel={(option) => option.label}
         getOptionValue={(option) => option.value}
         isOptionDisabled={(option) => option.disabled}
         disabled={disabled}
-        loading={catalogue.status === 'loading' || searching || isReading}
+        loading={
+          catalogue.status === 'loading' ||
+          searching ||
+          Boolean(reading) ||
+          catalogue.check?.standing === 'updating'
+        }
+        check={catalogue.check}
         loadingMessage={() => `Searching ${noun}…`}
         noOptionsMessage={() =>
           unlisted

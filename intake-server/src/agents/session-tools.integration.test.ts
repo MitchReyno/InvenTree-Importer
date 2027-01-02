@@ -24,6 +24,7 @@ import {
 } from '#/agents/tools/capability.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { sweptStarts } from '#test/support/continuation.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
 import { connect } from '#test/support/stage-sessions.ts'
 
@@ -921,34 +922,18 @@ describe('session-tools', () => {
     })
   })
 
-  test('the wake sweep gives a queued session with no live workflow a fresh one', async () => {
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
+  test('a queued session starts from its row, and one cancelled before its claim is settled', async () => {
     await withSessions(async ({ fixture, capture, b }) => {
       const lead = await leadSession(fixture, capture)
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='queued',turn_count=1 WHERE attempt_id=ANY($1)",
         [[lead.attempt, b.attempt]],
       )
-      // B was cancelled before any claim: it is settled, not woken.
+      // B was cancelled before any claim: it is settled, not started.
       await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
         b.attempt,
       ])
-      const workflows = new Map<string, string>()
-      const enqueued: string[] = []
-      const scheduler = {
-        getWorkflow: async (id: string) =>
-          workflows.has(id) ? { status: workflows.get(id) } : undefined,
-        enqueue: async (options: { workflowID: string }) => {
-          enqueued.push(options.workflowID)
-          workflows.set(options.workflowID, 'ENQUEUED')
-        },
-      }
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-      assert.strictEqual(enqueued.length, 1)
-      assert.match(enqueued[0], new RegExp(`^resume:${lead.attempt}:1:`))
-      // A live workflow is left alone.
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-      assert.strictEqual(enqueued.length, 1)
+      assert.deepEqual(await sweptStarts(fixture), [lead.attempt])
       const state = await fixture.db.pool.query<{ session_state: string }>(
         'SELECT session_state FROM agent_session WHERE attempt_id=$1',
         [b.attempt],
@@ -1157,7 +1142,6 @@ describe('session-tools', () => {
   })
 
   test('cancelling an idle session settles it, with or without pending chat', async () => {
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     await withSessions(async ({ fixture, a, b }) => {
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='waiting_input' WHERE attempt_id=$1",
@@ -1179,8 +1163,7 @@ describe('session-tools', () => {
         "UPDATE processing_attempt SET state='cancelled' WHERE id=ANY($1)",
         [[a.attempt, b.attempt]],
       )
-      const scheduler = { getWorkflow: async () => undefined, enqueue: async () => undefined }
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
+      await sweptStarts(fixture)
       const states = await fixture.db.pool.query<{ session_state: string }>(
         'SELECT session_state FROM agent_session WHERE attempt_id=ANY($1)',
         [[a.attempt, b.attempt]],
@@ -1194,7 +1177,6 @@ describe('session-tools', () => {
 
   test('a paused batch keeps its sessions queued and their messages, and resuming lets them run', async () => {
     const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     const { setBatchPause, setAllPause } = await import('#/agents/pause.service.ts')
     const { listAgentSessions } = await import('#/agents/session/sessions.service.ts')
     await withSessions(async ({ fixture, url, b, capture }) => {
@@ -1233,15 +1215,7 @@ describe('session-tools', () => {
         await runSessionTurn(deps, lead.attempt, new AbortController().signal),
         'queued',
       )
-      const enqueued: string[] = []
-      const scheduler = {
-        getWorkflow: async () => undefined,
-        enqueue: async (options: { workflowID: string }) => {
-          enqueued.push(options.workflowID)
-        },
-      }
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-      assert.deepEqual(enqueued, [])
+      assert.deepEqual(await sweptStarts(fixture), [])
       // Nothing is cancelled and the queued message is kept.
       const states = await fixture.db.pool.query<{ session_state: string; state: string }>(
         `SELECT s.session_state, a.state FROM agent_session s JOIN processing_attempt a ON a.id=s.attempt_id
@@ -1267,10 +1241,8 @@ describe('session-tools', () => {
         batch_id: batchId,
         paused: false,
       })
-      await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-      // The lot session waits for Match, so only the lead is woken.
-      assert.strictEqual(enqueued.length, 1)
-      assert.include(enqueued[0], lead.attempt)
+      // The lot session waits for Match, so only the lead starts.
+      assert.deepEqual(await sweptStarts(fixture), [lead.attempt])
       const resumed = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.ok(resumed.sessions.every((item) => !item.paused))
       assert.deepEqual(resumed.paused_batch_ids, [])
@@ -1306,7 +1278,6 @@ describe('session-tools', () => {
   })
 
   test('a saved batch instruction reaches the running session and wakes the finished one, once', async () => {
-    const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     const { deliverInstructions } = await import('#/agents/instructions.service.ts')
     await withSessions(async ({ fixture, a, capture }) => {
       const lead = await leadSession(fixture, capture)
@@ -1349,13 +1320,7 @@ describe('session-tools', () => {
         3,
       )
       // The finished session is woken to apply it; the running one reads it as it works.
-      const enqueued: string[] = []
-      await wakePendingSessions(fixture.runner.pool, fixture.config, {
-        getWorkflow: async () => undefined,
-        enqueue: async (options: { workflowID: string }) => {
-          enqueued.push(options.workflowID)
-        },
-      } as never)
+      const starts = await sweptStarts(fixture)
       const states = await fixture.db.pool.query<{ attempt_id: string; session_state: string }>(
         'SELECT attempt_id,session_state FROM agent_session WHERE attempt_id=ANY($1)',
         [[a.attempt, lead.attempt]],
@@ -1368,7 +1333,7 @@ describe('session-tools', () => {
         states.rows.find((row) => row.attempt_id === lead.attempt)?.session_state,
         'queued',
       )
-      assert.ok(enqueued.some((workflow) => workflow.includes(lead.attempt)))
+      assert.include(starts, lead.attempt)
 
       await expect(
         deliverInstructions(

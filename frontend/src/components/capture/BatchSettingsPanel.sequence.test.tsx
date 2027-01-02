@@ -586,7 +586,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   function press(name: string) {
     const button = screen.queryByRole<HTMLButtonElement>('button', { name })
-    if (button && !button.matches(':disabled')) {
+    if (button && !button.matches(':disabled, [aria-busy=true]')) {
       fireEvent.click(button)
       return true
     }
@@ -767,7 +767,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     await settle()
     look()
     const keep = screen.queryByRole<HTMLButtonElement>('button', { name: /^Keep my edits/ })
-    if (!keep || !keep.disabled) {
+    if (keep?.getAttribute('aria-busy') !== 'true') {
       pressed = null
     }
     seen[name] = (seen[name] ?? 0) + 1

@@ -1202,6 +1202,57 @@
         }
       ]
     },
+    "/api/v1/batches/{id}/categories/{category_pk}/mappings": {
+      "get": {
+        "x-intake-client": {
+          "timeoutMs": 10000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "CategoryMappings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryMappings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        {
+          "name": "category_pk",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          }
+        }
+      ]
+    },
     "/api/v1/catalogue/{model}": {
       "get": {
         "x-intake-client": {
@@ -23346,6 +23397,50 @@
           },
           "coverage": {
             "$ref": "#/components/schemas/CatalogueCoverage"
+          }
+        }
+      },
+      "CategoryMappings": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "target_context_id",
+          "category_pk",
+          "mappings"
+        ],
+        "properties": {
+          "target_context_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "category_pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "mappings": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "pk",
+                "template_pk"
+              ],
+              "properties": {
+                "pk": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                },
+                "template_pk": {
+                  "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                  "format": "int64",
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -51815,6 +51910,10 @@
                         "read": {
                           "type": "boolean"
                         },
+                        "delivered": {
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "undelivered": {
                           "anyOf": [
                             {
@@ -55738,6 +55837,10 @@
                       ]
                     },
                     "read": {
+                      "type": "boolean"
+                    },
+                    "delivered": {
+                      "const": true,
                       "type": "boolean"
                     },
                     "undelivered": {

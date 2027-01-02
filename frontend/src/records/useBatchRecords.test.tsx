@@ -1,6 +1,9 @@
+import { CATALOGUE_CHECK_MS } from '#/catalogue/check'
+import { freshReads } from '#/queries/fresh-reads'
+import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi, onTestFinished } from 'vitest'
 import {
   MAX_EXISTING_RECORDS,
   type BatchRecordDto,
@@ -267,6 +270,135 @@ test('more than 50 keys run sequentially with max concurrency 1, isolate partial
   // Fresh cache for chunk 1 is reused without re-fetching when selecting only chunk 1 keys.
   rerender({ activeKeys: keys.slice(0, MAX_EXISTING_RECORDS) })
   expect(calls).toHaveLength(2)
+})
+
+test('a shown record is looked up again each minute, and after a failure, and says how that stands', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({ key, status: 'found' as const, fields: [] })),
+  }))
+  const cache = createServerQueryClient()
+  const { result } = renderHook(
+    () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', ['location:1']),
+    { wrapper: makeWrapper(cache) },
+  )
+
+  const check = () => result.current.checks?.get('location:1')
+
+  await waitFor(() => expect(check()?.standing).toBe('current'))
+  const first = check()!.at
+
+  await act(() => vi.advanceTimersByTimeAsync(CATALOGUE_CHECK_MS))
+  await waitFor(() => expect(check()!.at).toBeGreaterThan(first))
+  act(() => freshReads(cache).noteHint())
+  expect(check()?.standing).toBe('updating')
+
+  existingLookup.mockRejectedValueOnce(new Error('offline'))
+  await act(() => cache.invalidateQueries())
+  await waitFor(() => expect(result.current.failedKeys.has('location:1')).toBe(true))
+  await act(() => vi.advanceTimersByTimeAsync(FAILED_READ_RECOVERY_MS))
+  await waitFor(() => expect(check()?.standing).toBe('current'))
+})
+
+test('a record InvenTree couldn’t be read for is looked up again as soon as a failure is', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+
+  const answer = (status: 'found' | 'unavailable'): RecordExistingValuesDto => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: [
+      { key: 'location:1', status: 'found', fields: [] },
+      status === 'found'
+        ? { key: 'location:2', status, fields: [] }
+        : { key: 'location:2', status },
+    ],
+  })
+
+  const existingLookup = vi
+    .fn<NonNullable<RecordsClient['existingLookup']>>(async () => answer('found'))
+    .mockResolvedValueOnce(answer('unavailable'))
+  const keys = ['location:1', 'location:2']
+  const { result } = renderHook(
+    () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    { wrapper: makeWrapper() },
+  )
+
+  const standings = () => keys.map((key) => result.current.checks?.get(key)?.standing)
+
+  await waitFor(() => expect(standings()).toEqual(['current', 'unavailable']))
+  await act(() => vi.advanceTimersByTimeAsync(FAILED_READ_RECOVERY_MS))
+  await waitFor(() => expect(standings()).toEqual(['current', 'current']))
+  expect(existingLookup).toHaveBeenCalledTimes(2)
+})
+
+test.each(['unreadable', 'failing'])(
+  'a chunk %s over and over doesn’t hold up the retries of the next',
+  async (how) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    const keys = Array.from({ length: 62 }, (_, index) => `location:${index + 1}`)
+    const asked: string[] = []
+    const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(
+      async (_id, body) => {
+        asked.push(body.keys[0])
+        // Slow enough for each retry of the first chunk to be under way when the next one's is due.
+        await new Promise((resolve) => setTimeout(resolve, 2_000))
+        if (how === 'failing' && body.keys[0] === 'location:1') {
+          throw new Error('offline')
+        }
+        return {
+          target_context_id: fixtureScope.targetContextId,
+          truncated: false,
+          records: [{ key: body.keys[0], status: 'unavailable' }],
+        }
+      },
+    )
+    renderHook(
+      () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+      {
+        wrapper: makeWrapper(),
+      },
+    )
+    await act(() => vi.advanceTimersByTimeAsync(4_500))
+    expect(asked).toEqual(['location:1', 'location:51'])
+
+    await act(() => vi.advanceTimersByTimeAsync(3 * FAILED_READ_RECOVERY_MS + 8_000))
+    // Its first read and, at 15 s from the end of each, three more.
+    expect(asked.filter((key) => key === 'location:51')).toHaveLength(4)
+  },
+)
+
+test('choosing another record doesn’t put off the next check of the chunks it leaves alone', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const all = Array.from({ length: 62 }, (_, index) => `location:${index + 1}`)
+  const asked: string[] = []
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => {
+    asked.push(body.keys.at(-1)!)
+    return {
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: body.keys.map((key) => ({ key, status: 'found' as const, fields: [] })),
+    }
+  })
+  const { rerender } = renderHook(
+    ({ keys }) => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    { initialProps: { keys: all }, wrapper: makeWrapper() },
+  )
+
+  const secondChunk = () => asked.filter((key) => key === 'location:62').length
+
+  await waitFor(() => expect(secondChunk()).toBe(1))
+
+  await act(() => vi.advanceTimersByTimeAsync(CATALOGUE_CHECK_MS - 5_000))
+  // The chosen record comes first, which changes the first chunk and not the second.
+  rerender({ keys: [all[1], all[0], ...all.slice(2)] })
+  await act(() => vi.advanceTimersByTimeAsync(6_000))
+  expect(secondChunk()).toBe(2)
 })
 
 test('a 409 revision_conflict stops later chunks, discards partial details, and refreshes projection', async () => {

@@ -23,7 +23,7 @@ A logical job is unique by batch, subject and stage. Its selected attempt is an 
 
 Browser commands use the existing server-bound development actor/target/context and origin/CSRF checks. Idempotency compares the full normalized payload and retains the original response. The deployment must explicitly configure a persistent private processing-channel secret; no ephemeral fallback is generated. Missing configuration permits retained inspection and cancellation while blocking new starts/answers.
 
-DBOS delivers immutable commands through the existing complete workflow-name/class/config/queue/version/argument comparison. `dispatchProcessingCommands` (`delivery.service.ts`) delivers only commands of the session handler version. The session worker takes the retained command row, not the delivered payload, as the authority: it rechecks the queue, handler version, account binding, attempt and exact command bytes before a turn (`executeSessionCommand` in `agents/session/session-execution.service.ts`). The per-actor lane row serializes Start, Cancel and Start fresh (`lockLane` in `scope.service.ts`).
+The session worker starts queued sessions from their own rows, as the [agent runtime](../agents/ARCHITECTURE.md#starting-queued-sessions) describes. The retained command stays the authority for a first turn. The per-actor lane row serializes Start, Cancel and Start fresh (`lockLane` in `scope.service.ts`).
 
 ## Questions and human edits
 
@@ -102,7 +102,7 @@ Session proposals and questions are retained in `processing_message` as `bench-i
 
 A lot stays in its Research and Images sessions while its identity changes (`identity-notices.service.ts`). `identityPinCurrent` decides whether a session may publish, ask or flag about it. `lotMayRun` and `lotMayRunSql` decide if it may run; change both.
 
-- **Hold:** when the identity stops being current, the group gets `identity_hold`. Paths that stop one call `holdStoppedLots` or `requestSearch` after its last write.
+- **Hold:** when the identity stops being current, the group gets `identity_hold`. Paths that stop one call `holdStoppedLots` or `requestSearch` after its last write. Releasing items say it is over.
 - **Decision:** when the lot can go on, its job gets what to decide in `match` (new revision) or `identity_decision` (same). `processing_proposal_kept` records outputs kept.
 - **Answering a hold:** a decision answers a `search` hold up to its generation, but only an earlier `stale` one: a search in flight settles the stale identity.
 - **Questions:** only the attempt that asked can close one (`question-closures.service.ts`). Lock capture, job, attempt, then question.

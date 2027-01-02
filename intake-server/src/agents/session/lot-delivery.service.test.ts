@@ -136,11 +136,11 @@ async function world() {
       { match: 'SELECT 1 FROM unnest($1::uuid[]) pin', reply: () => (state.recorded ? [] : [{}]) },
       // `selectOwedModes` and `selectContinuationOwed`
       {
-        match: 'SELECT inbox_item_id FROM public.processing_attempt_mode',
+        match: 'SELECT inbox_item_id, lot_id FROM public.processing_attempt_mode',
         reply: ([, lots]) =>
           [...state.owed]
             .filter((lot) => (lots as string[] | null)?.includes(lot) ?? true)
-            .map(() => ({ inbox_item_id: testId('7', 1) })),
+            .map((lot) => ({ inbox_item_id: testId('7', 1), lot_id: lot })),
       },
       {
         match: 'SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode pm',
@@ -197,7 +197,8 @@ async function world() {
         match: 'INSERT INTO public.agent_session_inbox_release',
         reply: ([ids]) => {
           released.push(...(ids as unknown[]))
-          return []
+          // No item here names a session, so none is a message.
+          return [{ message: false }]
         },
       },
       // `selectGroupLaneCursor`

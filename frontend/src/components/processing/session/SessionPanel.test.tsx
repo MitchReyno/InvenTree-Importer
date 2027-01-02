@@ -28,6 +28,7 @@ import {
   status,
 } from '#/test/session-history'
 import { ALL_HELD } from '#/test/continuation'
+import type { Standing } from '#/queries/standing'
 import { SessionPanel } from './SessionPanel'
 import { IntakeRequestError } from '@invimport/contracts/client'
 
@@ -43,6 +44,7 @@ const job = {
   id: H.job,
   stage: 'research',
   attempt_id: H.attempt,
+  state: 'running',
   session_state: 'running',
   chat_eligible: true,
 } as ProcessingJobDto
@@ -50,6 +52,7 @@ const job = {
 type Shown = {
   attemptId?: string
   currentJob?: ProcessingJobDto
+  standing?: Standing
   sendUnavailable?: string
   grouped?: boolean
 }
@@ -70,6 +73,7 @@ function mount(
       currentJob={job}
       client={client}
       composer={composerGate({ sendUnavailable, grouped })}
+      standing="current"
       {...shown}
     />
   )
@@ -100,6 +104,12 @@ test('a session’s history shows a skeleton, not a loading line, until it is re
   expect(screen.getByRole('link', { name: 'Open full session' })).toBeInTheDocument()
 })
 
+test('a full history with no older page links to where it can be checked', async () => {
+  mount(() => Promise.resolve(history([chat(1, 1, 'Count them')], { page_full: true })))
+  expect(await screen.findByRole('link', { name: 'Check older history' })).toBeInTheDocument()
+  expect(screen.queryByText('Older entries are on the full session page.')).toBeNull()
+})
+
 test('the drawer reads only the newest page and folds photo views and web reads into one line', async () => {
   const client = mount(() =>
     Promise.resolve(
@@ -123,7 +133,7 @@ test('the drawer reads only the newest page and folds photo views and web reads 
 
   expect(client.history).toHaveBeenCalledTimes(1)
   expect(client.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt)
-  expect(list).toHaveTextContent('Read 3 web pages · viewed 2 photos · see full session')
+  expect(list).toHaveTextContent('Read 3 web pages · viewed 1 photo · see full session')
   // Messages sit in the history in their place; there is no separate message list.
   expect(within(list).getByText('Check the datasheet')).toBeInTheDocument()
   expect(within(list).getByText('On it.')).toBeInTheDocument()
@@ -293,6 +303,31 @@ test('a cancelled session stops showing as working before its history says so', 
   expect(rows(list).some((row) => row.dataset.now)).toBe(false)
 })
 
+test('the working mark is held back while Processing’s read is behind, and the line stays busy', async () => {
+  const { show } = mount(() => Promise.resolve(history([status(1, 1, 'Reading the slip')])))
+  const list = await screen.findByRole('list', { name: 'Session history' })
+  const line = screen.getByText('Current activity: Reading the slip')
+  expect(rows(list).some((row) => row.dataset.now)).toBe(true)
+  expect(line).toHaveAttribute('aria-busy', 'false')
+
+  show({ attemptId: H.attempt, standing: 'updating' })
+  expect(rows(list).some((row) => row.dataset.now)).toBe(false)
+  expect(line).toHaveAttribute('aria-busy', 'true')
+  show({ attemptId: H.attempt, standing: 'unavailable' })
+  expect(screen.queryByText(/Current activity/)).toBeNull()
+})
+
+test('only the running attempt’s own line is its current activity', async () => {
+  const attempts = [
+    attemptHeader({ id: H.attempt2, number: 1, state: 'failed', session_state: 'failed' }),
+    attemptHeader({ number: 2 }),
+  ]
+  mount(() => Promise.resolve(history([status(1, 1, 'Reading the slip')], { attempts })))
+  expect(await screen.findByText('Reading the slip')).toBeVisible()
+  expect(screen.queryByText(/Current activity/)).toBeNull()
+  expect(screen.queryByText(/No status yet/)).toBeNull()
+})
+
 test('a message being sent shows last with “Sending…” until the read returns it', async () => {
   const sent = deferred<{ seq: string; item_id: string }>()
   mount(
@@ -398,7 +433,7 @@ test('a saved message whose refresh fails stays shown as saved until a read hold
   send('Is the date code readable?')
 
   const saved = await within(list).findByRole('listitem', { name: 'Your message, saved' })
-  expect(saved).toHaveTextContent('Saved')
+  expect(saved).toHaveTextContent('✓ Sent')
   page = () =>
     Promise.resolve(
       history([chat(9, 7, 'Is the date code readable?'), ...conversationPage().entries], {
@@ -480,7 +515,13 @@ test('a pending message stays with its server scope', async () => {
         targetContextId: H.failure,
       }}
     >
-      <SessionPanel batchId={H.batch} job={job} client={client} composer={composerGate()} />
+      <SessionPanel
+        batchId={H.batch}
+        job={job}
+        client={client}
+        composer={composerGate()}
+        standing="current"
+      />
     </ServerStateProvider>,
   )
   await screen.findByRole('list', { name: 'Session history' })
@@ -609,6 +650,7 @@ test('a group’s unconfirmed send shows through another lot, and retries throug
       job={{ ...job, id: jobId }}
       currentJob={{ ...job, id: jobId }}
       client={{ history: read, chat }}
+      standing="current"
       attemptId={H.attempt}
       composer={composerGate()}
     />

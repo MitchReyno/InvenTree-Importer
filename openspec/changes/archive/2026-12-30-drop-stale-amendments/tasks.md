@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `drop-stale-amendments`.
-- Related changes: [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) needs task 1 before its PR-C.
+- Related changes: [`revalidate-stale-lots-in-session`](../2027-01-02-revalidate-stale-lots-in-session/) needs task 1 before its PR-C.
 - Artifacts: [proposal](proposal.md), [design](design.md) and the delta specs under `specs/`.
 - Reuse decision: Match's sweep, existing inbox changes and the brief's removal filter.
 

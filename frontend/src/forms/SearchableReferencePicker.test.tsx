@@ -309,3 +309,38 @@ test('a list that fails to load says nothing beside a search InvenTree answered'
   expect(screen.getByRole('option', { name: /Mouser Electronics/ })).toBeVisible()
   expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument()
 })
+
+test('a typed search is asked again once the list beside it has been, keeping its text', async () => {
+  const search = vi.fn<PickerSearch>(async () => ({
+    results: [supplier('9', 'Mousetronics')],
+    exact: null,
+  }))
+
+  const shown = (at: number) => (
+    <SearchableReferencePicker
+      label="Supplier"
+      value={null}
+      candidates={suppliers}
+      coverage={complete(suppliers)}
+      status="ready"
+      search={search}
+      check={{ at, standing: 'current' }}
+      onChange={vi.fn()}
+    />
+  )
+
+  const view = render(shown(1_000))
+  const input = screen.getByRole('combobox', { name: 'Supplier' })
+  await userEvent.type(input, 'Mouse')
+  expect(await screen.findByRole('option', { name: /Mousetronics/ })).toBeVisible()
+  const asked = search.mock.calls.length
+
+  search.mockResolvedValue({ results: [supplier('10', 'Mousework')], exact: null })
+  view.rerender(shown(61_000))
+  // What it found stays until the new answer.
+  expect(screen.getByRole('option', { name: /Mousetronics/ })).toBeVisible()
+  expect(await screen.findByRole('option', { name: /Mousework/ })).toBeVisible()
+  expect(screen.queryByRole('option', { name: /Mousetronics/ })).toBeNull()
+  expect(search).toHaveBeenCalledTimes(asked + 1)
+  expect(input).toHaveValue('Mouse')
+})

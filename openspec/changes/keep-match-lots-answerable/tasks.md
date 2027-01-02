@@ -19,7 +19,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | 2    | Behaviour        | An operator lot keeps its identifiers on a new Part                  | None                |
 | 3    | Behaviour        | An operator's correction stays until they withdraw it, and then goes | PR-B merged         |
 | 4    | Behaviour        | A lot that loses its photos takes none of Examine's keys             | PR-C merged         |
-| 5    | Sync and archive | Specs synced and change archived                                     | PR-A to PR-D merged |
+| 5    | Behaviour        | A question offers the Part the lot is on                             | PR-D merged         |
+| 6    | Behaviour        | Photos alone don't ask about a decided lot again                     | PR-E merged, agreed |
+| 7    | Sync and archive | Specs synced and change archived                                     | PR-A to PR-F merged |
 
 ## PR delivery map
 
@@ -29,7 +31,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | PR-B   | Where an operator's identifiers come from | Task 2                  | The merge keeps the operator's values, which stands alone for lots they added           | None                          | Base `main`; branch `fix/operator-identifiers-and-corrections`; subject `fix(keep-match-lots-answerable): never let a finding replace an operator's identifiers` | Checks in task 2, exact-head review, CI green      |
 | PR-C   | When an operator's correction stands      | Task 3                  | Corrections of lots Examine identified, whose faults `main` has too                     | PR-B merged                   | Base `main`; branch `fix/operator-corrections`; subject `fix(keep-match-lots-answerable): follow an operator's correction by one rule`                           | Checks in task 3, exact-head review, CI green      |
 | PR-D   | What a lot keeps when its photos leave    | Task 4                  | Split from PR-B, whose rule stands alone. Review kept finding cases in the photo orders | PR-C merged                   | Base `main`; branch `fix/keep-photo-less-lots`; subject `fix(keep-match-lots-answerable): take none of Examine's identifiers when photos leave`                  | Checks in task 4, exact-head review, CI green      |
-| PR-Z   | Sync delta specs and archive the change   | Task 5                  | Closes the change once the work has merged                                              | PR-A to PR-D merged           | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`                                | Overlap check, strict validation, review, CI green |
+| PR-E   | The lot's own Part in a question          | Task 5                  | Adds an option and takes no question away                                               | PR-D merged                   | Base `main`; branch `fix/keep-decisions-when-photos-arrive`; subject `fix(keep-match-lots-answerable): offer the Part a lot is on when Match asks about it`      | Checks in task 5, exact-head review, CI green      |
+| PR-F   | When a decision outlives new photos       | Task 6                  | It takes questions away, so it is agreed and reviewed by itself                         | PR-E merged, DA-8 agreed      | Base `main`; branch `fix/keep-decisions-until-examined`; subject `fix(keep-match-lots-answerable): keep a decision until Examine's reading contradicts it`       | Checks in task 6, exact-head review, CI green      |
+| PR-Z   | Sync delta specs and archive the change   | Task 7                  | Closes the change once the work has merged                                              | PR-A to PR-F merged           | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`                                | Overlap check, strict validation, review, CI green |
 
 ## 1. Replace a question no answer is accepted for
 
@@ -137,35 +141,93 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: a failing PostgreSQL case for #1325 and for a fill decision that can't be prepared.
 
-- Verification: those cases, and a seeded sequence of photos leaving and coming back between decisions, holds and corrections.
+- Verification: those cases, and the seeded sequence of corrections with photos leaving and coming back between decisions and corrections.
 
 - Risks and decisions: only an add stock decision outlives the photos (DA-6).
 
-- [ ] 4.1 Keep Examine's and a note's keys from becoming the operator's.
+- [x] 4.1 Keep Examine's and a note's keys from becoming the operator's.
 
-- [ ] 4.2 Keep an add stock decision in force, and ask again about a fill, saying why.
+- [x] 4.2 Keep an add stock decision in force, and ask again about a fill, saying why.
 
-- [ ] 4.3 Keep an operator's correction while its lot's photos are away and after they come back.
+- [x] 4.3 Keep an operator's correction while its lot's photos are away and after they come back.
 
-- [ ] 4.4 Remove `keptIdentifiers`' condition on lots Examine once identified, and cover #1324 for them.
+- [x] 4.4 Remove `keptIdentifiers`' condition on lots Examine once identified, and cover #1324 for them.
 
-- [ ] 4.5 Add the seeded sequence test and update the Match guide.
+- [x] 4.5 Have photos leave and come back in the seeded sequence of corrections, and update the Match guide.
 
-## 5. Sync specs and archive
+- [x] 4.6 Keep an MPN the operator confirmed when only an alias of Examine's still gives it (#1909).
+
+- [x] 4.7 Make the tests' operator-lot store follow the server where it didn't (#1899, #1910).
+
+## 5. Offer the Part a lot is on
+
+- PR delivery: PR-E.
+
+- Outcome: any question Match's search asks of a lot on an existing Part offers to add its stock there, and that answer is kept.
+
+- Scope and approach: `search.service.ts`, `questions.ts`, `outcome.ts`, `answers.service.ts` and `validation.service.ts` in `intake-server/src/processing/match/`, as DA-7 says.
+
+- Prerequisites: PR-D has merged.
+
+- Acceptance: the delta scenarios of "A question offers the Part the lot is on".
+
+- TDD approach: a failing PostgreSQL case for #1936 first.
+
+- Verification: PostgreSQL cases for each scenario, unit tests of the options, the words and validation, and the seeded sequence of corrections.
+
+- Risks and decisions: no question is added or taken away, except for a chosen Part that is gone or inactive, which is asked about again.
+
+- [x] 5.1 Reproduce #1936 and both cases of #1948.
+
+- [x] 5.2 Read the lot's Part when a search didn't find it, and offer it.
+
+- [x] 5.3 Keep the answer, and validate it.
+
+- [x] 5.4 Cover a Part that was changed or cleared in Capture, or is gone or inactive in InvenTree.
+
+- [x] 5.5 Check the rule in the seeded sequence, and update the Match guide.
+
+## 6. Keep a decision until Examine's reading contradicts it
+
+- PR delivery: PR-F. Not started: it waits for DA-8 to be agreed.
+
+- Outcome: a lot the operator decided isn't asked about only because photos arrived, and is asked about whenever Examine's reading doesn't confirm their Part (#1948).
+
+- Scope and approach: as DA-8 says.
+
+- Prerequisites: PR-E has merged and DA-8 is agreed.
+
+- Acceptance: delta scenarios written with the change, for each condition of DA-8.
+
+- TDD approach: the three reproductions in the notes, and a contradicting reading for each condition.
+
+- Verification: PostgreSQL cases for each, and photos arriving in the seeded sequence.
+
+- Risks and decisions: the comparison with Examine's reading ships with it or not at all.
+
+- [ ] 6.1 Agree DA-8, and write its delta scenarios.
+
+- [ ] 6.2 Compare Examine's reading with the operator's Part when it publishes.
+
+- [ ] 6.3 Keep the decision while only photos have arrived, and when the reading confirms it.
+
+- [ ] 6.4 Cover both in the seeded sequence, and update the Match guide.
+
+## 7. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 
 - Outcome: delta specs are merged into the main specs and the change is archived.
 
-- Prerequisites: PR-A to PR-D have merged.
+- Prerequisites: PR-A to PR-F have merged.
 
 - Verification: `pnpm openspec:overlap --change keep-match-lots-answerable`, strict validation and no unchecked box.
 
-- [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 5.2 Run `pnpm openspec:overlap --change keep-match-lots-answerable`, then sync the delta specs into the main specs.
+- [ ] 7.2 Run `pnpm openspec:overlap --change keep-match-lots-answerable`, then sync the delta specs into the main specs.
 
-- [ ] 5.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [ ] 7.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 

@@ -125,8 +125,6 @@ interface KeyEntry {
   manualUpdate?: number
   /** `cancel` is running, so a state change restoring the adopted data is its revert. */
   expectRevert?: boolean
-  /** `merge` is writing, so this cache write extends the adopted read rather than replacing it. */
-  merging?: boolean
   /** The start order of the last network read adopted; a cache write, failure or pause keeps it. */
   lastRead?: number
   /** When the key last failed, paused or was reported unavailable, in the shared order. */
@@ -321,24 +319,6 @@ export class FreshReadRegistry {
       )
   }
 
-  /**
-   * Writes data that only adds to the adopted read, such as an older history page, keeping that
-   * read's proof. Any other cache write replaces the proof.
-   */
-  merge<T>(queryKey: QueryKey, updater: (held: T | undefined) => T | undefined) {
-    const entry = this.#entries.get(hashKey(queryKey))
-    if (entry) {
-      entry.merging = true
-    }
-    try {
-      this.#client.setQueryData<T>(queryKey, updater)
-    } finally {
-      if (entry) {
-        entry.merging = false
-      }
-    }
-  }
-
   /** Whether the read on screen is the verifying one, not a retained read a hint overtook. */
   showsVerified(queryKey: QueryKey) {
     const entry = this.#entries.get(hashKey(queryKey))
@@ -348,6 +328,11 @@ export class FreshReadRegistry {
   /** The data of the key's verifying read, kept apart from a later retained read on screen. */
   verifiedData<T>(queryKey: QueryKey): T | undefined {
     return this.#entries.get(hashKey(queryKey))?.verifiedData as T | undefined
+  }
+
+  /** When the key's verifying read started, in the order `nextOrder` gives. */
+  verifiedOrder(queryKey: QueryKey) {
+    return this.#entries.get(hashKey(queryKey))?.verifiedRead?.startOrder
   }
 
   /** Whether the key's query function goes through `track`, so `noteHint` fences its requests. */
@@ -404,6 +389,11 @@ export class FreshReadRegistry {
       return false
     }
     return adopted.startOrder > entry.displayStamp || this.#covered(entry, 'display')
+  }
+
+  /** The key's last live hint, as an order: a new value means what it reads may have changed. */
+  lastHint(queryKey: QueryKey) {
+    return this.#entries.get(hashKey(queryKey))?.displayStamp ?? 0
   }
 
   /** Whether the adopted read started after the key's command cutoff and last boundary. */
@@ -846,14 +836,6 @@ export class FreshReadRegistry {
     if (manual) {
       // A cache write between a request's return and its adoption keeps that request pending.
       entry.manualUpdate = state.dataUpdateCount
-      if (entry.merging && entry.adopted !== undefined) {
-        if (entry.adopted === entry.verifiedRead) {
-          entry.verifiedData = state.data
-        }
-        entry.adoptedData = state.data
-        this.#changed()
-        return
-      }
       this.#clear(entry)
       return
     }

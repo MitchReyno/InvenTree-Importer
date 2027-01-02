@@ -33,7 +33,7 @@ Pinned TanStack Query coordinates bootstrap, batch reads, manual workspace and a
 `queries/client.ts` explicitly disables retries and focus/reconnect refetch; manual/activity observers poll every two seconds.
 Loopback reads attempt even when browser connectivity reports offline. Existing client deadlines still bound requests; cache cancellation does not claim physical cancellation of non-abortable ports.
 
-`components/query/ServerStateProvider.tsx` owns an in-memory cache. App separates bootstrap from the private cache and keys its lifetime by origin, actor, target and target-context IDs.
+`components/query/ServerStateProvider.tsx` owns an in-memory cache. [`useBootstrapLifecycle`](src/lifecycle/useBootstrapLifecycle.ts) reads bootstrap outside the private cache. App keys that cache's lifetime by origin, actor, target and target-context IDs.
 Scope replacement cancels and clears the previous private cache and drops that scope's waiting snapshot writes; the next scope deletes its stored snapshots (below).
 `useServerScope()` and `serverQueryKey(scope, ...resourceIds)` provide the shared seam for additional readers.
 
@@ -47,7 +47,7 @@ Never overwrite an accepted draft on refetch. After a conflict retain input unti
 
 ## Live server updates
 
-A socket frame invalidates the reads [it affects](src/queries/README.md#which-reads-a-hint-affects). Only a verified HTTP response can restore freshness. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
+A socket frame invalidates the reads [it affects](src/queries/README.md#which-reads-a-hint-affects). Only a verified HTTP response can restore freshness. Agents' status lines are the one thing a frame carries to show. [`live-progress.ts`](src/processing/live-progress.ts) keeps them apart from every read, puts one over a read's older line, and lets no command use it. Show a session's line through `withPushedLine` or `usePushedSnapshot`. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
 A history boundary stops requests and late results. Preserve unsaved work for comparison and explicit discard. Never send it into restored history. Read [handoff rules](src/lifecycle/README.md) before changing bootstrap, transport, navigation or resend handling.
 
 ## Capture grouped workspace
@@ -61,8 +61,8 @@ A pinned evidence reference includes its source, version and page. Keep a missin
 The settings form keeps the saved value each setting was taken from beside the one it shows. Each save names both, and the server refuses it when that value has changed since.
 Every change to either goes through [`settings-merge.ts`](src/capture/settings-merge.ts). Never move a base to a newer value while the operator's own edit stays, unless they chose **Keep my edits** over that value. That choice ends when they change the draft again.
 
-[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
-Acknowledge before advancing the revision. A logo is checked against the media revision, which its first send reads, and moves the batch's no further. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
+[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. Each names what it replaces, so a retry repeats that too. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
+Acknowledge before advancing the revision. A logo is checked against the media revision, which its first send reads, and leaves the batch's as it is. After that read it is sent only if access held and the form is still there. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
 
 [CaptureWorkspace](src/components/capture/CaptureWorkspace.tsx) prevents settings, evidence media and evidence note commands from overlapping while unacknowledged. After evidence changes, only the newest refresh may release settings when it adopts the new revision.
 A failed read leaves settings paused and offers explicit refresh. Discarding unsent drafts offline cannot resolve a sent request.
@@ -70,7 +70,7 @@ A failed read leaves settings paused and offers explicit refresh. Discarding uns
 ## Retained media and crop state
 
 Bootstrap exposes optional media capability only for an initialized, explicitly configured
-private store. App supplies the generated media client only when that capability is true.
+private store. `useFeatureClients` supplies the generated media client only when that capability is true.
 Media components keep original bytes, request keys/revisions and crop identities outside the
 observation cache. Failed, paused or unfetched-this-mount reads disable new media commands
 without resetting pending input. Capture and media dirtiness remain separate.
@@ -100,7 +100,8 @@ Before changing edits, check [Review](../openspec/specs/review-workspace/spec.md
 `operator/useRetainedCommand.ts` binds one payload to one idempotency key. An uncertain outcome, including a typed server 5xx, keeps the exact payload and key for retry; a definite refusal or a revision conflict releases them.
 A conflict keeps local form input and requires explicit reload. Operator forms report native changes synchronously and aggregate dirty state by source, so closing a clean sibling cannot release another form's guard.
 Dirty drafts block internal lot/view navigation, editor closing and sibling commands that would remount them; explicit discard is available.
-A record editor with an unsaved change stays shown, disabled, when a later read leaves out what it edits ([`useLastShown`](src/records/useLastShown.ts)).
+A record form whose subject goes stays shown, disabled, only while it holds unsaved work. Draw it in [`KeptForm`](src/components/review/records/KeptForm.tsx) and report through the `reportFor` it gives. A record the batch no longer has gives its forms nothing to edit.
+Rows of a list, such as a Part's parameters, stay the same way through [`useLastShown`](src/records/useLastShown.ts).
 A matching accepted operator projection keeps draft owners mounted if polling fails or discovers a different revision. New commands are fenced while it is unavailable, but pinned uncertain retries remain usable.
 Shared-Part comparison stays open after a resolved refusal and closes through the confirmed revision remount or explicit discard.
 What agents flagged on a lot has its own read under the batch's Processing key, so live updates reach it. [`LotFlags`](src/components/operator/LotFlags.tsx) shows it on the lot and on its stock item. Settling a flag sends no revision, so it waits for a read made after the last live hint, and moves no batch revision.

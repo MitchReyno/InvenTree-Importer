@@ -107,7 +107,7 @@ import {
 } from './turn/turn-opening.service.ts'
 import { readAttempt, watchAttempt } from './turn/attempt-watch.ts'
 import { automationRequested } from '#/capture/context-input.ts'
-import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.ts'
+import { claimTurn, isStartedTurn, isIdleClaim, type TurnClaim } from './turn/turn-claim.service.ts'
 
 /** Tools every session gets. */
 const SESSION_TOOLS = [
@@ -557,15 +557,25 @@ function groupOpening(
   })
 }
 
-/** Exported for tests. An opening's page tokens name its attempt. */
+/** Names the lots a turn is owed for, which no new inbox item does. */
+function owedGuidance(lotIds: readonly string[]) {
+  return `Match has released ${lotIds.join(', ')}, and you have stored no output there since: do what the last match item for each asked, if anything is left to do.`
+}
+
+/**
+ * Exported for tests. An opening's page tokens name its attempt. `owed` are the lots a resumed turn
+ * is owed for.
+ */
 export function openingText(
   manifest: ProcessingInputV7Dto,
   pending: number,
   resumed: boolean,
   attemptId: string,
+  owed: readonly string[] = [],
 ) {
   if (resumed) {
-    return `You have ${pending} new inbox item(s). Call read_inbox and continue.`
+    const waiting = `You have ${pending} new inbox item(s). Call read_inbox and continue.`
+    return owed.length ? `${waiting} ${owedGuidance(owed)}` : waiting
   }
   return stageOpeningText(manifest, pending, attemptId)
 }
@@ -575,22 +585,18 @@ export async function runSessionTurn(
   deps: SessionRunnerDeps,
   attemptId: string,
   signal: AbortSignal,
+  claim: Promise<TurnClaim> = claimTurn(deps, attemptId),
 ) {
   const { pool, config, host } = deps
 
-  const claimed = await waitForClaim(() => claimTurn(deps, attemptId), signal)
+  const claimed = await claim
   if (claimed === 'cancelled') {
     return 'cancelled' as const
   }
   if (isIdleClaim(claimed)) {
     return claimed[1]
   }
-  if (
-    claimed === 'queued' ||
-    claimed === 'archived' ||
-    claimed === 'paused' ||
-    claimed === 'waiting'
-  ) {
+  if (!isStartedTurn(claimed)) {
     return 'queued' as const
   }
   const current = claimed
@@ -637,7 +643,9 @@ export async function runSessionTurn(
     // The system prompt is the profile's instructions followed by its stage pack.
     instructions: `${current.instructions.toString('utf8')}\n\n${current.stagePack}`,
     text: groupOpening(
-      openingText(current.opening, current.pending, resumed, attemptId),
+      openingText(current.opening, current.pending, resumed, attemptId, [
+        ...new Set(owedAtStart.map(({ lotId }) => lotId)),
+      ]),
       resumed ? undefined : current.openingLots,
       attemptId,
     ),
@@ -788,8 +796,13 @@ export async function runSessionTurn(
       if (!lots.length) {
         return true
       }
-      const owed = new Set(await owedModes(client, attemptId, lots))
-      owedAtStart = owedAtStart.filter((id) => owed.has(id))
+      const owed = new Set((await owedModes(client, attemptId, lots)).map(({ itemId }) => itemId))
+      const still = owedAtStart.filter(({ itemId }) => owed.has(itemId))
+      // A resumed prompt names the lots it is owed for, so one held since is a changed opening.
+      if (resumed && still.length < owedAtStart.length) {
+        return true
+      }
+      owedAtStart = still
       return false
     }
 
@@ -942,7 +955,11 @@ export async function runSessionTurn(
       }
       // The turn ran in the modes it started owing, so those continuations are spent.
       if (next === 'finished' && live) {
-        await markModesContinued(client, attemptId, owedAtStart)
+        await markModesContinued(
+          client,
+          attemptId,
+          owedAtStart.map(({ itemId }) => itemId),
+        )
       }
       if (next === 'finished') {
         const pending = current.group

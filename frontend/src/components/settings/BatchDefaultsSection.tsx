@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, DisplayOnly, ReadState, SettingRow, Switch } from '#/components/ui'
 import { serverQueryKey } from '#/queries/scope'
+import { SETTINGS_VERIFY_MS } from '#/processing/useSettingsCatchUp'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useApiClients, useReportRefreshing, useServerScope } from '#/context'
 import type { BatchDefaultsDto } from '@invimport/contracts'
@@ -25,8 +26,11 @@ export function BatchDefaultsSection({
     queryKey: key,
     queryFn: () => batchDefaults!.read(),
     enabled: batchDefaults !== undefined,
+    // A save in another tab sends no hint.
+    refetchInterval: SETTINGS_VERIFY_MS,
   })
   const saved = fresh.query
+  const check = { at: saved.dataUpdatedAt, standing: fresh.standing }
 
   // The form opens only once a read has succeeded this visit, never on cached defaults; a later
   // failed refresh keeps it, and its choice, open.
@@ -51,6 +55,8 @@ export function BatchDefaultsSection({
     void queryClient
       .cancelQueries({ queryKey: key })
       .then(() => queryClient.setQueryData(key, confirmed))
+      // A write to the cache proves nothing about the next read, so the defaults are read again.
+      .then(() => queryClient.invalidateQueries({ queryKey: key, exact: true }))
     return confirmed
   }
 
@@ -81,6 +87,7 @@ export function BatchDefaultsSection({
           <BatchDefaultsForm
             client={batchDefaults}
             loaded={cached}
+            check={check}
             onLoaded={adopt}
             onDirtyChange={onDirtyChange}
           />
@@ -90,6 +97,7 @@ export function BatchDefaultsSection({
         <BatchDefaultsForm
           client={batchDefaults}
           loaded={loaded}
+          check={check}
           onLoaded={adopt}
           onDirtyChange={onDirtyChange}
         />
