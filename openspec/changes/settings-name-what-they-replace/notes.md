@@ -41,3 +41,7 @@
   - `Introduced`, accepted in the design's risks: Processing and the evidence groups can only discard after a conflict.
 - 2027-01-02T16:25+11:00, impact check before round 2. Listed again everything that sets `standsOn`, `stockBase` or a lane's saved value. Only settings and the logo add to a payload as they send, and both are now kept by key. An instruction's base can't move while its answer is missing. Tried a review from before this page's own save, a second Keep, and a refusal's read that answers after a later save was lost.
   - Found: a first fix for the instructions let that older review replace text just saved here. The rule above has no such case, and a test covers it.
+- 2027-01-02T16:55+11:00, PR-A round 2, a fresh Claude Opus 5.6 on f28f9bed0: 1 blocking, 1 not.
+  - `Introduced`, blocking: kept instructions put back before they were sent went over the newer ones, because Keep moved the value that a put-back is compared with. What Keep read is now held apart, and ends when the draft is put back, saved or discarded.
+  - `Introduced`: the tests' stand-in for the server took stock defaults without comparing their base. It now compares them as the server does.
+- 2027-01-02T16:55+11:00, rule shared by both rounds: **Keep changes only what the next new request replaces.** Twice it moved a value that something else read too, a retry and then a put-back. Listed every reader since. `standsOn` and `keptOver` are read only when a request is first sent, and the request is then kept by its key. Keep no longer touches the queue's saved values.

@@ -1,4 +1,5 @@
 import {
+  planStockDefaultsEdit,
   savedBatchSettings,
   settingsAfter,
   settingsIntent,
@@ -13,8 +14,9 @@ const AT = '2026-11-03T00:00:00.000Z'
 /**
  * The batch once the server takes a save of its settings, or the refusal it throws. As in
  * `applyBatchSettingsChange` (`intake-server/src/capture/capture.service.ts`) and
- * `applyBatchSettingsIntent` beside it. It models no Part that names a new supplier, which would
- * keep one the settings stop using.
+ * `applyBatchSettingsIntent` beside it, and for the stock defaults as in
+ * `intake-server/src/capture/stock-details.service.ts`. It models no Part that names a new supplier,
+ * which would keep one the settings stop using.
  */
 export function savedSettings(
   batch: CaptureSnapshotDto,
@@ -25,11 +27,16 @@ export function savedSettings(
   if ('changed' in next) {
     throw new IntakeRequestError(412, 'setting_changed', undefined, next.changed)
   }
+  const stockEdit = change.stock_defaults
+    ? planStockDefaultsEdit(stockDefaults(batch.stock), change.stock_defaults)
+    : { write: {} }
+  if ('changed' in stockEdit) {
+    throw new IntakeRequestError(409, 'stock_field_changed', undefined, stockEdit.changed)
+  }
   const { settings, drafts } = next
   const { default_location: location } = settings
   const written = { version, actor_id: batch.actor_id, created_at: AT }
-  const { base: _base, ...stock } = change.stock_defaults ?? {}
-  const defaults = Object.entries({ ...stockDefaults(batch.stock), ...stock }).filter(
+  const defaults = Object.entries({ ...stockDefaults(batch.stock), ...stockEdit.write }).filter(
     ([, selection]) => selection.mode !== 'unset',
   )
 

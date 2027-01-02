@@ -380,6 +380,86 @@ test('instructions typed over newer ones not read yet are refused, and sent over
   expect(instructs[1]).toMatchObject({ text: 'Mine', base: 'Theirs' })
 })
 
+/** An edit of "One" is refused and kept over "Two"; the settings that go before it are on their way. */
+async function keepInstructions() {
+  const page = setup({
+    operatorReview: theirs('One', '1'),
+    savedReview: theirs('Two', '5'),
+  })
+  await page.user.type(instructionsField(), '!')
+  await idle()
+  await refuse(instructs[0], 'instructions_changed')
+  await page.user.click(keepButton())
+  await settle()
+  expect(instructs).toHaveLength(1)
+  return page
+}
+
+const saveSettings = async () => {
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await settle()
+}
+
+test('kept instructions put back before they are sent leave the newer ones saved', async () => {
+  const { user, view } = await keepInstructions()
+  await user.type(instructionsField(), '{Backspace}')
+  await saveSettings()
+  await idle()
+  expect(instructs).toHaveLength(1)
+
+  // What is typed next was typed over the text put back, not over what Keep read.
+  await user.type(instructionsField(), '?')
+  await idle()
+  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One' })
+  await refuse(instructs[1], 'instructions_changed')
+  view.rerender(<Host operatorReview={theirs('Two', '5')} />)
+  expect(instructionsField()).toHaveValue('One?')
+})
+
+test('kept instructions put back show the newer ones', async () => {
+  const { user, view } = await keepInstructions()
+  await user.type(instructionsField(), '{Backspace}')
+  await saveSettings()
+  view.rerender(<Host operatorReview={theirs('Two', '5')} />)
+  await settle()
+  expect(instructionsField()).toHaveValue('Two')
+})
+
+test('an edit after kept instructions are saved replaces those', async () => {
+  const { user } = await keepInstructions()
+  await saveSettings()
+  await act(async () => instructs[1].resolve())
+  await settle()
+  await user.type(instructionsField(), '?')
+  await idle()
+  expect(instructs[2]).toMatchObject({ text: 'One!?', base: 'One!' })
+})
+
+test('discarding kept instructions ends what they may replace', async () => {
+  const { user, view } = await keepInstructions()
+  view.rerender(<Host operatorReview={theirs('One', '1')} connected={false} />)
+  await saveSettings()
+  await user.click(screen.getByRole('button', { name: 'Discard unsent settings edits' }))
+  expect(instructionsField()).toHaveValue('One')
+  view.rerender(<Host operatorReview={theirs('One', '1')} />)
+  await settle()
+  await user.type(instructionsField(), '?')
+  await idle()
+  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One' })
+})
+
+test('a lost save of kept instructions is sent again as it was, though they were put back since', async () => {
+  const { user } = await keepInstructions()
+  await saveSettings()
+  expect(instructs[1]).toMatchObject({ text: 'One!', base: 'Two' })
+  await act(async () => instructs[1].reject(new TypeError('network')))
+  await user.type(instructionsField(), '{Backspace}')
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await settle()
+  const { text, base, revision, key } = instructs[1]
+  expect(instructs[2]).toMatchObject({ text, base, revision, key })
+})
+
 test('instructions read while the operator types are never what their edit claims to replace', async () => {
   const { user, view } = setup()
   await user.type(instructionsField(), 'Mine')

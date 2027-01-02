@@ -155,6 +155,10 @@ export function BatchSettingsPanel({
   const files = useRef(new Map<string, File>())
   // The last save as sent, by its key. What it replaces is added as it goes, and Retry repeats it.
   const lastSave = useRef<{ key: string; change: CaptureBatchSettingsChangeDto }>(undefined)
+  // The text that kept instructions may replace, until they are put back, saved or discarded.
+  const keptOver = useRef<string>(undefined)
+  // By the save's key, so that sending one again repeats it exactly.
+  const instructionBases = useRef(new Map<string, string>())
   // Keep's reads are under way, so another press is ignored.
   const [keeping, setKeeping] = useState(false)
   // By the upload's key, so that sending one again repeats it exactly.
@@ -237,11 +241,18 @@ export function BatchSettingsPanel({
         'instructions',
         {
           send: (text, revision, key) => {
-            const base = queue.savedValue<string>('instructions')!
+            const base =
+              instructionBases.current.get(key) ??
+              keptOver.current ??
+              queue.savedValue<string>('instructions')!
+            instructionBases.current.set(key, base)
             return latest.current.ports!.instruct!({ text, base }, revision, key)
           },
           revisionOf: (_review, revision) => revisionAfter(revision),
-          onAcknowledged: (review) => void latest.current.adoptRead(review.revision),
+          onAcknowledged: (review) => {
+            keptOver.current = undefined
+            void latest.current.adoptRead(review.revision)
+          },
         },
         latest.current.instructionText,
       )
@@ -426,6 +437,9 @@ export function BatchSettingsPanel({
     if ([...text].length > MAX_INSTRUCTION_CHARACTERS) {
       queue.invalid('instructions')
     } else {
+      if (text === queue.savedValue('instructions')) {
+        keptOver.current = undefined
+      }
       queue.update('instructions', text)
     }
   }
@@ -595,10 +609,10 @@ export function BatchSettingsPanel({
       followDefaults(snapshot)
       // A default the operator changed that was saved since holds the draft until they choose.
       queueSettings(snapshot)
-      queue.rebase(
-        snapshot.revision,
-        review && { instructions: latestInstructions(review)?.text ?? '' },
-      )
+      if (review) {
+        keptOver.current = latestInstructions(review)?.text ?? ''
+      }
+      queue.rebase(snapshot.revision)
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
     } finally {
@@ -623,6 +637,7 @@ export function BatchSettingsPanel({
     }
     setTagInput((value) => value + 1)
     reset(settingsValues(batch))
+    keptOver.current = undefined
     // The queue's acknowledged text can be newer than the last projection read.
     setInstructions(
       queue.savedValue<string>('instructions') ?? latestInstructions(operatorReview)?.text ?? '',
