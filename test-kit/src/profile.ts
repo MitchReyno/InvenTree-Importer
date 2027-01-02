@@ -85,6 +85,7 @@ export const CI_COUNTS = {
   'frontend/typed-edits-survive-changes': 12,
   'frontend/lot-edit-fields': 15,
   'frontend/record-edits': 60,
+  'frontend/settings-merge-order': 200,
   'frontend/bulk-edits': 18,
   'frontend/page-access': 300,
   'frontend/existing-part-changes': 12,

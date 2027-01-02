@@ -200,6 +200,74 @@ describe('a new record', () => {
     })
   })
 
+  test('is sent with the choice of it, whichever of the two changed', () => {
+    const off = { ...supplied(COMPANY), absent: true }
+    const both = { base: company('Acme').value, ...company('Acme') }
+    assert.deepEqual(settingsEdit(acme, state({ supplier: off }, [company('Acme')])), {
+      kind: 'batch_settings',
+      settings: { supplier: { base: supplied(COMPANY), value: off } },
+      drafts: [both],
+    } as never)
+    assert.deepEqual(
+      settingsEdit(acme, state({ supplier: supplied(COMPANY) }, [company('Bolt')])),
+      {
+        kind: 'batch_settings',
+        settings: { supplier: { base: supplied(COMPANY), value: supplied(COMPANY) } },
+        drafts: [{ ...both, ...company('Bolt') }],
+      } as never,
+    )
+  })
+
+  test('is named as gone when a form that chose it doesn’t hold it, so the server can refuse', () => {
+    const { supplier } = acme.settings
+    const edit = settingsEdit(acme, state({ ...acme.settings }, []))!
+    assert.deepEqual(edit.settings, { supplier: { base: supplier, value: supplier } })
+    assert.deepEqual(
+      edit.drafts.map(({ value }) => value),
+      [null],
+    )
+  })
+
+  test('isn’t named for a change of another setting, so another client’s edit to it stays', () => {
+    const edit = settingsEdit(acme, state({ ...acme.settings, title: 'Trays' }, [company('Acme')]))!
+    assert.deepEqual(edit.drafts, [])
+    const renamed = state(acme.settings, [company('Renamed')])
+    assert.deepEqual(
+      settingsAfter(renamed, edit),
+      state({ ...acme.settings, title: 'Trays' }, [company('Renamed')]),
+    )
+  })
+
+  test('can’t be edited once another client chose something else, though a Part keeps it', () => {
+    const edit = settingsEdit(acme, state({ supplier: supplied(COMPANY) }, [company('Bolt')]))!
+    const elsewhere = (name: string) => state({ supplier: CHANGES.supplier }, [company(name)])
+    assert.deepEqual(settingsAfter(acme, edit), {
+      settings: acme.settings,
+      drafts: [company('Bolt')],
+    })
+    assert.deepEqual(settingsAfter(elsewhere('Acme'), edit), { changed: ['supplier'] })
+
+    // A client that names the record alone is refused too, even over what it makes it.
+    const alone = { ...edit, settings: {} }
+    for (const name of ['Acme', 'Bolt']) {
+      assert.deepEqual(settingsAfter(elsewhere(name), alone), { changed: [CHANGED_DRAFTS] })
+    }
+  })
+
+  test('of a location is one setting with the choice too', () => {
+    const stored = (name: string) =>
+      state({ default_location: { mode: 'draft', draft_id: SHELF } }, [
+        { ...shelf, value: { ...shelf.value, name } } as CaptureReferenceDraftDto,
+      ])
+    const edit = settingsEdit(stored('Shelf'), stored('Drawer'))!
+    const elsewhere = state({ default_location: { mode: 'clear' } }, [shelf])
+    assert.deepEqual(settingsAfter(stored('Shelf'), edit), stored('Drawer'))
+    assert.deepEqual(settingsAfter(elsewhere, edit), { changed: ['default_location'] })
+    assert.deepEqual(settingsAfter(elsewhere, { ...edit, settings: {} }), {
+      changed: [CHANGED_DRAFTS],
+    })
+  })
+
   test('of the other kind stays as it is saved, and one only a Part names is left to it', () => {
     const settings = { ...acme.settings, default_location: { mode: 'draft', draft_id: SHELF } }
     const both = { settings, drafts: [...acme.drafts, shelf, company('Maker', OTHER)] } as never
