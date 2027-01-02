@@ -122,6 +122,7 @@ A form that opens with a proposed value, such as the Part decision, has an edit 
 
 **What PR-A settled:**
 
+- Text typed exactly as the saved value is shown isn't held once nothing is unsaved, so the field follows the next read while it still has the focus. Only text of its own, such as with a space after it, stays until the field is left.
 - A save keeps the base it was made over. Typing on while it waits changes the edit and never what that save may replace.
 - A pick keeps the edit it started from, unless that edit was saved meanwhile. A save ending leaves a pick alone.
 - A save seen to land and then refused, or given up by a load, asks nothing.
@@ -142,7 +143,21 @@ While a save has no answer, its edit stays even when the draft is put back to `b
 
 A form with several fields holds one edit for each, and sends those that changed in one request. The server compares all of them and saves all or none. Its refusal names each that changed.
 
-Some choices are one value: a supplier with the new record it names, a quantity with its unit, a category with all the Part's parameters and what happens to each, and a Part's choice with the lots that share it, as they were shown. The definition decides that, and it is the first thing to settle for each form. The trial found most of its faults there.
+**An edit is exactly what the server compares as one value.** Where one edit covers two values that the server checks apart, a question about one hides the other, and a choice the operator kept can be lost. The trial found most of its faults there. So the definition follows the server's comparison, and that is the first thing to settle for each form.
+
+One value each: a quantity with its unit, a Part's choice with the lots that share it as they were shown, and the choices of Records below. Read from `applyRecordChange`, `chooseBoughtAs` and the services for fills and company parts.
+
+| In Records                                                                      | What the server compares                                                                                | So it is held as                                                                                                                                                                    |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A manufacturer and MPN, or a supplier and SKU                                   | The two together                                                                                        | One edit                                                                                                                                                                            |
+| A company and its number for an existing Part, what a lot was bought as, a fill | The whole choice                                                                                        | One edit                                                                                                                                                                            |
+| A new parameter, or a parameter's value                                         | The template, mapping and value together                                                                | One edit for each template                                                                                                                                                          |
+| A category move                                                                 | The category, and each parameter it drops. A parameter it keeps isn't compared, and keeps what is saved | One edit for the category and one for each dropped parameter, sent together. Each is asked about alone. What is kept only needs a mapping, which is checked against the newest read |
+| A company or template in place of another                                       | Which Parts it reaches                                                                                  | One edit, over those Parts                                                                                                                                                          |
+| The fields of a new company, category or template                               | Each field                                                                                              | One edit for each field, in that record's own form. Never part of the edit that chooses the record                                                                                  |
+| A record made by the choice itself                                              | Nothing, as it is new                                                                                   | Part of the choice until it is saved. After that, only its own form changes it                                                                                                      |
+
+The name sent with a company part is not compared. It is taken from the company chosen, and is no edit.
 
 ### What the server needs
 

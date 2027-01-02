@@ -66,3 +66,9 @@
   - Switching to another window counted as leaving the field, so a space just typed was dropped and the next word joined the last. `SavedField` now leaves only when the field is no longer the active element. PR-B's typed fields get this by using it.
   - After **Keep mine** on a refused save, the offer to load current values appeared, though there was nothing left to load. The page's own notice still says to choose until the next save, and waits for PR-C.
   - Impact: `leave` is also called when a field is turned off or goes, which needs no check. `DescriptionField` passes its event on, and its one editable user is `PartDescriptionField`.
+- 2027-01-02T21:42:14+11:00 Review round 6 of PR-A (Claude Opus 5.6, `d94bd905d`): nothing blocking, two not. Both fixed.
+  - A field put back to the saved value, and not left, kept showing it after another client changed it. The random-order test compared values and never the text on screen. It compares both now.
+  - With that, the random orders found a sixth fault: a field left while a pick was being read got its typed text back when the pick failed. No form picks yet. It has a test of its own.
+  - The frontend guidelines still sent new forms to the two hooks the new policy test refuses.
+  - Impact: `finished` has three callers, and each passes an edit that agrees with what is saved. An edit that ends this way starts again from what is drawn, as any other.
+- 2027-01-02T21:42:14+11:00 The settings form (#1957, rounds 4 and 5) held a chosen record and its details as one edit, though they are saved and checked apart, and a kept choice was lost. Every Records form was checked for that against the server. PR-A's three values are each compared alone. A category move had the same shape in this plan, which held it as one value. The design now has a table of what is one edit, and it changes PR-B.

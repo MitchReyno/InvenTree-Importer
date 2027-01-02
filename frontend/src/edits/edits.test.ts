@@ -50,7 +50,7 @@ function page() {
     resent,
     never: sent(async () => null),
     refused: sent(async () => false as const),
-    type: (text: string) => edits.type(name, text, ORIGINAL),
+    type: (text: string) => edits.type(name, text, edits.look(name, ORIGINAL).saved),
     look: () => edits.look(name, ORIGINAL),
     others: (next: string) => {
       server.other(name as never, next)
@@ -272,4 +272,26 @@ test('a save for a Part no longer being created says so, and asks for no choice'
   })
   expect(planned).toEqual({ problem: GONE })
   expect(look()).toMatchObject({ value: 'Mine', standing: 'gone', canSave: false })
+})
+
+test('a field put back to what is saved follows a later save, though it was not left', () => {
+  const { type, look, others } = page()
+  type('Mine')
+  type(ORIGINAL)
+  others('Theirs')
+  expect(look()).toMatchObject({ text: 'Theirs', value: 'Theirs', standing: 'resting' })
+  type('Theirs ')
+  expect(look(), 'a key never changes what is typed').toMatchObject({
+    text: 'Theirs ',
+    standing: 'resting',
+  })
+})
+
+test('a field left while a pick was read shows its value as saved once the pick fails', () => {
+  const { edits, type, look } = page()
+  type('Mine ')
+  const token = edits.pick(name, ORIGINAL)
+  edits.leave(name.key)
+  edits.picked(name, token, undefined)
+  expect(look()).toMatchObject({ text: 'Mine', standing: 'edited' })
 })

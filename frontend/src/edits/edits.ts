@@ -71,7 +71,7 @@ interface Sent {
  */
 export function createEdits() {
   const edits = new Map<string, Edit>()
-  const readers = new Map<string, SavedValue<unknown>['read']>()
+  const definitions = new Map<string, Pick<SavedValue<unknown>, 'read' | 'text'>>()
   const listeners = new Set<() => void>()
   let latest: CaptureSnapshotDto | undefined
   let sent: Sent | undefined
@@ -85,7 +85,7 @@ export function createEdits() {
     listeners.forEach((tell) => tell())
   }
 
-  const savedOf = (key: string) => (latest ? readers.get(key)?.(latest) : undefined)
+  const savedOf = (key: string) => (latest ? definitions.get(key)?.read(latest) : undefined)
 
   const inFlight = (key: string) => sent?.key === key
 
@@ -108,18 +108,20 @@ export function createEdits() {
     // What this page sent is its own, before its answer too, so nobody is asked about it.
     const own = sent?.key === key && sameSaved(sent.value, saved)
     const base = own || agreed ? saved : edit.base
-    put(key, !agreed || inFlight(key) ? { ...edit, base } : finished({ ...edit, base }))
+    put(key, !agreed || inFlight(key) ? { ...edit, base } : finished(key, { ...edit, base }))
   }
 
   /**
    * An edit whose value is saved. It stays, holding nothing unsaved, while its field shows typed
-   * text. A pick being read stays too, but has no edit to go back to.
+   * text in a way of its own, such as with a space after it. A pick being read stays too, but has
+   * no edit to go back to.
    */
-  function finished(edit: Edit): Edit | undefined {
+  function finished(key: string, edit: Edit): Edit | undefined {
     if (edit.pick) {
       return { ...edit, pick: { ...edit.pick, before: undefined } }
     }
-    return edit.text === undefined ? undefined : { ...edit, open: false, refused: false }
+    const asSaved = edit.text === undefined || edit.text === definitions.get(key)?.text(edit.value)
+    return asSaved ? undefined : { ...edit, open: false, refused: false }
   }
 
   /** The save is known to have landed, whatever was saved since. */
@@ -130,7 +132,7 @@ export function createEdits() {
       return
     }
     const next = { ...edit, base: value }
-    put(key, sameSaved(edit.value, value) ? finished(next) : { ...next, open: true })
+    put(key, sameSaved(edit.value, value) ? finished(key, next) : { ...next, open: true })
   }
 
   /** The save saved nothing, or nobody waits for its answer any more. */
@@ -139,7 +141,7 @@ export function createEdits() {
     const edit = edits.get(key)
     // A read showed it saved meanwhile, and a later one that it changed again.
     if (edit && sameSaved(edit.base, value) && sameSaved(edit.value, value)) {
-      put(key, finished(edit))
+      put(key, finished(key, edit))
     }
     settle(key)
   }
@@ -168,7 +170,10 @@ export function createEdits() {
 
   /** The edit a change or a pick goes into: the one there is, or one made over what is shown. */
   const started = <Value>(definition: SavedValue<Value>, shown: Value): Edit => {
-    readers.set(definition.key, definition.read)
+    definitions.set(definition.key, {
+      read: definition.read,
+      text: (value) => definition.text(value as Value),
+    })
     return edits.get(definition.key) ?? { value: shown, base: shown, open: false }
   }
 
@@ -294,7 +299,10 @@ export function createEdits() {
       if (value !== undefined) {
         put(key, { value, base: edit.base, open: true })
       } else {
-        put(key, before && { ...before, base: edit.base, refused: edit.refused })
+        // Its field may have been left since, so what it shows is as it is now.
+        const { base, refused, text } = edit
+        const held = before && (before.open || text !== undefined)
+        put(key, held ? { ...before, base, refused, text } : undefined)
       }
       settle(key)
       changed()

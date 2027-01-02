@@ -67,6 +67,8 @@ async function run(seed: number) {
 
   /** What the operator did, kept apart from the store. */
   const typed = new Map<string, unknown>()
+  /** Fields whose text was last typed in a way of its own, and so stays until they are left. */
+  const ownText = new Set<string>()
   const shown = new Map(VALUES.map((value) => [value.key, [value.read(readBatch)]]))
   const tokens = new Map<string, number>()
   /** The saved value each edit may replace: the one it was started from, kept over or saved here. */
@@ -123,6 +125,9 @@ async function run(seed: number) {
       const seen = view(value)
       const newest = value.read(edits.latest()!)
       const picking = tokens.has(value.key)
+      if (!edits.unsaved(value.key) && newest !== undefined && !ownText.has(value.key)) {
+        expect(seen.text, `${what}: an old value still shown`).toBe(value.text(newest))
+      }
       if (typed.has(value.key)) {
         expect(same(seen.value, typed.get(value.key)), `${what}: typed text went`).toBe(true)
       } else if (!picking && open?.key !== value.key && newest !== undefined) {
@@ -252,6 +257,10 @@ async function run(seed: number) {
           starts(value)
           edits.type(value, text, now.saved)
           expect(view(value).text).toBe(text)
+          ownText.delete(value.key)
+          if (value.text(view(value).value) !== text) {
+            ownText.add(value.key)
+          }
           tokens.delete(value.key)
           const meant = text === value.text(newest) ? newest : view(value).value
           typed.set(value.key, meant)
@@ -263,7 +272,13 @@ async function run(seed: number) {
           }
         },
       },
-      leave: { when: () => true, do: () => edits.leave(value.key) },
+      leave: {
+        when: () => true,
+        do: () => {
+          edits.leave(value.key)
+          ownText.delete(value.key)
+        },
+      },
       pick: {
         when: () => !now.gone && !tokens.has(value.key),
         do: () => {

@@ -95,9 +95,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: The component tests of `components/review/records`, and the tests of `records`.
 
-- Risks and decisions: A category with its parameters is one value.
+- Risks and decisions: [Each edit is what the server compares as one value](design.md#one-save-with-several-values). A category move is the one form here that holds several.
 
-- [ ] 2.1 Settle what counts as one value for each form, and write it in the definition. A category move is drawn from the newest read, so a parameter another tab adds meanwhile can be answered for. The company name sent with a company part moves with it.
+- [ ] 2.1 Settle what counts as one value for each form, and write it in the definition. A category move is drawn from the newest read, so a parameter another tab adds meanwhile can be answered for. The company name sent with a company part is taken from the company chosen. Sending a category move's edits together needs several values in one save, so that part of the store comes here if the move does.
 
 - [ ] 2.2 RED then GREEN: a choice whose new record was retired is still named (#1908), and one whose answer was lost is saved once it is read (#1946).
 
