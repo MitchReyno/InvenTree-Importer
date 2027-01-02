@@ -17,6 +17,7 @@ import {
 } from '#/components/ui'
 import { TextField, SharedTagsInput, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import {
+  sameSaved,
   stockDefaults,
   type CaptureBatchSettingsChangeDto,
   type CaptureDefaultLocationSettingDto,
@@ -69,8 +70,8 @@ import {
 import { heldFields, orderRefusal, orderWords } from '#/capture/order-refusal'
 import type { QueueState } from '#/capture/save-queue'
 import { useBatchOrder } from '#/capture/useBatchOrder'
+import { keepQuestion } from '#/capture/keep-question'
 import { revisionAfter } from '#/operator/revision-after'
-import { supplierQuestion } from '#/capture/supplier-question'
 import { useSaveQueue } from '#/capture/useSaveQueue'
 import { holdsSettings, orderSpent } from '#/changes/orders'
 import { useWriteGate, useWritesBlocked } from '#/context'
@@ -210,6 +211,7 @@ export function BatchSettingsPanel({
     savedInstructions,
     savedSettings,
     refusedSettings,
+    readNewer,
   })
   useEffect(() => {
     latest.current = {
@@ -219,6 +221,7 @@ export function BatchSettingsPanel({
       savedInstructions,
       savedSettings,
       refusedSettings,
+      readNewer,
     }
   })
   const hasPorts = ports !== undefined
@@ -235,12 +238,14 @@ export function BatchSettingsPanel({
       revisionOf: (snapshot) => snapshot.revision,
       onAcknowledged: (snapshot, change) => latest.current.savedSettings(snapshot, change),
       onRejected: () => void latest.current.refusedSettings(),
+      onConflict: () => latest.current.readNewer(),
     })
     if (instructionLane) {
       queue.register<InstructionText, OperatorReviewDto>('instructions', {
         send: (edit, revision, key) => latest.current.ports!.instruct!(edit, revision, key),
         revisionOf: (_review, revision) => revisionAfter(revision),
         onAcknowledged: (review, edit) => latest.current.savedInstructions(review, edit),
+        onConflict: () => latest.current.readNewer(),
       })
     }
     if (logoLane) {
@@ -423,6 +428,11 @@ export function BatchSettingsPanel({
     } catch {
       // The queue already holds the acknowledged revision; the next read reconciles the view.
     }
+  }
+
+  /** The page keeps its batch while settings are unsaved, so a conflict has to read the newer one. */
+  function readNewer() {
+    void adoptRead(queue.state().revision)
   }
 
   function schedule() {
@@ -643,12 +653,17 @@ export function BatchSettingsPanel({
     schedule()
   }
 
+  /** What the operator is told before Keep my edits, with `current` as the newest batch read. */
+  const questionFor = (current: Snapshot, form: SettingsForm) =>
+    keepQuestion(current, form, { unread: !newer(current.revision, queue.state().revision) })
+
   /**
    * Allows each draft as it is at the press over the value read now. What wasn't changed here
    * takes its saved value.
    */
   async function keepEdits() {
     setKeeping(true)
+    const asked = questionFor(batch, getValues())
     try {
       const pressed = withPermissionsEnded(currentDraft())
       // Read first, so that the batch is at least as new as the instructions.
@@ -657,8 +672,11 @@ export function BatchSettingsPanel({
         : await ports!.readReview?.()
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
+      // The page now names what was read. Anything it didn't name at the press is asked about first.
+      const question = questionFor(snapshot, getValues())
+      const named = !question || sameSaved(question, asked)
       // A logo chosen since would change a draft allowed here.
-      if (queue.state().conflict && !composing.current && !logoOnItsWay()) {
+      if (named && queue.state().conflict && !composing.current && !logoOnItsWay()) {
         replaceSaved(pressed, snapshot, review)
       }
     } catch {
@@ -754,9 +772,7 @@ export function BatchSettingsPanel({
       : undefined
   const refused = nameTaken ?? orderWords(state.failure)
   const keepWaits = logoOnItsWay()
-  // Another client's save can be refused before the batch it made is read.
-  const suppliersDiffer =
-    state.conflict && !newer(state.revision, batch.revision) && supplierQuestion(batch, values)
+  const question = state.conflict ? questionFor(batch, values) : null
   // One being sent has a time limit. One that can't go by itself waits for the operator.
   const logoStuck =
     state.lanes.logo === 'pending' && (state.unconfirmed || heldForAccess || !state.connected)
@@ -828,7 +844,18 @@ export function BatchSettingsPanel({
           onReload={reload}
         />
       )}
-      {state.conflict && <Small role="status">{suppliersDiffer}</Small>}
+      {state.conflict && (
+        <Small as="div" role="status">
+          {question?.lead}
+          {question && question.replaced.length > 0 && (
+            <ul>
+              {question.replaced.map((detail) => (
+                <li key={detail}>{detail}</li>
+              ))}
+            </ul>
+          )}
+        </Small>
+      )}
       {state.conflict && (
         <Button
           ref={keepButton}

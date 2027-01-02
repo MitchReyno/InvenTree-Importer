@@ -367,6 +367,22 @@ test('onRejected hears a definite rejection once', async () => {
   expect(onRejected).toHaveBeenCalledOnce()
 })
 
+test('onConflict hears a save refused over a newer batch, and no other refusal', async () => {
+  const q = new SaveQueue({ revision: '1', debounceMs: 500 })
+  const onConflict = vi.fn()
+  q.register('settings', { ...lane('settings'), onConflict })
+  q.update('settings', 'one', { immediate: true })
+  await settle()
+  replies[0].reject(new IntakeRequestError(422, 'title_required'))
+  await settle()
+  expect(onConflict).not.toHaveBeenCalled()
+  q.update('settings', 'two', { immediate: true })
+  await settle()
+  replies[1].reject(new IntakeRequestError(412, 'setting_changed'))
+  await settle()
+  expect(onConflict).toHaveBeenCalledOnce()
+})
+
 test('onRejected is not called for an uncertain outcome', async () => {
   const q = new SaveQueue({ revision: '1', debounceMs: 500 })
   const onRejected = vi.fn()

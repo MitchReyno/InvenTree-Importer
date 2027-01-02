@@ -26,6 +26,8 @@ export interface LaneSpec<P, R> {
   onAcknowledged?: (result: R, payload: P) => void
   /** The server definitely refused this payload; it is not resent until it changes. */
   onRejected?: (payload: P, failure: CommandFailure) => void
+  /** Something newer was saved first, so the owner can read what the operator has to decide about. */
+  onConflict?: () => void
   /**
    * It replaces nothing that was saved, so it is sent during another lane's conflict and is never
    * in one: a revision that moved on refuses it like any other reason.
@@ -488,6 +490,9 @@ export class SaveQueue {
         this.changed()
         if (refused) {
           lane.spec.onRejected?.(request.payload, failure)
+        }
+        if (this.conflict) {
+          lane.spec.onConflict?.()
         }
         this.pump()
       },
