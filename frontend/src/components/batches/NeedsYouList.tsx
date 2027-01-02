@@ -29,10 +29,29 @@ const KIND: Record<Group, Pick<NeedsYouItem, 'action' | 'mark'>> = {
   failed_job: { action: 'Open', mark: { tone: 'bad', glyph: '×', word: 'Failed' } },
   changed_lot: {
     action: 'Check',
-    mark: { tone: 'warn', glyph: '!', word: 'Changed since review' },
+    mark: { tone: 'warn', glyph: '!', word: 'Changed' },
   },
   decision: { action: 'Decide', mark: { tone: 'warn', glyph: '?', word: 'To decide' } },
   result: { action: 'Open', mark: { tone: 'bad', glyph: '×', word: 'Needs a check' } },
+}
+
+/** An attention item as a row: what it asks, its step or mark, and where it opens. */
+function needsYouRow(item: AttentionItemDto): NeedsYouItem {
+  return {
+    id: item.key,
+    title: item.title,
+    ...questionDetail(item),
+    step: item.group === 'question' ? stepOf(item) : undefined,
+    ...KIND[item.group],
+    href: `#${item.route}`,
+  }
+}
+
+/** One tab's items as rows, questions first. */
+export function tabRows(attention: BatchAttentionDto, tab: Tab) {
+  return KINDS.flatMap(({ group }) =>
+    attention.items.filter((item) => item.tab === tab && item.group === group).map(needsYouRow),
+  )
 }
 
 /** A question's step, from its route (`<batch>/processing/<step>/…`). */
@@ -66,7 +85,7 @@ type NeedsYouListProps = {
 
 /**
  * Every open item in the batch's attention read, agent questions first, grouped and tagged by the
- * tab that owns it. The header popover and Processing's Overview share it, so both agree.
+ * tab that owns it.
  */
 export function NeedsYouList({ attention, onChoose }: NeedsYouListProps) {
   const total = attention.items.length
@@ -87,17 +106,7 @@ export function NeedsYouList({ attention, onChoose }: NeedsYouListProps) {
           return (
             <Section key={`${tab}:${group}`} aria-label={heading}>
               <Heading>{heading}</Heading>
-              <NeedsYou
-                onChoose={onChoose}
-                items={items.map((item) => ({
-                  id: item.key,
-                  title: item.title,
-                  ...questionDetail(item),
-                  step: group === 'question' ? stepOf(item) : undefined,
-                  ...KIND[group],
-                  href: `#${item.route}`,
-                }))}
-              />
+              <NeedsYou onChoose={onChoose} items={items.map(needsYouRow)} />
             </Section>
           )
         }),

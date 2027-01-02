@@ -806,6 +806,7 @@ export function Batch({
 
   const attentionFresh = useBatchAttention(attention, id, batch?.revision)
   // A refresh that failed keeps the old data; it is withheld, so nothing old reads as current.
+  // TODO(#2008): this also drops its Match questions, which Needs you can't get from Processing.
   const attentionUnavailable = attentionFresh.standing === 'unavailable'
   const attentionShown =
     !attentionUnavailable && attentionFresh.data?.batch_id === id ? attentionFresh.data : undefined

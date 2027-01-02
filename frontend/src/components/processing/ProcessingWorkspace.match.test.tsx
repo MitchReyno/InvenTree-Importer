@@ -802,12 +802,12 @@ describe('Processing › Match', () => {
   })
 })
 
-test('the Overview links Match after the agent steps', async () => {
+test('the Overview’s progress links the agent steps, leaving Match to its tab', async () => {
   mount(clientFor(midway()), 'overview')
 
   const steps = within(await screen.findByRole('list', { name: 'Steps' }))
   const links = steps.getAllByRole('link')
   expect(links.map((link) => link.getAttribute('href'))).toEqual(
-    ['examine', 'research', 'images', 'match'].map((step) => `#${batchId}/processing/${step}`),
+    ['examine', 'research', 'images'].map((step) => `#${batchId}/processing/${step}`),
   )
 })

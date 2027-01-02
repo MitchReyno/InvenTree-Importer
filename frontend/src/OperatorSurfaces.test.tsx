@@ -195,8 +195,8 @@ test('Processing keeps retired history but offers only active lots for new attem
       retiredLotIds={new Set([retired])}
     />,
   )
-  await screen.findByText('Queue work for selected saved subjects')
-  await userEvent.setup().click(screen.getByText('Queue work for selected saved subjects'))
+  await screen.findByText('Queue work for chosen lots')
+  await userEvent.setup().click(screen.getByText('Queue work for chosen lots'))
   const picker = await screen.findByRole('group', {
     name: 'Select saved subjects for a new processing attempt',
   })
