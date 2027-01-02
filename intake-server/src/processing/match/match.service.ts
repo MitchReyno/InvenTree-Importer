@@ -425,7 +425,12 @@ export function matchCaptureHooks(config: ProcessingConfig) {
       if (change.kind === 'start_part') {
         await recordOwnParts(client, after, change.lot_ids)
       }
-      await recordIdentityCorrections(client, after)
+      // A lot moved onto a draft says nothing of the lots already on it.
+      await recordIdentityCorrections(
+        client,
+        after,
+        change.kind === 'lot' ? 'each alone' : 'together',
+      )
       await followCorrections(client, after)
     },
   }

@@ -108,7 +108,8 @@ async function run(events: readonly Event[]) {
     switch (event.kind) {
       case 'draft':
       case 'empty': {
-        if (existing) {
+        // Only a draft is filled in or cleared, and one is started filled in.
+        if (existing || (event.kind === 'empty' && lot.on() === null)) {
           continue
         }
         const draft = event.kind === 'draft' ? event : undefined
@@ -166,7 +167,7 @@ async function run(events: readonly Event[]) {
       default: {
         if ((await lot[event.kind]()) === 'refused') {
           refused.push(event.kind)
-          continue
+          break
         }
         assert.strictEqual(lot.onExistingPart(), event.kind !== 'newPart', 'it decides the Part')
         // A draft left behind takes along what it only confirmed of Examine's identity.

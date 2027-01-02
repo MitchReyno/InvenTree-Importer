@@ -220,6 +220,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 27, own attempt to break it:** listed who else is on a draft when a lot moves onto it, and what each has: agreeing, differing, corrected before. Only the one that differs is searched again. Amendments were tried as agreeing, naming another part, and giving only an IPN. The sequence now lets Research amend during a search. Its first failures were the tests' own: an amendment that goes stale during a search is left out by the next edit or sweep, whichever comes first. 4,000 orders pass.
 
+- **2027-01-02, task 3, round 28, impact:** a move compares each lot alone wherever it is made: an edit of a lot, or a Review command. Edits that can change what a draft says (`part`, `start_part`, a drafted company) still compare the lots on it together, as the main spec has them.
+
+- **2027-01-02, task 3, round 28, own attempt to break it:** the same PostgreSQL test moves the lot both ways, and fails for either without its rule. The sequence now checks its rules after a refused decision too, and takes an amendment only on an identity that is all current. 4,000 orders pass.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -356,3 +360,6 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: a lot that Review moved onto another's draft corrected that other lot too, which lost Research's findings though nothing of its own had changed.
   - Introduced: when a stale reading brought up a correction, one earlier reading of another part took every current finding with it.
   - Introduced, tests only: the store refused amendments during a search, lost which question an amendment had opened when it was decided again, and searched again for an identity published twice. A fixture's snapshots weren't ones Capture can produce.
+- **Task 3, round 27 (`fa9c7f9a4`), Codex, one blocking, three others, all fixed:**
+  - Pre-existing: moving a lot onto another's draft by an edit corrected the lot already there, as round 26 found for Review. Round 26's fix should have covered both.
+  - Introduced, tests only: the store applied amendments to an identity with a stale part and started a Part with no values, and the sequence checked nothing after a refused decision.

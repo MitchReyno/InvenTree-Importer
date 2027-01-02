@@ -243,7 +243,7 @@ async function requestedKeys(client: PoolClient, row: MatchRow): Promise<MatchKe
  * every Examine lot on that Part subject records an operator identity correction. Each lot's
  * identity becomes the operator's, its revision advances, and a new interactive search is
  * committed, which the API's sweep runs after commit. A correction that stands follows later edits of
- * those identifiers. A Review command moves lots and changes no draft, so there each lot is compared
+ * those identifiers. A move, by an edit or in Review, changes no draft, so each lot is then compared
  * by itself. Caller holds the capture lock, in the edit's transaction.
  */
 export async function recordIdentityCorrections(

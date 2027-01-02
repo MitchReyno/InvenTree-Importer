@@ -193,14 +193,17 @@ export function examinedLotMatch(lot: Kept) {
     /** Whether an outcome for what the lot is now is in force, on the Part it was made for. */
     stands: () => !pending() && bound() && outcome() !== undefined,
     /**
-     * Whether a Research session can amend the identity (`refuseHeldLot`, `recordIdentityWork`): one
-     * the last outcome started, on the lot's Part now, unless the lot asks. A search may be pending.
+     * Whether an amendment is taken and applied (`refuseHeldLot`, `stillBuildsOn`): from a session
+     * the last outcome started, on the lot's Part now and an identity that is all current, unless
+     * the lot asks. A search may be pending.
      */
     amends: () =>
       !question &&
       recorded !== undefined &&
       recorded.outcome.research.mode !== 'skipped' &&
       sameBinding(recorded.binding, lot.binding()) &&
+      bound() &&
+      lot.current() &&
       (pending() || outcome() !== undefined),
     settle: (finds: Finds) => {
       if (!pending()) {
