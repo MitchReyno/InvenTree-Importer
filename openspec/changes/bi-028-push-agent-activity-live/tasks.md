@@ -389,6 +389,8 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - [x] 7.0j PR-B5e1: catalogue pickers, existing-record lookups and Batch Defaults (tests, code, docs).
 
+- [x] 7.0k PR-B5e2: Manual Review's commands send from the verified read they show; Capture reads on one timer (tests, code, docs).
+
 - [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
 
 - [ ] 7.2 GREEN: the qualification, the contract and server changes, and the audits.
