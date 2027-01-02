@@ -124,7 +124,6 @@ export function ProcessingOverview({
   const working = source.sessions.length
     ? runningSessions
     : source.steps.reduce((total, step) => total + step.running, 0)
-  const waiting = source.sessions.filter((session) => session.state === 'waiting_input').length
   const hasSessions =
     sessions.length > 0 ||
     source.sessions.length > 0 ||
@@ -139,7 +138,6 @@ export function ProcessingOverview({
       <Card aria-label="Progress">
         <TitleRow>
           <CardTitle>{headline(working, standing)}</CardTitle>
-          {waiting > 0 && <Muted>{waiting} waiting for you</Muted>}
           <StandingNote standing={standing} />
           <HelpButton
             label="About Processing"

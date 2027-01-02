@@ -369,6 +369,9 @@ describe('ProcessingOverview', () => {
 
     expect(within(needs).getByRole('heading', { name: 'Needs you' })).toBeVisible()
     expect(within(needs).queryByText(/^\d+$/)).toBeNull()
+    // Two Review items came back, but more may have been left out, here or there.
+    expect(within(needs).getByRole('link', { name: 'Open Review' })).toBeVisible()
+    expect(needs).not.toHaveTextContent(/Nothing here needs you|2 in Review/)
   })
 
   it('says behind its help that closing the browser does not cancel saved work', async () => {

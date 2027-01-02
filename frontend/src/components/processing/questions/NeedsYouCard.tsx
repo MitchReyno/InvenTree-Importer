@@ -3,8 +3,8 @@ import styled from 'styled-components'
 import { batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource } from '#/processing/source'
 import { worstStanding, type Standing } from '#/queries/standing'
-import { space } from '#/theme/generated/tokens'
-import { Link, NeedsYou, StandingNote } from '#/components/ui'
+import { size, space } from '#/theme/generated/tokens'
+import { Link, media, NeedsYou, StandingNote } from '#/components/ui'
 import { tabRows } from '#/components/batches/NeedsYouList'
 import { Muted, STEP_LABEL } from '#/components/processing/ProcessingParts'
 
@@ -48,14 +48,17 @@ export function NeedsYouCard({
       <>
         <StandingNote standing={standing} />
         <Inset>{here.length > 0 && <NeedsYou items={here} />}</Inset>
-        {here.length === 0 && (
+        {/* A cut-off list can leave out any tab's items, so it claims no total and no empty tab. */}
+        {here.length === 0 && !attention.items_truncated && (
           <Muted>{elsewhere.length > 0 ? 'Nothing here needs you.' : 'Nothing needs you.'}</Muted>
         )}
         {elsewhere.map(({ tab, title, rows }) => (
           <More key={tab}>
-            <Link
-              href={rows[0].href}
-            >{`${rows.length} ${here.length > 0 ? 'more ' : ''}in ${title}`}</Link>
+            <Link href={rows[0].href}>
+              {attention.items_truncated
+                ? `Open ${title}`
+                : `${rows.length} ${here.length > 0 ? 'more ' : ''}in ${title}`}
+            </Link>
           </More>
         ))}
         {attention.items_truncated && (
@@ -106,6 +109,12 @@ const Inset = styled.div`
   margin: 0 calc(-1 * ${space[6]});
 `
 
+/** Each link keeps a touch row of its own, so two never overlap. */
 const More = styled.p`
   margin: 0;
+  ${media.compact} {
+    display: flex;
+    align-items: center;
+    min-height: ${size.touch};
+  }
 `
