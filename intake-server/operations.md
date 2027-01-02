@@ -121,7 +121,7 @@ An archive made before migration `0135` has the earlier `bench-intake-archive/1`
 
 The app no longer uses DBOS. A database it once ran on keeps a `dbos` schema, and a login that owns it. Nothing reads either, and backups include the schema until it goes.
 
-Once every process runs this build, a superuser can remove both. The second statement names the login in the old `schedulerDatabaseUrl` or `schedulerUrl`. It has no other use unless someone gave it one.
+Once every process runs this build, a superuser can remove both. The last two statements name that login. It is the user in the old `INTAKE_AGENT_SCHEDULER_DATABASE_URL`, `schedulerDatabaseUrl` or `schedulerUrl`, whichever the setup had. It has no other use unless someone gave it one.
 
 ```sql
 DROP SCHEMA dbos CASCADE;

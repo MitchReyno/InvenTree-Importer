@@ -179,7 +179,7 @@ The rule is applied twice: over the whole pull request, and over each file it ad
   Code that comes out of a test or a support file is written, and a source file made from one is new. So a rename with no edit writes nothing, a function moved to another file or into a deeper scope writes nothing, copied code is written code, and one removed `return null` exempts none of ten added ones.
 - Only lines the coverage report has a record for count, in both halves of the fraction. A line with no statement has none.
 - Where fewer than ten such lines are written, in the pull request or in one new file, up to two may be uncovered.
-- Left out: test files, entry points, files that only forward or hold fixed markup, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and the rule reads the unit level alone.
+- Left out: test files, entry points, files that only forward or hold fixed markup, and every file with a SQL or route trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and the rule reads the unit level alone.
   Unless it is one of those, a file whose only trigger is starting a process counts, and so does a transport file of `contracts`.
 - A suite whose unit level was not measured is left out and named. The rule still applies to the others.
 

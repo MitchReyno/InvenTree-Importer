@@ -5,14 +5,17 @@ import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { executorFixture } from '#test/support/executor.ts'
-import { transaction } from '#/db/database.ts'
+import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
+import { database, transaction } from '#/db/database.ts'
 import {
   cancelRun,
   snapshot,
   loadRun,
   retainOriginalSource,
 } from '#/execution/authority.service.ts'
+import { executeRun } from '#/execution/apply.service.ts'
 import { grantExecutor } from '#/execution/grants.ts'
+import { WriterConnection } from '#/execution/ownership.service.ts'
 
 useSystemClock()
 
@@ -133,6 +136,50 @@ describe('executor', () => {
     assert.lengthOf(await f.creates(), 0)
     const resumed = await f.apply(run.runId, undefined, [await f.recover(run.runId)])
     assert.deepEqual(resumed.confirmedStockIds, ['7101'])
+  })
+
+  test('a create whose commit is never acknowledged isn’t sent, and is unknown', async (t) => {
+    const f = await executor(t)
+    const { runId } = await f.reserve()
+    const proxy = await commitAckProxy(f.db.url)
+    const proxied = database(proxy.url)
+    const writer = new WriterConnection(f.db.url)
+    const claim = await f.gate.claim()
+    try {
+      await writer.acquire(f.plan.deploymentId)
+
+      const lost = executeRun(
+        {
+          pool: proxied.pool,
+          writer,
+          gate: f.gate,
+          claimToken: claim.token,
+          profile: f.profile,
+          stopped: () => false,
+          checkpoint: async (phase, kind) => {
+            if (phase === 'before_authorize' && kind === 'create') {
+              proxy.dropNextCommit()
+            }
+          },
+        },
+        runId,
+      )
+
+      await expect(lost).rejects.toThrow(/Connection terminated/)
+      assert.strictEqual(proxy.losses, 1)
+      const { rows } = await f.db.pool.query(
+        "SELECT count(*) FROM executor_supported_intent WHERE kind='create'",
+      )
+      assert.strictEqual(rows[0].count, '1', 'the intent was committed')
+      assert.lengthOf(await f.creates(), 0)
+      assert.strictEqual((await snapshot(f.db.pool, runId)).state, 'recovery_required')
+      await expect(f.recover(runId)).rejects.toThrow(/effect_create_not_recoverable/)
+    } finally {
+      await writer.close()
+      await claim.releaseAfterReap()
+      await proxied.close()
+      await proxy.close()
+    }
   })
 
   test('nothing is asked under another activation, or from a damaged plan', async (t) => {

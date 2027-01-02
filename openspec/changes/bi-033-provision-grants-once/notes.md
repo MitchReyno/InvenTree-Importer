@@ -87,7 +87,7 @@ None yet.
     - `access_login_cannot_login` applies to managed entries only, so hand-managed logins, the wrappers' hand-managed entries and the `intake_api` creation path are unaffected. Searched `grep -rn NOLOGIN intake-server/tests intake-server/src/dev scripts`: apart from the marker, only `src/execution/executor.functional.test.ts:564` creates a NOLOGIN role, through the `grantExecutor` wrapper; task 7 now has it created with LOGIN when it moves to sets.
     - `check` gaining the hand-managed checks makes it exit nonzero in more cases, each one `provision` would refuse.
 
-- **2027-01-02, DBOS is gone:** `remove-dbos` took out the scheduler login, the `outbox` table and the `dbos` schema. The plan loses the scheduler kind, `--scheduler`, the one-scheduler and `dbos` owner checks, and every `outbox` grant. `post-restore` now only sets function privileges. Earlier entries here still describe those parts. The entry and object counts and the line references in the design predate this; task 1 counts again.
+- **2027-01-02, DBOS is gone:** `remove-dbos` took out the scheduler login and the `outbox` table. Nothing makes or reads the `dbos` schema now, and an existing database keeps it and its login until an operator drops them. The plan loses the scheduler kind, `--scheduler`, the one-scheduler and `dbos` owner checks, and every `outbox` grant. `post-restore` now only sets function privileges. Earlier entries here still describe those parts. The entry and object counts and the line references in the design predate this; task 1 counts again.
 
 ## Open items
 

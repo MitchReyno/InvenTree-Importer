@@ -2040,7 +2040,7 @@ test('under ten written lines, two may be uncovered and three may not', (t) => {
   assert.deepEqual(ruled(directory).rules, [])
 })
 
-test('test files, forwarding, markup, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
+test('test files, forwarding, markup, SQL and route files and entry points are left out; process and transport files count', (t) => {
   const directory = repository(t, {
     'intake-server/src/a.ts': LOGIC,
     [REGISTER_FILE]: registerOf({

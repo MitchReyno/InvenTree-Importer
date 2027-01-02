@@ -37,7 +37,7 @@ Callers:
 
 Characterization run for this plan (a scratch database on the test server, migrated to `0066`, each role composition granted to a fresh role exactly as the callers above do):
 
-- The schema has 168 tables, 1 view, 3 sequences and 36 functions in `public`. Today's grants produce 1,012 privilege entries over eight role kinds: 771 table-level, 224 column-level on 36 tables, 7 schema, 2 sequence, 7 function and 1 database entry, plus the Examine writer's membership in `intake_agent_writer_marker`.
+- The schema has 168 tables, 1 view, 3 sequences and 36 functions in `public`. At `0066`, with the DBOS scheduler that has since gone, grants produced 1,012 privilege entries over eight role kinds: 771 table-level, 224 column-level on 36 tables, 7 schema, 2 sequence, 7 function and 1 database entry, plus the Examine writer's membership in `intake_agent_writer_marker`.
 - Two objects are granted to no role on purpose: `executor_origin_target` and `processing_transition_sequence_seq`, both reached only through `SECURITY DEFINER` triggers.
 - Granting today's API composition took 25-29 ms on an idle server; the coordinator 7 ms, the Examine writer 6-8 ms, the media worker 4-6 ms, the Apply runner and writer 10-12 ms each. A rerun took the same time and changed nothing.
 

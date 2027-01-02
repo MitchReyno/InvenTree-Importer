@@ -401,6 +401,7 @@
     "src/execution/apply-child-log.functional.test.ts": 2.39,
     "src/execution/executor.functional.test.ts": 9.625,
     "src/execution/supervisor.functional.test.ts": 8.926,
+    "src/execution/supervisor.host-claim.functional.test.ts": 10.077,
     "src/inventory/inventory-credential-process.functional.test.ts": 3.629,
     "src/inventory/inventory-credential.functional.test.ts": 8.111,
     "src/live/live-bounds-process.functional.test.ts": 6.99,

@@ -48,7 +48,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - Outcome: a PG test fails whenever any role kind's privileges change, or an object or column-scoped column appears in `public`, so the refactor can't change behaviour unseen.
 
 - Scope and approach:
-  - `intake-server/src/db/access-characterization.integration.test.ts` creates eight fresh logins in one migrated database and grants each today's composition from the design's [role kinds](design.md#role-kinds) table, calling the existing functions exactly as their production callers do.
+  - `intake-server/src/db/access-characterization.integration.test.ts` creates seven fresh logins in one migrated database and grants each today's composition from the design's [role kinds](design.md#role-kinds) table, calling the existing functions exactly as their production callers do.
   - It reads the catalogue with `aclexplode` (tables, views, sequences, columns with grant options, functions, schema `public`, the database), `pg_auth_members` with its `inherit_option`, `set_option` and `admin_option`, and `pg_db_role_setting`. It replaces login names with kind names and compares the sorted result with `tests/fixtures/access/current-grants.tsv`.
   - The snapshot also lists, separately from the grants:
     - every relation, sequence and function in `public`, with its owner-only state;
@@ -63,14 +63,14 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 
 - TDD approach: characterization.
   - Write the test against an empty snapshot and watch it fail listing every entry.
-  - Generate the snapshot and check its counts against the plan: 1,012 grant entries over eight kinds at `0066`, plus any grants merged since.
+  - Generate the snapshot and check its counts against the plan: 1,012 grant entries over eight kinds at `0066`, less the scheduler's and `outbox`'s, plus any grants merged since.
   - Then run the negative control.
 
 - Verification: `pnpm --filter @invimport/intake-server test:pg` for the new file, then `pnpm db:intake test`; `pnpm typecheck:intake`; `pnpm lint:readability`; `pnpm format:check`.
 
 - Risks and decisions: test-database role names are random, so normalizing them to kinds must not hide a privilege granted to the wrong login. Each login receives one kind, and the test asserts each normalized name comes from exactly one login.
 
-- [ ] 1.1 Read the guidelines and `TESTING.md`, and confirm the eight compositions against the callers at the current trunk head, including any grants merged since `086e8d39`.
+- [ ] 1.1 Read the guidelines and `TESTING.md`, and confirm the seven compositions against the callers at the current trunk head, including any grants merged since `086e8d39`.
 
 - [ ] 1.2 RED: add the test with an empty snapshot and confirm it fails listing the catalogue.
 
@@ -130,7 +130,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - [ ] 2.2.7 locks: provisioning started while another session holds the migration lock for longer than the pool's five-second statement timeout waits, shown by `pg_blocking_pids`, then reads the committed ledger and runs its next statement under the restored five-second timeout; with the budget shortened, a longer hold refuses `access_migration_lock_timeout` with no change; two databases creating the same new cluster role at once both succeed;
   - [ ] 2.2.8 a forced failure partway leaves earlier grants unchanged; a call joined to a caller's transaction rolls back with it; a call joined to a `REPEATABLE READ` or `SERIALIZABLE` transaction refuses `access_transaction_isolation_unsupported` before any change;
   - [ ] 2.2.9 role settings: a fresh connection by a newly provisioned `agent-runner` login reads both parameter values from `current_setting`;
-  - [ ] 2.2.10 equivalence with the snapshot for all eight kinds;
+  - [ ] 2.2.10 equivalence with the snapshot for all seven kinds;
   - [ ] 2.2.11 two databases, both orders: `agent-writer` in the first then `agent-runner` in the second refuses `access_login_marked_non_writer`; `api` in the first then `agent-writer` in the second refuses `access_writer_login_shared`; neither database changes and the writer still writes in the first; the same orders mixing the `grantAgentWriter` set wrapper with kind `api`. Concurrent: for each of those four pairs, hold either request open on a joined client after it has provisioned, and run the other; it refuses `access_login_provisioning_concurrent`, and its database's grants and the login's marker membership are unchanged. Commit the held request, and the rerun refuses with the committed-state code. Commit before scan: let the other request commit after this request's transaction has begun but before its claim scans `pg_locks`; it refuses with the committed-state code and changes nothing;
   - [ ] 2.2.12 fixture fakes: a real manual fixture with its `fake_*` inventory tables provisions by kind in `current` mode with `fixtureFakes`; a `fake_*` table is refused without it or in a `protected-read-only` target database; a non-fake scratch table is still refused.
 
