@@ -179,7 +179,7 @@ function lotsSummary(entries: Entry[], lots: number, words: string) {
 
 const PROPOSAL_WORDS = {
   'examine-identity/2': 'Identified',
-  'examine-facts/1': 'Recorded details of',
+  'examine-facts/1': 'Checked details of',
   'research-identity/1': 'Checked the identity of',
   'research/1': 'Researched',
   'images/1': 'Chose images for',
@@ -234,11 +234,24 @@ function photosIn(entries: Entry[]) {
   )
 }
 
+type ProposalDetails = Extract<Entry['details'], { kind: 'proposal' }>
+
+/** Whether every identity among these gave a name; one that didn't only recorded markings. */
+function allNamed(proposals: readonly ProposalDetails[]) {
+  return proposals.every(({ proposal }) => {
+    if (proposal.schema_version !== 'examine-identity/2') {
+      return true
+    }
+    const [likeliest] = proposal.candidates
+    return Boolean(likeliest?.mpn ?? likeliest?.type ?? likeliest?.description)
+  })
+}
+
 /** Several lots' proposals of one kind, saying how many wait on a question. */
 function proposalsSummary(entries: Entry[], words: string) {
   const proposals = entries.flatMap(({ details }) => (details.kind === 'proposal' ? [details] : []))
   const lots = countOf(proposals.map((details) => details.proposal.subject_id))
-  const summary = lotsSummary(entries, lots, words)
+  const summary = lotsSummary(entries, lots, allNamed(proposals) ? words : 'Examined')
   const provisional = countOf(
     proposals
       .filter((details) => details.currentness.state === 'provisional')

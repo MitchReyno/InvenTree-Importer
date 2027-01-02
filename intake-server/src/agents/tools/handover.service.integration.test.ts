@@ -84,6 +84,15 @@ describe('handover.service', () => {
           expected_revision: await jobRevision(fixture, jobId),
           ...(attemptId ? { attempt_id: attemptId } : {}),
         }),
+      /** How many session changes the batch's readers were told of. */
+      sessionEvents: async () => {
+        const { rows } = await fixture.db.pool.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id
+            WHERE b.id=$1 AND e.kind='session_changed'`,
+          [batchId],
+        )
+        return rows[0].count
+      },
       release: (jobId: string) => requeueLot(fixture, batchId, jobId),
       claim: () => claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED),
       turn: async (attemptId: string, driver: (turn: SessionTurn) => Promise<void>) => {
@@ -260,6 +269,34 @@ describe('handover.service', () => {
     assert.deepEqual(await old(), {
       read: false,
       moved_to: (await group.lot(a.job_id)).attempt_id,
+    })
+  })
+
+  test('giving a message tells open pages once, and the history then says it was delivered', async (t) => {
+    const group = await chatGroup(t)
+    const [a] = await group.lots()
+    const attempt = a.attempt_id!
+    await group.send(a.job_id, attempt, 'Count again')
+    assert.deepEqual(standing(await group.history(a.job_id, attempt), 'Count again'), {
+      read: false,
+    })
+
+    await group.turn(attempt, async (turn) => {
+      const before = await group.sessionEvents()
+      const given = await turn.nextDelivery()
+      assert.include(given?.text, 'Count again')
+      assert.strictEqual(await group.sessionEvents(), before + 1)
+      assert.deepEqual(standing(await group.history(a.job_id, attempt), 'Count again'), {
+        read: false,
+        delivered: true,
+      })
+
+      turn.onDelivered(given!.seq)
+      await readAll(turn)
+    })
+
+    assert.deepEqual(standing(await group.history(a.job_id, attempt), 'Count again'), {
+      read: true,
     })
   })
 

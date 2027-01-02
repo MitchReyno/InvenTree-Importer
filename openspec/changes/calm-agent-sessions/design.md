@@ -20,7 +20,7 @@ Entries between two messages are gathered by what the agent did. A row sits at i
 
 ### Delivery is worked out, not stored
 
-`delivered` is set on an unread message when `agent_session_inbox_release` holds it and its session can still read it. Only messages that name their session, and group instructions, get a release row, so an answer goes from Sent to Read. The release row is the existing record of an item given to a session.
+`delivered` is set on an unread message when `agent_session_inbox_release` holds it and its session can still read it. Only messages that name their session, and group instructions, get a release row, so an answer goes from Sent to Read. The first release of a message sends `session_changed`, or an open page would not learn of it until the message was read. The release row is the existing record of an item given to a session.
 
 ## State, authority and failure behavior
 

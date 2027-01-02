@@ -272,13 +272,17 @@ export async function lockInboxBatch(client: PoolClient, lineageId: string) {
 
 /**
  * Records items as given to their session: a group's instruction, so an ungroup can't withdraw it,
- * and a message naming its session, so Start fresh can't give it to a second one.
+ * and a message naming its session, so Start fresh can't give it to a second one. An open history
+ * shows a message as delivered from then on, so its batch's readers are told.
  */
 export async function releaseInboxItems(client: PoolClient, itemIds: readonly string[]) {
   if (!itemIds.length) {
     return
   }
-  await insertItemReleases(client, itemIds)
+  const { rows } = await insertItemReleases(client, itemIds)
+  for (const batch of rows) {
+    await appendEvent(client, batch.stream_id, 'session_changed', { batch_id: batch.batch_id })
+  }
 }
 
 /**
