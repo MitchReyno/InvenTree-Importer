@@ -81,6 +81,7 @@ async function main() {
     },
     { name: 'intakeCommand', maxRecoveryAttempts: DISPATCH_RECOVERY_ATTEMPTS },
   )
+  // TODO(#1916): no lock stops a second runner recovering a dispatch this one is applying.
   await DBOS.launch()
   await DBOS.registerQueue(DISPATCH_QUEUE, { workerConcurrency: 1 })
   const scheduler = await DBOSClient.create({
