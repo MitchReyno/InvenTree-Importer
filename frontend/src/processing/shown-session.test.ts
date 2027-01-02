@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { ProcessingJobDto } from '@invimport/contracts'
 import { attemptHeader, H, history } from '#/test/session-history'
-import { attemptUnderWay, emptySession, shownSession } from './shown-session'
+import { attemptUnderWay, shownSession } from './shown-session'
 
 const { session } = history([], { attempts: [attemptHeader()] })
 
@@ -36,67 +36,17 @@ test('a parked lot’s wait for the operator is not its session’s', () => {
 })
 
 test.each([
-  ['running', 'running', 'working', true],
-  ['queued', 'queued', 'waiting', true],
-  ['waiting_for_user', 'waiting_input', null, true],
-  ['waiting_for_login', 'waiting_for_login', null, true],
-  ['ready', 'finished', 'ended', false],
-  ['cancelled', 'cancelled', 'ended', false],
-  ['failed', 'failed', null, false],
-  ['interrupted', 'interrupted', null, false],
-] as const)(
-  'an empty session that is %s (%s) reads %s',
-  (state, session_state, doing, underWay) => {
-    const [attempt] = history([], { attempts: [attemptHeader({ state, session_state })] }).session
-      .attempts
-    const running = session_state === 'running'
-
-    expect(emptySession({ attempt, running, standing: 'current' }, attempt, 'current')).toBe(doing)
-    expect(attemptUnderWay(attempt)).toBe(underWay)
-  },
-)
-
-test('an empty session claims only what both its reads can back', () => {
-  const states = [
-    ['running', 'running'],
-    ['queued', 'queued'],
-    ['ready', 'finished'],
-    ['cancelled', 'cancelled'],
-    ['cancelled', 'cancelling'],
-    ['cancelled', 'running'],
-  ] as const
-  const standings = ['current', 'updating', 'unavailable'] as const
-  const cases = states.flatMap((processed) =>
-    states.flatMap((listed) =>
-      standings.flatMap((processing) =>
-        standings.map((read) => ({ processed, listed, processing, read })),
-      ),
-    ),
-  )
-
-  for (const { processed, listed, processing, read } of cases) {
-    const [state, session_state] = processed
-    const said = emptySession(
-      {
-        attempt: { ...session.attempts[0], state, session_state },
-        running: state === 'running',
-        standing: processing,
-      },
-      { state: listed[0], session_state: listed[1] },
-      read,
-    )
-    const reachable = processing !== 'unavailable' && read !== 'unavailable'
-    const allowed = {
-      working: reachable && state === 'running',
-      waiting: reachable && state === 'queued',
-      ended:
-        reachable &&
-        read === 'current' &&
-        ['ready', 'cancelled'].includes(state) &&
-        ['finished', 'cancelled'].includes(listed[1]),
-    }
-    const expected = Object.entries(allowed).find(([, holds]) => holds)?.[0] ?? 'unread'
-
-    expect(said, JSON.stringify({ processed, listed, processing, read })).toBe(expected)
-  }
+  ['unclaimed', true],
+  ['queued', true],
+  ['running', true],
+  ['waiting_for_user', true],
+  ['waiting_for_login', true],
+  ['waiting_for_capacity', true],
+  ['ready', false],
+  ['cancelled', false],
+  ['superseded', false],
+  ['failed', false],
+  ['interrupted', false],
+] as const)('an attempt that is %s may still do more: %s', (state, expected) => {
+  expect(attemptUnderWay({ state })).toBe(expected)
 })

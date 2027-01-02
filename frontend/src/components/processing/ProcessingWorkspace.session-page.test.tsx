@@ -1300,10 +1300,10 @@ test('a session with nothing to filter shows no filters', async () => {
   expect(screen.queryByRole('group', { name: 'Show' })).toBeNull()
 })
 
-test('a session at work with no history yet says so', async () => {
+test('a session with no history yet says there is nothing to show', async () => {
   mount(client(history([])))
 
-  expect(await screen.findByText(/The agent is working|Waiting to start/)).toBeInTheDocument()
+  expect(await screen.findByText('Nothing from this session to show.')).toBeInTheDocument()
   expect(screen.queryByRole('list', { name: 'Session conversation' })).toBeNull()
 })
 

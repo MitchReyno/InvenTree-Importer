@@ -3,8 +3,7 @@ import type {
   SessionHistoryAttemptDto,
   SessionHistoryDto,
 } from '@invimport/contracts'
-import { worstStanding, type Standing } from '#/queries/standing'
-import { attemptFailed } from '#/agents/failed-session'
+import type { Standing } from '#/queries/standing'
 import { attemptsOldestFirst } from './session-history'
 
 /** The attempt a session's views are about, and how what they say of it stands. */
@@ -59,40 +58,9 @@ const WAITING_ON_OPERATOR: ReadonlySet<SessionHistoryAttemptDto['state']> = new 
   'waiting_for_login',
 ])
 
-/** Whether an attempt's session can record nothing more; a cancelled one winds down first. */
-function stopped(attempt: Pick<SessionHistoryAttemptDto, 'state' | 'session_state'>) {
-  return (
-    !attemptUnderWay(attempt) &&
-    attempt.session_state !== 'running' &&
-    attempt.session_state !== 'cancelling'
-  )
-}
-
 /** Whether an attempt may still do more, so the page's header says how it stands. */
 export function attemptUnderWay({ state }: Pick<SessionHistoryAttemptDto, 'state'>) {
   return state === 'running' || NOT_STARTED.has(state) || WAITING_ON_OPERATOR.has(state)
-}
-
-/**
- * What a session with an empty history is doing: nothing to add where a failure or a wait for the
- * operator already says so. Each claim needs both reads available, and "recorded nothing" also an
- * up-to-date history listing a session that has stopped. Otherwise it is unread.
- */
-export function emptySession(
-  { attempt, running, standing }: ShownSession,
-  listed: Pick<SessionHistoryAttemptDto, 'state' | 'session_state'> | undefined,
-  historyStanding: Standing,
-) {
-  if (attemptFailed(attempt) || WAITING_ON_OPERATOR.has(attempt.state)) {
-    return null
-  }
-  if (worstStanding([standing, historyStanding]) === 'unavailable') {
-    return 'unread'
-  }
-  if (!attemptUnderWay(attempt)) {
-    return historyStanding === 'current' && listed && stopped(listed) ? 'ended' : 'unread'
-  }
-  return running ? 'working' : 'waiting'
 }
 
 /**

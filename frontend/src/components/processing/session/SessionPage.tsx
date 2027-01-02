@@ -19,7 +19,7 @@ import { conversation, filterCount, type ConversationFilter } from '#/processing
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
-import { emptySession, shownSession, unreadSession } from '#/processing/shown-session'
+import { shownSession, unreadSession } from '#/processing/shown-session'
 import { waitingQuestion } from '#/processing/waiting-question'
 import { worstStanding, type Standing } from '#/queries/standing'
 import { color, radius, space } from '#/theme/generated/tokens'
@@ -36,7 +36,6 @@ import { SessionConversation } from './SessionConversation'
 import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
 import { SessionPagePanels } from './SessionPagePanels'
-import { SessionStart } from './SessionStart'
 import { SessionWaiting } from './SessionWaiting'
 import { SessionSkeleton } from './SessionSkeleton'
 import { UnreadSessionState } from './UnreadSessionState'
@@ -265,10 +264,6 @@ export function SessionPage(props: Props) {
   // One its lot moved on from, pinned or not, is history.
   const ended = continuationEnded(current?.continuation)
   const items = conversation({ ...held, entries: questions.entries })
-  const empty =
-    entries.length + shownPending.length === 0
-      ? emptySession(state, current, historyStanding)
-      : null
   // A filter with nothing in it is left out, unless it is the one chosen.
   const filters = FILTERS.map((option) => ({
     ...option,
@@ -354,7 +349,12 @@ export function SessionPage(props: Props) {
             />
           </Section>
         )}
-        {empty && <SessionStart doing={empty} />}
+        {items.length + shownPending.length === 0 && (
+          // The header says how the session stands, so this claims nothing about it.
+          <Section>
+            <Small>Nothing from this session to show.</Small>
+          </Section>
+        )}
         {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
       </>
     ),

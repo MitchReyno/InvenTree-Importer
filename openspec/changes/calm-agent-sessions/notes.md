@@ -40,6 +40,8 @@ None.
 
 - **2027-01-03T00:10+11:00, PR-B, round 7 (GPT-6.2 Sol on 5f4eb3896):** One blocking finding, from this change and the same class. "Recorded nothing" was left out of round 6's rule, so it showed from an old empty read while the history was unavailable. Availability is now checked before every claim. A cancelled session can also record while it winds down, so that line needs an up-to-date history listing a stopped session. The test now crosses session states too. Impact: no other line on the page is exempt from the check.
 
+- **2027-01-03T00:45+11:00, PR-B, round 8 (GPT-6.2 Sol on 78617129f):** One blocking finding, the fifth of its class: an empty page could say the agent was working after its history showed it stopped. The design was the cause, since the conversation repeated what the header already says from the right read with its standing. The lines for working, waiting to start and ended are gone, with `emptySession`. An empty conversation now says only that there is nothing to show, which depends on no state. This departs from the Calm session board, which had a line for each.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.
