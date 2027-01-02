@@ -173,16 +173,21 @@ export function examineLead(snapshot: Pick<ProcessingSnapshotDto, 'jobs'>) {
  * Whether a job's session still works on its lot, so its status line says what is happening to the
  * lot now. The job's own state can't say: a lot whose new photo is being prepared reads as
  * superseded while its session goes on, and a lot that left its group still reads with the group's
- * session. The continuation tells them apart, and an ended one covers a turn not yet settled.
+ * session. The continuation tells them apart: only a session that can itself go on works on a lot,
+ * never one kept as history or that a fresh one has to replace.
  */
 function sessionWorksOn(job: Job) {
   const ended =
-    !job.session_state || job.session_state === 'finished' || ENDED_SESSIONS.has(job.session_state)
+    !job.session_state ||
+    job.session_state === 'finished' ||
+    job.session_state === 'waiting_for_login' ||
+    ENDED_SESSIONS.has(job.session_state)
 
   return (
     !ended &&
     job.state !== 'cancelled' &&
     !continuationEnded(job.continuation) &&
+    job.continuation?.action !== 'fresh' &&
     job.continuation?.lot?.standing !== 'departed'
   )
 }

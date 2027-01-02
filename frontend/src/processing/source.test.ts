@@ -204,16 +204,9 @@ describe('retainedJobsSource', () => {
         }
       }
     }
-    const going = [
-      'queued',
-      'running',
-      'waiting_input',
-      'interrupted',
-      'waiting_for_login',
-      'waiting_for_capacity',
-    ]
+    const going = ['queued', 'running', 'waiting_input', 'interrupted', 'waiting_for_capacity']
     const expected = going.flatMap((session) =>
-      ['message', 'queued', 'running', 'fresh', 'none'].flatMap((action) =>
+      ['message', 'queued', 'running', 'none'].flatMap((action) =>
         ['in', 'held'].flatMap((standing) =>
           ['running', 'ready', 'superseded'].map((state) =>
             [session, action, standing, state].join(' '),
