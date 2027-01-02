@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerScope, useRetainedPollInterval } from '#/context'
 import { freshReads } from '#/queries/fresh-reads'
-import { useReadFailed } from '#/queries/standing'
-import { useReadAfterHint } from '#/queries/useReadAfterHint'
+import { useReadStanding } from '#/queries/standing'
 import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { serverQueryKey } from '#/queries/scope'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
@@ -43,8 +42,7 @@ export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }
     enabled: open,
     refetchInterval: open ? refetchInterval : false,
   })
-  const failed = useReadFailed(queryKey)
-  const current = useReadAfterHint(queryKey, 'nonStatus')
+  const standing = useReadStanding(queryKey)
   // History read before the card's attempt started describes an older state; until a read
   // names that attempt, the Processing count stands and no attempt details are shown.
   const session = query.data?.session
@@ -55,16 +53,15 @@ export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }
   const attempts = historyCurrent ? earlierAttemptsOf(session, attemptId) : undefined
   let status: 'loading' | 'failed' | undefined
   if (open && !attempts) {
-    status = failed ? 'failed' : 'loading'
+    status = standing === 'unavailable' ? 'failed' : 'loading'
   }
-  const behind = failed ? 'unavailable' : 'updating'
 
   return (
     <EarlierAttempts
       count={attempts?.length ?? count}
       attempts={attempts}
       status={status}
-      standing={current && !failed ? 'current' : behind}
+      standing={standing}
       onToggle={setOpen}
     />
   )

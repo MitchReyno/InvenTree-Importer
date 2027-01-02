@@ -2,11 +2,20 @@ import { screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { render } from '#/test/render'
 import { at, attemptHeader, H, history, type GivenAttempt } from '#/test/session-history'
+import { shownSession } from '#/processing/shown-session'
 import { SessionDrawerHeader } from './SessionDrawerHeader'
 
 function show(attempts: GivenAttempt[], lots?: Parameters<typeof SessionDrawerHeader>[0]['lots']) {
   const { session } = history([], { attempts })
-  render(<SessionDrawerHeader session={session} fullSession="#full" lots={lots} />)
+  render(
+    <SessionDrawerHeader
+      session={session}
+      shown={shownSession(session, 'current', { job: undefined, standing: 'current' })}
+      historyStanding="current"
+      fullSession="#full"
+      lots={lots}
+    />,
+  )
 
   return screen.getByLabelText('Session details')
 }
