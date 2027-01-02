@@ -4,12 +4,7 @@ import { executedTuples, fullCorpus, runs, testCleanup } from '@invimport/test-k
 import { type SessionHistoryDto } from '@invimport/contracts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import {
-  generator,
-  jobRevision,
-  recordingScheduler,
-  scriptedRunner,
-} from '#test/support/continuation.ts'
+import { generator, jobRevision, scriptedRunner } from '#test/support/continuation.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
@@ -87,11 +82,7 @@ describe('handover.service', () => {
       release: (jobId: string) => requeueLot(fixture, batchId, jobId),
       claim: () => claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED),
       turn: async (attemptId: string, driver: (turn: SessionTurn) => Promise<void>) => {
-        await wakePendingSessions(
-          fixture.runner.pool,
-          fixture.config,
-          recordingScheduler().scheduler,
-        )
+        await wakePendingSessions(fixture.runner.pool, fixture.config)
         return runner.claim(attemptId, async (turn) => driver(turn))
       },
       history: async (jobId: string, attemptId?: string) => {

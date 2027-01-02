@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { sealed } from '#/processing/model.ts'
+import { sessionHandlerVersion } from '#/processing/sessions/session-policy.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
@@ -25,6 +26,8 @@ describe('input currency', () => {
       currentAttemptId: attemptId,
       inputBytes: input.inputBytes,
       inputDigest: input.inputDigest,
+      handlerVersion: sessionHandlerVersion,
+      turnCount: 0n,
       ...changes,
     } as SelectedJob
   }
@@ -57,6 +60,19 @@ describe('input currency', () => {
     )
 
     assert.deepEqual(currency, { current: false })
+  })
+
+  test('a first turn queued by another handler version is blocked, and a later turn is not', () => {
+    const capture = manualInputFixture()
+    const scripted = config('synthetic-session/1')
+    const queued = sealedJob(capture, { handlerVersion: 'processing/4' })
+
+    assert.deepEqual(inputCurrency(scripted, queued, capture, available), {
+      current: true,
+      blockedCode: 'worker_version_conflict',
+    })
+    const resumed = { ...queued, turnCount: 1n } as SelectedJob
+    assert.deepEqual(inputCurrency(scripted, resumed, capture, available), { current: true })
   })
 
   test('a queued attempt sealed for another profile is blocked, and a running one is not', () => {

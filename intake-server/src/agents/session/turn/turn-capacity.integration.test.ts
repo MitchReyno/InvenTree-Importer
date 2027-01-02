@@ -1,5 +1,4 @@
-import { useClock, useSystemClock } from '#test/support/clocks.ts'
-import { systemClock } from '#/time/clock.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -8,12 +7,12 @@ import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
-import { claimSessionSlot, TurnAttemptNotRunning } from '#/agents/session/slots.service.ts'
-import { transaction } from '#/db/database.ts'
+import { TurnAttemptNotRunning } from '#/agents/session/slots.service.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { SessionCapacityUnavailable } from '#/agents/session/session-adapters.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
+import { startableSessions } from '#/agents/session/session-starts.service.ts'
+import { claimTurn } from './turn-claim.service.ts'
 
 useSystemClock()
 
@@ -105,30 +104,14 @@ describe('turn-capacity', () => {
     )
     assert.deepEqual(resume.rows, [{ from_state: 'finished' }])
 
-    // The wake sweep gives it a fresh workflow once its command workflow has ended, once a minute.
-    const command = await fixture.db.pool.query<{ workflow_id: string }>(
-      `SELECT command.workflow_id FROM command
-       JOIN processing_attempt attempt ON attempt.command_id = command.id
-      WHERE attempt.id=$1`,
-      [attempt],
+    // It is queued from its own row. `sessionStarts` leaves it alone for the rest of a minute.
+    assert.deepEqual(
+      (await startableSessions(fixture.runner.pool, fixture.config)).map((session) => [
+        session.attemptId,
+        session.turnCount,
+      ]),
+      [[attempt, 0n]],
     )
-    const workflows = new Map<string, string>([[command.rows[0].workflow_id, 'SUCCESS']])
-    const enqueued: string[] = []
-    const scheduler = {
-      getWorkflow: async (id: string) =>
-        workflows.has(id) ? { status: workflows.get(id) } : undefined,
-      enqueue: async (options: { workflowID: string }) => {
-        enqueued.push(options.workflowID)
-        workflows.set(options.workflowID, 'SUCCESS')
-      },
-    }
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-    // One per minute bucket: two only if the sweeps straddled a minute.
-    assert.ok(enqueued.length >= 1 && new Set(enqueued).size === enqueued.length, String(enqueued))
-    for (const id of enqueued) {
-      assert.match(id, new RegExp(`^resume:${attempt}:0:`))
-    }
   })
 
   async function runWith(fixture: Fixture, attempt: string, driver: SessionDriver) {
@@ -209,60 +192,27 @@ describe('turn-capacity', () => {
     assert.strictEqual(slots.rowCount, 0)
   })
 
-  for (const ending of ['the wait passes its limit', 'the worker shuts down'] as const) {
-    test(`a turn that finds no free slot stays queued and unclaimed once ${ending}`, async (t) => {
-      const fixture = await processingFixture()
-      const root = await mkdtemp(join(tmpdir(), 'turn-capacity-'))
-      testCleanup(t).after(async () => {
-        await fixture.dispose()
-        await rm(root, { recursive: true, force: true })
-      })
-      const capture = await fixture.seedCapture()
-      const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
-      const before = await sessionRow(fixture, attempt)
-      const shutdown = new AbortController()
-      let claims = 0
-      let ran = false
-      let ahead = 0
-      useClock(t, { ...systemClock, now: () => systemClock.now() + ahead })
+  test('a turn that finds no free slot stays queued and unclaimed, without waiting', async (t) => {
+    const fixture = await processingFixture()
+    testCleanup(t).after(() => fixture.dispose())
+    const capture = await fixture.seedCapture()
+    const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
+    const before = await sessionRow(fixture, attempt)
+    let claims = 0
+    const turnCapacity = () => {
+      claims += 1
+      return 0
+    }
 
-      const state = await runSessionTurn(
-        {
-          pool: fixture.runner.pool,
-          config: fixture.config,
-          host: {
-            stateRoot: root,
-            env: {},
-            claudeExecutable: '/unused',
-            codexExecutable: '/unused',
-          },
-          toolUrl: 'http://127.0.0.1:1',
-          // Read by each claim, so the wait ends after the first one finds no slot.
-          turnCapacity: () => {
-            claims += 1
-            if (ending === 'the worker shuts down') {
-              shutdown.abort()
-            } else {
-              ahead = 31_000
-            }
-            return 0
-          },
-          drivers: {
-            'synthetic-session/1': async () => {
-              ran = true
-            },
-          },
-        },
-        attempt,
-        shutdown.signal,
-      )
+    const claimed = await claimTurn(
+      { pool: fixture.runner.pool, config: fixture.config, turnCapacity },
+      attempt,
+    )
 
-      assert.strictEqual(state, 'queued')
-      assert.strictEqual(ran, false)
-      assert.strictEqual(claims, 1)
-      assert.deepEqual(await sessionRow(fixture, attempt), before)
-    })
-  }
+    assert.strictEqual(claimed, undefined)
+    assert.strictEqual(claims, 1)
+    assert.deepEqual(await sessionRow(fixture, attempt), before)
+  })
 
   test('a requeued session goes behind younger queued ones, so it holds no free slot back', async (t) => {
     const fixture = await processingFixture()
@@ -287,9 +237,10 @@ describe('turn-capacity', () => {
       'queued',
     )
     // The younger session, of another route in production, now comes first for the free slot.
-    const claimed = await transaction(fixture.runner.pool, (client) =>
-      claimSessionSlot(client, fixture.config, younger.attempt),
+    const next = await startableSessions(fixture.runner.pool, fixture.config)
+    assert.deepEqual(
+      next.map((session) => session.attemptId),
+      [younger.attempt, older.attempt],
     )
-    assert.strictEqual(claimed, true)
   })
 })

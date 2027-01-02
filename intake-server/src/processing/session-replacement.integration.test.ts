@@ -188,8 +188,7 @@ describe('session-replacement', () => {
           [attemptId],
         )
         const scanned = await selectPendingLineages(f.runner.pool, config, 10)
-        const scheduler = { getWorkflow: async () => undefined, enqueue: async () => undefined }
-        await wakePendingSessions(f.runner.pool, config, scheduler as never)
+        await wakePendingSessions(f.runner.pool, config)
         const { rows } = await f.db.pool.query<{ session_state: string }>(
           'SELECT session_state FROM agent_session WHERE attempt_id=$1',
           [attemptId],

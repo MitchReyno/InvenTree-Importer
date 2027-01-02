@@ -11,3 +11,31 @@ One independent reviewer read each commit against the source and ran no tests. A
 ## Impact check before review
 
 Documents only. Each round's fixes were checked against the deltas, the state table, the event table and the tasks of the PR that builds them.
+
+## PR-A: sessions
+
+### Surprises
+
+- **A turn put back before it ran.** The plan set aside only claims that failed. A turn that finds every VM connection busy is claimed, then put back with its old turn count, so the new loop would have claimed it again every half second and published an event each time. The pass now recognises the unchanged turn count and waits out the minute, as DBOS's one wake a minute did (design D2).
+- **A locked row.** A brief database failure ends the pass, so one session whose own row stays locked would have held back every other. Failing so twice running sets it aside (design D2).
+- **A test that proved less than it said.** "A resumed lead session starts ahead of older queued per-lot sessions" never queued its lead, because the lead had nothing to answer. It now sends a message first.
+
+### Where each old rule went
+
+| Rule                                                                  | Was tested in                                                              | Now                                                                                               |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A command runs only as it was retained                                | `session-execution.service.test.ts`                                        | The same file, for a first turn. The workflow name and queue checks went with DBOS                |
+| One wake a minute, and a live workflow is left alone                  | `session-execution.service.test.ts`                                        | `session-starts.service.test.ts`: set aside for a minute, and no second turn while one runs       |
+| A session waits up to 30 s for a slot                                 | `turn-claim.service.test.ts`, `turn-capacity.integration.test.ts`          | Gone. The next pass tries again                                                                   |
+| Older sessions go first, leads before lots                            | `slots.service.test.ts` and its integration test                           | `session-starts.repository.integration.test.ts` and the slots integration test, by the order read |
+| Held work keeps no place in the queue                                 | `slots.service.integration.test.ts`, `lot-groups-more.integration.test.ts` | The same files, by what is read and what is counted as waiting                                    |
+| A lot group is one command in a pass                                  | `attempt-state.repository.integration.test.ts`                             | `session-starts.repository.integration.test.ts`                                                   |
+| A worker refuses a bad scheduler database before it recovers sessions | `shared-vm-policy.functional.test.ts`                                      | The same file, for its own database                                                               |
+
+### Impact check before review
+
+- **Readers of what moved:** `queuedAhead`, `wakeCandidates`, `waitForClaim`, `executeSessionCommand` and `dispatchProcessingCommands` have no readers left. `selectAttemptedJobs` gained two columns, and its callers run on roles that can read `command` and `agent_session`.
+- **Siblings:** the scan and the count of waiting sessions share one set of rules (`startable`).
+- **Order:** a pass wakes idle sessions and then starts queued ones, so an answer is read within one pass. Instructions are relayed before both.
+- **State:** the three maps in `sessionStarts` are in the design's table or explained beside it. Each entry ends by time, by a claim or with the process.
+- **Left behind:** session commands still write an `outbox` row that nothing reads, and setup still makes the scheduler login. PR-C removes both.

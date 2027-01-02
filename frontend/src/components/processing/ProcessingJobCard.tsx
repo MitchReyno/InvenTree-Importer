@@ -50,7 +50,7 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   media_input_capacity:
     'This lot has more photos, documents and notes than one session can take, so no new session can start for it. Remove some photos or documents. If its notes are long, shortening them may be enough.',
   worker_version_conflict:
-    'This retained attempt uses an older fixture version. Start a new attempt to continue.',
+    'This was queued by another version of the app or for another kind of agent, so it can’t start. Choose “Cancel this attempt”, then “Start fresh”.',
   unsupported_processing_input:
     'A session can’t take the attachment chosen for this lot’s Part. The lot waits until that attachment is set to Not chosen in Review.',
   retained_evidence_required:

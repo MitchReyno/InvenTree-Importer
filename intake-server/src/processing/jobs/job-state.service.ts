@@ -12,6 +12,7 @@ import {
   type ProcessingMediaAvailability,
 } from '#/processing/media.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { sessionHandlerVersion } from '#/processing/sessions/session-policy.ts'
 import { selectAttemptedJobs } from '#/processing/attempts/attempt-state.repository.ts'
 import { selectEndedJobs, selectUnclaimedJobs } from './jobs.repository.ts'
 
@@ -93,8 +94,10 @@ export function inputCurrency(
   if (!media.available) {
     return { current, blockedCode: media.blockedCode }
   }
-  const incompatibleQueued =
-    job.attemptState === 'queued' && input.profile_id !== String(config.profileId)
+  const otherProfile = input.profile_id !== String(config.profileId)
+  // A session's first turn runs only under the handler version that queued it.
+  const otherVersion = job.turnCount === 0n && job.handlerVersion !== sessionHandlerVersion
+  const incompatibleQueued = job.attemptState === 'queued' && (otherProfile || otherVersion)
   return incompatibleQueued ? { current, blockedCode: 'worker_version_conflict' } : { current }
 }
 

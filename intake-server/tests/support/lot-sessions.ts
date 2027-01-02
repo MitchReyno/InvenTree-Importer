@@ -45,7 +45,7 @@ type LotSessionOptions = {
 /**
  * A formed stage batch with `count` lots whose Research Match has settled, and no session queued:
  * the lead forms the lots, Match settles them, and every successor sealed then is cancelled, so
- * none holds a place in the slot queue (`queuedAhead`, `src/agents/session/slots.service.ts`).
+ * none is started (`selectStartableSessions`, `src/agents/session/session-starts.repository.ts`).
  * The settings name `selection`, one lot a session. `startSessions` then starts each lot's
  * Research through the Start route, as the operator does, one at a time, so the sessions queue in
  * the order it returns them. A lot session runs only once Match has settled its lot

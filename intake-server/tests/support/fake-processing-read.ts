@@ -1,3 +1,4 @@
+import { sessionHandlerVersion } from '#/processing/sessions/session-policy.ts'
 import type { ProcessingFieldDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -170,7 +171,7 @@ export async function fakeProcessingRead({
     tables: { agent_session_outbox: [], agent_slot: [], processing_answer: [] },
     routes: [
       ...routes,
-      // `selectAttemptedJobs`, its columns in `jobColumns`' order
+      // `selectAttemptedJobs`: `jobColumns` in order, then the version and count of its first turn
       {
         match: /^select .* from "processing_job" inner join "processing_lot_work"/,
         reply: () =>
@@ -193,6 +194,8 @@ export async function fakeProcessingRead({
                       work.attempt.number,
                       work.input.manifest_bytes,
                       work.input.manifest_digest,
+                      sessionHandlerVersion,
+                      '0',
                     ],
                   ]
                 : [],

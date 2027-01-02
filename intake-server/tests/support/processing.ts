@@ -67,8 +67,6 @@ const CONNECTION_LIMITS = {
   api: DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT,
   // A session worker, with its raw output connection.
   runner: DEFAULT_POOL_CONNECTIONS + PROCESSING_CONNECTION_LIMIT,
-  // A session worker's own pool, and DBOS's.
-  scheduler: 2 * DEFAULT_POOL_CONNECTIONS,
   // A session worker's writer pool.
   agent_writer: 2 * DEFAULT_POOL_CONNECTIONS,
 }
@@ -161,7 +159,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     notifyAllocation()
     const identity = options.source ? { ...options.source.identity } : await seedAuthority(db.pool)
 
-    async function createRole(purpose: 'api' | 'runner' | 'scheduler' | 'agent_writer') {
+    async function createRole(purpose: 'api' | 'runner' | 'agent_writer') {
       const { name, url } = await createLogin(db.pool, db.url, CONNECTION_LIMITS[purpose])
       runtimeRoles.push(name)
       notifyAllocation()
@@ -177,7 +175,6 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
 
     const api = await createRole('api')
     const runner = await createRole('runner')
-    const scheduler = await createRole('scheduler')
     const writer = await createRole('agent_writer')
     const config: {
       origin: string
@@ -355,7 +352,6 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       api,
       runner,
       writer,
-      scheduler,
       config,
       http,
       beforeClaim,
