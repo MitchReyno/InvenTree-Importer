@@ -109,7 +109,7 @@ Each failure in Added SHALL come with its own fix while there is one, and never 
 - a stock item the operator kept without its intake barcode says so, and that a lost link may still put the barcode on it;
 - a refused write names the value InvenTree refused, when InvenTree named it, and links to where that value is set;
 - a create with no retained record names the record to look for in InvenTree, when no check can find it;
-- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead.
+- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else, until the operator has answered for it. When that record was since found deleted it says so instead.
 
 Added SHALL offer a fix or a link only while it can be used. Whatever else this requirement says:
 
@@ -120,7 +120,7 @@ Added SHALL offer a fix or a link only while it can be used. Whatever else this 
 
 An archived batch SHALL say and link the same about a step to do by hand.
 
-A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never when:
+A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never once the operator has answered for it, or when:
 
 - it was to create a Part, stock item, location, company, category, parameter template, a template's link to a category, an order or an order line, or to issue an order;
 - InvenTree already had what it was to add, or the server has worked out that nobody needs it any more;
@@ -264,7 +264,7 @@ Added, Records, the lot page and Ready to add SHALL say, from one claim, what a 
 
 A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is for the same round. The Batches page speaks only of a batch's latest round. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. An unfinished round that the runner is working on SHALL NOT ask, since what isn't known yet may still be answered. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up. A record the operator kept as it was found SHALL be said as kept and not counted, while what it ruled out is counted. Added's filter SHALL cover every round, so a page open on one round of several SHALL link to all of them in its place, and say how many need attention when any do.
 
-What a round fell short in SHALL be accounted for when a later round took it up, when it is a record the operator kept as it was found, or when one of these holds:
+What a round fell short in SHALL be accounted for when a later round took it up, when it is a record the operator kept as it was found, while the operator's own answer that it was done by hand or needs nothing counts, or when one of these holds:
 
 - no lot wants it any more;
 - it needed a record the operator kept, and no lot that wants it can be prepared again;
@@ -280,7 +280,7 @@ A lot SHALL want a step as follows, and as unknown choices can't show that nobod
 - any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, until a lot uses the made Part as an existing one and clears or replaces the field there.
 
-The rules here on what a lot wants, what a later round takes up, what accounts for a step and what Added says can be prepared again SHALL NOT apply to a step of a purchase order or a supplier part with a number the app made up. Those SHALL be judged by every lot they could be for. A later round takes one up when its plan has the same step. Otherwise it SHALL ask until each of those lots is excluded and in no round. Even then it goes on asking when it is the note, issue or completion of an order its round made, or a supplier part of a Part its round made. One that needed a record the operator kept asks until each of those lots is excluded or in a round. An issue or completion that the operator left as it was goes on asking. A lot split or merged since SHALL keep it asking until a later round takes it up.
+The rules here on what a lot wants, what a later round takes up, what accounts for a step and what Added says can be prepared again SHALL NOT apply to a step of a purchase order or a supplier part with a number the app made up, apart from the operator's own answer. Those SHALL be judged by every lot they could be for. A later round takes one up when its plan has the same step. Otherwise it SHALL ask until each of those lots is excluded and in no round. Even then it goes on asking when it is the note, issue or completion of an order its round made, or a supplier part of a Part its round made. One that needed a record the operator kept asks until each of those lots is excluded or in a round. An issue or completion that the operator left as it was goes on asking until they answer for it. A lot split or merged since SHALL keep it asking until a later round takes it up.
 
 The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen none of what the step was for SHALL count as having gone in without it.
 
@@ -489,3 +489,77 @@ Added SHALL show each order step with its result, the order's number as a link t
 - **GIVEN** a round that left the order open, and a later round that completed it
 - **WHEN** Added shows both
 - **THEN** only the later round says how the order stands now
+
+### Requirement: Answering a step to do by hand
+
+Added SHALL let the operator answer a step its finished round certainly never made, while it asks and only excluded lots, if any, can still take it into a round: "Nothing to do", or "Done in InvenTree" on a known record that wasn't deleted. Without a known record it SHALL take none while a lot that wants it can go into a round. An answered step SHALL NOT make its round ask. Added SHALL say who answered and when, still say the round didn't make it, and offer to take the answer back.
+
+#### Scenario: Note added by hand
+
+- **GIVEN** a round that added a stock item whose note InvenTree refused, and nothing else to do
+- **WHEN** the operator answers "Done in InvenTree"
+- **THEN** the round stops asking, still says InvenTree refused the note, and says when the operator said it was done.
+
+#### Scenario: Item deleted
+
+- **GIVEN** a stock item deleted in InvenTree before its note was sent
+- **WHEN** Added renders
+- **THEN** it offers "Nothing to do" and not "Done in InvenTree".
+
+#### Scenario: Order line or order not placed
+
+- **GIVEN** an order line that InvenTree refused, or an order that couldn't be placed, which no round can send again
+- **WHEN** Added renders
+- **THEN** it offers "Nothing to do" and not "Done in InvenTree".
+
+#### Scenario: New record never made
+
+- **GIVEN** a round that added its lot, but whose new manufacturer InvenTree refused because someone had added it
+- **WHEN** Added renders
+- **THEN** it offers "Nothing to do" for the manufacturer and not "Done in InvenTree", and the round stops asking once that and each step that needed it is answered.
+
+#### Scenario: Only an excluded lot could send it
+
+- **GIVEN** a round that received one lot of an order, but not the other, so it never completed the order
+- **WHEN** the operator excludes the other lot
+- **THEN** Added offers both answers for completing the order, and still says the lot can be included again.
+
+#### Scenario: Result not known
+
+- **GIVEN** a step whose result isn't known, or a round that can still be recovered
+- **WHEN** Added renders, or an answer is sent for the step
+- **THEN** no answer is offered, and the one sent is refused.
+
+#### Scenario: Taken back
+
+- **GIVEN** an answered step
+- **WHEN** the operator takes the answer back
+- **THEN** the round asks for the step again and the answer is offered again.
+
+### Requirement: What an answer given by hand covers
+
+An answer SHALL cover only that step of that round. It SHALL NOT count once a later round took the step up, while a lot that isn't excluded can send it again, or once a lot that wants it confirmed its value or company part again. It SHALL NOT hide an unknown result, something to recover, or any other step, and SHALL NOT change what a round prepares or writes.
+
+#### Scenario: Another step of the round
+
+- **GIVEN** a round whose note and tags were both refused
+- **WHEN** the operator answers the note
+- **THEN** the round goes on asking for the tags.
+
+#### Scenario: Chosen again
+
+- **GIVEN** an answered value change
+- **WHEN** the operator confirms the same value again in Records and no round can send it
+- **THEN** the round asks again.
+
+#### Scenario: Can be sent again
+
+- **GIVEN** an answered step whose lot is then released
+- **WHEN** a round can send the step again
+- **THEN** the round asks, and Added says to prepare again and shows no answer.
+
+#### Scenario: Taken up later
+
+- **GIVEN** an answered step
+- **WHEN** a later round is approved to make the same change and InvenTree refuses it
+- **THEN** the first round says it was prepared again, and the later one asks.

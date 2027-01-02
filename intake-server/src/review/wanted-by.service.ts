@@ -385,22 +385,22 @@ export function everyLotOf(
   return withSuccessors(lotIds, successors)
 }
 
-/** Whether a lot said so since `approvedAt`, so a round approved then doesn't answer for it. */
+/** Whether a lot said so since `then`, so a round approved or an answer given then isn't about it. */
 export function saidSince(
   { lotId, want }: Pick<Wanting, 'lotId' | 'want'>,
   choices: Choices,
-  approvedAt: Date,
+  then: Date,
 ): boolean {
   if ('wants' in want) {
-    return want.wants.some((one) => saidSince({ lotId, want: one }, choices, approvedAt))
+    return want.wants.some((one) => saidSince({ lotId, want: one }, choices, then))
   }
   if (want.by === 'field') {
-    return saidSince({ lotId, want: want.there }, choices, approvedAt)
+    return saidSince({ lotId, want: want.there }, choices, then)
   }
   if (want.by !== 'value' && want.by !== 'company') {
     return false
   }
   const field = want.by === 'value' ? want.template : want.role
   const at = choices.times.get(`${lotId}:${want.part}:${field}`)
-  return at !== undefined && at > approvedAt
+  return at !== undefined && at > then
 }

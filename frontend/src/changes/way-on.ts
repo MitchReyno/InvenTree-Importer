@@ -181,6 +181,7 @@ export function openLots(effect: Effect, batch: Lots, claimed: ReadonlySet<strin
 /**
  * `wayOn` for the batch as it is now. The server's fact counts a lot the operator left out, and an
  * archived batch, though neither can be prepared. `claimed` are the lots a round added or still has.
+ * Nothing is left to do about a step the operator has answered for.
  */
 export function wayOnNow(
   effect: Effect,
@@ -189,6 +190,9 @@ export function wayOnNow(
   claimed: ReadonlySet<string>,
   roundOver: boolean,
 ): WayOn | null {
+  if (effect.hand_record) {
+    return null
+  }
   const way = wayOn(effect, run.supported_effects ?? [], roundOver)
   // Neither is done in this batch, so archiving it changes nothing.
   if (way?.round || way?.on) {

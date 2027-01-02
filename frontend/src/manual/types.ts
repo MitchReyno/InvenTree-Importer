@@ -1,6 +1,8 @@
 import type {
   ApprovalDto,
   EffectAnswerDto,
+  HandAnswerDto,
+  HandRecordCommandDto,
   ManualAcceptedDto,
   ManualActivityDto,
   ManualPreparationResultDto,
@@ -47,6 +49,11 @@ export interface ManualClient {
     input: ManualRecoveryCommandDto,
     key: string,
   ) => Promise<ManualAcceptedDto>
+  recordByHand: (
+    runId: string,
+    input: HandRecordCommandDto,
+    key: string,
+  ) => Promise<ManualAcceptedDto>
 }
 
 /** One preparation covers at most this many lots, as `ManualScope` allows. */
@@ -58,9 +65,20 @@ export type ManualStage = 'capture' | 'review' | 'approve' | 'results'
 export type ListRead = 'landed' | 'waiting' | 'failed'
 
 /** What can be asked of a round, by the command that asks it. */
-export type RunAction = 'start' | 'cancel' | 'recover' | 'attachRecordFiles' | 'stopRecordFiles'
+export type RunAction =
+  'start' | 'cancel' | 'recover' | 'attachRecordFiles' | 'stopRecordFiles' | 'recordByHand'
 
 export type RunRecoverySelection =
   | { kind: 'effect' | 'assessment'; keys: string[] }
   /** The operator's answer for one effect whose result nothing else can settle. */
   | { kind: 'answer'; key: string; answer: EffectAnswerDto }
+
+/** What the operator says of a step no round can send, or null to take it back. */
+export interface HandSelection {
+  kind: 'by_hand'
+  key: string
+  answer: HandAnswerDto | null
+}
+
+/** What a command on a round is for, where its action alone doesn't say. */
+export type RunSelection = RunRecoverySelection | HandSelection

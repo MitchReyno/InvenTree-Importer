@@ -30,7 +30,7 @@ import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
 import { isOrderStep, lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
-import type { RunAction, RunRecoverySelection } from '#/manual/types'
+import type { RunAction, RunSelection } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
 import { CommandButton } from './CommandButton'
 import { EffectOutcome } from './EffectOutcome'
@@ -51,7 +51,7 @@ interface Props {
   /** The batch's files by version, which name what the round sent. */
   files: FileNames
   busy: boolean
-  command: (run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) => void
+  command: (run: ManualRunDto, action: RunAction, selection?: RunSelection) => void
   targetUrl: string | null
   /** Names where to look after a lost create; the round's own plan decides what is said. */
   writesTo?: ApprovalTarget
@@ -327,7 +327,7 @@ const roundOver = (run: ManualRunDto) =>
 /**
  * The page that changes what stopped a step, and the link to it. None for a catalogue draft retired
  * since, for a step no page sets, or for one a later round took up. A lot left out is included again
- * on its own page, and what no round can send is done on its record in InvenTree.
+ * on its own page, and what no round can send is done, or was, on its record in InvenTree.
  */
 function fixPlace(
   batch: CaptureSnapshotDto,
@@ -337,8 +337,8 @@ function fixPlace(
   titleOf: (effect: SupportedEffectResultDto) => string,
   base: string | null,
 ) {
-  if (way?.on) {
-    const { on } = way
+  const on = way?.on ?? (effect.hand_record && effect.goes_on)
+  if (on) {
     return base && !on.deleted
       ? { place: 'InvenTree', href: base + inventreePage(on), title: recordName(on) }
       : undefined
@@ -478,7 +478,7 @@ export function RoundOutcome({
           stockNeverAdded={stockNeverAdded(effect, effects)}
           sending={run.dispatch_state === 'running'}
           // What is to be done by hand has its own link to the record.
-          part={recordOf(effect, named, batch, way?.on ? null : targetUrl)}
+          part={recordOf(effect, named, batch, way?.on || effect.hand_record ? null : targetUrl)}
           neededPart={neededBy(effect)}
           awaited={awaitedRecord(effect, effects, batch, named)}
           busy={busy}
@@ -497,6 +497,13 @@ export function RoundOutcome({
           lost={lostRecord(effect, run, batch, named) ?? undefined}
           answer={(answer) =>
             command(run, 'recover', { kind: 'answer', key: effect.operation_key, answer })
+          }
+          answerByHand={(answer) =>
+            command(run, 'recordByHand', {
+              kind: 'by_hand',
+              key: effect.operation_key,
+              answer,
+            })
           }
           locationName={locationName}
           targetUrl={targetUrl}
