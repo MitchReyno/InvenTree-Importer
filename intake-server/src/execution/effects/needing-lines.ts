@@ -1,3 +1,4 @@
+import { isPlaceholderSku } from '@invimport/contracts'
 import { logicalEffectKey, type EffectOperation, type EffectsPlan } from './effects-plan.ts'
 import { isOrderStepKind } from './purchase-order-plan.ts'
 import { datasheetStep, everyStep, fileExpectation } from './state-rules.ts'
@@ -34,7 +35,9 @@ export function isBatchSupplier(
 /**
  * The stock lines a step was planned for: its own, those it comes after, those that need the record
  * it makes, and those of the Part it, or a step that needs it, writes to. Issuing or completing an
- * order is for every lot on it. The batch's new supplier goes with every line, needed or not. Only their lots can bring the step into a later round.
+ * order is for every lot on it, and a made-up supplier part for those bought as it. The batch's new
+ * supplier goes with every line, needed or not. Only their lots can bring the step into a later
+ * round.
  */
 export function linesNeeding(plan: EffectsPlan, operationKey: string) {
   const step = plan.effects.find((effect) => effect.operationKey === operationKey)
@@ -44,6 +47,15 @@ export function linesNeeding(plan: EffectsPlan, operationKey: string) {
   if (step && (step.kind === 'issue_order' || step.kind === 'complete_order')) {
     const onOrder = plan.purchaseOrder?.lots.map((lot) => lot.stockOperationKey)
     return plan.operations.filter((line) => onOrder?.includes(line.operationKey))
+  }
+  if (step && isPlaceholderSku(step.input.SKU ?? '')) {
+    const boughtAsIt = (plan.purchaseOrder?.lots ?? [])
+      .filter(
+        ({ supplierPart: part }) =>
+          part && 'operationKey' in part && part.operationKey === operationKey,
+      )
+      .map((lot) => lot.stockOperationKey)
+    return plan.operations.filter((line) => boughtAsIt.includes(line.operationKey))
   }
   if (step && isBatchSupplier(plan, step)) {
     return plan.operations

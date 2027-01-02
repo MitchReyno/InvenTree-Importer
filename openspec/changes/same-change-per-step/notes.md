@@ -180,6 +180,12 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - The design said no lot can send a new Part's whole document once the Part is made. A lot can, by choosing that document itself.
   - **Pass over the fix:** read every sentence in the plan, spec and guide that says an offer is or isn't made, and checked that the code does at least that. Choosing the whole document for an existing Part was checked in `placedFiles` and `plannedWrite`.
 
+- **2027-01-02T11:50+11:00, round 23 (`758f29f5b`, same reviewer), three blocking, all Introduced, all fixed.** #1721 turned purchase orders on while this change was in review. So what earlier rounds set aside because orders were off is now in scope.
+  - A new Part's made-up supplier part has a key of its own, which the comparison didn't look up. So a later round that made it again wasn't named.
+  - A made-up supplier part was for every lot of its Part, the ones from another supplier too. They kept the round asking once the lot on the order was excluded.
+  - The design said a made Part gets no whole document beside its pages. That holds only for a lot that uses the Part as an existing one.
+  - **Pass over the fixes:** searched `git grep -n "laceholder" -- intake-server/src` and read how each is planned. **Found and fixed:** a made-up number on a Part InvenTree has was offered only to lots without a manufacturer part, though preparation makes it whatever they chose. And the number made up for a new Part isn't the one made up once InvenTree has it, so the two weren't the same change. Then read the other order steps again with orders on: each is keyed by the order or the lot, and counts only the lots on the order. **Tried:** two lots of one Part with one on the order, for a new Part and an existing one, and a real number after a made-up one. In PostgreSQL, a made-up number that was never made, and then the next round. Putting the first defect back failed that test.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

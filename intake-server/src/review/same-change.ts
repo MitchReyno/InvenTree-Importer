@@ -19,6 +19,7 @@ import {
   supplierRef,
   type CompanyPartAddition,
 } from '#/execution/effects/existing-part-changes.ts'
+import { placeholderKey } from '#/execution/effects/purchase-order-plan.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { datasheetStep } from '#/execution/effects/state-rules.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
@@ -324,10 +325,7 @@ function companyThere(
   company: RecordRef,
   number: string,
 ): OneWant {
-  // The app makes up a placeholder for an order's lots, so no lot confirms one.
-  return part.pk === null || isPlaceholderSku(number)
-    ? { by: 'lots' }
-    : { by: 'company', part: part.pk, role, company, number }
+  return part.pk === null ? { by: 'lots' } : { by: 'company', part: part.pk, role, company, number }
 }
 
 /** The lots that, using a Part once it is made, chose the manufacturer part it was to have. */
@@ -340,6 +338,29 @@ function newMakerThere(planned: Planned, subjectId: string): OneWant | null {
         'manufacturer',
         catalogueRef(planned, company),
         maker.mpn,
+      )
+    : null
+}
+
+/**
+ * A supplier part the app makes up so that lots can go on an order. No lot chooses one, and its
+ * number identifies nothing, so any of the same Part and supplier will do.
+ */
+const placeholderWrite = (part: RecordRef, supplier: RecordRef): PlannedWrite => ({
+  place: 'placeholder_supplier_part',
+  on: [part, supplier],
+  value: '',
+  want: LOTS,
+})
+
+/** The made-up supplier part a new Part is to have, which its key tells from the Part's own. */
+function newPlaceholder(planned: Planned, operationKey: string): PlannedWrite | null {
+  const order = planned.plan.purchaseOrder
+  const made = order?.placeholders.find((item) => placeholderKey(item.subjectId) === operationKey)
+  return order && made
+    ? placeholderWrite(
+        partRef(planned, null, made.subjectId),
+        catalogueRef(planned, order.spec.supplier),
       )
     : null
 }
@@ -406,9 +427,11 @@ export function plannedWrite(
         return { place: 'manufacturer_part', on: [part, company], value: change.mpn, want }
       }
       const supplier = catalogueRef(planned, supplierRef(change))
+      if (isPlaceholderSku(change.sku)) {
+        return placeholderWrite(part, supplier)
+      }
       const maker = change.manufacturerPart && makerRef(planned, change.manufacturerPart)
-      // The app makes up a placeholder for an order's lots, so no lot confirms one.
-      const want: OneWant = isPlaceholderSku(change.sku) ? LOTS : companyWant(planned, change)
+      const want = companyWant(planned, change)
       return {
         place: 'supplier_part',
         on: [part, supplier, ...(maker ? [maker] : [])],
@@ -418,8 +441,9 @@ export function plannedWrite(
       }
     }
     case 'manufacturer':
-    case 'supplier':
       return newCompanyPart(planned, kind, operationKey)
+    case 'supplier':
+      return newCompanyPart(planned, kind, operationKey) ?? newPlaceholder(planned, operationKey)
     case 'parameter': {
       for (const { subjectId, spec } of plan.parts) {
         for (const { template, value } of spec.parameters) {

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
-import { ORDER_PROMISES, type OrderPromise } from '@invimport/contracts'
+import { ORDER_PROMISES, type ManualRunDto, type OrderPromise } from '@invimport/contracts'
 import { observe } from '#test/support/batch-routes.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { loseSends } from '#test/support/losing-rounds.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
 import { crash, Crash, once } from '#test/support/order-effects.ts'
 import { orderSetting } from '#test/support/order-settings.ts'
@@ -210,10 +211,13 @@ async function placeholderRound(t: TestContext) {
   const purchase_order = orderSetting({ missing_sku: 'placeholder' })
   await edit({ ...settings, intent: { ...settings.intent, purchase_order } })
   const rounds = importRounds(fixture, batch)
+  const lots = [capture.a.id, capture.b.id]
   return {
     ...rounds,
+    fixture,
+    lots,
     fake: fixture.fake,
-    preview: await batch.prepared([capture.a.id, capture.b.id]),
+    preview: await batch.prepared(lots),
   }
 }
 
@@ -226,6 +230,34 @@ describe('new Parts on an order', () => {
     assert.lengthOf(items, 2)
     const [order] = (await fake.orders()) as unknown as StoredOrder[]
     assert.lengthOf(order!.lines, 2)
+  })
+
+  test('one never made is asked for by its own lot until a later round has it', async (t) => {
+    const batch = await placeholderRound(t)
+    const { fixture, lots, preview } = batch
+    const runId = await batch.approved(preview)
+    await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'supplier')
+    const made = async () => {
+      const { value } = await fixture.http(`/runs/${runId}`)
+      return (value as ManualRunDto).supported_effects!.filter(({ kind }) => kind === 'supplier')
+    }
+    const first = await made()
+    assert.sameDeepMembers(
+      first.map((step) => step.wanted_by),
+      lots.map((lot) => [lot]),
+    )
+    assert.isTrue(first.every((step) => !step.prepared_again))
+
+    // InvenTree has the Part by now, so the next round makes the number as one added to it.
+    const { states } = await batch.round([lots[0]!])
+    assert.include(
+      states.map(({ kind }) => kind),
+      'add_supplier_part',
+    )
+    for (const step of await made()) {
+      const isFirst = step.wanted_by!.includes(lots[0]!)
+      assert.strictEqual(step.prepared_again?.round_number, isFirst ? '2' : undefined)
+    }
   })
 
   test('one InvenTree made virtual isn’t received', async (t) => {

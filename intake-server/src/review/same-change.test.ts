@@ -4,7 +4,7 @@ import { logicalEffectKey, type EffectsPlan } from '#/execution/effects/effects-
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
-import { EXISTING_PART, supportedState } from '#test/support/effects-run-plan.ts'
+import { EXISTING_PART, id, supportedState } from '#test/support/effects-run-plan.ts'
 import {
   manufacturerPartAddition,
   parameterChange,
@@ -20,7 +20,7 @@ import {
   PAGES,
   placed,
 } from '#test/support/manufacturer-datasheets.ts'
-import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
+import { orderLot, orderOf, orderPlan, placeholderPlan } from '#test/support/order-plan.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   imageOf,
@@ -257,6 +257,22 @@ describe('same-change', () => {
     assert.isTrue(sameChange(file, filled()))
     assert.isTrue(sameChange(filled(), file))
     assert.isFalse(sameChange(file, filled(OTHER_SHEET)))
+  })
+
+  test('a made-up supplier part is the same one while its Part is new and once it is made', () => {
+    const of = (on: 'new' | 'existing', made: Planned['made'] = new Map()) => {
+      const { plan, operationKey } = placeholderPlan(on)
+      const kind = on === 'new' ? 'supplier' : 'add_supplier_part'
+      return plannedWrite({ plan, states: [], made }, { kind, operationKey })!
+    }
+    const made = new Map([[id(401), EXISTING_PART]])
+    assert.isTrue(sameChange(of('new'), of('new')))
+    assert.isTrue(sameChange(of('new', made), of('existing')))
+    assert.isTrue(sameChange(of('existing'), of('existing')))
+    assert.isFalse(sameChange(of('new'), of('existing')))
+    // A number the supplier gave is another change.
+    const real = twoLotPlan([supplierPartAddition()])
+    assert.isFalse(sameChange(of('existing'), write(real, 'add_supplier_part')))
   })
 
   for (const [kind, [step, ...others]] of Object.entries(PLANS)) {
