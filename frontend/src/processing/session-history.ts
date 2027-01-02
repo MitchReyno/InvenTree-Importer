@@ -236,14 +236,15 @@ function photosIn(entries: Entry[]) {
 
 type ProposalDetails = Extract<Entry['details'], { kind: 'proposal' }>
 
-/** Whether every identity among these gave a name; one that didn't only recorded markings. */
-function allNamed(proposals: readonly ProposalDetails[]) {
+/** Whether every identity among these gave a name it was more than guessing at. */
+function allIdentified(proposals: readonly ProposalDetails[]) {
   return proposals.every(({ proposal }) => {
     if (proposal.schema_version !== 'examine-identity/2') {
       return true
     }
     const [likeliest] = proposal.candidates
-    return Boolean(likeliest?.mpn ?? likeliest?.type ?? likeliest?.description)
+    const name = likeliest?.mpn ?? likeliest?.type ?? likeliest?.description
+    return name !== undefined && likeliest?.confidence !== 'low'
   })
 }
 
@@ -251,7 +252,7 @@ function allNamed(proposals: readonly ProposalDetails[]) {
 function proposalsSummary(entries: Entry[], words: string) {
   const proposals = entries.flatMap(({ details }) => (details.kind === 'proposal' ? [details] : []))
   const lots = countOf(proposals.map((details) => details.proposal.subject_id))
-  const summary = lotsSummary(entries, lots, allNamed(proposals) ? words : 'Examined')
+  const summary = lotsSummary(entries, lots, allIdentified(proposals) ? words : 'Examined')
   const provisional = countOf(
     proposals
       .filter((details) => details.currentness.state === 'provisional')

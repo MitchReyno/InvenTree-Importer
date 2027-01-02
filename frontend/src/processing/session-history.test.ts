@@ -283,6 +283,7 @@ describe('grouping what an agent did', () => {
   it.each([
     [[[{ mpn: 'BC547B' }], [{ type: 'Diode' }]], 'Identified 2 lots'],
     [[[{ mpn: 'BC547B' }], []], 'Examined 2 lots'],
+    [[[{ mpn: 'BC547B' }], [{ mpn: 'BC557', confidence: 'low' }]], 'Examined 2 lots'],
   ])('says it identified lots only when each got a name: %j', (given, expected) => {
     const entries = given.map((candidates, n) => {
       const identity = { schema_version: 'examine-identity/2', subject_id: uuid(600 + n) }

@@ -21,6 +21,7 @@ describe('proposalTitle', () => {
     })
     const cases: [object[], string][] = [
       [[{ mpn: 'HEF4016BP', type: 'switch' }, { mpn: 'CD4016' }], 'Identified HEF4016BP'],
+      [[{ mpn: 'HEF4016BP', confidence: 'low' }], 'Suggested HEF4016BP'],
       [[{ type: 'Ceramic capacitor' }], 'Identified Ceramic capacitor'],
       [[{ description: 'Red 5 mm LED' }], 'Identified Red 5 mm LED'],
       [[{ manufacturer: 'Philips' }], 'Recorded markings for Packet B'],

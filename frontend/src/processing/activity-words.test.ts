@@ -42,7 +42,7 @@ function line(
 describe('activityHeadline', () => {
   it.each([
     ['examine-identity/2', 'Examine proposed an identity for [Packet A]'],
-    ['examine-facts/1', 'Examine recorded details for [Packet A]'],
+    ['examine-facts/1', 'Examine checked details for [Packet A]'],
     ['research-identity/1', 'Examine proposed an identity for [Packet A]'],
     ['research/1', 'Examine proposed Part details for [Packet A]'],
     ['images/1', 'Examine proposed images for [Packet A]'],

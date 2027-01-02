@@ -33,7 +33,10 @@ export function proposalTitle(proposal: StageProposalDto, lotLabel?: string): st
     case 'examine-identity/2': {
       const [likeliest] = proposal.candidates
       const name = likeliest?.mpn ?? likeliest?.type ?? likeliest?.description
-      return name ? `Identified ${name}` : `Recorded markings${target}`
+      if (!name) {
+        return `Recorded markings${target}`
+      }
+      return `${likeliest?.confidence === 'low' ? 'Suggested' : 'Identified'} ${name}`
     }
     case 'examine-facts/1':
       return factsTitle(proposal, target)

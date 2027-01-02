@@ -22,6 +22,8 @@ None.
 
 - **2027-01-02T18:20+11:00, PR-A, round 3 (GPT-6.2 Sol on 55530e3ed):** One finding marked blocking and three not. A message taken as a turn ends shows Delivered although its agent hasn't seen it. Kept, and defined in the spec and design: the session holds it, it is unread, and the app already words that row so. Sending the event from inside the release could deadlock two reads of one group, and its query crossed module ownership. The event now goes once, last, from each delivery's own transaction. Rule for both rounds: the mark says what the release row says, and the transaction that writes it announces it last. All four releases were checked against it.
 
+- **2027-01-02T18:55+11:00, PR-A, round 4 (GPT-6.2 Sol on bd6d79983):** No blocking findings. Two on wording that claimed more than the agent did: a low-confidence guess now reads Suggested, a group holding one reads Examined, and recent activity says an Examine facts record checked details.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

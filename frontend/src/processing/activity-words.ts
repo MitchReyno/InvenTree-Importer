@@ -26,7 +26,7 @@ type Proposal = Extract<Entry['details'], { kind: 'proposal' }>['proposal']
 
 const PROPOSED: Record<Proposal['schema_version'], string> = {
   'examine-identity/2': 'proposed an identity',
-  'examine-facts/1': 'recorded details',
+  'examine-facts/1': 'checked details',
   'research-identity/1': 'proposed an identity',
   'research/1': 'proposed Part details',
   'images/1': 'proposed images',
