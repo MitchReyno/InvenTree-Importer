@@ -3,10 +3,9 @@ import {
   permissionStanding,
   sameSaved,
   valueStanding,
-  type BatchSettings,
+  type BatchSetting,
   type BatchSettingsState,
   type CaptureBatchSettingsChangeDto,
-  type CapturePurchaseOrderDto,
   type CaptureReferenceDraftDto,
   type ReplacePermission,
 } from '@invimport/contracts'
@@ -15,8 +14,8 @@ import {
 export type Held = BatchSettingsState & { instructions: string }
 
 /**
- * What the operator decides as one. A supplier goes with No supplier and all of the new record it
- * names, and a location with its new record. The order's three choices are sent together.
+ * What the operator decides as one: each setting whole, exactly as the server compares it. A
+ * supplier or location includes all of the new record it names.
  */
 export const SETTINGS_UNITS = [
   'title',
@@ -26,16 +25,11 @@ export const SETTINGS_UNITS = [
   'purchase_date',
   'shared_tags',
   'auto_tags',
-  'order',
-  'receiving',
-  'missing_sku',
+  'purchase_order',
   'batch_note',
   'order_note',
-] as const
-export type SettingsUnit = (typeof SETTINGS_UNITS)[number]
-export type Unit = SettingsUnit | 'instructions'
-
-const ORDER_UNITS = ['order', 'receiving', 'missing_sku'] as const
+] as const satisfies readonly BatchSetting[]
+export type Unit = BatchSetting | 'instructions'
 
 type Permission = ReplacePermission<Held>
 
@@ -47,42 +41,13 @@ export type SettingsDraft = {
 }
 
 /** A unit's own choice, without the new record it names. */
-function choiceOf(unit: Unit, { settings, instructions }: Held): unknown {
-  const order = settings.purchase_order
-  if (unit === 'instructions') {
-    return instructions
-  }
-  if (unit === 'order') {
-    return order && { draft_id: order.draft_id, enabled: order.enabled }
-  }
-  if (unit === 'receiving' || unit === 'missing_sku') {
-    return order && order[unit]
-  }
-  return settings[unit]
-}
+const choiceOf = (unit: Unit, { settings, instructions }: Held): unknown =>
+  unit === 'instructions' ? instructions : settings[unit]
 
-function withOrderChoice(
-  unit: 'order' | 'receiving' | 'missing_sku',
-  into: CapturePurchaseOrderDto | null,
-  from: CapturePurchaseOrderDto | null,
-): CapturePurchaseOrderDto | null {
-  if (unit === 'order') {
-    return from && { ...(into ?? from), draft_id: from.draft_id, enabled: from.enabled }
-  }
-  // Neither choice means anything without an order, so losing one loses the order.
-  return into && from && { ...into, [unit]: from[unit] }
-}
-
-function withChoice(unit: Unit, into: Held, from: Held): Held {
-  if (unit === 'instructions') {
-    return { ...into, instructions: from.instructions }
-  }
-  if (unit === 'order' || unit === 'receiving' || unit === 'missing_sku') {
-    const order = withOrderChoice(unit, into.settings.purchase_order, from.settings.purchase_order)
-    return { ...into, settings: { ...into.settings, purchase_order: order } }
-  }
-  return { ...into, settings: { ...into.settings, [unit]: from.settings[unit] } }
-}
+const withChoice = (unit: Unit, into: Held, from: Held): Held =>
+  unit === 'instructions'
+    ? { ...into, instructions: from.instructions }
+    : { ...into, settings: { ...into.settings, [unit]: from.settings[unit] } }
 
 /** The new record a unit names, if it names one. */
 function recordNamed(unit: Unit, { settings }: Held) {
@@ -139,15 +104,6 @@ const without = (kept: SettingsDraft['kept'], unit: Unit) => {
   return others
 }
 
-/**
- * `base` without an order again, if it had none, for when one of the order's choices still waits.
- * Taking another of them took them all.
- */
-const withoutFirstOrder = (base: Held, earlier: Held): Held =>
-  earlier.settings.purchase_order
-    ? base
-    : { ...base, settings: { ...base.settings, purchase_order: null } }
-
 type MergeRules = {
   units: readonly Unit[]
   /** The units whose draft may replace a value saved since. */
@@ -157,7 +113,6 @@ type MergeRules = {
 /**
  * Takes the saved values into the form. A unit not edited here follows; an edit stays, and once
  * its saved value is one it may replace, it is based on that. Gives the units both sides changed.
- * Each is compared as it was given, because taking one of the order's choices can take them all.
  */
 export function mergeSaved(
   draft: SettingsDraft,
@@ -165,14 +120,13 @@ export function mergeSaved(
   { units, permitted }: MergeRules,
 ): { draft: SettingsDraft; conflicts: Unit[] } {
   const conflicts: Unit[] = []
-  const given = withStalePermissionsEnded(draft, saved, units)
-  const { values, base } = given
-  let next = given
+  let next = withStalePermissionsEnded(draft, saved, units)
+  const { values, base } = next
   for (const unit of units) {
     const same = comparing(unit, values)
     const standing = valueStanding({ base, value: values }, saved, { same })
     if (standing === 'clash') {
-      // TODO(#2002): keeping one new supplier or location takes the operator's whole version of it.
+      // TODO(#2002): keeping a setting with several details takes the operator's whole version.
       conflicts.push(unit)
     }
     if (standing === 'clash' && !permitted.has(unit)) {
@@ -185,8 +139,6 @@ export function mergeSaved(
       kept: standing === 'clash' ? { ...next.kept, [unit]: permission } : next.kept,
     }
   }
-  const refused = ORDER_UNITS.some((unit) => conflicts.includes(unit) && !permitted.has(unit))
-  next = { ...next, base: refused ? withoutFirstOrder(next.base, base) : next.base }
   const settings = units.some((unit) => unit !== 'instructions')
   return { draft: settings ? withOtherRecords(next, saved) : next, conflicts }
 }
@@ -276,12 +228,6 @@ export function afterChange(draft: SettingsDraft): SettingsDraft {
   return next
 }
 
-/** The units a save changed. A new record is part of the setting that names it. */
-const unitsSent = ({ settings }: Pick<CaptureBatchSettingsChangeDto, 'settings'>) =>
-  (Object.keys(settings) as (keyof BatchSettings)[]).flatMap((name): readonly SettingsUnit[] =>
-    name === 'purchase_order' ? ORDER_UNITS : [name],
-  )
-
 /** `values` with what a save sent, which says whether any of it changed since. */
 function withSent(
   values: Held,
@@ -323,7 +269,8 @@ export function afterSave(
 ): SettingsDraft {
   const sent = withSent(draft.values, change)
   let next = draft
-  for (const unit of unitsSent(change)) {
+  // A new record it sent is part of the setting that names it.
+  for (const unit of Object.keys(change.settings) as BatchSetting[]) {
     const unchanged = sameUnit(unit, draft.values, sent)
     next = {
       values: unchanged ? withUnit(unit, next.values, saved) : next.values,
@@ -335,18 +282,19 @@ export function afterSave(
   return mergeSaved(settled, saved, { units: SETTINGS_UNITS, permitted: new Set() }).draft
 }
 
-/** The form with these units as saved, dropping what was changed in them. */
-export function putBack(draft: SettingsDraft, saved: Held, units: readonly Unit[]): SettingsDraft {
-  let { values, base, kept } = draft
-  for (const unit of units) {
-    base = withUnit(unit, base, saved)
-    values = withUnit(unit, values, saved)
-    kept = without(kept, unit)
-  }
-  const waiting = ORDER_UNITS.some((unit) => !sameUnit(unit, values, saved))
-  const based = waiting ? withoutFirstOrder(base, draft.base) : base
-  return withOtherRecords({ values, base: based, kept }, saved)
-}
+/**
+ * The form with these units as saved, dropping what was changed in them and in each new record they
+ * named. No other unit moves, as its save can be on its way.
+ */
+export const putBack = (draft: SettingsDraft, saved: Held, units: readonly Unit[]): SettingsDraft =>
+  units.reduce(({ values, base, kept }, unit) => {
+    const named = [values, base, kept[unit]?.before ?? base]
+    return {
+      values: withUnit(unit, values, saved, ...named),
+      base: withUnit(unit, base, saved, ...named),
+      kept: without(kept, unit),
+    }
+  }, draft)
 
 /** The form once its own save of the instructions is confirmed. */
 export const afterInstructions = (draft: SettingsDraft, text: string): SettingsDraft => ({

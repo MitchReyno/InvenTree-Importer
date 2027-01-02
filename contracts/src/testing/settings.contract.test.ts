@@ -20,6 +20,7 @@ test('a save sends the overrides alone, each over what the batch holds', () => {
     kind: 'location' as const,
     value: { name: 'Shelf', description: '', parent: null },
   }
+  const chosen = { mode: 'draft', draft_id: shelf }
   const intent = { ...emptySettingsIntent(), shared_tags: { manual: ['reel'], auto: true } }
   const batch = captureSnapshot({
     settings_intent: { ...saved, value: intent, default_location_draft: shelf },
@@ -40,6 +41,8 @@ test('a save sends the overrides alone, each over what the batch holds', () => {
       kind: 'batch_settings',
       settings: {
         title: { base: 'Test batch', value: 'Moved' },
+        // Unchanged, and named because its new record is part of it.
+        default_location: { base: chosen, value: chosen },
         shared_tags: { base: ['reel'], value: [] },
         order_note: { base: 'Fragile', value: null },
       },

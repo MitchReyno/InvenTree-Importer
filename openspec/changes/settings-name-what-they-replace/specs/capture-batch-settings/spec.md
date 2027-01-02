@@ -2,7 +2,7 @@
 
 ### Requirement: A settings save replaces only what the operator saw
 
-A save from Batch settings SHALL carry only the settings the operator changed, each with the value it replaces. The server SHALL compare that value with the saved one in the save's own transaction, and SHALL refuse the whole save, naming the settings, when any was changed to something else since. A setting already saved as the new value SHALL NOT count as changed. A supplier or location and the new record it names SHALL be one setting: a save that changes either SHALL name both. A new record that a save stops using SHALL be compared in the same way. A save that edits a new supplier or location SHALL also be refused when the settings wouldn't use it afterwards, even if a Part still does.
+A save from Batch settings SHALL carry only the settings the operator changed, each with the value it replaces. The server SHALL compare that value with the saved one in the save's own transaction, and SHALL refuse the whole save, naming the settings, when any was changed to something else since. A setting already saved as the new value SHALL NOT count as changed.
 
 #### Scenario: Another client changed a different setting
 
@@ -28,6 +28,10 @@ A save from Batch settings SHALL carry only the settings the operator changed, e
 - **WHEN** the saved title is already "B"
 - **THEN** the save is accepted
 
+### Requirement: A setting is compared with all of its details
+
+A supplier or location and the new record it names SHALL be one setting: a save that changes either SHALL name both. The purchase order's choices SHALL be one setting together. A new record that a save stops using SHALL be compared in the same way. A save that edits a new supplier or location SHALL also be refused when the settings wouldn't use it afterwards, even if a Part still does.
+
 #### Scenario: A new supplier edited elsewhere is stopped being used
 
 - **GIVEN** an operator who replaced a new supplier with an existing one, and another client that has changed that new supplier's description since
@@ -52,7 +56,7 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 
 ### Requirement: Keep my edits replaces one saved value with one draft
 
-**Keep my edits** SHALL read the saved settings, and the saved instructions when those were changed here, before it sends anything. Settings the operator didn't change SHALL take their saved values. For a setting both clients changed, it SHALL allow exactly the draft shown at the press to replace exactly the value it read. A supplier or location SHALL be kept whole, with every detail of its new record. Before **Keep my edits** can be pressed over another client's supplier or location, the page SHALL name each detail it would replace, or say that it can't tell yet.
+**Keep my edits** SHALL read the saved settings, and the saved instructions when those were changed here, before it sends anything. Settings the operator didn't change SHALL take their saved values. For a setting both clients changed, it SHALL allow exactly the draft shown at the press to replace exactly the value it read. A supplier or location SHALL be kept whole, with every detail of its new record, and a purchase order with all of its choices.
 
 #### Scenario: Untouched settings follow
 
@@ -65,6 +69,22 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 - **GIVEN** an operator who chose a supplier, and another client that recorded No supplier
 - **WHEN** the operator keeps their edits
 - **THEN** their supplier is saved with No supplier off, as one choice
+
+#### Scenario: A logo still uploading
+
+- **GIVEN** a refused save, and a logo for a new supplier that is still uploading
+- **WHEN** the operator looks for a way on
+- **THEN** **Keep my edits** isn't available and the page says it waits for the logo, and it is available once the logo has joined the supplier or failed
+
+#### Scenario: Another logo saved while one uploads
+
+- **GIVEN** a logo uploading for a new supplier, and a different logo saved for that supplier by another client since
+- **WHEN** the upload finishes and the supplier is saved
+- **THEN** the save is refused, and the other client's logo stays until the operator keeps their own
+
+### Requirement: Keep my edits says what it would replace
+
+Before **Keep my edits** can be pressed over another client's supplier, location or purchase order, the page SHALL name each detail it would replace, or say that it can't tell yet.
 
 #### Scenario: Each client has its own supplier
 
@@ -85,17 +105,12 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 - **THEN** the page names the description and the logo that would be replaced
 - **AND** **Keep my edits** saves the operator's whole supplier, and leaves every other setting as the other client saved it
 
-#### Scenario: A logo still uploading
+#### Scenario: One purchase order changed by both clients
 
-- **GIVEN** a refused save, and a logo for a new supplier that is still uploading
-- **WHEN** the operator looks for a way on
-- **THEN** **Keep my edits** isn't available and the page says it waits for the logo, and it is available once the logo has joined the supplier or failed
-
-#### Scenario: Another logo saved while one uploads
-
-- **GIVEN** a logo uploading for a new supplier, and a different logo saved for that supplier by another client since
-- **WHEN** the upload finishes and the supplier is saved
-- **THEN** the save is refused, and the other client's logo stays until the operator keeps their own
+- **GIVEN** a purchase order whose Receiving the operator changed, and whose Lots without a number another client changed
+- **WHEN** the save is refused
+- **THEN** the page names the other client's Lots without a number that would be replaced
+- **AND** **Keep my edits** saves the operator's whole purchase order
 
 ### Requirement: A supplier's logo upload doesn't depend on other saves
 
