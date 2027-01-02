@@ -40,11 +40,15 @@ PR-A delivers listed preview sizes, skeletons and the larger view. Only the sync
 
 - **Full CI, 2027-01-02, commit c51c85a43:** the policy tier failed because `selectFirstThumbnail` now also reads the preview's width and height, which changes its fingerprint in `table-ownership.json`. The tables, owner and removal filter are the same, so only the fingerprint was regenerated.
 
+- **Round 6, 2027-01-02, commit c51c85a43 (fresh Opus 5.6 agent):** nothing found.
+
 - **Merge of `main`, 2027-01-03:** the client level became 32. `main` had added `PhotoTile`, the session page's small photos, and a lower height for question pictures on a phone. `PhotoTile` now offers its listed sizes and shows the skeleton. A picture that fails still gives way to its name, as on `main`. It is a link to Capture, so it doesn't open larger. Question pictures ask for the smaller size on a phone.
 
 - **Round 7, 2027-01-03, commit 4981f69ac (fresh Opus 5.6 agent), on the merge:** 0 blocking, 2 non-blocking, both fixed: a wrong claim here about `PhotoTile`, and no test of a question picture's width on a phone.
 
 - **PR-Z, 2027-01-03:** [#1944](https://github.com/MitchReyno/InvenTree-Importer/pull/1944) merged as `e203c6c07`, with full CI green on its head.
+
+- **PR-Z review, 2027-01-03, commit b2d577bf6 (fresh Opus 5.6 agent):** 1 blocking, 3 non-blocking, all fixed in the specs and in this change's delta. The blocking one: the delta said every image but a deleted file's declares its size and uses listed sizes, which is not so for the whole page behind a question picture, a delete confirmation or an observation crop. The code was right.
 
 ## Open items
 

@@ -20,7 +20,7 @@ Every image SHALL show the loading skeleton in its own box until its file has lo
 
 #### Scenario: Another picture on the same surface
 
-- **GIVEN** the crop dialog showing a photo's page 1
+- **GIVEN** the region editor showing page 1 of a document
 - **WHEN** the operator changes to page 2 and its image has not arrived
 - **THEN** the skeleton shows, not page 1.
 
