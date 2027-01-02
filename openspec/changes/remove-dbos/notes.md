@@ -113,3 +113,5 @@ It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/In
 - The kill and restart test raced a 5 s deadline under load, and could skip its last step.
 
 The sequence test makes no provenance-file events, no stop and no lock loss that the runner notices. Fixed cases in `runner-main.functional.test.ts`, `runner-lifecycle.test.ts` and the file pass's own sequence test cover those.
+
+**Round 2**, the same reviewer on `59a1cfef3`: eight findings closed and no new behaviour problem. The new database scenario said the next runner always settles the dispatch. The first one often does, before it exits. The scenario, the design and the test now say when each does.

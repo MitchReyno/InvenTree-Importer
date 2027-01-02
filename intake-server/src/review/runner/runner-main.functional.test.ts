@@ -15,7 +15,7 @@ import {
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import { manualProcess } from '#test/support/manual-process.ts'
-import { stockCreates } from '#test/support/stock-requests.ts'
+import { barcodeLinks, stockCreates } from '#test/support/stock-requests.ts'
 
 useSystemClock()
 
@@ -118,7 +118,7 @@ async function endLockConnection(fixture: Process) {
 
 describe('runner-main', () => {
   test(
-    'a runner killed as its apply sends is followed by one that waits for it, then inspects it',
+    'a runner killed as its apply sends is followed by one that inspects it once the writer is free',
     { timeout: 90_000 },
     async () => {
       const { fixture, startRunner } = await processes()
@@ -185,13 +185,12 @@ describe('runner-main', () => {
       assert.strictEqual(await state(fixture, dispatch), 'interrupted')
       assert.lengthOf(await stockCreates(fixture), 1)
       assert.isFalse(hostClaimed(fixture), 'its child ended first')
-      const sent = (await fixture.fake.records()).map(({ method, path }) => `${method} ${path}`)
-      assert.notInclude(sent, 'POST /api/barcode/link/', 'nothing is sent after the create')
+      assert.isEmpty(await barcodeLinks(fixture), 'nothing is sent after the create')
     },
   )
 
   test(
-    'a database restart during apply ends the runner, and the next one settles the run',
+    'a database lost during apply ends the runner, and the next one settles what it couldn’t',
     { timeout: 60_000 },
     async () => {
       const { fixture, startRunner } = await processes()
@@ -200,17 +199,28 @@ describe('runner-main', () => {
       const exited = once(await startRunner(), 'exit')
       await create.asked()
 
+      // For the runner and its child the database stays away until both have ended.
+      const roles = [fixture.runner.name, fixture.apply.name]
+      const logins = async (may: 'LOGIN' | 'NOLOGIN') => {
+        for (const role of roles) {
+          await fixture.db.pool.query(`ALTER ROLE ${role} ${may}`)
+        }
+      }
+      await logins('NOLOGIN')
       await fixture.db.pool.query(
         'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ANY($1)',
-        [[fixture.runner.name, fixture.apply.name]],
+        [roles],
       )
       await create.answer()
 
       assert.deepEqual(await exited, [1, null])
       assert.isFalse(hostClaimed(fixture), 'its child ended first')
+      assert.strictEqual(await state(fixture, dispatch), 'running')
+      await logins('LOGIN')
       await startRunner()
       await settled(fixture, dispatch)
       assert.lengthOf(await stockCreates(fixture), 1)
+      assert.isEmpty(await barcodeLinks(fixture), 'nothing is sent after the create')
     },
   )
 

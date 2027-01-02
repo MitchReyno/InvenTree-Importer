@@ -26,7 +26,7 @@ Physical apply SHALL start only from the explicit runner process after a durable
 
 - **GIVEN** a claimed dispatch whose apply is running
 - **WHEN** the intake database ends every connection
-- **THEN** apply sends nothing more, the runner exits with an error once apply has ended, and the next runner settles the dispatch from the journal.
+- **THEN** apply sends nothing more, and the runner exits with an error once apply has ended. It settles the dispatch from the journal first if the database is back and no other runner holds the lock, and otherwise the next runner does.
 
 ### Requirement: One apply runner for a deployment
 
