@@ -175,6 +175,11 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
 - **2027-01-02T11:18+11:00, round 21 (`0e3106621`, same reviewer), two blocking, both Introduced and only in the docs, both fixed:** a scenario still left out that both lots are of one of the batch's Parts. And "the same place" took in a fill and a change of one parameter, which are two kinds of step with two keys. The rule is now stated once as the keys have it: the same kind of step, place and Part of the batch, or the same file. The function is named for that (`plansSameStep`). The offer this leaves was made before this change too, and is in #1874.
   - **Pass over the fix:** searched the plan, spec, guide and code for `same place`, `later round` and the function's name, and read each match against the keys. The other uses are of `sameChange`, which does treat a fill and a change as one and compares Parts in InvenTree.
 
+- **2027-01-02T11:31+11:00, round 22 (`8381b20f8`, same reviewer), two blocking, both Introduced and only in the docs, both fixed.** No fault in the code was found in rounds 20 to 22.
+  - A new company and its record are one place with two keys. That was the third round in a row to find a case the rule's wording promised and the keys don't give. The spec no longer promises when an offer is left out, only that it may be. The design and guide say what is compared and name the exceptions.
+  - The design said no lot can send a new Part's whole document once the Part is made. A lot can, by choosing that document itself.
+  - **Pass over the fix:** read every sentence in the plan, spec and guide that says an offer is or isn't made, and checked that the code does at least that. Choosing the whole document for an existing Part was checked in `placedFiles` and `plannedWrite`.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

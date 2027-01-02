@@ -57,7 +57,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
   - A file has one place on a Part, because preparation sends one copy of it, whether as the datasheet or as an attachment.
   - A new Part's supplier part is made as one of the manufacturer part the Part is to have, if any. So it matches only an added one that names the same manufacturer part, or none when the Part was to have none.
   - What a lot chose on the made Part replaces what the new Part was to have. A lot of the round that chose nothing there still wants that, and a lot split or merged from another takes over what that one wanted.
-  - Once another round has the Part, Added offers none of its steps again, apart from a file of the Part that no round has (DR-4). A whole document never goes to such a Part, only the file chosen, so no lot can send that one.
+  - Once another round has the Part, Added offers none of its steps again, apart from a file of the Part that no round has (DR-4). Only the file chosen goes to such a Part, without the whole document its pages were cut from. So a lot can send that document only by choosing it itself.
 
 Rejected: matching by operation key, which is #1717. Also rejected: matching by key and then comparing approved bytes, which would call a fill and a change of one value different.
 
@@ -108,9 +108,9 @@ A lot made by a split or merge is never offered a step of the round it came from
 
 Added made those offers before this change too. Reading the two here was rejected, because it would be another copy of preparation's rules. #1874 is to have both ask one function.
 
-Only a lot the round had is offered a step, and only while no other round has the new Part, record or file it is for, as before this change. Nor is one offered once a later round of the step's lots planned the same kind of step at the same place for the same Part of the batch, which is what its operation key says, or with the same file (`plansSameStep`). That is what counted as taking the step up before this change, so every offer is one that was made before. Issuing and completing an order is the exception: a lot only linked to the order counts for them now.
+Only a lot the round had is offered a step, and only while no other round has the new Part, record or file it is for, as before this change. Nor is one offered once the plan of a later round of the step's lots has the same operation key, or the same file for the same Part of the batch (`plansSameStep`). That is what counted as taking the step up before this change, so every offer is one that was made before. Issuing and completing an order is the exception: a lot only linked to the order counts for them now.
 
-The rule doesn't read what InvenTree has, so it is wrong in both directions at times, as it was before (#1874). The later round may have failed, or its image may have been removed since, and then preparation sends the step though Added doesn't offer it. Or the later step may have another key for the same place, and then Added offers what preparation won't send. That happens when one round fills a parameter and another changes it, or when two of the batch's Parts are one in InvenTree.
+That check doesn't read what InvenTree has, so it is wrong in both directions at times, as it was before (#1874). The later round may have failed, or its image may have been removed since, and then preparation sends the step though Added doesn't offer it. Or one place may have two keys, and then Added offers what preparation won't send. A fill and a change of one parameter have two, and so do a new company and its record once it is made, and two of the batch's Parts that are one in InvenTree. So the spec lets Added leave an offer out, and doesn't say when it must.
 
 Offering more was tried: a lot made by a split or merge, or on a Part made since, was offered what it chose itself. But whether its round sends that also depends on what other rounds have made by then, and three reviews in a row found another case. Such a lot can still send the step, and a round that does is noticed.
 
@@ -131,7 +131,7 @@ Nothing new is stored. Each fact is worked out on every read:
 All but the last two, and the three about what Added offers, ask for longer than they must:
 
 - A whole document stays wanted while any file cut from it is chosen, even a picture that wouldn't bring it ([#1859](https://github.com/MitchReyno/InvenTree-Importer/issues/1859)). Clearing the file ends it. Telling the cases apart needed a copy of preparation's rule that reviews kept finding wrong.
-- A new Part's whole document that wasn't attached can't be sent once its lots use that Part as an existing one. The round asks until it is done by hand and the file is cleared.
+- A new Part's whole document that wasn't attached doesn't go with its pages once its lots use that Part as an existing one. While the pages are chosen, the round asks until the document is added by hand and the file is cleared. Choosing the document itself sends it.
 - A step on a stock item its round made, such as a barcode, can't be cleared. It asks until the operator can say it was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
 - Added can offer a step again for a lot whose Match answer or manufacturer part has changed since, and its round then leaves it out ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)). It did before this change too, and the preview shows what will be sent.

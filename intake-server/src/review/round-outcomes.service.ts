@@ -440,9 +440,8 @@ async function madeDrafts(
 }
 
 /**
- * Whether a later plan has the same kind of step at the same place for the same Part of the batch,
- * as a key says, whatever its value. A file's key also names where it goes, which may have changed,
- * so a file is found by its bytes. What InvenTree has by now isn't read here.
+ * Whether a later plan has a step with the same operation key, whatever its value, or the same file
+ * for the same Part of the batch. A file's key also names where it goes, which may have changed.
  */
 export function plansSameStep(
   plan: EffectsPlan,
