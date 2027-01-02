@@ -606,12 +606,16 @@ test('commands wait while a retained read a hint overtook is on screen, and keep
     verifiedData: { value: 'A' },
   })
   expect(latest!.commandsReadyNow()).toBe(false)
+  // A screen that shows the verified data can still send from it, until a newer one lands.
+  const shownA = latest!.verifiedDataReadyNow
+  expect(shownA()).toBe(true)
 
   act(() => {
     void client!.invalidateQueries({ queryKey: key })
   })
   await waitFor(() => expect(pending).toHaveLength(3))
   await act(async () => pending[2].resolve({ value: 'C' }))
+  expect(shownA()).toBe(false)
   await waitFor(() =>
     expect(latest).toMatchObject({ commandsReady: true, verifiedData: { value: 'C' } }),
   )

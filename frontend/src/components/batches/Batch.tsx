@@ -71,7 +71,7 @@ import { TabSkeleton } from './TabSkeleton'
 import { SavedValuesNotice } from './SavedValuesNotice'
 import { manualStage, stageRoute } from './stage-route'
 import { useBatchStores } from './useBatchStores'
-import { useSavedValuesRetry } from './useSavedValuesRetry'
+import { savedValuesInterval, useSavedValuesRecovery } from './useSavedValuesRecovery'
 
 /** How often one save is planned again while agents keep changing the batch. */
 const REBASES = 3
@@ -148,16 +148,19 @@ export function Batch({
   const queryClient = useQueryClient()
   const gate = useWriteGate()
   const queryKey = serverQueryKey(scope, 'capture', id)
+  const registry = freshReads(queryClient)
   // Through the fresh-read registry, so a cache write is told from a network read.
   const captureFresh = useFreshRead({
     queryKey,
     queryFn: () => client.read(id),
     // While coverage is lost or truncated, a clean view adopts a newer snapshot and a dirty
-    // draft compares against it.
-    refetchInterval: pollInterval,
+    // draft compares against it. This is its only timer, so a failed read retries on it too.
+    refetchInterval: () =>
+      savedValuesInterval(pollInterval, registry.unavailableSinceRead(queryKey)),
+    // A failed read retries while another browser tab is in front, so a return finds it done.
+    refetchIntervalInBackground: registry.unavailableSinceRead(queryKey),
   })
   const captureQuery = captureFresh.query
-  const registry = freshReads(queryClient)
   const mountSignal = useMountSignal()
   const processingKey = serverQueryKey(scope, 'processing', id)
 
@@ -655,31 +658,32 @@ export function Batch({
     }
   }
 
-  /**
-   * Reads saved values again while they can't be read, adopting them only with nothing unsaved.
-   * It runs for Batch's mount: the read that clears the notice is still adopted.
-   */
+  /** Adopts the read that ended an outage, only with nothing unsaved. */
+  function takeRecovered(value: CaptureSnapshotDto) {
+    // Drafts keep their pinned revision; their saves meet the usual conflict checks. An
+    // unconfirmed save can only be retried on the batch it was sent for.
+    const held = dirtyNow.current || editPending.current || editIntent.current !== null
+    if (held || !isNewer(value, { revision: shownRevision.current ?? '0' })) {
+      return
+    }
+    if (onProcessing.current) {
+      followBatch(value, Date.now())
+      setCurrent(null)
+      setError('')
+    } else {
+      adoptSavedValues(value)
+    }
+  }
+
+  /** Reads saved values now, rather than at the next retry. */
   async function retrySavedValues() {
     if (editPending.current) {
       return
     }
     try {
-      const value = await readSavedValues(mountSignal(), { joinRunning: true })
-      // Drafts keep their pinned revision; their saves meet the usual conflict checks. An
-      // unconfirmed save can only be retried on the batch it was sent for.
-      const held = dirtyNow.current || editPending.current || editIntent.current !== null
-      if (held || !isNewer(value, { revision: shownRevision.current ?? '0' })) {
-        return
-      }
-      if (onProcessing.current) {
-        followBatch(value, Date.now())
-        setCurrent(null)
-        setError('')
-      } else {
-        adoptSavedValues(value)
-      }
+      takeRecovered(await readSavedValues(mountSignal(), { joinRunning: true }))
     } catch {
-      // Still unavailable, or abandoned: the notice and its timer carry on, or are gone.
+      // Still unavailable, or abandoned: the notice and the read's retries carry on, or are gone.
     }
   }
 
@@ -819,7 +823,7 @@ export function Batch({
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
   const savedValuesUnavailable = accepted !== null && registry.unavailableSinceRead(queryKey)
-  useSavedValuesRetry(savedValuesUnavailable, retrySavedValues)
+  useSavedValuesRecovery(savedValuesUnavailable, captureFresh, takeRecovered)
   // With nothing loaded yet there are no values to show, so the read's failure is the error.
   const visibleError =
     error ||
@@ -837,6 +841,7 @@ export function Batch({
       ? (text, revision, key) =>
           operator.instruct(id, { expected_revision: revision, group_id: null, text }, key)
       : undefined,
+    mediaRevision: media ? async () => (await media.snapshot(id)).revision : undefined,
     uploadLogo: media
       ? (file, label, revision, key) => media.upload(id, revision, label, file, key)
       : undefined,

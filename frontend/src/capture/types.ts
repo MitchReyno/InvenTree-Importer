@@ -78,10 +78,12 @@ export type SettingsPorts = {
   accept: (snapshot: Snapshot) => void
   read: () => Promise<Snapshot>
   instruct?: (text: string, revision: string, key: string) => Promise<OperatorReviewDto>
+  /** The revision an upload is checked against, which isn't the batch's. */
+  mediaRevision?: () => Promise<string>
   uploadLogo?: (
     file: Blob,
     label: string,
-    revision: string,
+    mediaRevision: string,
     key: string,
   ) => Promise<MediaReceiptDto>
   catalogue?: CatalogueClient
