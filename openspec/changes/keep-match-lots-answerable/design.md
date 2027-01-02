@@ -87,7 +87,7 @@ An edit follows the correction of every lot not on an existing Part, also when t
 
 An edit records a correction when what the draft confirms says otherwise than the merged identity, or wasn't searched. While they agree, the identity stays Examine's. Examine's side can then change with no edit: it publishes again (#1880), or an amendment the draft agreed with goes stale. So whatever would be searched as Examine's is compared with the draft first, by the same rule (`examineSearch`), for the sweep, Check again and Examine's own output. It is compared with the keys the search will really have: a match note's count only while the note stands (`keysToSearch`).
 
-Research's amendments that say nothing else than the operator stay with such a correction. When together they do say something else, each that doesn't by itself stays. A stale one left out is told as dropped, since its base still holds and nobody else tells of it.
+Research's amendments that say nothing else than the operator stay with a correction, whether an edit, a Review command or a search begins it: Examine's identity becomes the operator's in one place (`correctionOf`). When together they do say something else, each that doesn't by itself stays. A stale one left out is told as dropped, since its base still holds and nobody else tells of it.
 
 Which identity the lot has is decided by whether names agree, as before. "Lite-On" on a draft is no correction of "Lite-On Optoelectronics". So that it still replaces nothing, the merge ends by making the operator's manufacturer the lot's, whatever Examine and Research name (`withHeldMaker`). A maker that is the same company is shown with its source, before any other Examine names.
 

@@ -27,8 +27,10 @@ import {
   type MatchRow,
 } from './state.service.ts'
 import { selectRequestBytes } from './searches.repository.ts'
+import { withoutStaleAmendments } from './stale-amendments.service.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
+type ExamineIdentity = Extract<MatchIdentityDto, { kind: 'examine' }>
 
 /**
  * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the
@@ -158,29 +160,6 @@ export async function correctionStands(
 }
 
 /**
- * The identity a search request carries for an Examine lot whose correction stands: the
- * operator's, by the rule of a lot they added (`operatorIdentity`).
- */
-export async function correctedIdentity(
-  client: PoolClient,
-  snapshot: CaptureSnapshotDto,
-  lot: Lot,
-  row: MatchRow,
-) {
-  return operatorSearch(client, row, await correctionKeys(client, snapshot, lot, row))
-}
-
-/** The operator's identity of a lot with these identifiers, and what it is searched with. */
-export async function operatorSearch(
-  client: PoolClient,
-  row: MatchRow,
-  keys: readonly MatchKeyDto[],
-) {
-  const next = await operatorIdentity(client, row, keys)
-  return { ...next, ...(await searchKeysOf(client, next.identity, keys)) }
-}
-
-/**
  * Research's amendments that stay with a correction: all of them when what they say together is
  * nothing else than the operator does, otherwise each that says nothing else by itself.
  */
@@ -195,6 +174,55 @@ function amendmentsKept(
   return kept.map(({ id }) => id)
 }
 
+/** The operator's correction of an identity of Examine's, and what it is searched with. */
+async function correctionOf(
+  client: PoolClient,
+  identity: ExamineIdentity,
+  confirmed: readonly MatchKeyDto[],
+) {
+  const corrected: MatchIdentityDto = { kind: 'operator', revision: '1' }
+  const proposals = await identityProposals(client, identity)
+  const amendments = amendmentsKept(proposals.amendments, confirmed)
+  if (!amendments.length) {
+    return { identity: corrected, ...(await searchKeysOf(client, corrected, confirmed)) }
+  }
+  const amended = { ...corrected, amendments }
+  return {
+    identity: amended,
+    ...(await searchKeysOf(client, amended, confirmed)),
+    operatorKeys: confirmed,
+  }
+}
+
+/**
+ * The identity a search request carries for an Examine lot's correction: made from Examine's identity
+ * (`correctionOf`) or, once it stands, by the rule of a lot they added (`operatorIdentity`).
+ */
+export async function correctedIdentity(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  lot: Lot,
+  row: MatchRow,
+) {
+  const keys = await correctionKeys(client, snapshot, lot, row)
+  const identity = decodeIdentity(row)
+  if (identity.kind === 'examine') {
+    const current = await withoutStaleAmendments(client, identity)
+    return { ...(await correctionOf(client, current, keys)), changed: true }
+  }
+  return operatorSearch(client, row, keys)
+}
+
+/** The operator's identity of a lot with these identifiers, and what it is searched with. */
+export async function operatorSearch(
+  client: PoolClient,
+  row: MatchRow,
+  keys: readonly MatchKeyDto[],
+) {
+  const next = await operatorIdentity(client, row, keys)
+  return { ...next, ...(await searchKeysOf(client, next.identity, keys)) }
+}
+
 /**
  * What a lot is searched with under this identity of Examine's: that identity or, when the lot's
  * draft confirms otherwise, the operator's correction of it. An edit records a correction, but
@@ -204,7 +232,7 @@ export async function examineSearch(
   client: PoolClient,
   snapshot: CaptureSnapshotDto,
   lot: Lot,
-  identity: Extract<MatchIdentityDto, { kind: 'examine' }>,
+  identity: ExamineIdentity,
 ) {
   const found = await searchKeysOf(client, identity)
   const confirmed = confirmedIdentifiers(snapshot, lot)
@@ -218,17 +246,7 @@ export async function examineSearch(
   if (!contradicts(confirmed, merged) && confirmedSearched(confirmed, searched)) {
     return { identity, ...found }
   }
-  const corrected: MatchIdentityDto = { kind: 'operator', revision: '1' }
-  const amendments = amendmentsKept(proposals.amendments, confirmed)
-  if (!amendments.length) {
-    return { identity: corrected, ...(await searchKeysOf(client, corrected, confirmed)) }
-  }
-  const amended = { ...corrected, amendments }
-  return {
-    identity: amended,
-    ...(await searchKeysOf(client, amended, confirmed)),
-    operatorKeys: confirmed,
-  }
+  return correctionOf(client, identity, confirmed)
 }
 
 /** The keys the lot's latest request searched with. */

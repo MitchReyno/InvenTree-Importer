@@ -435,6 +435,21 @@ describe('operator-identity.service', () => {
     }
   })
 
+  test('correcting Examine’s identity keeps what Research found that says nothing else', async () => {
+    const lot = operatorLotStore(undefined, 'now')
+    await lot.examine('OTHER-1')
+    await lot.settle()
+    for (const read of [{ ipn: 'IPN-9' }, { mpn: 'OTHER-1' }]) {
+      assert.strictEqual((await lot.research({ maker: 'Yageo', ...read })).outcome, 'merges')
+      await lot.settle()
+    }
+    const [ipn] = lot.amendments()
+    await lot.draft({ mpn: MPN })
+    assert.deepEqual(lot.identity(), { kind: 'operator', revision: '1', amendments: [ipn] })
+    assert.deepEqual(await lot.own(), [`Yageo ${MPN}`])
+    assert.include(JSON.stringify(lot.keys()), 'IPN-9')
+  })
+
   test('on an existing Part, a closer MPN than a corrected one is asked about', async () => {
     const lot = operatorLotStore(undefined, 'now')
     await lot.examine('OTHER-1')

@@ -90,6 +90,9 @@ export type Reading = {
   alias?: string | undefined
 }
 
+/** How an edit says what the lot is: by starting a Part for it, or by changing its draft. */
+type Said = 'started' | 'edited' | false
+
 /** The rules a lot of the operator's follows, which a comparison can take from elsewhere. */
 export type Rules = Pick<
   typeof operatorIdentity,
@@ -348,7 +351,7 @@ export function operatorLotStore(
    * move), the edit's hooks follow it, and the sweep searches what has drifted or gone stale.
    * Review starts a Part for a lot on none (`start_part`), which can be the lot's own.
    */
-  const followExamine = async (said: 'edited' | 'started' | false = false) => {
+  const followExamine = async (said: Said = false) => {
     const before = row!.searchGeneration
     const capture = snapshot()
     const lot = capture.lots[0]!
@@ -395,7 +398,7 @@ export function operatorLotStore(
   }
 
   /** As `afterEdit` and then the sweep do: searches again when the identity or binding changed. */
-  const follow = async (said: 'edited' | 'started' | false = false) => {
+  const follow = async (said: Said = false) => {
     if (byExamine) {
       return followExamine(said)
     }
@@ -461,6 +464,7 @@ export function operatorLotStore(
       if (starts) {
         addPart()
       }
+      const was = identifies(parts.find(({ id }) => id === part)!.choice)
       choose(
         given
           ? {
@@ -482,7 +486,9 @@ export function operatorLotStore(
       if (choice.mode === 'create') {
         validatePartSpec(choice.spec, TARGET, observations, catalogue_drafts)
       }
-      await follow(starts ? 'started' : 'edited')
+      const says = starts || identifies(choice) !== was
+      const how = starts ? 'started' : 'edited'
+      await follow(says && how)
     },
     /** The operator moves the lot to an empty draft of their own. */
     move: async () => {
@@ -619,6 +625,7 @@ export function operatorLotStore(
       const identity = decodeIdentity(row!)
       const given = await rules.operatorKeysOf(client, LOT, identity)
       await request(withAmendment(identity, id), given, undefined, 'amendment')
+      match.amended()
       return { outcome: 'merges' as const, id }
     },
     goesStale: async (id: string) => {
@@ -695,6 +702,18 @@ export function operatorLotStore(
 }
 
 const snapshots = new Map<string, CaptureSnapshotDto>()
+
+/** `identifyingChoice`: what of a draft says which Part it is. Its name does only alone. */
+const identifies = (choice: Part['choice']) => {
+  if (choice.mode !== 'create') {
+    return choice.mode
+  }
+  const { name, manufacturer, supplier } = choice.spec
+  return canonicalRecord({
+    ...{ manufacturer, supplier },
+    name: manufacturer || supplier ? null : name,
+  })
+}
 
 /** `processing_match_part_identifiers`: what a draft confirms, but for its name. */
 const identifiersOf = (spec: Spec) => {

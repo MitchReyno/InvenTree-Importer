@@ -74,6 +74,8 @@ export function examinedLotMatch(lot: Kept) {
       }
     | undefined
   let found: MatchResult | undefined
+  /** The identity revision the Research session has been told of. */
+  let known: bigint | undefined
 
   const requestAt = (generation: bigint) =>
     lot.requests.find((item) => item.generation === generation.toString())!
@@ -193,9 +195,9 @@ export function examinedLotMatch(lot: Kept) {
     /** Whether an outcome for what the lot is now is in force, on the Part it was made for. */
     stands: () => !pending() && bound() && outcome() !== undefined,
     /**
-     * Whether an amendment is taken and applied (`refuseHeldLot`, `stillBuildsOn`): from a session
-     * the last outcome started, on the lot's Part now and an identity that is all current, unless
-     * the lot asks. A search may be pending.
+     * Whether an amendment is taken and applied (`refuseHeldLot`, `refuseChangedIdentity`,
+     * `stillBuildsOn`): from a session the last outcome started, on the lot's Part now and an
+     * identity it knows that is all current, unless the lot asks. A search may be pending.
      */
     amends: () =>
       !question &&
@@ -204,7 +206,12 @@ export function examinedLotMatch(lot: Kept) {
       sameBinding(recorded.binding, lot.binding()) &&
       bound() &&
       lot.current() &&
+      known === lot.row().identityRevision &&
       (pending() || outcome() !== undefined),
+    /** Research's own amendment was merged, and its session told the new revision. */
+    amended: () => {
+      known = lot.row().identityRevision
+    },
     settle: (finds: Finds) => {
       if (!pending()) {
         return
@@ -214,6 +221,7 @@ export function examinedLotMatch(lot: Kept) {
       const step = nextStep(result, standing())
       found = result
       lot.change({ settledGeneration: searchGeneration })
+      known = lot.row().identityRevision
       const covered = coveredOf(result)
       switch (step.kind) {
         case 'question':
@@ -231,7 +239,14 @@ export function examinedLotMatch(lot: Kept) {
     /** `askWithoutSearch`, once its request is committed: an amendment's question. */
     askOfAmendment: (kind: 'conflict' | 'unresolved') => {
       const { searchGeneration } = lot.row()
-      found = resultOf(requestAt(searchGeneration).keys, 'nothing')
+      // `settleWithoutReads`, whatever the keys.
+      const { keys } = requestAt(searchGeneration)
+      const note = {
+        stage: 'research' as const,
+        kind: 'relation' as const,
+        text: 'Read the marking.',
+      }
+      found = { ...resultOf(keys, 'nothing'), searched: 'local_only', notes: [note] }
       lot.change({ settledGeneration: searchGeneration })
       open(kind)
     },

@@ -224,6 +224,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 28, own attempt to break it:** the same PostgreSQL test moves the lot both ways, and fails for either without its rule. The sequence now checks its rules after a refused decision too, and takes an amendment only on an identity that is all current. 4,000 orders pass.
 
+- **2027-01-02, task 3, round 29, impact:** every path that turns Examine's identity into the operator's now goes through `correctionOf`: `examineSearch` (the sweep, Check again, Examine's own output) and `correctedIdentity` (edits and Review's commands). `correctedIdentity`'s other callers have a correction that stands already, whose identity is the operator's, so they are as before. A stale amendment left out is told by `droppedBy`, which `requestSearch` runs for every caller.
+
+- **2027-01-02, task 3, round 29, own attempt to break it:** searched for every place that makes `{ kind: 'operator', revision: '1' }` and every caller of `operatorSearch`. Tried amendments that agree, name another part, or give only an IPN, before a correction made by an edit. The new test fails without the rule. With the store corrected, 4,000 orders pass.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -363,3 +367,6 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **Task 3, round 27 (`fa9c7f9a4`), Codex, one blocking, three others, all fixed:**
   - Pre-existing: moving a lot onto another's draft by an edit corrected the lot already there, as round 26 found for Review. Round 26's fix should have covered both.
   - Introduced, tests only: the store applied amendments to an identity with a stale part and started a Part with no values, and the sequence checked nothing after a refused decision.
+- **Task 3, round 28 (`250ed7045`), Codex, one blocking, three others, all fixed:**
+  - Introduced: a correction that an edit or a Review command began dropped every finding of Research's, though one the sweep or Check again began kept those that say nothing else. Round 26's rule was written for the second path only. There is now one function for both. Edits did this on main too, but there Review's commands began none.
+  - Introduced, tests only: the store took amendments on an identity the session hadn't been told of, made Examine's identity stale when a draft was only renamed, and gave an amendment's question a remote search.
