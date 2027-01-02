@@ -30,12 +30,10 @@ function kept(
     held = STRONG,
     given = [],
     binding = { part_subject_id: NEW },
-    examined = false,
   }: {
     held?: MatchKeyDto
     given?: { name?: string; mpn?: string; sku?: string }[]
     binding?: Partial<MatchBindingDto>
-    examined?: boolean
   } = {},
 ) {
   const snapshot = captureSnapshot({
@@ -57,10 +55,6 @@ function kept(
     {
       match: 'FROM public.capture_selection',
       reply: () => given.map((version) => ({ name: null, mpn: null, sku: null, ...version })),
-    },
-    {
-      match: 'SELECT 1 FROM public.processing_match_search',
-      reply: () => (examined ? [{}] : []),
     },
     {
       match: 'SELECT request_bytes',
@@ -90,10 +84,6 @@ describe('kept-identifiers.service', () => {
       assert.isUndefined(await kept(named, { given: [version] }))
       assert.isUndefined(await kept({ mode: 'unset' }, { given: [name, version] }))
     }
-  })
-
-  test('a lot Examine once identified keeps none, as they could be Examine’s', async () => {
-    assert.isUndefined(await kept({ mode: 'unset' }, { examined: true }))
   })
 
   test('a number that can’t be searched with gives the draft none, now or since cleared', async () => {

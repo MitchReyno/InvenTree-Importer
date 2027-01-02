@@ -19,6 +19,7 @@ import {
   choiceChanged,
   chosenPartPk,
   recordOperatorChoice,
+  requestNow,
   recordOwnParts,
 } from './choice.service.ts'
 import { recordIdentityCorrections } from './correction.service.ts'
@@ -40,7 +41,6 @@ import {
   decodeRequest,
   lockMatch,
   readMatch,
-  requestSearch,
   sameBinding,
   searchPending,
   type MatchRow,
@@ -121,7 +121,7 @@ export async function checkMatches(
           }
           fail('match_waiting', 409)
         }
-        const requested = await requestSearch(client, {
+        const requested = await requestNow(client, config, capture.snapshot, row, {
           batchId,
           lotId,
           identity: now.identity,
@@ -314,7 +314,7 @@ async function requestBatchSearches(
         (await tellStaleAmendments(client, { batchId, lotId, from: at, to: at }, stale)) || told
       continue
     }
-    await requestSearch(client, {
+    await requestNow(client, config, capture.snapshot, row, {
       batchId,
       lotId,
       identity: now.identity,
@@ -412,7 +412,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
         if (!next.changed) {
           continue
         }
-        await requestSearch(client, {
+        await requestNow(client, config, after, row, {
           batchId: after.id,
           lotId: lot.id,
           identity: next.identity,

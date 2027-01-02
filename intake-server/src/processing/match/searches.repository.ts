@@ -77,16 +77,6 @@ export async function searchedIdentityCited(client: PoolClient, lotId: string, p
   return (rows.rowCount ?? 0) > 0
 }
 
-/** Whether the lot has ever been searched under an identity of Examine's. */
-export async function searchedForExamine(client: PoolClient, lotId: string) {
-  const rows = await client.query(
-    `SELECT 1 FROM public.processing_match_search
-     WHERE lot_id=$1 AND convert_from(request_bytes,'UTF8')::jsonb->'identity'->>'kind'='examine' LIMIT 1`,
-    [lotId],
-  )
-  return rows.rows.length > 0
-}
-
 export function selectSearchResult(client: PoolClient, lotId: string, generation: string) {
   return client.query<{ result_bytes: Buffer | null; result_digest: Buffer | null }>(
     'SELECT result_bytes,result_digest FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',

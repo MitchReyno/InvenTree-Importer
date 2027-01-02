@@ -1,21 +1,16 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
-import { canonicalRecord } from '@invimport/contracts/json'
 import {
   amendmentsStand,
   identityProposals,
   mergeIdentity,
   operatorFields,
-  searchKeysOf,
 } from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { namesCompany, operatorKeys } from './keys.ts'
-import { selectRequestBytes } from './searches.repository.ts'
 import { withoutStaleAmendments } from './stale-amendments.service.ts'
 import {
   decodeIdentity,
-  decodeRequest,
-  keysMayBeExamines,
   madeFromOperatorKeys,
   operatorKeysOf,
   type MatchRow,
@@ -23,26 +18,10 @@ import {
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
-/** The keys the lot's latest request searched with. */
-async function requestedKeys(client: PoolClient, row: MatchRow) {
-  const latest = await selectRequestBytes(client, row.lotId, row.searchGeneration.toString())
-  return latest.rows[0] ? decodeRequest(latest.rows[0].request_bytes).keys : []
-}
-
-/** Whether the lot's latest request searched with what these keys and its findings give now. */
-async function searchedWith(
-  client: PoolClient,
-  row: MatchRow,
-  identity: MatchIdentityDto,
-  keys: readonly MatchKeyDto[],
-) {
-  const now = await searchKeysOf(client, identity, keys)
-  return canonicalRecord(now.keys) === canonicalRecord(await requestedKeys(client, row))
-}
-
 /**
  * The operator's identifiers for their lot now. A lot a decision bound to an existing Part, or
- * moved to a new one, keeps the ones it was searched with: its target changed, not what it is.
+ * moved to a new one, keeps the ones it was searched with: its target changed, not what it is. A lot
+ * last searched under Examine's identity, before its photos left, has none there.
  */
 export async function operatorKeysNow(
   client: PoolClient,
@@ -52,11 +31,7 @@ export async function operatorKeysNow(
 ) {
   const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
   if (row && part?.choice.mode === 'set') {
-    const identity = decodeIdentity(row)
-    return identity.kind === 'operator'
-      ? operatorKeysOf(client, row.lotId, identity)
-      : // TODO(#1325): these include its match notes' keys.
-        requestedKeys(client, row)
+    return operatorKeysOf(client, row.lotId, decodeIdentity(row))
   }
   return (await keptIdentifiers(client, snapshot, lot, row)) ?? operatorKeys(snapshot, lot)
 }
@@ -80,31 +55,17 @@ export async function operatorIdentity(
     return { identity: { kind: 'operator', revision: '1' }, changed: true }
   }
   const current = await withoutStaleAmendments(client, identity)
-  // TODO(#1325): the merge doesn't protect such a lot yet, so its findings go with any changed key.
-  const examined = await keysMayBeExamines(client, row!)
-  const same = examined
-    ? await searchedWith(client, row!, identity, keys)
-    : await madeFromOperatorKeys(client, row!.lotId, identity, keys)
-  if (same) {
+  if (await madeFromOperatorKeys(client, row!.lotId, identity, keys)) {
     return { identity: current, changed: current !== identity }
   }
   const revision = (BigInt(identity.revision) + 1n).toString()
   const held = await operatorKeysOf(client, row!.lotId, identity)
-  const kept = !examined && (current.amendments?.length || current.notes?.length)
+  const kept = current.amendments?.length || current.notes?.length
   if (kept && amendmentsStand(await identityProposals(client, current), held, keys)) {
     const revised = { ...current, kind: 'operator' as const, revision }
     return { identity: revised, changed: true, operatorKeys: keys }
   }
   return { identity: { kind: 'operator', revision }, changed: true }
-}
-
-/**
- * The operator's keys no amendment may put another value over. None on a lot whose photos left, as
- * those Match stores can then be Examine's.
- */
-async function heldKeys(client: PoolClient, row: MatchRow, own: readonly MatchKeyDto[]) {
-  const held = own.filter(namesCompany)
-  return held.length && (await keysMayBeExamines(client, row)) ? [] : held
 }
 
 /** The identifiers the lot's draft confirms now. A bare name isn't one. */
@@ -126,9 +87,7 @@ export async function mergedIdentityOf(
 ) {
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const held =
-    identity.kind === 'examine'
-      ? draftedKeys(snapshot, row.lotId)
-      : await heldKeys(client, row, own)
+    identity.kind === 'examine' ? draftedKeys(snapshot, row.lotId) : own.filter(namesCompany)
   return mergeIdentity(await identityProposals(client, identity), baseId, own, held)
 }
 
@@ -140,12 +99,7 @@ export async function shownIdentity(
 ) {
   const identity = decodeIdentity(row)
   const own = (await operatorKeysOf(client, row.lotId, identity)).filter(namesCompany)
-  // TODO(#1325): keys from a lot whose photos left can be Examine's, which have no InvenTree ID.
-  const examined = own.length > 0 && (await keysMayBeExamines(client, row))
-  const theirs = own.filter(
-    (key) => !examined || (key.kind === 'mpn' && key.manufacturer_pk !== undefined),
-  )
-  return mergedIdentityOf(client, row, identity, theirs, snapshot)
+  return mergedIdentityOf(client, row, identity, own, snapshot)
 }
 
 /**
@@ -161,6 +115,6 @@ export async function judgedFields(
   const identity = decodeIdentity(row)
   const own = await operatorKeysOf(client, row.lotId, identity)
   const merged = await mergedIdentityOf(client, row, identity, own, snapshot)
-  const theirs = [...(await heldKeys(client, row, own)), ...draftedKeys(snapshot, row.lotId)]
+  const theirs = [...own, ...draftedKeys(snapshot, row.lotId)]
   return [...merged, ...operatorFields(theirs.filter(namesCompany))]
 }
