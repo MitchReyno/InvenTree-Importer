@@ -1,6 +1,6 @@
 # remove-dbos
 
-A decision record for [#1228](https://github.com/MitchReyno/InvenTree-Importer/issues/1228): does the intake server keep DBOS? **No. Remove it, sessions first and apply second.** The owner agreed on 2027-01-02. The full plan comes next, and is reviewed before any code changes.
+A decision record for [#1228](https://github.com/MitchReyno/InvenTree-Importer/issues/1228): does the intake server keep DBOS? **No. Remove it, sessions first and apply second.** The owner agreed on 2027-01-02. The [plan](proposal.md) is reviewed before any code changes.
 
 Read from `main` at `7e9cc12c` with DBOS 5.4.0, on 2027-01-02.
 
@@ -58,34 +58,9 @@ If the new apply loop is wrong, a run can wait, stop part way, or ask for an ins
 
 No batch counts as real yet, so the tables can change without carrying old rows over. That gets harder later.
 
-## How it would work
+## The plan
 
-**Sessions.** Each pass starts a turn for queued sessions, skipping those this worker is already driving, up to the free slots.
-
-- It reads in claim order, and only the profiles this worker runs. That settles the scan half of [#753](https://github.com/MitchReyno/InvenTree-Importer/issues/753). A first turn also needs this worker's handler version, and still goes through `executeSessionCommand`'s checks. Later turns don't, as now.
-- A session whose turn ends without a claim, for any reason, isn't tried again for up to a minute, and doesn't count against the free slots meanwhile. Otherwise sessions that can't start would keep later ones out.
-- A turn that throws is caught and logged, and the worker carries on.
-
-**Apply.** The runner:
-
-1. Takes an advisory lock for its deployment, and refuses to start without it. If it loses the lock, it claims nothing more and stops its apply child.
-2. Inspects any dispatch left `running`, holding the deployment's writer lock while it does, so no apply child is still sending. It can't wait on the host claim, which outlives a crash on purpose.
-3. Takes the oldest queued dispatch and tries it until it is decided, pausing 2 s to 1 min between tries. Settling cancelled dispatches and sending provenance files carry on beside this, as now.
-4. Settles a dispatch whose attempt throws for good: a queued one as `finished` with a reason, and a `running` one as `interrupted` unless its journal says the run is over. `attemptManualDispatch` has to change for this, because its writer check throws before it reads the dispatch.
-
-**Leftovers.** The outbox, the workflow columns, the scheduler login and URL, and the DBOS cases in backup, wipe and tests go last.
-
-**Specs.** `processing-coordination` and `apply-execution` name DBOS's delivery and recovery. `operations-backup-restore` and `provider-runtime` name the scheduler's URL or database. `processing-agent-sessions` needs a wording change.
-
-## Order
-
-| PR | Work                                        | Why there                                                                                                       |
-| -- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| 1  | Sessions                                    | DBOS gives them least, so it is the safer place to prove the pattern                                            |
-| 2  | Apply, with the runner's lock               | The risk is here. It needs crash tests with real processes and a seeded sequence test                           |
-| 3  | Leftovers, and the changes to BI-033's plan | Only once nothing starts DBOS. It changes the archive format, so it has to say what happens to existing backups |
-
-Stopping after PR 1 leaves the "sessions only" option, which works but saves little.
+[The proposal](proposal.md), [design](design.md) and [tasks](tasks.md) own what is built and in which order. This page stays as the record of the decision.
 
 ## What would change the recommendation
 
@@ -97,7 +72,3 @@ Stopping after PR 1 leaves the "sessions only" option, which works but saves lit
 - Remove DBOS, and add no package in its place.
 - BI-033 doesn't wait. Its scheduler login, ownership check and restore step are held, and PR 3 takes them out of its plan.
 - Backups made before PR 3 need not stay restorable, because no batch counts as real yet.
-
-## Left for the plan
-
-- An existing database keeps its `dbos` schema after PR 3. Drop it in a migration, which needs the migration login to own it, or leave it to the operator?
