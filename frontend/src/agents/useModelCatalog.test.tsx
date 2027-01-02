@@ -388,3 +388,40 @@ test('a list read sent before Try again was taken is read again', async () => {
   await advance(0)
   expect(client.modelCatalog).toHaveBeenCalledTimes(2)
 })
+
+test('a sign-in method changed elsewhere reads that list at once, and qualifies it until it lands', async () => {
+  const client = source(modelCatalog())
+  const cache = createServerQueryClient()
+
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ServerStateProvider scope={fixtureScope} client={cache}>
+      {children}
+    </ServerStateProvider>
+  )
+
+  const { claude, codex } = modelCatalog()
+  const saved = { claude: claude.authentication, codex: codex.authentication }
+  const { result, rerender } = renderHook(
+    ({ authentication }) => useModelCatalog(client, { authentication }),
+    { wrapper, initialProps: { authentication: saved } },
+  )
+  await advance(0)
+  expect(result.current.standingOf('claude')).toBe('current')
+  expect(client.modelCatalog).toHaveBeenCalledTimes(1)
+
+  const other = claude.authentication === 'api_key' ? 'subscription' : 'api_key'
+  client.modelCatalog.mockResolvedValue(
+    modelCatalog({ claude: { ...claude, authentication: other } }),
+  )
+  rerender({ authentication: { ...saved, claude: other } })
+  expect(result.current.standingOf('claude')).toBe('updating')
+  expect(result.current.standingOf('codex')).toBe('current')
+  await advance(0)
+  expect(client.modelCatalog).toHaveBeenCalledTimes(2)
+  expect(result.current.standingOf('claude')).toBe('current')
+
+  client.modelCatalog.mockRejectedValue(new Error('offline'))
+  rerender({ authentication: saved })
+  await advance(5_000)
+  expect(result.current.standingOf('claude')).toBe('unavailable')
+})

@@ -14,7 +14,7 @@ import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { readAfterHint } from '#/queries/useReadAfterHint'
 import { isLaterRead } from '#/capture/later-read'
-import { batchStanding, useReadFailed, type Standing } from '#/queries/standing'
+import { batchStanding, useReadFailed, worstStanding, type Standing } from '#/queries/standing'
 import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -89,7 +89,7 @@ import { QuestionAnswer } from './questions/QuestionAnswer'
 import { ProcessingOverview } from './ProcessingOverview'
 import { ProcessingSkeleton } from './ProcessingSkeleton'
 import { StepPage } from './StepPage'
-import { NotOfferedPill } from './NotOfferedPill'
+import { ModelWarning } from './ModelWarning'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
 import { ExamineView } from './ExamineView'
@@ -114,8 +114,8 @@ import { startFreshReason } from '#/processing/start-fresh'
 import {
   settingsAreRecent,
   SETTINGS_VERIFY_MS,
-  useRecentSettings,
   useSettingsCatchUp,
+  useSettingsStanding,
 } from '#/processing/useSettingsCatchUp'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
@@ -319,7 +319,6 @@ export function ProcessingWorkspace({
   const catalogSource = agents?.modelCatalog
     ? { modelCatalog: agents.modelCatalog, refreshModelCatalog: agents.refreshModelCatalog }
     : undefined
-  const catalog = useModelCatalog(catalogSource, { enabled: agentStep !== undefined })
   const decisions = (snapshot?.jobs ?? []).map((job) => job.start_fresh)
   const settingsKey = serverQueryKey(scope, 'agent-settings')
   const settingsFresh = useFreshRead({
@@ -333,7 +332,16 @@ export function ProcessingWorkspace({
     refetchInterval: SETTINGS_VERIFY_MS,
   })
   const agentSettings = settingsFresh.query
-  const settingsRecent = useRecentSettings(agentSettings.dataUpdatedAt)
+  const signIns = agentStep &&
+    agentSettings.data && {
+      claude: agentSettings.data.providers.claude.authentication,
+      codex: agentSettings.data.providers.codex.authentication,
+    }
+  const catalog = useModelCatalog(catalogSource, {
+    enabled: agentStep !== undefined,
+    authentication: signIns,
+  })
+  const settingsStanding = useSettingsStanding(settingsFresh)
   useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
 
   // A read that failed or paused keeps old data; it is withheld rather than shown as current.
@@ -345,22 +353,24 @@ export function ProcessingWorkspace({
     ? (batchSessions.list?.batches.find((item) => item.batch_id === batch.id)?.first_started_at ??
       undefined)
     : undefined
-  const sessionLimit = liveRead(agentSettings) ? agentSettings.data?.session_concurrency : undefined
+  const sessionLimit =
+    settingsStanding === 'unavailable' ? undefined : agentSettings.data?.session_concurrency
   const runsModel =
-    agentStep && liveRead(agentSettings) && agentSettings.data
-      ? stepModel(agentSettings.data, agentStep)
-      : null
-  const runsOn =
-    runsModel && agentSettings.data
-      ? catalog.viewsFor({
-          claude: agentSettings.data.providers.claude.authentication,
-          codex: agentSettings.data.providers.codex.authentication,
-        })[runsModel.provider]
-      : undefined
+    agentStep && agentSettings.data ? stepModel(agentSettings.data, agentStep) : null
+  const runsOn = runsModel ? catalog.viewsFor(signIns)[runsModel.provider] : undefined
   const modelGone =
     runsModel && runsOn && notOffered(runsOn, runsModel.model)
       ? modelName(runsOn, runsModel.model)
       : null
+  // What is offered depends on the settings and that provider's list alike.
+  const modelStanding = worstStanding([
+    settingsStanding,
+    runsModel ? catalog.standingOf(runsModel.provider) : 'current',
+  ])
+  const modelWarning =
+    modelGone || (catalogSource && runsModel && modelStanding !== 'current') ? (
+      <ModelWarning name={modelGone} standing={modelStanding} />
+    ) : undefined
   // The batch's own read says whether it is paused; a change shows once it is read again. Pause
   // and Resume send no revision, so they wait for a read started after the last live hint.
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
@@ -752,7 +762,7 @@ export function ProcessingWorkspace({
       { current: fresh.nonStatusCurrent, failed: false },
       agents && {
         revision: agentSettings.data?.revision,
-        current: settingsFresh.nonStatusCurrent && settingsRecent,
+        current: settingsStanding === 'current',
         failed: settingsFresh.phase === 'failed',
       },
     )
@@ -865,8 +875,9 @@ export function ProcessingWorkspace({
     ...retained,
     questions: retained.questions.filter((question) => !confirmedAnswer(question.id)),
   }
-  // The batch's session list as rows, once this mount has read it; until then the snapshot's.
-  const sessionList = liveRead(batchSessions.fresh.query)
+  // The batch's session list as rows, once read; until then the snapshot's, which can be fewer. A
+  // list that can't be read again keeps its rows, and its standing says so.
+  const sessionList = batchSessions.list
     ? {
         rows: listedSessions(batchSessions.rows, subjects, activeLotIds),
         more: batchSessions,
@@ -875,7 +886,11 @@ export function ProcessingWorkspace({
   // Rows come from the session list once read, otherwise from the snapshot; each from its own read.
   const sessionStatusStale: ReadonlySet<string> = sessionList
     ? batchSessions.statusStale
-    : new Set(fresh.displayCurrent ? [] : (source?.sessions ?? []).map((row) => row.jobId))
+    : new Set(
+        fresh.displayCurrent || standing === 'unavailable'
+          ? []
+          : (source?.sessions ?? []).map((row) => row.jobId),
+      )
 
   /**
    * A refusal that holds whatever attempt the job is on, such as an archived batch or a retired
@@ -1554,6 +1569,7 @@ export function ProcessingWorkspace({
                     matchQuestions={attention?.processing.match?.questions ?? 0}
                     onOpenSession={openSession}
                     sessionList={sessionList}
+                    sessionsStanding={agents ? batchSessions.standing : 'current'}
                     sessionRecovery={sessionRecovery}
                     sessionStatusStale={sessionStatusStale}
                     instructions={
@@ -1592,6 +1608,7 @@ export function ProcessingWorkspace({
                     startedAt={started}
                     lotsFormed={lotsFormed(shownBatch.lots)}
                     sessionLimit={sessionLimit}
+                    limitStanding={settingsStanding}
                     pause={pause}
                     paused={snapshot.paused === true}
                     standing={standing}
@@ -1622,10 +1639,11 @@ export function ProcessingWorkspace({
                     }
                     onOpenSession={openSession}
                     sessionList={sessionList}
+                    sessionsStanding={agents ? batchSessions.standing : 'current'}
                     sessionRecovery={sessionRecovery}
                     sessionStatusStale={sessionStatusStale}
                     help={STEP_HELP[view]}
-                    modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
+                    modelWarning={modelWarning}
                     answered={answeredGroup(jobs)}
                   >
                     {view === 'images' || jobs.length > 0 ? (

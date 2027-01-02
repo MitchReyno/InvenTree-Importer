@@ -2,8 +2,12 @@ import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchKeyDto } from '@invimport/contracts'
 import { partDraftVersions } from '#/capture/reads.service.ts'
 import { draftGives, namesCompany, operatorKeys } from './keys.ts'
-import { searchedForExamine } from './searches.repository.ts'
-import { decodeIdentity, operatorKeysOf, type MatchRow } from './state.service.ts'
+import {
+  decodeIdentity,
+  keysMayBeExamines,
+  operatorKeysOf,
+  type MatchRow,
+} from './state.service.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
@@ -34,7 +38,7 @@ export async function keptIdentifiers(
     return undefined
   }
   // TODO(#1325): these can be Examine's, taken as the operator's when the lot's photos left.
-  if (await searchedForExamine(client, row.lotId)) {
+  if (await keysMayBeExamines(client, row)) {
     return undefined
   }
   const held = await operatorKeysOf(client, row.lotId, decodeIdentity(row))

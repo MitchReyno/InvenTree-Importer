@@ -6,6 +6,7 @@ import {
   isDraftReference,
   isPlaceholderSku,
   partNumber,
+  strongKey,
   supplierDraft,
 } from '@invimport/contracts'
 import type {
@@ -23,24 +24,7 @@ const KEY_MAX_CHARACTERS = 256
 /** How Match compares part numbers: the contracts' rule, shared with Review's records. */
 export const mpnKey = partNumber
 
-export { companiesAgree, companyKey, companyWords }
-
-/** Whether a key alone can find the lot's Part: an MPN or type with its maker, NSN, IPN or SKU. */
-export function strongKey(key: MatchKeyDto) {
-  switch (key.kind) {
-    case 'mpn':
-      return key.manufacturer !== undefined || key.manufacturer_pk !== undefined
-    case 'sku':
-      // A house or distributor number with no supplier can't find a Part alone.
-      return key.house_number !== true
-    case 'type':
-    case 'nsn':
-    case 'ipn':
-      return true
-    case 'batch_code':
-      return false
-  }
-}
+export { companiesAgree, companyKey, companyWords, strongKey }
 
 /**
  * The keys a remote search reads InvenTree by: every strong key, and a house or distributor

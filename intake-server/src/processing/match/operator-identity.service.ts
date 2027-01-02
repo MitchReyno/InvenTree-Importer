@@ -10,11 +10,12 @@ import {
 } from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { namesCompany, operatorKeys } from './keys.ts'
-import { searchedForExamine, selectRequestBytes } from './searches.repository.ts'
+import { selectRequestBytes } from './searches.repository.ts'
 import { withoutStaleAmendments } from './stale-amendments.service.ts'
 import {
   decodeIdentity,
   decodeRequest,
+  keysMayBeExamines,
   madeFromOperatorKeys,
   operatorKeysOf,
   type MatchRow,
@@ -80,7 +81,7 @@ export async function operatorIdentity(
   }
   const current = await withoutStaleAmendments(client, identity)
   // TODO(#1325): the merge doesn't protect such a lot yet, so its findings go with any changed key.
-  const examined = await searchedForExamine(client, row!.lotId)
+  const examined = await keysMayBeExamines(client, row!)
   const same = examined
     ? await searchedWith(client, row!, identity, keys)
     : await madeFromOperatorKeys(client, row!.lotId, identity, keys)
@@ -98,39 +99,53 @@ export async function operatorIdentity(
 }
 
 /**
- * The operator's keys no amendment may put another value over. None on a lot Examine ever
- * identified, as those Match stores can then be Examine's or ones the operator took back.
+ * The operator's keys no amendment may put another value over. None on a lot whose photos left, as
+ * those Match stores can then be Examine's.
  */
-async function heldKeys(client: PoolClient, lotId: string, own: readonly MatchKeyDto[]) {
+async function heldKeys(client: PoolClient, row: MatchRow, own: readonly MatchKeyDto[]) {
   const held = own.filter(namesCompany)
-  // TODO(#1325): Examine's, taken when the lot's photos left.
-  // TODO(#1829): a correction's that the operator withdrew, while an amendment gives the same.
-  return held.length && (await searchedForExamine(client, lotId)) ? [] : held
+  return held.length && (await keysMayBeExamines(client, row)) ? [] : held
 }
 
-/** A lot's merged identity, with the operator's own keys. */
+/** The identifiers the lot's draft confirms now. A bare name isn't one. */
+function draftedKeys(snapshot: CaptureSnapshotDto | undefined, lotId: string) {
+  const lot = snapshot?.lots.find((candidate) => candidate.id === lotId)
+  return snapshot && lot ? operatorKeys(snapshot, lot).filter(namesCompany) : []
+}
+
+/**
+ * A lot's merged identity, with the operator's own keys. While the identity is Examine's, those
+ * are on its draft alone, which `snapshot` has.
+ */
 export async function mergedIdentityOf(
   client: PoolClient,
-  lotId: string,
+  row: MatchRow,
   identity: MatchIdentityDto,
   own: readonly MatchKeyDto[],
+  snapshot?: CaptureSnapshotDto,
 ) {
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
-  const held = await heldKeys(client, lotId, own)
+  const held =
+    identity.kind === 'examine'
+      ? draftedKeys(snapshot, row.lotId)
+      : await heldKeys(client, row, own)
   return mergeIdentity(await identityProposals(client, identity), baseId, own, held)
 }
 
 /** The merged identity the operator is shown: their own identifiers are those naming a company. */
-export async function shownIdentity(client: PoolClient, row: MatchRow) {
+export async function shownIdentity(
+  client: PoolClient,
+  row: MatchRow,
+  snapshot?: CaptureSnapshotDto,
+) {
   const identity = decodeIdentity(row)
   const own = (await operatorKeysOf(client, row.lotId, identity)).filter(namesCompany)
   // TODO(#1325): keys from a lot whose photos left can be Examine's, which have no InvenTree ID.
-  const inherited = own.length > 0 && row.binding.operator
-  const examined = inherited && (await searchedForExamine(client, row.lotId))
+  const examined = own.length > 0 && (await keysMayBeExamines(client, row))
   const theirs = own.filter(
     (key) => !examined || (key.kind === 'mpn' && key.manufacturer_pk !== undefined),
   )
-  return mergedIdentityOf(client, row.lotId, identity, theirs)
+  return mergedIdentityOf(client, row, identity, theirs, snapshot)
 }
 
 /**
@@ -145,12 +160,7 @@ export async function judgedFields(
 ) {
   const identity = decodeIdentity(row)
   const own = await operatorKeysOf(client, row.lotId, identity)
-  const merged = await mergedIdentityOf(client, row.lotId, identity, own)
-  // A lot Examine identified has the operator's on its draft alone. A bare name isn't confirmed.
-  const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
-  const theirs = [
-    ...(await heldKeys(client, row.lotId, own)),
-    ...(lot ? operatorKeys(snapshot, lot) : []),
-  ]
+  const merged = await mergedIdentityOf(client, row, identity, own, snapshot)
+  const theirs = [...(await heldKeys(client, row, own)), ...draftedKeys(snapshot, row.lotId)]
   return [...merged, ...operatorFields(theirs.filter(namesCompany))]
 }

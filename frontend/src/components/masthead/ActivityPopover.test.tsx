@@ -622,6 +622,26 @@ describe('ActivityPopover Resume', () => {
     },
   )
 
+  it.each([
+    ['queued', 'Queued; physical lane not held by this session'],
+    ['responding', 'No physical occupancy reported'],
+  ] as const)(
+    'says a %s session holds no slot only from a current read',
+    async (progress, claim) => {
+      const data = workingBatch({
+        active_sessions: [{ ...session('research', 1), progress, occupies_lane: false }],
+      })
+      const { unmount } = await popover(data)
+      expect(screen.getByRole('region', { name: 'Heyyy · Processing' })).toHaveTextContent(claim)
+      unmount()
+
+      await popover(data, { current: false })
+      expect(screen.getByRole('region', { name: 'Heyyy · Processing' })).not.toHaveTextContent(
+        claim,
+      )
+    },
+  )
+
   it('says when more batches wait than the read counts, with the way to them', async () => {
     await popover(workingBatch({ waiting_truncated: true }))
 

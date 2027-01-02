@@ -748,7 +748,7 @@ test('a failed row stays offering Start fresh, unavailable, while the Processing
   expect(api.processing.replaceSession).not.toHaveBeenCalled()
 })
 
-test('open failure details fall back to where the cause is when the session list stops reading', async () => {
+test('open failure details keep their cause when the session list stops reading, and the card says it did', async () => {
   const row = sessionRow({
     attempt_id: H.attempt,
     batch_id: H.batch,
@@ -769,9 +769,9 @@ test('open failure details fall back to where the cause is when the session list
   await act(async () => {
     await cache.refetchQueries({ queryKey: ['intake'] }).catch(() => {})
   })
-  expect(
-    await within(card).findByText('Failed · its cause shows on the full session page'),
-  ).toBeVisible()
+  expect(await within(card).findByText('Status unavailable')).toBeVisible()
+  expect(within(card).getByRole('region', { name: 'Session failure' })).toBeVisible()
+  expect(within(card).queryByText(/its cause shows on the full session page/)).toBeNull()
   expect(within(card).queryByText('Failed · the cause wasn’t recorded')).not.toBeInTheDocument()
 })
 
