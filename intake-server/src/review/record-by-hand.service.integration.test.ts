@@ -4,6 +4,7 @@ import { roundNeed, type HandAnswerDto, type ManualRunDto } from '@invimport/con
 import { useSystemClock } from '#test/support/clocks.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
+import { REFUSED_PRICE } from '#test/support/rounds.ts'
 
 useSystemClock()
 
@@ -86,6 +87,40 @@ describe('record-by-hand.service', () => {
     assert.deepEqual(await say(null), [409, 'hand_record_not_found'])
     assert.deepEqual(await say('done', { effect_key: a }), [409, 'hand_answer_not_offered'])
     assert.deepEqual(await say('done', { expected_run_revision: '1' }), [412, 'revision_conflict'])
+  })
+
+  test('a change only an excluded lot could send again takes an answer until it is included', async (t) => {
+    const batch = await releasedBatch(t)
+    const { a, b, accepted, apply, approved, fixture, prepared, price, setValue, valueChange } =
+      batch
+    await accepted(valueChange(tolerance, '1%'))
+    await accepted(valueChange(tolerance, '1%', { lot_id: b }))
+    await price(REFUSED_PRICE, b)
+    const runId = await approved(await prepared([a, b]))
+    await setValue(tolerance, '2%')
+    await apply(runId)
+    const read = async () => {
+      const run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+      return { run, step: run.supported_effects!.find(({ kind }) => kind === 'parameter_change')! }
+    }
+    assert.notProperty((await read()).step, 'hand_answers')
+
+    await accepted({ kind: 'lot_exclusion', lot_id: b, reason: 'Counted twice' })
+    const { run, step } = await read()
+    assert.strictEqual(roundNeed(run), 'not_made')
+    assert.deepEqual(step.hand_answers, ['done', 'nothing_to_do'])
+    const { status } = await fixture.http(`/runs/${runId}/hand-record`, {
+      expected_run_revision: run.revision,
+      effect_key: step.operation_key,
+      answer: 'done',
+    })
+    assert.strictEqual(status, 200)
+    assert.isNull(roundNeed((await read()).run))
+
+    await accepted({ kind: 'lot_exclusion', lot_id: b, reason: null })
+    const included = await read()
+    assert.strictEqual(roundNeed(included.run), 'not_made')
+    assert.notProperty(included.step, 'hand_record')
   })
 
   test('a batch archived since takes an answer, and takes it back', async (t) => {

@@ -17,12 +17,14 @@ An answer is about **one step of one round**. An approved plan never changes, so
 **It can be given** while all of these hold, worked out by the server when it reads the round and again when it takes the answer:
 
 1. The round is over (`settled_complete` or `settled_incomplete`).
-2. The step was certainly never made (`neverMade`), or is an issue or completion of an order that the operator left as it was.
-3. No later round took it up, and none can be prepared with it (`prepared_again`, `may_prepare_again`).
+2. The step was certainly never made (`neverMade`), was never sent because its stock line wasn't made, or is an issue or completion of an order that the operator left as it was.
+3. No later round took it up (`prepared_again`), and no lot that isn't excluded can take it into one. `may_prepare_again` counts excluded lots too, so the page can say to include one again. The answer is then offered beside that.
 4. It still asks: the server hasn't worked out that nobody is needed (`needs_nobody`).
 5. The record it goes on is known (`goes_on`), or no lot that wants the step can still go into a round. Such a lot needs what the step was to make, so the way on is its next round.
 
 "Nothing to do" can always be given then. "Done in InvenTree" needs a known record that wasn't found deleted. It isn't offered for an order line or issuing an order either, because Added has no advice for doing those two by hand, whatever stopped them.
+
+So every step a finished round still asks for has a way to end: a lot that can go in, or an answer. The random-order test checks that after every step.
 
 An answer already given isn't taken away by 4. One for a step with no known record doesn't count while 5 fails. It shows until one of the next list happens.
 
@@ -30,7 +32,7 @@ An answer already given isn't taken away by 4. One for a step with no known reco
 
 - the operator takes it back;
 - a later round takes the step up. That round answers for it from then on, and asks itself if it fails;
-- a round can send the step again, for example because its lot was released. Preparing again is then the way on, and an answer would hide it. If no round can any more, the same answer counts again;
+- a round can send the step again, for example because its lot was released, or included again. Preparing again is then the way on, and an answer would hide it. If no round can any more, the same answer counts again;
 - a lot that wants the step confirms the value or company part again after the answer was given. That is a new wish, and the answer was about the old one.
 
 While it counts, `roundNeed` leaves the step out. Nothing else does: the step is still said and counted as not made, and an unknown result or something to recover asks as before, since those are decided first.
@@ -92,6 +94,8 @@ Core flows touched: `apply-run`, whose page after a round changes. Its evidence 
 
 ## Risks and open decisions
 
+- In an archived batch, a step that a lot could still take into a round gets no answer. Nothing can be prepared there, but the batch can be brought back and the lot added or excluded.
+- After a split, a half may still send a step that is offered an answer, because the server doesn't say so yet ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)). If a later round does send it, the answer stops counting.
 - An answer about a file stands if the file is cleared and chosen again (DR-4).
 - A step stopped after it was sent can't be answered and goes on asking, as now. An order left as it was is the exception ([proposal](proposal.md#scope-and-non-goals)).
 - A value confirmed again in one window within milliseconds of an answer in another can be ordered wrongly, because a confirmation keeps the time its transaction began. The operator would have to do both at once, and can take the answer back.

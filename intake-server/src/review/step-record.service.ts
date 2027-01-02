@@ -11,7 +11,7 @@ import {
   writtenTo,
 } from '#/execution/effects/state-rules.ts'
 import { isOfOrder } from './order-step.ts'
-import type { Again } from './round-outcomes.service.ts'
+import type { PreparedAgain } from './round-outcomes.service.ts'
 import { madeAnywhere, type MadeDrafts } from './same-change.ts'
 
 type StepKind = SupportedEffectResultDto['kind']
@@ -112,27 +112,33 @@ export function goesOn(
 const isOver = (state: SupportedState) =>
   state.certainty === 'none' && (state.rejected || state.conflict !== null || neverSent(state))
 
-/** The steps no round can send: this one is done with them, and none took them up or can. */
-export const stuckSteps = (states: readonly SupportedState[], again: ReadonlyMap<string, Again>) =>
+/**
+ * The steps no round can send as the lots are now: this one is done with them, none took them up,
+ * and each lot that could take one along is excluded.
+ */
+export const stuckSteps = (
+  states: readonly SupportedState[],
+  { steps, sendable }: Pick<PreparedAgain, 'steps' | 'sendable'>,
+) =>
   states.filter((state) => {
-    const way = again.get(state.operationKey)
-    return (way || isOver(state)) && !way?.may_prepare_again && !way?.prepared_again
+    const way = steps.get(state.operationKey)
+    return (way || isOver(state)) && !sendable.has(state.operationKey) && !way?.prepared_again
   })
 
 /**
- * The record each step goes on that no round can send (`stuckSteps`). Any round may be the one that
+ * The record each of these steps goes on, which no round can send (`stuckSteps`). Any round may be the one that
  * made the record, or found it deleted, but a step of an order goes only on what its own round made.
  */
 export function stepRecords(
   plan: EffectsPlan,
   states: readonly SupportedState[],
-  again: ReadonlyMap<string, Again>,
+  stuck: readonly SupportedState[],
   made: MadeDrafts,
   looks: LastLooks,
 ): Map<string, { goes_on: StepRecordDto }> {
   const everMade = madeAnywhere(plan, states, made)
   return new Map(
-    stuckSteps(states, again).flatMap((state) => {
+    stuck.flatMap((state) => {
       const record = goesOn(plan, isOfOrder(plan, state) ? states : everMade, state, looks)
       return record ? [[state.operationKey, { goes_on: record }] as const] : []
     }),

@@ -24,8 +24,11 @@ const NEVER_BY_HAND: ReadonlySet<string> = new Set(['create_order_line', 'issue_
  * Whether it is certain that a step made nothing. One that was sent, and then stopped for what
  * InvenTree had by then, may still land. An order left as it was hadn't moved after either send.
  */
-const madeNothing = (state: SupportedState) =>
-  neverMade(state) || state.conflict === 'order_left_as_is'
+const madeNothing = ({ state, way }: StuckStep) =>
+  neverMade(state) ||
+  state.conflict === 'order_left_as_is' ||
+  // Never sent, and accounted for only because its stock line was never made (`preparedAgain`).
+  (way !== undefined && state.certainty === 'none' && !state.conflict && !state.createIntentId)
 
 const isOver = (state: ManualRunDto['state']) =>
   state === 'settled_complete' || state === 'settled_incomplete'
@@ -45,7 +48,7 @@ export function handFacts(
   latest: HandRecordRow | undefined,
   chosenSince: (at: Date) => boolean,
 ): HandFacts {
-  if (!madeNothing(step.state) || (!step.goesOn && step.isAwaited)) {
+  if (!madeNothing(step) || (!step.goesOn && step.isAwaited)) {
     return {}
   }
   if (latest?.answer && !chosenSince(latest.created_at)) {

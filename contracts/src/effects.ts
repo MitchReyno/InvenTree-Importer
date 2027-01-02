@@ -344,8 +344,8 @@ export const SupportedEffectResult = object({
    */
   wanted_by: Type.Optional(Type.Array(Id, { maxItems: 100, uniqueItems: true })),
   /**
-   * The record in InvenTree this step goes on, once no round can send it. Left out while that isn't
-   * known, and for a step that makes a record of its own.
+   * The record in InvenTree this step goes on, once no round can send it, or only one of a lot that
+   * is excluded. Left out while that isn't known, and for a step that makes a record of its own.
    */
   goes_on: Type.Optional(StepRecord),
   /** What the operator can say of this step now: it was done in InvenTree, or needs nothing done. */

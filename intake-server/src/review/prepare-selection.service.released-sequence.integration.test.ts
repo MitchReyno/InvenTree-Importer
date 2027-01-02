@@ -379,20 +379,33 @@ describe('released-sequence', () => {
   /**
    * An answer is shown only as it was last given, for a step that was certainly never made and that
    * no round can send or has taken up, and not once the change was chosen again. Nothing else takes
-   * one. Gives the steps whose answer counts.
+   * one. Every step a finished round asks for can be answered, or has a lot that can go in again.
+   * Gives the steps whose answer counts.
    */
   async function assertSaid(world: World, run: ManualRunDto) {
     const states = await world.batch.states(run.run_id)
     const answered = new Set<string>()
+    const chains = await lotClaims(world)
+    const isFree = (lot: string) =>
+      !world.excluded.has(lot) && !chains.find(({ last }) => last.operationKey === lot)?.live
     for (const step of run.supported_effects!) {
       const { operation_key: key, hand_record: record, hand_answers: offered } = step
       const said = world.said.get(`${run.run_id}:${key}`)
       const isOld = step.kind === 'parameter_change' && said?.confirmations !== world.confirmations
-      const sendable = Boolean(step.may_prepare_again || step.prepared_again)
+      const state = states.find(({ operationKey }) => operationKey === key)!
+      const isUnsent = !state.createIntentId && !state.conflict && state.certainty === 'none'
+      const madeNothing = neverMade(state) || isUnsent
+      const wanted = step.wanted_by ?? []
+      const canGo = (wanted.length ? wanted : world.lots).some(isFree)
+      const sendable = Boolean((step.may_prepare_again && canGo) || step.prepared_again)
       const says = `${step.kind} of round ${run.round_number}: ${JSON.stringify({ step, said })}`
       if (record || offered) {
-        assert.ok(neverMade(states.find(({ operationKey }) => operationKey === key)!), says)
+        assert.ok(madeNothing, says)
         assert.ok(!sendable && !(record && offered), says)
+      }
+      const asks = madeNothing && !step.needs_nobody && !step.hand_record && !sendable
+      if (isOver(run) && asks) {
+        assert.ok(offered || (!step.goes_on && canGo), `${says} has a way to end`)
       }
       if (offered) {
         assert.ok(isOver(run) && !step.needs_nobody, says)
@@ -406,7 +419,7 @@ describe('released-sequence', () => {
       if (counts) {
         answered.add(key)
         world.reached.add('answered')
-      } else if (said?.answer && step.may_prepare_again) {
+      } else if (said?.answer && step.may_prepare_again && canGo) {
         world.reached.add('answer_waits')
       } else if (said?.answer && step.prepared_again) {
         world.reached.add('answered_step_taken_up')

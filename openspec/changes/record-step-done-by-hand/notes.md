@@ -12,6 +12,12 @@
   - Introduced, Low: no test answered a step of an archived batch. Added.
   - Introduced, Nitpick: the design gave too wide a reason for not offering "Done in InvenTree". Narrowed.
 - **2027-01-02T23:40+11:00** (PR-A) Impact check before round 2: `handRecords` is read only by the round's snapshot, and `preparedAgain` also by its own tests. A lot's stock is never offered, because its lot is open, excluded or in a later round; the random-order test now checks that. A new location, order or category follows the same rule as the manufacturer. Steps that wait on stock that was never made still take no answer, since their lot answers for them.
+- **2027-01-03T00:03+11:00** (PR-A, review round 2 by Claude Opus 5.6 on `fd4d53e70`) One blocking finding and two Low ones, all pre-existing:
+  - Medium, blocking: a step two lots share, such as completing their order, took no answer once the lot still to be added was excluded. `may_prepare_again` counts excluded lots. Fixed: only a lot that isn't excluded holds an answer back.
+  - Low: the same in an archived batch. Left, and listed in the design's risks, because the batch can be brought back.
+  - Low: a split lot's half may still send a step that takes an answer (#1874). Listed in the design's risks.
+- **2027-01-03T00:03+11:00** (PR-A) Rounds 1 and 2 both found a step that still asks and that nobody can answer. The shared rule is now in the design, and the random-order test checks it after every step: each step a finished round asks for has a lot that can go in, or an answer.
+- **2027-01-03T00:03+11:00** (PR-A) Impact check before round 3: a photo that waited on stock ruled out by a deleted record still took no answer once a later round added its lot with another photo. Fixed, with a unit test. `goes_on` is now also sent beside `may_prepare_again`. Its readers on the page (`way-on.ts`, `RoundOutcome.tsx`) look at `may_prepare_again` first, so the advice to include the lot again stays. `may_prepare_again` itself is unchanged. Including the lot again makes the answer stop counting.
 
 ## Open items
 

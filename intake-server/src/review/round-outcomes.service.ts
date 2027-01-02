@@ -322,6 +322,8 @@ export interface PreparedAgain {
   made: MadeDrafts
   /** Whether a lot that wants the step confirmed its value or company part since. */
   chosenSince: (operationKey: string, at: Date) => boolean
+  /** The steps a lot could send in another round now: `may_prepare_again` counts excluded lots too. */
+  sendable: ReadonlySet<string>
   /** Whether a lot, or one it was split or merged into, is in no round and not excluded. */
   isOpen: (lotId: string) => boolean
 }
@@ -623,6 +625,8 @@ interface OrderStep {
   /** The later rounds that planned it again. */
   others: string[]
   again: Again
+  /** A lot that isn't excluded can take it into another round. */
+  canGoNow: boolean
 }
 
 /** Each step of the round's order, by the lots it could be for. */
@@ -639,7 +643,7 @@ async function orderSteps(
     const wanted = { wanted_by: lotsOfOrderStep(plan, key, lots.choices.subjects) }
     if (!neverMade(state)) {
       // The operator kept the record or left the order as it was, which offers nothing more.
-      found.push({ state, others: [], again: wanted })
+      found.push({ state, others: [], again: wanted, canGoNow: false })
       continue
     }
     const own = await ownClaims(claims, plan, state)
@@ -654,7 +658,7 @@ async function orderSteps(
     })
     const chains = needing.map(({ chain }) => chain)
     const later = laterClaims(runId, own ? [own, ...chains] : chains)
-    const canGo = !own?.live && needing.some(({ retired, held }) => !retired && !held)
+    const free = own?.live ? [] : needing.filter(({ retired, held }) => !retired && !held)
     const isOver = nothingLeft({
       ruledOutBy,
       lots: standsOnOrder(needing, ruledOutBy),
@@ -667,9 +671,10 @@ async function orderSteps(
         .map((claim) => claim.runId),
       again: {
         ...wanted,
-        ...(canGo ? { may_prepare_again: true } : {}),
+        ...(free.length ? { may_prepare_again: true } : {}),
         ...(isOver ? { needs_nobody: true } : {}),
       },
+      canGoNow: free.some(({ excluded }) => !excluded),
     })
   }
   return found
@@ -703,7 +708,10 @@ export async function preparedAgain(
     (state) => neverMade(state) || onLineNeverMade(state) || isAnswered(state),
   )
   if (!steps.length) {
-    return { steps: new Map(), made: new Map(), chosenSince: () => false, isOpen: () => true }
+    return {
+      ...{ steps: new Map(), made: new Map(), sendable: new Set() },
+      ...{ chosenSince: () => false, isOpen: () => true },
+    }
   }
   const lots = await readLotsNow(client, claims, run)
   const drafts = await madeDrafts(claims, run, lots)
@@ -827,6 +835,12 @@ export async function preparedAgain(
   return {
     steps: again,
     made: new Map([...made, ...stockAdded(plan, lots)]),
+    sendable: new Set([
+      ...found
+        .filter((item) => item.sendable.some((lotId) => !lots.excluded.has(lotId)))
+        .map(({ state }) => state.operationKey),
+      ...ofOrder.filter(({ canGoNow }) => canGoNow).map(({ state }) => state.operationKey),
+    ]),
     chosenSince: (key, at) =>
       (wantingOf.get(key) ?? []).some((item) => saidSince(item, lots.choices, at)),
     isOpen: (lotId) =>

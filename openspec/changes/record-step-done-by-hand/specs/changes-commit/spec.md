@@ -4,7 +4,7 @@
 
 ### Requirement: Answering a step to do by hand
 
-Added SHALL let the operator answer a step that its finished round certainly never made and no round can send, while it still asks: "Nothing to do", or "Done in InvenTree" on a known record that wasn't deleted. A step with no known record SHALL take no answer while a lot that wants it can still go into a round. The round SHALL then not ask for the answered step. Added SHALL say who answered and when, still say that the round didn't make it, and offer to take the answer back.
+Added SHALL let the operator answer a step its finished round certainly never made, while it asks and only excluded lots, if any, can still take it into a round: "Nothing to do", or "Done in InvenTree" on a known record that wasn't deleted. Without a known record it SHALL take none while a lot that wants it can go into a round. An answered step SHALL NOT make its round ask. Added SHALL say who answered and when, still say the round didn't make it, and offer to take the answer back.
 
 #### Scenario: Note added by hand
 
@@ -30,6 +30,12 @@ Added SHALL let the operator answer a step that its finished round certainly nev
 - **WHEN** Added renders
 - **THEN** it offers "Nothing to do" for the manufacturer and not "Done in InvenTree", and the round stops asking once that and each step that needed it is answered.
 
+#### Scenario: Only an excluded lot could send it
+
+- **GIVEN** a round that received one lot of an order, but not the other, so it never completed the order
+- **WHEN** the operator excludes the other lot
+- **THEN** Added offers both answers for completing the order, and still says the lot can be included again.
+
 #### Scenario: Result not known
 
 - **GIVEN** a step whose result isn't known, or a round that can still be recovered
@@ -44,7 +50,7 @@ Added SHALL let the operator answer a step that its finished round certainly nev
 
 ### Requirement: What an answer given by hand covers
 
-An answer SHALL cover only that step of that round. It SHALL NOT count once a later round took the step up, while a round can send it again, or once a lot that wants it confirmed its value or company part again. It SHALL NOT hide an unknown result, something to recover, or any other step, and SHALL NOT change what a round prepares or writes.
+An answer SHALL cover only that step of that round. It SHALL NOT count once a later round took the step up, while a lot that isn't excluded can send it again, or once a lot that wants it confirmed its value or company part again. It SHALL NOT hide an unknown result, something to recover, or any other step, and SHALL NOT change what a round prepares or writes.
 
 #### Scenario: Another step of the round
 

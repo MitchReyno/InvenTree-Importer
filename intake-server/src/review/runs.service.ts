@@ -549,8 +549,8 @@ export async function manualRunSnapshot(
   const round = { runId, batchId: row.batch_id, plan: preparation.plan, states: supported }
   const prepared = await preparedAgain(client, config, round, claims)
   const again = prepared.steps
-  const records = stepRecords(preparation.plan, supported, again, prepared.made, looks)
-  const stuck = stuckSteps(supported, again)
+  const stuck = stuckSteps(supported, prepared)
+  const records = stepRecords(preparation.plan, supported, stuck, prepared.made, looks)
   const byHand = await handRecords(client, { runId, state, stuck }, records, prepared)
   const supportedEffects = shown.map((item) => {
     const effect = preparation.plan.effects.find(

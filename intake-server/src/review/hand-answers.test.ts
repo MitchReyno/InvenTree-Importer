@@ -81,6 +81,14 @@ describe('hand-answers', () => {
     }
   })
 
+  test('a step that waited on stock its round never made takes an answer', () => {
+    const waiting = supportedState({ kind: 'stock_attachment' })
+    assert.deepEqual(facts({ state: waiting, way: {} }), BOTH)
+    assert.deepEqual(facts({ state: waiting }), {})
+    const sent = { ...waiting, createIntentId: '00000000-0000-4000-8000-000000000001' }
+    assert.deepEqual(facts({ state: sent, way: {} }), {})
+  })
+
   test('an order left as it was takes an answer', () => {
     const state = supportedState({ kind: 'complete_order', conflict: 'order_left_as_is' })
     assert.deepEqual(facts({ state, goesOn: { model: 'purchaseorder', pk: '12' } }), BOTH)
