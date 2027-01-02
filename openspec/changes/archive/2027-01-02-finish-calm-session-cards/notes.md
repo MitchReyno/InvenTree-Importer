@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivers task 1. Task 2 remains.
+Every task is delivered, in #1996. This archive closes the change.
 
 ## Changes to the plan
 
