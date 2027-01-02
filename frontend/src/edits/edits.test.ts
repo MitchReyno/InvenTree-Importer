@@ -350,8 +350,80 @@ function adding(text = 'Film') {
 
 test('a parameter added leaves its form empty, whatever way it was typed', async () => {
   const { edits, sender, view } = adding('Film ')
+  edits.leave(added.key)
   await edits.save(added, sender)
   expect(view()).toMatchObject({ value: NO_PARAMETER, text: '', standing: 'resting' })
+})
+
+test('the form stays while it is typed in, though the save is answered between two keys', async () => {
+  const { edits, sender, view } = adding()
+  await edits.save(added, sender)
+  expect(view()).toMatchObject({ value: resistorType('Film'), text: 'Film', standing: 'resting' })
+  edits.type(added, 'Film 2', view().saved)
+  expect(view()).toMatchObject({ value: resistorType('Film 2'), canSave: true })
+  edits.type(added, 'Film', view().saved)
+  edits.leave(added.key)
+  expect(view()).toMatchObject({ value: NO_PARAMETER, text: '' })
+})
+
+test('the same once another client added it, which the form then follows', () => {
+  const { edits, server, view } = adding()
+  server.other(added as never, resistorType('Film'))
+  edits.read(server.read())
+  expect(edits.unsaved(added.key)).toBe(false)
+  server.other(added as never, resistorType('Wirewound'))
+  edits.read(server.read())
+  expect(view()).toMatchObject({ text: 'Wirewound', standing: 'resting' })
+
+  // Removed and added again as it was first, which isn't what the form last showed.
+  server.removeParameter(ref(904, 'parameter_template'))
+  edits.read(server.read())
+  server.other(added as never, resistorType('Film'))
+  edits.read(server.read())
+  expect(view()).toMatchObject({ value: resistorType('Wirewound'), standing: 'clash' })
+})
+
+test('a choice goes with the text a field still shows, though that was changed elsewhere', async () => {
+  const { edits, server, sender } = page()
+  const supplier = partSourcing(partA, 'supplier')
+
+  const view = () => edits.look(supplier, supplier.read(readBatch)!)
+
+  edits.change(supplier, () => ({ company: ref(909, 'company'), code: '' }), view().saved)
+  edits.type(supplier, 'R-1 ', view().saved)
+  await edits.save(supplier, sender)
+  server.other(supplier as never, { company: ref(909, 'company'), code: 'R-2' })
+  edits.read(server.read())
+  expect(view().text).toBe('R-1 ')
+  edits.change(supplier, (now) => ({ ...now, company: ref(911, 'company') }), view().saved)
+  expect(view().value).toEqual({ company: ref(911, 'company'), code: 'R-1' })
+})
+
+test('what it holds is the operator’s again if it is removed while they are in its field', async () => {
+  const { edits, server, sender, view } = adding()
+  await edits.save(added, sender)
+  server.removeParameter(ref(904, 'parameter_template'))
+  edits.read(server.read())
+  expect(view()).toMatchObject({ value: resistorType('Film'), standing: 'clash', canSave: false })
+  edits.leave(added.key)
+  expect(view()).toMatchObject({ value: resistorType('Film'), standing: 'clash' })
+})
+
+test('another window taking the focus empties a form that is saved, then or later', async () => {
+  const { edits, sender, view } = adding('Film ')
+  const saving = edits.save(added, sender)
+  edits.away(added.key)
+  expect(view(), 'not saved yet, so what is typed next joins on').toMatchObject({ text: 'Film ' })
+  await saving
+  expect(view()).toMatchObject({ value: NO_PARAMETER, text: '' })
+
+  edits.change(added, () => composition('Carbon'), NO_PARAMETER)
+  edits.discard(added.key)
+  edits.enter(added.key)
+  edits.change(added, () => resistorType('Film'), NO_PARAMETER)
+  expect(view().value).toEqual(resistorType('Film'))
+  edits.away(added.key)
+  expect(view().value).toEqual(NO_PARAMETER)
 })
 
 test('another parameter chosen while one is saved is compared with its own saved value', async () => {

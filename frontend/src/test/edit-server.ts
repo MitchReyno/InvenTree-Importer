@@ -1,14 +1,18 @@
 import {
   applyRecordChange,
   RecordEditError,
+  referenceKey,
   validate,
   type CaptureEditDto,
   type CaptureObservationDto,
   type CaptureSnapshotDto,
+  type TemplateReferenceDto,
 } from '@invimport/contracts'
 import { nextCapture } from '@invimport/contracts/testing'
 import { expect } from 'vitest'
+import { parameterTarget } from '#/edits/part-parameter'
 import type { SavedValue } from '#/edits/saved-value'
+import { specOf } from '#/records/model'
 import { chooses } from './records-stage'
 
 /** The status the edit route answers with when it saves nothing. */
@@ -96,6 +100,14 @@ export function createEditServer(partId: string, start: CaptureSnapshotDto) {
     },
     /** Another client's record edit, sent over what is saved. */
     record: (change: CaptureEditDto['change']) => apply(change),
+    /** Another client removes the Part's parameter of `template`. */
+    removeParameter: (template: TemplateReferenceDto) => {
+      const base = specOf(batch, partId)!.parameters.find(
+        (item) => referenceKey(item.template) === referenceKey(template),
+      )!
+      const target = parameterTarget(partId, template)
+      apply({ kind: 'record', target, operation: { op: 'remove_parameter', base } })
+    },
     hasPart: () => batch.parts.find(({ id }) => id === partId)!.choice.mode === 'create',
   }
 }

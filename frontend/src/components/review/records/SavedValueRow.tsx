@@ -25,10 +25,12 @@ type Props<Value> = {
 
 /** Leaving a typed field shows its value as it is saved. */
 export const leaving =
-  (held: Pick<HeldValue<unknown>, 'leave'>): FocusEventHandler<HTMLElement> =>
+  (held: Pick<HeldValue<unknown>, 'leave' | 'away'>): FocusEventHandler<HTMLElement> =>
   ({ currentTarget }) => {
     // Another window taking the focus leaves the field active, and what is typed next joins on.
-    if (document.activeElement !== currentTarget) {
+    if (document.activeElement === currentTarget) {
+      held.away()
+    } else {
       held.leave()
     }
   }

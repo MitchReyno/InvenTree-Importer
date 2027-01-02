@@ -87,7 +87,7 @@
   - Blocking: a new parameter was read with the operator's own reference to the template. When another tab had added it from another read of the same template, the server refused every save. It is now read with the saved reference, and the random orders have a template that was read twice. They find the old fault.
   - Using the likely company or a new one left an earlier pick unsaved. It now drops it.
   - The notice had no words for a parameter that went, an old refusal stayed beside a later save, and three rows of the delivery map were incomplete.
-  - The simulated page gave up on a 409, where the real one plans again, and it showed more than the record just read. Both follow `Batch` now.
+  - The simulated page showed more than the record just read. It follows `Batch` now. It was also made to plan again on a 409, which was wrong: see round 4.
   - Impact: every value's `read` was checked for a part that isn't the saved one. Only the new parameter had one, and its label is now the only thing kept. Every copy an edit keeps of something another owner can change was checked too: a mapping is checked against the batch before each save, and a company is compared whole.
 - 2027-01-02T23:07:02+11:00 Review round 2 of PR-B1 (Claude Opus 5.6, `c03276fd5`): nothing blocking, five not. All are `Introduced`, and all are fixed.
   - A record still being read came back after its edit was discarded. The store now counts how often a value's edit was dropped, and a picker is drawn anew for each, which ends its read.
@@ -101,3 +101,28 @@
   - A company saved elsewhere was drawn as picked for a proposed one, in the moment before that form closes, and a pick could then replace it unasked.
   - One press of the offer to load current values could be needed for each of two refusals, a simulated button sent a newer revision than the page has, two definitions were missing from the table test, and the design's table left out some setters.
   - Impact: a closed edit can now be one without text. Its readers are `look`, `started`, `leave` and `settle`. `look` draws the saved value of what it is about, `started` begins from that, `leave` ends it, and `settle` passes it by.
+- 2027-01-03T00:05:00+11:00 Review round 4 of PR-B1 (Claude Opus 5.6, `f4d12474d`): nothing blocking, three not. All are `Introduced`. Two are fixed.
+  - The form of a new parameter still went while it was typed in, when an answer or a read landed between two keys. Round 3's fix covered the keys alone.
+  - The simulated page planned again on a 409. `commit` does that only for a batch that moved on, which is a 412 (`classifyFailure`). A changed value is a 409, and is refused.
+  - Left: the same parameter added elsewhere from another read of its template is asked about, though nothing differs for the operator. It is rare and asks rather than loses.
+- 2027-01-03T00:05:00+11:00 **A stop condition was met in PR-B1.** The design stops if two review rounds in a row find a fault in the order of events. Rounds 2, 3 and 4 each did: a read that ended after a discard, a form that went under a key, and one that went under an answer. None lost or wrongly saved work. The owner was told. PR-B1 goes on with one rule in place of the exception from round 3, and if round 5 finds another, PR-B2 waits for the owner's decision.
+- 2027-01-03T00:05:00+11:00 Why the random orders let rounds 3 and 4 through: these rules were checked only after some events. Each is now checked for every value after every event, and the check for the form failed on the store of `f4d12474d` before the fix.
+
+  | Rule                                                             | Was checked after             |
+  | ---------------------------------------------------------------- | ----------------------------- |
+  | A form stays about the same thing while its field is in use      | A key                         |
+  | A form that is done, with its field left, is empty               | Never                         |
+  | The field shows what was typed until it is left                  | A key                         |
+  | A field that was left shows its value as it is saved             | Only when nothing was unsaved |
+  | A lost save is answered by the first read that shows it          | A read                        |
+  | It waits for a read exactly while one is running                 | Never                         |
+  | A save is on its way, or unanswered, exactly when this page's is | Never                         |
+  | It can be saved only when it is edited and no save waits         | A save                        |
+  | A refusal goes with its edit                                     | Never                         |
+  | Drops are counted once each                                      | Never                         |
+
+  Another client can now remove a parameter in them too, and the cursor goes in and out of fields and windows. Three checks stay with their event, as they compare before with after: a read ended twice changes nothing, **Keep mine** waits for a save, and a save sends what was shown.
+- 2027-01-03T00:05:00+11:00 PR-B1, own attempt to break it before round 5. Tried: each way of leaving, before and after the save lands; coming back to the field during a save; the parameter changed or removed elsewhere while its field is in use; the field turned off under the cursor; and 43 faults put into the store on purpose.
+  - A field turned off with the cursor in it sends no event in a browser. `SavedInput` tells the store then, and when it goes.
+  - A saved form kept open had to follow later reads, and to ask once its parameter is removed. Both are in `settle`, and both are in the random orders.
+  - Impact: `finished` has the same four callers, and none says why it calls. `using` is set by `enter` and `type`, and cleared by `leave` and `away`. A discard empties the form, so its field goes and is left. Every `leave(` and `onBlur` under `components/review/records` was read: the three forms of several parts use `SavedInput`, and the Part's own text has no form to empty, so it only leaves.

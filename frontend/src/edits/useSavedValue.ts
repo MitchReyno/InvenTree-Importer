@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useBatchCommands, useEdits, useRecordSaving } from '#/context'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
 import type { Sender } from './edits'
@@ -53,13 +53,15 @@ export function useSavedValue<Value>(
     }
   }, [edits, key, label, of, report])
 
+  const leave = useCallback(() => edits.leave(key), [edits, key])
   // A field that is disabled, or goes, is never left.
+  const off = disabled || view.gone
   useEffect(() => {
-    if (disabled) {
-      edits.leave(key)
+    if (off) {
+      leave()
     }
-  }, [disabled, edits, key])
-  useEffect(() => () => edits.leave(key), [edits, key])
+  }, [off, leave])
+  useEffect(() => leave, [leave])
 
   const reads = useRef(new Map<string, number>())
 
@@ -100,7 +102,9 @@ export function useSavedValue<Value>(
       edits.change(definition, next, view.saved, over),
     reading,
     readingOf: (picker: string) => view.standing === 'reading' && reads.current.has(picker),
-    leave: () => edits.leave(key),
+    enter: () => edits.enter(key),
+    away: () => edits.away(key),
+    leave,
     keepMine: () => edits.keepMine(definition),
     takeSaved: () => edits.discard(key),
     save: () => deliver(() => edits.save(definition, sender)),

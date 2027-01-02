@@ -7,11 +7,12 @@ import { Button } from '#/components/ui'
 import { useEdits, useRecordSaving } from '#/context'
 import { parameterTarget, parameterValue } from '#/edits/part-parameter'
 import { useSavedValue } from '#/edits/useSavedValue'
-import { Input, Label } from '#/forms'
+import { Label } from '#/forms'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 import { partName } from '#/records/model'
 import { useRecordSave, type Save } from './draft'
-import { leaving, SavedValueRow } from './SavedValueRow'
+import { SavedInput } from './SavedInput'
+import { SavedValueRow } from './SavedValueRow'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
 
@@ -64,13 +65,7 @@ export function ParameterEditor({
     <>
       <Label>
         {name}
-        <Input
-          value={held.text}
-          maxLength={256}
-          disabled={disabled || held.gone || removal.busy}
-          onChange={(event) => held.type(event.target.value)}
-          onBlur={leaving(held)}
-        />
+        <SavedInput held={held} disabled={disabled || held.gone || removal.busy} />
       </Label>
       <SavedValueRow
         held={held}

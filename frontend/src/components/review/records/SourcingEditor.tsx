@@ -2,11 +2,12 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { partSourcing, sourcingText, type Sourcing } from '#/edits/part-sourcing'
 import { useSavedValue } from '#/edits/useSavedValue'
-import { Input, Label } from '#/forms'
+import { Label } from '#/forms'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 import { companyChoices, companyChoiceValue, companyChosen } from '#/records/company-choices'
 import { partName } from '#/records/model'
-import { leaving, SavedValueRow } from './SavedValueRow'
+import { SavedInput } from './SavedInput'
+import { SavedValueRow } from './SavedValueRow'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -52,13 +53,7 @@ export function SourcingEditor({ batch, partId, role, shown, disabled, report }:
       />
       <Label>
         {role === 'manufacturer' ? 'MPN' : 'SKU'}
-        <Input
-          value={held.text}
-          maxLength={256}
-          disabled={off}
-          onChange={(event) => held.type(event.target.value)}
-          onBlur={leaving(held)}
-        />
+        <SavedInput held={held} disabled={off} />
       </Label>
       <SavedValueRow
         held={held}

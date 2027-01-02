@@ -63,9 +63,9 @@ export function drawLive(
         if (!(error instanceof Refused)) {
           throw error
         }
-        // Either answer applied nothing. `commit` in `Batch` reads again and plans at most three
-        // times.
-        if (!replan || ![409, 412].includes(error.status) || (rebased += 1) > 3) {
+        // `commit` in `Batch` plans again only for a batch that moved on (`classifyFailure`,
+        // operator/command-failure.ts), and at most three times.
+        if (!replan || error.status !== 412 || (rebased += 1) > 3) {
           return false
         }
         const latest = server.read()

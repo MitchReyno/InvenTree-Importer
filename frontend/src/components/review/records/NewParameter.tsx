@@ -9,7 +9,7 @@ import { RecordPicker } from '#/components/capture/RecordPicker'
 import { Button, Small } from '#/components/ui'
 import { addedParameter, NO_PARAMETER } from '#/edits/part-parameter'
 import { useSavedValue } from '#/edits/useSavedValue'
-import { Input, Label } from '#/forms'
+import { Label } from '#/forms'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 import {
   existingPk,
@@ -18,7 +18,8 @@ import {
   templateChoices,
 } from '#/records/catalogue-drafts'
 import { partName, referenceTo, type Observed } from '#/records/model'
-import { leaving, SavedValueRow } from './SavedValueRow'
+import { SavedInput } from './SavedInput'
+import { SavedValueRow } from './SavedValueRow'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -132,13 +133,7 @@ export function NewParameter({ batch, partId, spec, disabled, report }: Props) {
           />
           <Label>
             Value
-            <Input
-              value={held.text}
-              maxLength={256}
-              disabled={off || retired}
-              onChange={(event) => held.type(event.target.value)}
-              onBlur={leaving(held)}
-            />
+            <SavedInput held={held} disabled={off || retired} />
           </Label>
         </>
       )}

@@ -119,6 +119,13 @@ async function run(seed: number) {
   const typed = new Map<string, unknown>()
   /** Fields whose text was last typed in a way of its own, and so stays until they are left. */
   const ownText = new Set<string>()
+  /** What each field shows as it was typed, until it is left or something is chosen over it. */
+  const texts = new Map<string, string>()
+  const drops = new Map<string, number>()
+  /** The field with the cursor in it. */
+  let using: string | null = null
+  /** What the form being typed in was last seen to hold, when that was saved. */
+  let resting: unknown
   const shown = new Map(VALUES.map((value) => [value.key, [value.read(START)]]))
   const tokens = new Map<string, number[]>()
   /** The saved value each edit may replace: the one it was started from, kept over or saved here. */
@@ -147,6 +154,14 @@ async function run(seed: number) {
    */
   function noteSaved(batch: CaptureSnapshotDto) {
     for (const value of VALUES) {
+      // What the cursor is in was saved and is now gone, so it is the operator's again.
+      const about = value.key === using && resting !== undefined ? resting : undefined
+      const left = about === undefined ? undefined : value.read(batch, about)
+      if (left !== undefined && value.subject?.(left) !== value.subject?.(about)) {
+        typed.set(value.key, value.parse(texts.get(value.key) ?? value.text(about), about))
+        replaces.set(value.key, about)
+        resting = undefined
+      }
       if (open?.key === value.key && same(open.value, value.read(batch, open.value))) {
         replaces.set(value.key, open.value)
       }
@@ -172,10 +187,81 @@ async function run(seed: number) {
     }
   }
 
+  function leave(value: SavedValue<unknown>) {
+    edits.leave(value.key)
+    ownText.delete(value.key)
+    texts.delete(value.key)
+    if (using === value.key) {
+      using = null
+    }
+  }
+
+  /** The cursor is put in a field, which takes it out of any other. */
+  function enter(value: SavedValue<unknown>) {
+    VALUES.filter(({ key }) => key === using && key !== value.key).forEach(leave)
+    using = value.key
+  }
+
+  /** A field that can't be typed in is left, as `SavedInput` does. */
+  function leaveGone() {
+    VALUES.filter((value) => value.key === using && view(value).gone).forEach(leave)
+  }
+
+  const about = (value: SavedValue<unknown>) => value.subject?.(view(value).value)
+
+  /** What each form is about, before an event in which nobody chooses. */
+  let abouts = new Map(VALUES.map((value) => [value.key, about(value)]))
+
+  /** After something was chosen or dropped, which is what may change it. */
+  const noteAbout = (value: SavedValue<unknown>) => abouts.set(value.key, about(value))
+
+  /** The rules that hold after every event, whatever it was. */
+  function checkForm(value: SavedValue<unknown>, what: string) {
+    const seen = view(value)
+    const unsaved = edits.unsaved(value.key)
+    if (using === value.key) {
+      expect(about(value), `${what}: a form went while it was typed in`).toBe(abouts.get(value.key))
+    } else if (value.subject && !unsaved && !seen.gone) {
+      expect(about(value), `${what}: a form that is done is not empty`).toBe('')
+    }
+    if (!texts.has(value.key)) {
+      expect(seen.text, `${what}: a field that was left shows typed text`).toBe(
+        value.text(seen.value),
+      )
+    } else if (unsaved || ownText.has(value.key)) {
+      expect(seen.text, `${what}: the field changed what was typed`).toBe(texts.get(value.key))
+    }
+    expect(seen.standing === 'reading', `${what}: waits for a read`).toBe(
+      tokens.has(value.key) && !seen.gone,
+    )
+    expect(seen.sending, `${what}: the save that waits`).toBe(
+      open?.key === value.key ? (sending ? 'sending' : 'unknown') : undefined,
+    )
+    if (seen.sending === 'unknown') {
+      const now = value.read(edits.latest()!, open!.value)
+      const later = BigInt(edits.latest()!.revision) > BigInt(intent!.request.expected_revision)
+      expect(later && same(open!.value, now), `${what}: a read answers a lost save`).toBe(false)
+    }
+    expect(seen.canSave && (open !== null || seen.standing !== 'edited'), `${what}: may save`).toBe(
+      false,
+    )
+    expect(seen.refused && !unsaved, `${what}: a refusal outlived its edit`).toBe(false)
+    expect(seen.drops, `${what}: edits dropped`).toBe(drops.get(value.key) ?? 0)
+    if (!unsaved && !ownText.has(value.key)) {
+      // It shows what is saved from here, and follows that.
+      texts.delete(value.key)
+    }
+  }
+
   function check(what: string) {
+    leaveGone()
     noteShown()
     for (const value of VALUES) {
+      checkForm(value, what)
       const seen = view(value)
+      if (using === value.key) {
+        resting = value.subject && !edits.unsaved(value.key) ? seen.value : undefined
+      }
       const newest = savedFor(value)
       const picking = tokens.has(value.key)
       if (!edits.unsaved(value.key) && newest !== undefined && !ownText.has(value.key)) {
@@ -199,6 +285,7 @@ async function run(seed: number) {
         (typed.has(value.key) && !same(typed.get(value.key), newest))
       expect(edits.unsaved(value.key), `${what}: unsaved ${value.key}`).toBe(mine)
     }
+    abouts = new Map(VALUES.map((value) => [value.key, about(value)]))
   }
 
   const gap = async (name: string) => {
@@ -343,7 +430,25 @@ async function run(seed: number) {
     }
     edits.change(value, next, now.saved, over)
     noteText(value)
+    if (!ownText.has(value.key)) {
+      texts.delete(value.key)
+    }
+    noteAbout(value)
     operatorHas(value, meant)
+  }
+
+  /** The operator drops an edit with a button, so its field is left first. */
+  function dropped(value: SavedValue<unknown>, mine: boolean) {
+    leave(value)
+    if (!mine && edits.unsaved(value.key)) {
+      drops.set(value.key, (drops.get(value.key) ?? 0) + 1)
+    }
+    edits.discard(value.key)
+    if (!mine) {
+      typed.delete(value.key)
+      tokens.delete(value.key)
+    }
+    noteAbout(value)
   }
 
   function endRead(value: SavedValue<unknown>, token: number) {
@@ -369,12 +474,10 @@ async function run(seed: number) {
           const text = random() < 0.2 ? value.text(now.saved) : pick(TEXTS)
           const newest = savedFor(value)
           const parsed = value.parse(text, now.value)
+          enter(value)
           starts(value)
           edits.type(value, text, now.saved)
-          expect(view(value).text).toBe(text)
-          expect(value.subject?.(view(value).value), 'a key changed what a form is about').toBe(
-            value.subject?.(now.value),
-          )
+          texts.set(value.key, text)
           noteText(value)
 
           // What is saved, or was, can hold what typed text can't say, and is then meant by it.
@@ -387,13 +490,30 @@ async function run(seed: number) {
       },
       choose: {
         when: () => !now.gone,
-        do: () => choose(value),
-      },
-      leave: {
-        when: () => true,
         do: () => {
-          edits.leave(value.key)
-          ownText.delete(value.key)
+          leave(value)
+          choose(value)
+        },
+      },
+      // The cursor is put in a field that is there.
+      enter: {
+        when: () => !now.gone && about(value) !== '',
+        do: () => {
+          enter(value)
+          edits.enter(value.key)
+        },
+      },
+      leave: { when: () => true, do: () => leave(value) },
+      // Another window takes the focus. What was typed stays, as the next key joins on.
+      away: {
+        when: () => using === value.key,
+        do: () => {
+          edits.away(value.key)
+          using = null
+          if (value.subject && !edits.unsaved(value.key)) {
+            ownText.delete(value.key)
+            texts.delete(value.key)
+          }
         },
       },
       pick: {
@@ -429,7 +549,9 @@ async function run(seed: number) {
       save: {
         when: () => now.canSave && sending === null && complete(value, now.value),
         do: async () => {
-          expect(now.standing).toBe('edited')
+          if (random() < 0.5) {
+            leave(value)
+          }
           open = { key: value.key, value: now.value }
           await finish(value, now.value, () => edits.save(value, sender))
         },
@@ -454,21 +576,13 @@ async function run(seed: number) {
       take: {
         when: () => now.standing === 'clash',
         do: () => {
-          edits.discard(value.key)
-          if (!mine) {
-            typed.delete(value.key)
-            tokens.delete(value.key)
-          }
+          dropped(value, mine)
         },
       },
       discard: {
         when: () => edits.unsaved(value.key),
         do: () => {
-          edits.discard(value.key)
-          if (!mine) {
-            typed.delete(value.key)
-            tokens.delete(value.key)
-          }
+          dropped(value, mine)
         },
       },
       // The operator loads the saved values, which gives up an unanswered save.
@@ -508,6 +622,14 @@ async function run(seed: number) {
           !same(typed.get(value.key), value.read(server.read(), typed.get(value.key))),
         do: () => server.other(value, typed.get(value.key)),
       },
+      // Another client removes the parameter the form is about, which may be this page's own.
+      remove: {
+        when: () => {
+          const held = value.read(server.read(), now.value)
+          return value.key === added.key && server.hasPart() && value.subject!(held) !== ''
+        },
+        do: () => server.removeParameter((now.value as AddedParameter).template!.reference),
+      },
       unrelated: { when: () => true, do: server.unrelated },
       takePart: { when: server.hasPart, do: server.takePart },
       givePart: { when: () => !server.hasPart(), do: server.givePart },
@@ -517,9 +639,6 @@ async function run(seed: number) {
           reads.push(server.read())
           edits.read(server.read())
           noteSaved(edits.latest()!)
-          const shows =
-            now.sending === 'unknown' && same(open?.value, value.read(edits.latest()!, open?.value))
-          expect(shows && view(value).sending, 'a read answers a lost save').toBeFalsy()
         },
       },
       readLate: { when: () => true, do: () => edits.read(pick(reads)) },
@@ -567,8 +686,7 @@ async function run(seed: number) {
         replaces.set(value.key, view(value).saved)
       }
       if (!complete(value, view(value).value)) {
-        edits.discard(value.key)
-        typed.delete(value.key)
+        dropped(value, false)
       }
       if (edits.unsaved(value.key)) {
         const mine = view(value).value
@@ -599,15 +717,18 @@ test('an edit is never lost or saved over a value nobody was shown, whatever the
       [
         ...[
           'again',
+          'away',
           'choose',
           'discard',
           'end',
+          'enter',
           'givePart',
           'keep',
           'leave',
           'load',
           'other',
           'overtaken',
+          'remove',
         ],
         ...['pick', 'picked', 'readLate', 'readNow', 'same', 'save', 'take', 'takePart', 'type'],
         'unrelated',

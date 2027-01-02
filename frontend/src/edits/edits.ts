@@ -80,6 +80,8 @@ export function createEdits() {
   const drops = new Map<string, number>()
   const definitions = new Map<string, Definition>()
   const listeners = new Set<() => void>()
+  /** The field with the cursor in it, from the focus or a key until it is left. */
+  let using: string | undefined
   let latest: CaptureSnapshotDto | undefined
   let sent: Sent | undefined
   /** Ends when the running save is answered. */
@@ -101,6 +103,12 @@ export function createEdits() {
     return !subject || subject(left) === subject(right)
   }
 
+  function release(key: string) {
+    if (using === key) {
+      using = undefined
+    }
+  }
+
   function drop(key: string) {
     edits.delete(key)
     drops.set(key, (drops.get(key) ?? 0) + 1)
@@ -117,40 +125,52 @@ export function createEdits() {
   }
 
   /** The one rule: an edit is open until its value is what is saved, and no save of it waits. */
-  function settle(key: string, typing = false) {
+  function settle(key: string) {
     const edit = edits.get(key)
     const saved = savedOf(key)
-    if (!edit?.open || saved === undefined) {
+    if (!edit || saved === undefined) {
+      return
+    }
+    if (!edit.open) {
+      follow(key, edit, saved)
       return
     }
     const agreed = sameSaved(edit.value, saved)
     // What this page sent is its own, before its answer too, so nobody is asked about it.
     const own = sent?.key === key && sameSaved(sent.value, saved)
     const base = own || agreed ? saved : edit.base
-    put(
-      key,
-      !agreed || inFlight(key) ? { ...edit, base } : finished(key, { ...edit, base }, typing),
-    )
+    put(key, !agreed || inFlight(key) ? { ...edit, base } : finished(key, { ...edit, base }))
+  }
+
+  /** A finished edit whose field still shows it, after a read. */
+  function follow(key: string, edit: Edit, saved: unknown) {
+    const gone = !sameSubject(key, edit.value, saved)
+    // What the form is about was removed elsewhere, so what it holds is the operator's to save.
+    put(key, gone ? { ...reopened(key, edit, edit.value), open: true } : { ...edit, value: saved })
+  }
+
+  /** A finished edit taken up again over `saved`, with any text its field still shows. */
+  function reopened(key: string, edit: Edit, saved: unknown): Edit {
+    const value = edit.text === undefined ? saved : definitions.get(key)!.parse(edit.text, saved)
+    return { ...edit, value, base: saved }
   }
 
   /**
    * An edit whose value is saved. It stays, holding nothing unsaved, while its field shows typed
-   * text in a way of its own, such as with a space after it. One with a record still being read
-   * stays too, and goes with that read unless it is changed again.
+   * text in a way of its own, such as with a space after it. A form that chooses what it is about
+   * starts again empty, but never while its field is in use. An edit with a record still being
+   * read stays too, and goes with that read unless it is changed again.
    */
-  function finished(key: string, edit: Edit, typing = false): Edit | undefined {
+  function finished(key: string, edit: Edit): Edit | undefined {
     if (edit.reads) {
       return { ...edit, unchanged: true }
     }
     const definition = definitions.get(key)
     const ownText = edit.text !== undefined && edit.text !== definition?.text(edit.value)
-    const closed = { ...edit, open: false, refused: false }
-    if (definition?.subject) {
-      // A form that chooses what it is about is done with it, and starts again empty. Not under
-      // the keys, as the next one can change the value again.
-      return typing ? { ...closed, text: ownText ? edit.text : undefined } : undefined
-    }
-    return ownText ? closed : undefined
+    const stays = definition?.subject ? using === key : ownText
+    return stays
+      ? { ...edit, open: false, refused: false, text: ownText ? edit.text : undefined }
+      : undefined
   }
 
   /** The save is known to have landed, whatever was saved since. */
@@ -208,8 +228,7 @@ export function createEdits() {
       return edit
     }
     // A field that still shows typed text shows the rest of its value as it is saved now.
-    const value = edit.text === undefined ? shown : definition.parse(edit.text, shown)
-    return { ...edit, value, base: value }
+    return reopened(definition.key, edit, shown)
   }
 
   function markRefused(key: string, refused: boolean) {
@@ -295,6 +314,7 @@ export function createEdits() {
 
     /** One key typed. The field shows `text` whatever it stands for. */
     type<Value>(definition: SavedValue<Value>, text: string, shown: Value) {
+      using = definition.key
       const edit = started(definition, shown)
       // Text put back as a saved value is shown stands for that value, however it would be parsed.
       const parsed = definition.parse(text, edit.value as Value)
@@ -306,7 +326,7 @@ export function createEdits() {
       )
       const value = known === undefined ? parsed : known
       put(definition.key, { ...edit, value, text, open: true, unchanged: false })
-      settle(definition.key, true)
+      settle(definition.key)
       changed()
     },
 
@@ -337,8 +357,26 @@ export function createEdits() {
       changed()
     },
 
+    /** The cursor is in the field, which is then in use until it is left. */
+    enter(key: string) {
+      using = key
+    },
+
+    /**
+     * Another window took the focus. The field is no longer in use, but what is typed next joins
+     * on, so text not saved yet stays as it was typed.
+     */
+    away(key: string) {
+      release(key)
+      if (edits.get(key)?.open === false && definitions.get(key)?.subject) {
+        edits.delete(key)
+        changed()
+      }
+    },
+
     /** The field was left, so it shows its value as it is saved. */
     leave(key: string) {
+      release(key)
       const edit = edits.get(key)
       if (edit && (!edit.open || edit.text !== undefined)) {
         put(key, edit.open ? { ...edit, text: undefined } : undefined)

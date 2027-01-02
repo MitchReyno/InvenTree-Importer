@@ -1,8 +1,9 @@
-import { act, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import type { CaptureEditDto, CaptureObservationDto } from '@invimport/contracts'
-import { addedParameter, type AddedParameter } from '#/edits/part-parameter'
+import { addedParameter, NO_PARAMETER, type AddedParameter } from '#/edits/part-parameter'
 import { specOf } from '#/records/model'
 import { deferred } from '#/test/deferred'
 import { withRead } from '#/test/edit-server'
@@ -44,19 +45,26 @@ const box = () => screen.getByRole('textbox', { name: 'Value' })
 
 function show(start = readBatch, inventree?: Parameters<typeof drawLive>[2]) {
   const report = vi.fn()
-  const page = drawLive(
-    (batch) => (
-      <NewParameter
-        batch={batch}
-        partId={partA}
-        spec={specOf(batch, partA)!}
-        disabled={false}
-        report={report}
-      />
-    ),
-    start,
-    inventree,
-  )
+
+  function Form({ batch }: { batch: typeof readBatch }) {
+    const [open, setOpen] = useState(true)
+    return (
+      <>
+        <button onClick={() => setOpen(false)}>Other tab</button>
+        {open && (
+          <NewParameter
+            batch={batch}
+            partId={partA}
+            spec={specOf(batch, partA) ?? specOf(start, partA)!}
+            disabled={false}
+            report={report}
+          />
+        )}
+      </>
+    )
+  }
+
+  const page = drawLive((batch) => <Form batch={batch} />, start, inventree)
   return { ...page, report, user: userEvent.setup() }
 }
 
@@ -162,12 +170,50 @@ test('no other template is chosen until the answer, or it would take the value b
   expect(picker('Add a parameter')).toBeEnabled()
 })
 
-test('and one added elsewhere just the same leaves nothing to save', async () => {
-  const { report, savedElsewhere, user } = show()
+test('no answer empties the form while its field is in use', async () => {
+  const { changes, hold, user } = show()
   await fill(user, 'Film')
-  savedElsewhere(added, ofKind('Film'))
-  expect(report).toHaveBeenLastCalledWith(false)
+  const answer = deferred<void>()
+  hold(answer.promise)
+  await user.click(button('Add parameter'))
+  await user.click(box())
+  await act(async () => answer.resolve())
+  await user.keyboard(' 2')
+  expect(box()).toHaveValue('Film 2')
+  await user.click(button('Add parameter'))
+  expect(changes()[1]).toEqual(
+    change('202', { ...kind, value: 'Film 2', base: { ...kind, value: 'Film' } }),
+  )
   expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
+})
+
+type Page = ReturnType<typeof show>
+
+test.each<[string, (page: Page) => Promise<void> | void]>([
+  ['moving on', ({ user }) => user.tab()],
+  // A browser sends this when its tab or window loses the focus. The field stays the active one.
+  ['another window', () => void fireEvent.blur(box())],
+  ['another page tab', ({ user }) => user.click(button('Other tab'))],
+  ['another parameter', ({ user }) => user.click(picker('Add a parameter'))],
+  [
+    'the Part going',
+    ({ server, read }) => {
+      server.takePart()
+      read()
+      server.givePart()
+      read()
+    },
+  ],
+])('one added elsewhere just the same stays until its field is left: %s', async (_, leave) => {
+  const page = show()
+  await fill(page.user, 'Film')
+  page.savedElsewhere(added, ofKind('Film'))
+  expect(page.report).toHaveBeenLastCalledWith(false)
+  expect(box()).toHaveValue('Film')
+  expect(button('Add parameter')).toBeDisabled()
+  await leave(page)
+  expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
+  expect(page.edits.look(added, NO_PARAMETER).value).toEqual(NO_PARAMETER)
 })
 
 const tolerance = template('401', 'Tolerance', '%')
