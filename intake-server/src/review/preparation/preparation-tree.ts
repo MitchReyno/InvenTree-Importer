@@ -201,6 +201,7 @@ export function preparationTree(
       state: binding.prior ? 'exists' : 'new',
       parent_key: tree.named('category', binding.spec.category).key,
       part_subject_id: binding.subjectId,
+      // TODO(#1998): say when this Part, which an earlier round made, is now inactive.
       detail: binding.prior
         ? null
         : joined([

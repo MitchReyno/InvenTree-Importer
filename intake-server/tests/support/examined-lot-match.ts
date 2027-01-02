@@ -119,7 +119,7 @@ export function examinedLotMatch(lot: Kept) {
     covered: string,
     targetPartPk: string | null = null,
     chosen = false,
-    asked?: MatchQuestionContent,
+    knew = true,
   ) => {
     const { searchGeneration, settledGeneration, outcomeRevision } = lot.row()
     // `recordOperatorChoice` decides for the search it asks for, before that settles.
@@ -131,7 +131,7 @@ export function examinedLotMatch(lot: Kept) {
         covered,
         targetPartPk,
         chosen: operatorsChoice({ covered, targetPartPk }),
-        inactiveAccepted: acceptedInactive(asked, targetPartPk),
+        inactiveAccepted: knew,
       },
       revision: lot.row().identityRevision,
       keys: digestOf(requestAt(generation)),
@@ -332,10 +332,12 @@ export function examinedLotMatch(lot: Kept) {
     tookInactive: () => recorded?.inactiveAccepted === true,
     /** The decision in force for the latest search request (`standingOutcome`). */
     standing: () => outcome(lot.row().searchGeneration),
-    /** As `recordOperatorChoice` does, once its search is requested. */
+    /** As `requestNow` carries a decision on, once its search is requested, with its question. */
     choose: () => {
       const covered = coveredOf({ candidates: [] })
-      record({ kind: 'decision', decision: 'add_stock' }, CHOSEN_MODES, covered, lot.partPk, true)
+      const knew = recorded!.inactiveAccepted
+      const basis = { kind: 'decision', decision: 'add_stock' } as const
+      record(basis, CHOSEN_MODES, covered, lot.partPk, true, knew)
     },
     /** `askWithoutSearch`, once its request is committed: an amendment's question. */
     askOfAmendment: (kind: 'conflict' | 'unresolved') => {
@@ -386,7 +388,7 @@ export function examinedLotMatch(lot: Kept) {
         covered,
         candidate?.part.pk,
         false,
-        asked,
+        acceptedInactive(asked, candidate?.part.pk ?? null),
       )
     },
   }

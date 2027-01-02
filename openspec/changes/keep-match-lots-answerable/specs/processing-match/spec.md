@@ -267,7 +267,8 @@ A question SHALL offer a Part that InvenTree marks as inactive as it would an ac
 - **GIVEN** a lot answered as add stock to an active Part
 - **WHEN** that Part is made inactive in InvenTree
 - **THEN** preparation blocks the lot, and Check again asks about it and says that the Part is inactive
-- **AND** the same answer given again stays, also after another Check again.
+- **AND** the same answer given again stays, also after another Check again
+- **AND** all of this holds too once the lot's photos have left it.
 
 ### Requirement: A lot that loses its photos can still be decided
 

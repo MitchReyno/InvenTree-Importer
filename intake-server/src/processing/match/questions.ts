@@ -286,6 +286,7 @@ const LEFT_OUT: Record<LeftOutChange, string> = {
   reopened: 'You last left this lot out as already imported.',
 }
 
+// TODO(#1997): Decide again says this also of a lot whose search found nothing.
 const NOTHING_TO_SEARCH =
   'Match has no identifiers to search InvenTree with for this lot, for example because its photos were moved away or show no part number.'
 

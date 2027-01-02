@@ -190,6 +190,7 @@ async function run(events: readonly Event[]) {
         const unaware = lot.mayLearnInactive()
         await lot.settle(event.finds)
         if (event.finds === 'inactive' && unaware) {
+          chosen = false
           assert.notStrictEqual(lot.decision()?.partPk, INVENTREE_PART, 'they are asked first')
         }
         break

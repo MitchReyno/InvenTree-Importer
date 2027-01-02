@@ -534,6 +534,25 @@ describe('a lot the operator added that Examine identified and its photos then l
     })
   }
 
+  test('is asked about once when its Part becomes inactive after its photos left with the answer', async (t) => {
+    const chosen = await chosenLot(t, { mpn: 'LTST-C191KRKT' })
+    await chosen.settled()
+    assert.strictEqual((await chosen.reply('add_stock_1')).status, 200)
+    await chosen.lot.photosLeave()
+    assert.isUndefined((await chosen.settled()).question)
+    assert.isEmpty(await chosen.findings())
+    chosen.lot.since.set('3104', 'inactive')
+    assert.deepEqual(await chosen.findings(), ['target_inactive'])
+
+    await chosen.check()
+    const asked = await chosen.settled()
+    assert.include(asked.question!.reason.split('\n')[0], 'marks that Part as inactive')
+    assert.strictEqual((await chosen.reply('add_stock_own')).status, 200)
+    assert.isEmpty(await chosen.findings(), 'they knew when they answered')
+    await chosen.check()
+    assert.isUndefined((await chosen.settled()).question)
+  })
+
   test('is told that a found Part is inactive before its stock goes there, and only then', async (t) => {
     const lot = await examinedOwnLot(t, LEDS)
     lot.since.set('3104', 'inactive')
@@ -599,6 +618,27 @@ describe('a lot the operator added that Examine identified and its photos then l
     assert.include(asked.question!.reason, 'This lot is on Red LED in Capture')
     assert.deepEqual(await chosen.offered(), ['Add stock to Red LED'])
     assert.strictEqual(asked.settled_generation, asked.generation, 'no search is left waiting')
+  })
+
+  test('takes an answer after its photos left too while Match searched', async (t) => {
+    const chosen = await chosenLot(t, { description: 'Red LED' })
+    await chosen.settled()
+    const { fixture, batchId, during, photosLeave } = chosen.lot
+    const other = await existingPart(fixture, batchId, '3105')
+    const put = (part_subject_id: string) =>
+      edit(fixture, batchId, { kind: 'lot', id: chosen.mine.id, part_subject_id })
+    await chosen.check()
+    await put(other.part.id)
+    during.set('3105', async () => {
+      await put(chosen.part.id)
+      await photosLeave()
+    })
+    await chosen.settled()
+    assert.isEmpty([...during.keys()], 'the search read the other Part')
+    const asked = await chosen.settled()
+    assert.strictEqual(asked.identity.kind, 'operator', 'it has none of Examine’s identity now')
+    assert.deepEqual(await chosen.offered(), ['Add stock to Red LED'])
+    assert.strictEqual((await chosen.reply('add_stock_own')).status, 200)
   })
 
   test('is offered its inactive Part, and told, when two others are found before it', async (t) => {
