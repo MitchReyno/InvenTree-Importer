@@ -20,7 +20,7 @@ import { WritesBlocked } from '#/lifecycle/write-gate'
 import { CATALOGUE_CHECK_MS, type CatalogueCheck } from '#/catalogue/check'
 import { freshReads } from '#/queries/fresh-reads'
 import { useReadStandings } from '#/queries/standing'
-import { settledChunks, type ChunkVisit } from './settled-chunks'
+import { openChunks, type ChunkVisit } from './open-chunks'
 import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
 
@@ -230,7 +230,7 @@ export function useExistingValues(
     existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
   )
   const visit = useRef<ChunkVisit>(new Map())
-  const settledPrefix = settledChunks(
+  const open = openChunks(
     visit.current,
     baseLookupEnabled ? chunkQueryKeys.map((key) => hashKey(key)) : [],
     (hash) => queryClient.getQueryCache().get(hash)?.state,
@@ -272,11 +272,11 @@ export function useExistingValues(
 
         return found
       }),
-      enabled: baseLookupEnabled && index <= settledPrefix,
+      enabled: open.has(hashKey(chunkQueryKeys[index])),
       refetchInterval: recoveryInterval(
         queryClient,
         chunkQueryKeys[index],
-        baseLookupEnabled && index <= settledPrefix,
+        open.has(hashKey(chunkQueryKeys[index])),
         holdsUnread(queryClient.getQueryData(chunkQueryKeys[index]))
           ? FAILED_READ_RECOVERY_MS
           : CATALOGUE_CHECK_MS,

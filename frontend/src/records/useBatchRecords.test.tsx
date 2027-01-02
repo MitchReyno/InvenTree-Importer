@@ -372,6 +372,35 @@ test.each(['unreadable', 'failing'])(
   },
 )
 
+test('choosing another record doesn’t put off the next check of the chunks it leaves alone', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const all = Array.from({ length: 62 }, (_, index) => `location:${index + 1}`)
+  const asked: string[] = []
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => {
+    asked.push(body.keys.at(-1)!)
+    return {
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: body.keys.map((key) => ({ key, status: 'found' as const, fields: [] })),
+    }
+  })
+  const { rerender } = renderHook(
+    ({ keys }) => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    { initialProps: { keys: all }, wrapper: makeWrapper() },
+  )
+
+  const secondChunk = () => asked.filter((key) => key === 'location:62').length
+
+  await waitFor(() => expect(secondChunk()).toBe(1))
+
+  await act(() => vi.advanceTimersByTimeAsync(CATALOGUE_CHECK_MS - 5_000))
+  // The chosen record comes first, which changes the first chunk and not the second.
+  rerender({ keys: [all[1], all[0], ...all.slice(2)] })
+  await act(() => vi.advanceTimersByTimeAsync(6_000))
+  expect(secondChunk()).toBe(2)
+})
+
 test('a 409 revision_conflict stops later chunks, discards partial details, and refreshes projection', async () => {
   const keys = Array.from({ length: 60 }, (_, index) => `location:${index + 1}`)
   const onConflict = vi.fn()

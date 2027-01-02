@@ -10,16 +10,17 @@ type Attempts = Pick<
 export type ChunkVisit = Map<string, { failures: number; settled: boolean }>
 
 /**
- * How many chunks, in order, have had their first attempt since they came on screen; the next one
- * may start. A chunk stays settled while it shows, failed or being read again, so each keeps its
- * own retry timer. One that leaves the screen starts over, so a return reads one at a time too.
+ * The chunks that may be read: each that has had its first attempt since it came on screen, and the
+ * first that hasn't. So first attempts go one at a time, and a chunk once settled is never turned
+ * off while it shows, whatever the others do, since that would restart its timer. One that leaves
+ * the screen starts over.
  */
-export function settledChunks(
+export function openChunks(
   visit: ChunkVisit,
   keys: readonly string[],
   stateOf: (key: string) => Attempts | undefined,
   now: number,
-) {
+): ReadonlySet<string> {
   for (const key of visit.keys()) {
     if (!keys.includes(key)) {
       visit.delete(key)
@@ -36,7 +37,7 @@ export function settledChunks(
     const failed = (state?.errorUpdateCount ?? 0) > seen.failures
     seen.settled ||= state?.fetchStatus === 'idle' && (fresh || failed)
   }
-  const waiting = keys.findIndex((key) => !visit.get(key)!.settled)
+  const waiting = keys.find((key) => !visit.get(key)!.settled)
 
-  return waiting === -1 ? keys.length : waiting
+  return new Set(keys.filter((key) => key === waiting || visit.get(key)!.settled))
 }
