@@ -5,6 +5,7 @@ import {
   roundNeed,
   type BatchAttentionDto,
   type BatchRecordsDto,
+  type InboxListDto,
   type ManualRunDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
@@ -53,6 +54,11 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
     return value as T
   }
   const run = (runId: string) => read<ManualRunDto>(`/runs/${runId}`)
+  /** What the Batches page says of the batch's work. */
+  const inbox = async () => {
+    const { batches } = await read<InboxListDto>('/inbox')
+    return batches.find(({ id }) => id === batchId)!.workflow!
+  }
   return {
     run,
     lot: async () => {
@@ -63,11 +69,16 @@ function pages(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: stri
       const { records } = await read<BatchRecordsDto>(`/batches/${batchId}/records`)
       return records.find((item) => item.match_target)!
     },
+    inbox,
     /** The rounds that ask for somebody, in the batch's attention and in the header. */
     needing: async () => {
       const { items, changes } = await read<BatchAttentionDto>(`/batches/${batchId}/attention`)
       const config = fixture.config as unknown as HeaderReadConfig
       const { work } = await headerWork(fixture.api.pool, config, batchId)
+      const needs = work.flatMap((item) => (item.kind === 'import' ? (item.round_need ?? []) : []))
+      // The Batches page names one of these rounds' needs, whichever round it is.
+      const { round_need: need } = await inbox()
+      assert.isTrue(need ? needs.includes(need) : needs.length === 0, `${need} of ${needs}`)
       return {
         failed: changes.failed,
         uncertain: changes.uncertain,
@@ -1132,6 +1143,33 @@ describe('a stock note, on every page', () => {
     assert.strictEqual(await page.inventory(), 'mixed')
     await assertOver(runId, { certainty: 'none', rejected: true, refused_fields: ['content'] })
     assert.isEmpty(await fake.notes())
+  })
+
+  test('the Batches page asks for an earlier round’s refused one after a later round completed', async (t) => {
+    const batch = await noted(t)
+    const { fixture, fake, round, page, note } = batch
+    await fake.fault('reject_stock_note')
+    const first = await round()
+    await fake.fault('none')
+    await finishRound(fixture.db.pool, batch, first.runId)
+    const second = await round([batch.b])
+    await finishRound(fixture.db.pool, batch, second.runId)
+
+    const asking = await page.inbox()
+    assert.strictEqual(asking.approved, asking.lots)
+    assert.deepInclude(asking.latest_round, { run_id: second.runId, state: 'settled_complete' })
+    assert.strictEqual(asking.round_need, 'not_made')
+    assert.deepEqual((await page.needing()).header, [first.runId])
+
+    const { revision } = await page.run(first.runId)
+    const { operation_key: key } = await note(first.runId)
+    const answered = await fixture.http(`/runs/${first.runId}/hand-record`, {
+      expected_run_revision: revision,
+      effect_key: key,
+      answer: 'done',
+    })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    assert.notProperty(await page.inbox(), 'round_need')
   })
 
   test('one whose reply was lost ends by each answer, and is never sent again', async (t) => {

@@ -1,4 +1,4 @@
-import type { InboxWorkflowDto } from '@invimport/contracts'
+import type { InboxWorkflowDto, RoundNeedDto } from '@invimport/contracts'
 import type { CaptureList } from '@invimport/contracts/api'
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
@@ -11,23 +11,21 @@ import { Pill } from '#/components/ui'
  */
 export type InboxBatch = CaptureList['batches'][number] & { workflow?: InboxWorkflowDto | null }
 
-type Round = NonNullable<InboxWorkflowDto['latest_round']>
-
-/** What a round that stopped needs. One nobody has queued yet is said after the batch's questions. */
-const STOPPED: Partial<Record<NonNullable<Round['round_need']>, ReactNode>> = {
+/** What rounds that stopped need. One nobody has queued yet is said after the batch's questions. */
+const STOPPED: Partial<Record<RoundNeedDto, ReactNode>> = {
   recover: <Pill status="failed">Needs recovery</Pill>,
   check: <Pill status="failed">Needs recovery</Pill>,
   not_made: <Pill status="warning">Some changes weren’t made</Pill>,
 }
 const SETTLED = new Set(['settled_complete', 'settled_incomplete'])
 
-/** Every lot approved, and the last round complete with nothing found missing since. */
+/** Every lot approved, the last round complete, and no round that needs anybody. */
 function addedComplete(workflow: InboxWorkflowDto) {
-  const { approved, lots, latest_round: round } = workflow
-  return approved >= lots && round?.state === 'settled_complete' && !round.round_need
+  const { approved, lots, latest_round: round, round_need: need } = workflow
+  return approved >= lots && round?.state === 'settled_complete' && !need
 }
 
-/** A batch's one-word state, from its saved workflow counts and its latest import round. */
+/** A batch's one-word state, from its saved workflow counts and its import rounds. */
 export function BatchState({ workflow }: Pick<InboxBatch, 'workflow'>) {
   if (workflow === null) {
     return <Pill status="failed">Can’t be read</Pill>
@@ -41,9 +39,10 @@ export function BatchState({ workflow }: Pick<InboxBatch, 'workflow'>) {
     return <Pill status="processing">Processing</Pill>
   }
   const round = workflow.latest_round
-  const stopped = round?.round_need && STOPPED[round.round_need]
+  const need = workflow.round_need
+  const stopped = need && STOPPED[need]
   const added = workflow.lots > 0 && workflow.approved >= workflow.lots
-  // A question may be left when its lot is approved, so it never hides how the round went.
+  // A question may be left when its lot is approved, so it never hides how its rounds went.
   const outranked = added || stopped
   if (workflow.open_questions > 0 && !outranked) {
     return <Pill status="needs-answer">{workflow.open_questions} need you</Pill>
@@ -54,7 +53,7 @@ export function BatchState({ workflow }: Pick<InboxBatch, 'workflow'>) {
   if (stopped) {
     return stopped
   }
-  if (round?.round_need === 'queue') {
+  if (need === 'queue') {
     return <Pill status="needs-answer">Waiting to be queued</Pill>
   }
   if (round && !SETTLED.has(round.state)) {

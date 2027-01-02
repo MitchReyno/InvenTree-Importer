@@ -2,7 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { BATCH, dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
-import { latestInboxRound, manualService } from './manual.service.ts'
+import { inboxRounds, manualService } from './manual.service.ts'
 
 const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
 
@@ -64,21 +64,22 @@ describe('manual.service', () => {
     const { client, config, finish } = service()
     finish()
 
-    assert.deepEqual(await latestInboxRound(client, config, BATCH), {
-      run_id: RUN.runId,
-      round_number: '1',
-      state: 'settled_complete',
-      confirmed_stock: 2,
+    assert.deepEqual(await inboxRounds(client, config, BATCH), {
+      latest_round: {
+        run_id: RUN.runId,
+        round_number: '1',
+        state: 'settled_complete',
+        confirmed_stock: 2,
+      },
     })
-    assert.isNull(await latestInboxRound(client, config, testId('7', 9)))
+    assert.deepEqual(await inboxRounds(client, config, testId('7', 9)), { latest_round: null })
   })
 
   test('the inbox says a round nobody has queued waits for that', async () => {
     const { client, config } = service()
 
-    assert.deepInclude(await latestInboxRound(client, config, BATCH), {
-      state: 'queued',
-      round_need: 'queue',
-    })
+    const { latest_round: latest, round_need: need } = await inboxRounds(client, config, BATCH)
+    assert.strictEqual(latest?.state, 'queued')
+    assert.strictEqual(need, 'queue')
   })
 })

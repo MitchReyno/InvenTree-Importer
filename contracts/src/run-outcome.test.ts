@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { ManualRunDto } from './manual.ts'
+import { RoundNeed } from './round-ref.ts'
 import {
+  mostPressingNeed,
   needsSomebody,
   neverStarted,
   notMade,
@@ -161,6 +163,17 @@ test('a round needs nobody once all it fell short in was kept or is settled', ()
   expect(needs(settled, outcome({}))).toBe('not_made')
   expect(needs(settled, outcome({ certainty: 'unknown' }))).toBe('check')
   expect(needs(kept, outcome({ recovery_action: 'resume_effect' }))).toBe('recover')
+})
+
+test('what several rounds need most says any doubt first, and hides no need', () => {
+  expect(mostPressingNeed(['not_made', 'recover', 'queue', 'check'])).toBe('recover')
+  expect(mostPressingNeed(['not_made', 'queue', 'check'])).toBe('check')
+  expect(mostPressingNeed(['not_made', null, 'queue'])).toBe('queue')
+  expect(mostPressingNeed([null, null])).toBeNull()
+  expect(mostPressingNeed([])).toBeNull()
+  for (const { const: need } of RoundNeed.anyOf) {
+    expect(mostPressingNeed([null, need, null])).toBe(need)
+  }
 })
 
 test('an approved round needs somebody until it is queued', () => {

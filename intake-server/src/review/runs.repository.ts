@@ -203,15 +203,14 @@ export function selectBatchRuns(client: PoolClient, batchId: string) {
   )
 }
 
-/** The actor's latest approval round of the batch. */
-export function selectLatestRoundRun(client: PoolClient, config: Actor, batchId: string) {
+/** The actor's runs of the batch, in approval round order. */
+export function selectOwnBatchRuns(client: PoolClient, config: Actor, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ id: manualRuns.id })
       .from(manualRuns)
       .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
       .where(and(eq(manualRuns.batchId, batchId), eq(manualApprovals.actorId, config.actorId)))
-      .orderBy(desc(manualApprovals.roundNumber))
-      .limit(1),
+      .orderBy(manualApprovals.roundNumber),
   )
 }

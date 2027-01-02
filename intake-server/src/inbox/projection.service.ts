@@ -18,7 +18,7 @@ import { doubtfulBatches } from '#/processing/reads.service.ts'
 import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { inboxEvidenceCounts, inboxThumbnail } from '#/media/read.service.ts'
-import { latestInboxRound } from '#/review/manual.service.ts'
+import { inboxRounds } from '#/review/manual.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 
 const INBOX_PAGE_SIZE = 10
@@ -109,7 +109,7 @@ async function inboxWorkflow(
     approved: review.lots.filter((lot) => lot.approved).length,
     ...processing,
     open_questions: processing.open_questions + appQuestions,
-    latest_round: await latestInboxRound(client, config, batchId),
+    ...(await inboxRounds(client, config, batchId)),
     thumbnail: config.mediaEnabled ? await inboxThumbnail(client, batchId) : null,
     ...(config.mediaEnabled ? { evidence: await inboxEvidenceCounts(client, batchId) } : {}),
     possible_duplicates: possibleDuplicates(capture.snapshot.evidence_observations),

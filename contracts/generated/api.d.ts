@@ -8421,8 +8421,8 @@ export interface components {
                 round_number: string;
                 state: string;
                 confirmed_stock: number;
-                round_need?: "queue" | "recover" | "check" | "not_made";
             };
+            round_need?: "queue" | "recover" | "check" | "not_made";
             thumbnail: null | {
                 preview_id: string;
                 label: string;

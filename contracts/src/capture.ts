@@ -276,10 +276,10 @@ export const InboxWorkflow = object({
       round_number: Revision,
       state: Type.String({ maxLength: 64 }),
       confirmed_stock: Type.Integer({ minimum: 0 }),
-      /** What the round needs of the operator; absent when it needs nobody. */
-      round_need: Type.Optional(RoundNeed),
     }),
   ]),
+  /** What the batch's rounds need most of the operator, any of them; absent when none needs anybody. */
+  round_need: Type.Optional(RoundNeed),
   thumbnail: Type.Union([Type.Null(), object({ preview_id: Id, label })]),
   /** Each step's current jobs, for the batch's stage line; absent before any job exists. */
   steps: Type.Optional(

@@ -3,9 +3,12 @@ import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   mappedPartSpec,
+  mostPressingNeed,
   roundNeed,
   validate,
+  type InboxWorkflowDto,
   type ManualPreviewDto,
+  type ManualRunDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
@@ -45,7 +48,7 @@ import {
   type RecordFilesCommand,
 } from './record-files.service.ts'
 import { recordByHand, type HandRecordRequest } from './record-by-hand.service.ts'
-import { selectActivityRuns, selectBatchRuns, selectLatestRoundRun } from './runs.repository.ts'
+import { selectActivityRuns, selectBatchRuns, selectOwnBatchRuns } from './runs.repository.ts'
 import { selectUnapprovedPreparationIds } from './preparation/preparations.repository.ts'
 import {
   observationLabels,
@@ -361,20 +364,32 @@ export async function manualWorkspace(
   return result
 }
 
-/** Latest original round for an already scoped batch; retained outcome, never replay authority. */
-export async function latestInboxRound(client: PoolClient, config: ManualConfig, batchId: string) {
-  const rows = await selectLatestRoundRun(client, config, batchId)
-  if (!rows[0]) {
-    return null
+/**
+ * The operator's rounds of an already scoped batch, as the Batches page tells them: how the latest
+ * went, and what any of them still needs. Retained outcomes, never replay authority.
+ */
+export async function inboxRounds(
+  client: PoolClient,
+  config: ManualConfig,
+  batchId: string,
+): Promise<Pick<InboxWorkflowDto, 'latest_round' | 'round_need'>> {
+  const rows = await selectOwnBatchRuns(client, config, batchId)
+  const claims = claimsReader(client)
+  const rounds: ManualRunDto[] = []
+  for (const row of rows) {
+    rounds.push(await manualRunSnapshot(client, config, row.id, claims))
   }
-  const run = await manualRunSnapshot(client, config, rows[0].id)
-  // TODO(#1706): says nothing of what an earlier round still needs.
-  const need = roundNeed(run)
+  const latest = rounds.at(-1)
+  const need = mostPressingNeed(rounds.map(roundNeed))
   return {
-    run_id: run.run_id,
-    round_number: run.round_number,
-    state: run.state,
-    confirmed_stock: run.confirmed_stock_ids.length,
+    latest_round: latest
+      ? {
+          run_id: latest.run_id,
+          round_number: latest.round_number,
+          state: latest.state,
+          confirmed_stock: latest.confirmed_stock_ids.length,
+        }
+      : null,
     ...(need ? { round_need: need } : {}),
   }
 }
