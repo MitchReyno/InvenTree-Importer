@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import { roundNeed, type HeaderWorkDto } from '@invimport/contracts'
+import { claimsReader } from '#/execution/claims.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { importHeaderRuns } from '#/review/reads.service.ts'
 import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
@@ -17,9 +18,10 @@ export async function importHeaderWork(
   const work: HeaderWorkDto['work'] = []
   const runs = await importHeaderRuns(client, config, IMPORT_RUNS + 1, batchId)
   let truncated = runs.length > IMPORT_RUNS
+  const claims = claimsReader(client)
   for (const row of runs.slice(0, IMPORT_RUNS)) {
     const run = await unreadable.readable(row.batchId, `import ${row.id}`, () =>
-      manualRunSnapshot(client, config, row.id),
+      manualRunSnapshot(client, config, row.id, claims),
     )
     if (!run) {
       truncated = true

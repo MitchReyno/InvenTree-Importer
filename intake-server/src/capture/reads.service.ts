@@ -35,6 +35,7 @@ import {
 } from './lot-evidence.repository.ts'
 import {
   selectAnyRetirement,
+  selectLineage,
   selectLotRetirement,
   selectRetiredLotIds,
   selectReexamineReasons,
@@ -45,6 +46,7 @@ import {
   selectBatchLot,
   selectExcludedLotIds,
   selectLotParts,
+  selectLots,
   selectMovedLot,
   selectObservationSetVersion,
 } from './lots.repository.ts'
@@ -193,6 +195,21 @@ export function anyLotRetired(client: PoolClient, lotIds: string[]) {
 
 export function retiredLots(client: PoolClient, batchId: string) {
   return selectRetiredLotIds(client, batchId)
+}
+
+/** The lots each split or merged lot went into, by its ID. */
+export async function lotSuccessors(client: PoolClient, batchId: string) {
+  const successors = new Map<string, string[]>()
+  for (const { predecessorLotId: from, successorLotId } of await selectLineage(client, batchId)) {
+    successors.set(from, [...(successors.get(from) ?? []), successorLotId])
+  }
+  return successors
+}
+
+/** The key each of the batch's lots is approved by, by its ID. */
+export async function contributionKeys(client: PoolClient, batchId: string) {
+  const lots = await selectLots(client, batchId)
+  return new Map(lots.map((lot) => [lot.id, lot.contribution_key]))
 }
 
 export function excludedLots(client: PoolClient, batchId: string) {

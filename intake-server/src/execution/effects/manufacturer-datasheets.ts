@@ -30,8 +30,8 @@ const MAX_MANUFACTURER_DATASHEETS = 20
  * when InvenTree would refuse its size. A datasheet that is a whole PDF has none.
  */
 export function wholeDocument(
-  datasheet: MediaPlanEvidence,
-  evidence: Iterable<MediaPlanEvidence>,
+  datasheet: Pick<MediaPlanEvidence, 'kind' | 'originalVersionId'> & { mediaType: string },
+  evidence: Iterable<Pick<MediaPlanEvidence, 'versionId' | 'byteSize'>>,
 ): 'none' | 'beside' | 'too_large' {
   if (datasheet.mediaType !== 'application/pdf' || datasheet.kind !== 'derived') {
     return 'none'

@@ -26,14 +26,28 @@ export interface CompanyPartChoiceOf {
   choice: CompanyPartChoiceDto
 }
 
+type LastCompanyPartChoice = Omit<CompanyPartChoiceOf, 'choice'> & {
+  choice: CompanyPartChoiceDto | null
+}
+
+/** The Part each lot uses now, by lot: one InvenTree has, or null for a new one. */
+export async function partsInUse(
+  client: PoolClient,
+  batchId: string,
+  lotIds: readonly string[],
+): Promise<Map<string, string | null>> {
+  const { rows } = await selectLotTargets(client, batchId, lotIds)
+  return new Map(rows.map((row) => [row.lot_id, row.part_pk]))
+}
+
 /** The existing Part each lot uses now, by lot. */
 export async function lotTargets(
   client: PoolClient,
   batchId: string,
   lotIds: readonly string[],
 ): Promise<Map<string, string>> {
-  const { rows } = await selectLotTargets(client, batchId, lotIds)
-  return new Map(rows.map((row) => [row.lot_id, row.part_pk]))
+  const parts = await partsInUse(client, batchId, lotIds)
+  return new Map([...parts].flatMap(([lot, pk]) => (pk === null ? [] : [[lot, pk] as const])))
 }
 
 /** The same from a snapshot already read. */
@@ -63,19 +77,15 @@ export async function requireLotTarget(
 }
 
 /**
- * The company parts the operator chose to add to the existing Part each lot uses now (`targets`),
- * in lot and role order. A choice for a Part the lot no longer uses is kept but doesn't count, nor
- * does one of a drafted company retired meanwhile.
+ * The last company part each lot chose for each Part and role, whatever Part it uses now, in lot and
+ * role order. Null once cleared, or once the drafted company it named is retired.
  */
-export async function companyPartChoices(
+export async function lastCompanyPartChoices(
   client: PoolClient,
   batchId: string,
-  targets: ReadonlyMap<string, string>,
-): Promise<CompanyPartChoiceOf[]> {
-  if (!targets.size) {
-    return []
-  }
-  const { rows } = await selectLatestCompanyPartConfirmations(client, batchId, [...targets.keys()])
+  lotIds: readonly string[],
+): Promise<LastCompanyPartChoice[]> {
+  const { rows } = await selectLatestCompanyPartConfirmations(client, batchId, lotIds)
   const drafts = new Set(
     [
       ...(rows.some((row) => row.draft_id !== null)
@@ -86,11 +96,12 @@ export async function companyPartChoices(
         : []),
     ].map((draft) => draft.draft_id),
   )
-  return rows.flatMap((row) => {
+  return rows.map((row) => {
+    const of = { lotId: row.lot_id, partPk: row.part_pk, role: row.role }
     const draftId = row.draft_id ?? row.supplier_draft_id
     const retired = draftId !== null && !drafts.has(draftId)
-    if (row.number === null || retired || targets.get(row.lot_id) !== row.part_pk) {
-      return []
+    if (row.number === null || retired) {
+      return { ...of, choice: null }
     }
     const company: CompanyPartChoiceDto['company'] =
       draftId === null
@@ -101,9 +112,26 @@ export async function companyPartChoices(
             pk: row.company_pk!,
           }
         : { draft_id: draftId, kind: row.draft_id === null ? 'company' : 'manufacturer' }
-    const choice = { company, number: row.number }
-    return [{ lotId: row.lot_id, partPk: row.part_pk, role: row.role, choice }]
+    return { ...of, choice: { company, number: row.number } }
   })
+}
+
+/**
+ * The company parts the operator chose to add to the existing Part each lot uses now (`targets`),
+ * in lot and role order. A choice for a Part the lot no longer uses is kept but doesn't count.
+ */
+export async function companyPartChoices(
+  client: PoolClient,
+  batchId: string,
+  targets: ReadonlyMap<string, string>,
+): Promise<CompanyPartChoiceOf[]> {
+  if (!targets.size) {
+    return []
+  }
+  const last = await lastCompanyPartChoices(client, batchId, [...targets.keys()])
+  return last.flatMap(({ choice, ...of }) =>
+    choice && targets.get(of.lotId) === of.partPk ? [{ ...of, choice }] : [],
+  )
 }
 
 /** Whether two choices name one company and number, whichever observation each read it from. */

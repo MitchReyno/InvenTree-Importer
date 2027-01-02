@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { placeHref } from './fix-place'
+import { placeHref, subjectFor } from './fix-place'
 import { schemas } from '@invimport/contracts'
 import { KINDS, beforeAgain, placeOf, type StepKind } from './round-words'
 
@@ -53,4 +53,17 @@ it('is the list of records for a draft its round doesn’t name', () => {
   expect(placeHref(batch, 'Records', { kind: 'create_category' }, LOT)).toBe(
     `#${ID}/review/records`,
   )
+})
+
+it('is the record of the lot’s own Part only for what goes on a Part InvenTree has', () => {
+  const own = { part_subject_id: testId('c', 2) }
+
+  const subject = (kind: StepKind, lot?: { part_subject_id: string | null }) =>
+    subjectFor({ kind, part_subject_id: PART }, lot)
+
+  expect(subject('add_supplier_part', own)).toBe(own.part_subject_id)
+  expect(subject('add_supplier_part', { part_subject_id: null })).toBe(PART)
+  expect(subject('add_supplier_part')).toBe(PART)
+  expect(subject('create_part', own)).toBe(PART)
+  expect(subject('supplier', own)).toBe(PART)
 })

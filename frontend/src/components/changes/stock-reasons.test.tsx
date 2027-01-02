@@ -191,6 +191,7 @@ const step = (facts: Partial<SupportedEffectResultDto>): SupportedEffectResultDt
   verification: null,
   recovery_action: null,
   may_prepare_again: true,
+  wanted_by: [LOT],
   ...facts,
 })
 
