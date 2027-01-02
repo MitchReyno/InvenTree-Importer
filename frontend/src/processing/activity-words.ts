@@ -22,11 +22,14 @@ const LOT_VERBS = {
   unchanged: 'proposed no change to',
 }
 
-/** What each step's proposals are about. */
-const PROPOSED: Record<BatchActivityEntryDto['stage'], string> = {
-  examine: 'a proposal',
-  research: 'an identity',
-  images: 'images',
+type Proposal = Extract<Entry['details'], { kind: 'proposal' }>['proposal']
+
+const PROPOSED: Record<Proposal['schema_version'], string> = {
+  'examine-identity/2': 'proposed an identity',
+  'examine-facts/1': 'recorded details',
+  'research-identity/1': 'proposed an identity',
+  'research/1': 'proposed Part details',
+  'images/1': 'proposed images',
 }
 
 const ANSWERED = 'You answered: '
@@ -130,7 +133,7 @@ export function activityHeadline(item: BatchActivityEntryDto, stepLabel: string)
   switch (details.kind) {
     case 'proposal':
       return {
-        lead: `${stepLabel} proposed ${PROPOSED[item.stage]}`,
+        lead: `${stepLabel} ${PROPOSED[details.proposal.schema_version]}`,
         parts: about('for', linkTo(entry, 'lot', 'lot')),
       }
     case 'lot': {

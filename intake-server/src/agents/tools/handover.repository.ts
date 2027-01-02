@@ -77,3 +77,11 @@ export function selectNamedItems(client: PoolClient, itemIds: readonly string[])
     [[...itemIds]],
   )
 }
+
+/** Which of these inbox items a session was given. */
+export function selectGivenItems(client: PoolClient, itemIds: readonly string[]) {
+  return client.query<{ item_id: string }>(
+    'SELECT item_id FROM public.agent_session_inbox_release WHERE item_id=ANY($1::uuid[])',
+    [[...itemIds]],
+  )
+}

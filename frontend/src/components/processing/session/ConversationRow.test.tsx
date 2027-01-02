@@ -64,9 +64,9 @@ test('a brief shows only where it can be read', () => {
 
 test('an unread message says so, and a reply has nothing to deliver', () => {
   const unread = input(1, 1, { kind: 'chat', text: 'Use the reel' }, { read: false })
-  expect(show(entry(unread))).toHaveTextContent('Not read yet')
+  expect(show(entry(unread))).toHaveTextContent('✓ Sent')
   const reply = agent(2, 2, { kind: 'reply', text: 'Done' } as never)
-  expect(show(entry(reply))).not.toHaveTextContent('Not read yet')
+  expect(show(entry(reply))).not.toHaveTextContent('✓')
 })
 
 test('an answer is the operator’s bubble', () => {

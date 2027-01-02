@@ -465,6 +465,24 @@ test('one conversation in time order, with a divider for each attempt', async ()
   expect(items.filter((row) => row.dataset.now)).toHaveLength(1)
 })
 
+test('a web read opens the group its proposal sits in, and moves to that proposal', async () => {
+  const user = userEvent.setup()
+  const [replaced] = proposal(1, 1, { pages: [] })
+  mount(client(() => Promise.resolve(history([...proposal(2, 3), replaced]))))
+  await screen.findByRole('list', { name: 'Session conversation' })
+  const list = within(conversationOf())
+  const group = list.getByText('Researched ATmega328P-AU · 1 earlier version').closest('details')!
+  expect(group.open).toBe(false)
+
+  await user.click(list.getByText('Read ww1.microchip.com'))
+  await user.click(screen.getByRole('button', { name: 'Show the proposal that cites it' }))
+
+  await waitFor(() => expect(group.open).toBe(true))
+  const cited = document.getElementById(`outbox:${H.attempt}:2`)!
+  expect(group).toContainElement(cited)
+  expect(document.activeElement?.parentElement).toBe(cited)
+})
+
 test('filter chips narrow the conversation, and Load older adds the older page above', async () => {
   const user = userEvent.setup()
   const newest = history([photoView(3, 5), chat(2, 4, 'Hello'), ...proposal(2, 3)], {
@@ -492,13 +510,13 @@ test('filter chips narrow the conversation, and Load older adds the older page a
   expect(getComputedStyle(shown('Hello').closest('li')!).display).toBe('none')
   await user.click(screen.getByRole('button', { name: /^Web,/ }))
   expect(shown('Read ww1.microchip.com')).toBeVisible()
-  expect(shown('Proposed ATmega328P-AU')).not.toBeVisible()
+  expect(shown('Researched ATmega328P-AU')).not.toBeVisible()
   // A web read leads back to the proposal that cites it, clearing the filter.
   await user.click(shown('Read ww1.microchip.com'))
   await user.click(screen.getByRole('button', { name: 'Show the proposal that cites it' }))
-  expect(shown('Proposed ATmega328P-AU')).toBeVisible()
+  expect(shown('Researched ATmega328P-AU')).toBeVisible()
   await waitFor(() =>
-    expect(document.activeElement?.textContent).toContain('Proposed ATmega328P-AU'),
+    expect(document.activeElement?.textContent).toContain('Researched ATmega328P-AU'),
   )
   await user.click(screen.getByRole('button', { name: /^All,/ }))
 
@@ -598,8 +616,8 @@ test('a re-read refreshes a proposal’s links, shows another tab’s chat and w
   )
   const processing = client(() => Promise.resolve(newest))
   const { invalidate } = mount(processing)
-  await screen.findByText('Proposed ATmega328P-AU · provisional')
-  expect(screen.getByText('Not read yet')).toBeInTheDocument()
+  await screen.findByText('Researched ATmega328P-AU · provisional')
+  expect(screen.getByText('Sent')).toBeInTheDocument()
 
   // A matching question answered in another job, a chat from another tab and an acknowledgement.
   newest = history([
@@ -609,8 +627,8 @@ test('a re-read refreshes a proposal’s links, shows another tab’s chat and w
   ])
   await invalidate()
   await screen.findByText('Sent from another tab')
-  expect(screen.getByText('Proposed ATmega328P-AU')).toBeInTheDocument()
-  expect(screen.queryByText('Not read yet')).toBeNull()
+  expect(screen.getByText('Researched ATmega328P-AU')).toBeInTheDocument()
+  expect(screen.queryByText('Sent')).toBeNull()
 })
 
 test('the message box sends once to the session’s inbox, and the message shows as yours', async () => {

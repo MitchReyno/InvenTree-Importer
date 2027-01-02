@@ -127,7 +127,7 @@ test('the drawer reads only the newest page and folds photo views and web reads 
 
   expect(client.history).toHaveBeenCalledTimes(1)
   expect(client.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt)
-  expect(list).toHaveTextContent('Read 3 web pages · viewed 2 photos · see full session')
+  expect(list).toHaveTextContent('Read 3 web pages · viewed 1 photo · see full session')
   // Messages sit in the history in their place; there is no separate message list.
   expect(within(list).getByText('Check the datasheet')).toBeInTheDocument()
   expect(within(list).getByText('On it.')).toBeInTheDocument()
@@ -427,7 +427,7 @@ test('a saved message whose refresh fails stays shown as saved until a read hold
   send('Is the date code readable?')
 
   const saved = await within(list).findByRole('listitem', { name: 'Your message, saved' })
-  expect(saved).toHaveTextContent('Saved')
+  expect(saved).toHaveTextContent('✓ Sent')
   page = () =>
     Promise.resolve(
       history([chat(9, 7, 'Is the date code readable?'), ...conversationPage().entries], {

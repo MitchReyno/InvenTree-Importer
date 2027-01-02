@@ -32,7 +32,9 @@ import {
 import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
 import { batchQuestionsById } from '#/processing/reads.service.ts'
 import { selectAttemptProposals } from './history.repository.ts'
+import { selectGivenItems } from './handover.repository.ts'
 import { namedDeliveries } from './handover.service.ts'
+import { proposalTitle } from './proposal-title.ts'
 import type { HistoryJob } from '#/agents/model.ts'
 
 /** One stored row of the page, validated against its stream's contract, with its job. */
@@ -662,8 +664,10 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
   const suffix = currentness.state === 'current' ? '' : ` · ${currentness.state}`
   return {
     summary:
-      oneLine(`Proposed ${proposal.value.summary}`, SUMMARY_MAX_CHARACTERS - suffix.length) +
-      suffix,
+      oneLine(
+        proposalTitle(proposal.value, resolved.lots.get(proposal.value.subject_id)?.label),
+        SUMMARY_MAX_CHARACTERS - suffix.length,
+      ) + suffix,
     links: [
       ...lotLinks(resolved, proposal.value.subject_id),
       ...sourceLinks(resolved, proposal.value),
@@ -948,6 +952,16 @@ export async function resolveHistoryEntries(
     ),
     context.viewer,
   )
+
+  const isRead = (row: Extract<HistoryRow, { stream: 'inbox' }>) =>
+    BigInt(row.item.seq) <= (context.ackedSeq.get(row.jobId) ?? 0n)
+
+  const unread = rows.flatMap((row) =>
+    row.stream === 'inbox' && !named.has(row.item.id) && !isRead(row) ? [row.item.id] : [],
+  )
+  const given = new Set(
+    unread.length ? (await selectGivenItems(client, unread)).rows.map((row) => row.item_id) : [],
+  )
   const entries: SessionHistoryEntryDto[] = []
   for (const row of rows) {
     if (row.stream === 'outbox') {
@@ -969,7 +983,8 @@ export async function resolveHistoryEntries(
       id: inboxEntryId(row.item, row.jobId, context.jobs.has(row.jobId)),
       at: row.item.created_at,
       ...(named.get(row.item.id) ?? {
-        read: BigInt(row.item.seq) <= (context.ackedSeq.get(row.jobId) ?? 0n),
+        read: isRead(row),
+        ...(given.has(row.item.id) ? { delivered: true as const } : {}),
       }),
       ...inboxEntry(resolved, row),
     })

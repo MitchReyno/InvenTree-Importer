@@ -127,9 +127,10 @@ describe('handover.service', () => {
     if (!entry) {
       return null
     }
-    const { read: seen, undelivered, moved_from, moved_to } = entry
+    const { read: seen, delivered, undelivered, moved_from, moved_to } = entry
     return {
       read: seen,
+      ...(delivered ? { delivered } : {}),
       ...(undelivered ? { undelivered } : {}),
       ...(moved_from ? { moved_from } : {}),
       ...(moved_to !== undefined ? { moved_to } : {}),
@@ -506,6 +507,11 @@ describe('handover.service', () => {
           assert.strictEqual(shown.moved_to, undefined, label)
           reached.notDelivered += shown.undelivered === 'not_delivered' ? 1 : 0
           reached.unconfirmed += shown.undelivered === 'unconfirmed' ? 1 : 0
+          assert.strictEqual(
+            shown.delivered,
+            !shown.read && reading && given ? true : undefined,
+            `${label}: with the session, unread`,
+          )
           const ended = given ? 'unconfirmed' : 'not_delivered'
           assert.strictEqual(
             shown.undelivered,

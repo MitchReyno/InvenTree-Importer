@@ -10,6 +10,7 @@ import {
 import { color, radius, space, zIndex } from '#/theme/generated/tokens'
 import type { PendingSend } from '#/processing/pending-sends'
 import { ChatBubble } from './ChatBubble'
+import { DeliveryMark } from './DeliveryMark'
 import { ConversationRow, type ConversationRowProps } from './ConversationRow'
 
 type Props = Omit<ConversationRowProps, 'item'> & {
@@ -71,7 +72,7 @@ export function SessionConversation({
             mine
             author="You"
             text={send.text}
-            pendingLabel={send.status === 'saved' ? 'Saved' : 'Sending…'}
+            pendingLabel={send.status === 'saved' ? <DeliveryMark state="sent" /> : 'Sending…'}
           />
         </Row>
       ))}

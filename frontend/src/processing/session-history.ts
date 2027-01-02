@@ -22,7 +22,7 @@ export type HeldHistory = {
   stream_cursor: SessionHistoryDto['stream_cursor']
 }
 
-/** One row of a history list: an entry, a run grouped into one, or the drawer's folded line. */
+/** One row of a history list: an entry, entries grouped into one, or the drawer's folded line. */
 export type HistoryItem =
   | { kind: 'entry'; id: string; summary: string; entry: Entry }
   | { kind: 'group'; id: string; summary: string; entries: Entry[] }
@@ -130,90 +130,177 @@ function evidenceLink(entry: Entry) {
   )
 }
 
-/** What makes consecutive agent entries one group: the same kind about the same subject or photo. */
+const isFolded = (entry: Entry) =>
+  entry.details.kind === 'photo_view' || entry.details.kind === 'web_read'
+
+const isChat = (entry: Entry) => entry.details.kind === 'chat' || entry.details.kind === 'reply'
+
+const GROUPED_KINDS: ReadonlySet<Entry['details']['kind']> = new Set([
+  'observation',
+  'lot',
+  'photo_view',
+  'web_read',
+])
+
+/** What an agent's routine entry did; entries that did the same thing share one row. */
 function groupKey(entry: Entry): string | null {
   if (entry.who !== 'agent') {
     return null
   }
   const { details } = entry
-  if (details.kind === 'observation') {
-    return details.current ? `observation:${details.current.evidence_version_id}` : null
+  if (details.kind === 'proposal') {
+    return details.proposal.schema_version
   }
-  if (details.kind === 'photo_view') {
-    return `photo_view:${details.view.version_id}`
-  }
-  if (details.kind === 'web_read') {
-    return `web_read:${details.proposal_entry_id}`
-  }
-  if (details.kind === 'lot') {
-    return details.lot ? `lot:${details.lot.id}` : null
-  }
-  // Other kinds stay one entry each; questions keep their own cards.
-  return null
+  return GROUPED_KINDS.has(details.kind) ? details.kind : null
+}
+
+/** Whether a row ends the groups before it: what people said, and a change to earlier lots. */
+function endsGroups(entry: Entry) {
+  return entry.who !== 'agent' || isChat(entry) || entry.details.kind === 'regroup'
 }
 
 function plural(count: number, one: string, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`
 }
 
+const countOf = (values: readonly (string | undefined)[]) =>
+  new Set(values.filter((value) => value !== undefined)).size
+
+/** A group of one lot's entries keeps the lot's name; the newest proposal is the one in force. */
+function lotsSummary(entries: Entry[], lots: number, words: string) {
+  if (lots > 1) {
+    return `${words} ${lots} lots`
+  }
+  const isProposal = entries[0].details.kind === 'proposal'
+  return isProposal
+    ? `${entries[entries.length - 1].summary} · ${plural(entries.length - 1, 'earlier version')}`
+    : `${entries[0].summary} · ${plural(entries.length - 1, 'later change')}`
+}
+
+const PROPOSAL_WORDS = {
+  'examine-identity/2': 'Identified',
+  'examine-facts/1': 'Recorded details of',
+  'research-identity/1': 'Checked the identity of',
+  'research/1': 'Researched',
+  'images/1': 'Chose images for',
+}
+
+function observationsSummary(entries: Entry[]) {
+  const photos = countOf(
+    entries.map(({ details }) =>
+      details.kind === 'observation' ? details.current?.evidence_version_id : undefined,
+    ),
+  )
+  const recorded = `Recorded ${entries.length} observations`
+  if (photos === 0) {
+    return recorded
+  }
+  const label = entries.map(evidenceLink).find((link) => link !== undefined)?.label
+  return `${recorded} in ${photos === 1 && label ? label : plural(photos, 'photo')}`
+}
+
+function viewsSummary(entries: Entry[]) {
+  const photos = photosIn(entries)
+  return photos === 1
+    ? `Viewed ${evidenceLink(entries[0])?.label ?? 'one photo'} ${entries.length} times`
+    : `Viewed ${photos} photos`
+}
+
+/** How many photos these entries' views are of. */
+function photosIn(entries: Entry[]) {
+  return countOf(
+    entries.map(({ details }) =>
+      details.kind === 'photo_view' ? details.view.version_id : undefined,
+    ),
+  )
+}
+
+/** Several lots' proposals of one kind, saying how many wait on a question. */
+function proposalsSummary(entries: Entry[], words: string) {
+  const proposals = entries.flatMap(({ details }) => (details.kind === 'proposal' ? [details] : []))
+  const lots = countOf(proposals.map((details) => details.proposal.subject_id))
+  const summary = lotsSummary(entries, lots, words)
+  const provisional = countOf(
+    proposals
+      .filter((details) => details.currentness.state === 'provisional')
+      .map((details) => details.proposal.subject_id),
+  )
+  return lots > 1 && provisional > 0 ? `${summary} · ${provisional} provisional` : summary
+}
+
 function groupSummary(entries: Entry[]) {
-  const first = entries[0]
-  const photo = evidenceLink(first)?.label ?? 'one photo'
-  const kind = first.details.kind
-  if (kind === 'observation') {
-    return `Recorded ${entries.length} observations in ${photo}`
+  const [{ details: first }] = entries
+  if (first.kind === 'observation') {
+    return observationsSummary(entries)
   }
-  if (kind === 'photo_view') {
-    return `Prepared ${plural(entries.length, 'view')} of ${photo} for the agent`
+  if (first.kind === 'photo_view') {
+    return viewsSummary(entries)
   }
-  if (kind === 'web_read') {
+  if (first.kind === 'web_read') {
     return `Read ${entries.length} web pages`
   }
-  return `${first.summary} · ${plural(entries.length - 1, 'later change')}`
+  if (first.kind === 'proposal') {
+    return proposalsSummary(entries, PROPOSAL_WORDS[first.proposal.schema_version])
+  }
+  // An entry whose lot is gone has no ID left to match, so it counts as its own lot.
+  const lots = countOf(
+    entries.map(({ id, details }) => (details.kind === 'lot' ? (details.lot?.id ?? id) : id)),
+  )
+  return lotsSummary(entries, lots, 'Proposed')
 }
 
 function entryItem(entry: Entry): EntryRow {
   return { kind: 'entry', id: entry.id, summary: entry.summary, entry }
 }
 
-/** Groups consecutive agent entries of one kind about one subject or photo, in the order given. */
-export function groupEntries(entries: readonly Entry[]): EntryRow[] {
-  const items: EntryRow[] = []
-  let run: Entry[] = []
+function runItem(run: Entry[]): EntryRow {
+  return run.length > 1
+    ? { kind: 'group', id: run[0].id, summary: groupSummary(run), entries: run }
+    : entryItem(run[0])
+}
+
+/**
+ * The oldest-first entries as rows, one for each thing the agent did however its actions
+ * alternate. A row sits where its latest entry was, which is the time it shows. Questions and
+ * status lines keep rows of their own without ending a group.
+ */
+function rowsOf<Row>(
+  entries: readonly Entry[],
+  keyOf: (entry: Entry) => string | null,
+  toRow: (run: Entry[]) => Row,
+): Row[] {
+  const rows: Row[] = []
+  let runs = new Map<string, Entry[]>()
 
   const flush = () => {
-    if (run.length > 1) {
-      items.push({ kind: 'group', id: run[0].id, summary: groupSummary(run), entries: run })
-    } else if (run.length === 1) {
-      items.push(entryItem(run[0]))
-    }
-    run = []
+    rows.push(...[...runs.values()].map(toRow))
+    runs = new Map()
   }
 
   for (const entry of entries) {
-    const key = groupKey(entry)
-    if (key === null) {
+    if (endsGroups(entry)) {
       flush()
-      items.push(entryItem(entry))
+      rows.push(toRow([entry]))
       continue
     }
-    if (run.length > 0 && groupKey(run[0]) !== key) {
-      flush()
-    }
-    run.push(entry)
+    const key = keyOf(entry) ?? entry.id
+    const run = runs.get(key) ?? []
+    // Deleting first moves the run to the end, where its latest entry belongs.
+    runs.delete(key)
+    runs.set(key, [...run, entry])
   }
   flush()
-  return items
+  return rows
 }
 
-const isFolded = (entry: Entry) =>
-  entry.details.kind === 'photo_view' || entry.details.kind === 'web_read'
-
-const isChat = (entry: Entry) => entry.details.kind === 'chat' || entry.details.kind === 'reply'
+/** The session page's rows: every entry, alone or in its group. */
+export function groupEntries(entries: readonly Entry[]): EntryRow[] {
+  return rowsOf(entries, groupKey, runItem)
+}
 
 function foldedSummary(run: Entry[]) {
-  const photos = run.filter((entry) => entry.details.kind === 'photo_view').length
-  const pages = run.length - photos
+  const photos = photosIn(run)
+  const pages = run.filter((entry) => entry.details.kind === 'web_read').length
   const parts = [
     { count: pages, text: `read ${plural(pages, 'web page')}` },
     { count: photos, text: `viewed ${plural(photos, 'photo')}` },
@@ -226,40 +313,18 @@ function foldedSummary(run: Entry[]) {
 }
 
 /**
- * The drawer's history, oldest first, messages, replies and answers in their place, with each run
- * of photo views and web reads, mixed or not, folded into one line the session page spells out.
+ * The drawer's history, oldest first: the session page's rows, with photo views and web reads
+ * folded together into one line the session page spells out.
  */
 export function drawerItems(entries: readonly Entry[]): HistoryItem[] {
-  const oldestFirst = [...entries].reverse()
-  const items: HistoryItem[] = []
-  let run: Entry[] = []
-
-  const flushRun = () => {
-    if (run.length > 0) {
-      items.push({ kind: 'elided', id: `elided:${run[0].id}`, summary: foldedSummary(run) })
-    }
-    run = []
-  }
-
-  let pending: Entry[] = []
-
-  const flushPending = () => {
-    items.push(...groupEntries(pending))
-    pending = []
-  }
-
-  for (const entry of oldestFirst) {
-    if (isFolded(entry)) {
-      flushPending()
-      run.push(entry)
-      continue
-    }
-    flushRun()
-    pending.push(entry)
-  }
-  flushRun()
-  flushPending()
-  return items
+  return rowsOf<HistoryItem>(
+    [...entries].reverse(),
+    (entry) => (isFolded(entry) ? 'folded' : groupKey(entry)),
+    (run) =>
+      isFolded(run[0])
+        ? { kind: 'elided', id: `elided:${run[0].id}`, summary: foldedSummary(run) }
+        : runItem(run),
+  )
 }
 
 const FILTERS: Record<Exclude<ConversationFilter, 'all'>, (entry: Entry) => boolean> = {
