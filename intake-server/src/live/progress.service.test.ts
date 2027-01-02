@@ -2,6 +2,8 @@ import { testId } from '@invimport/contracts/testing'
 import { LIVE_MAX_PROGRESS_FRAMES, LIVE_PROGRESS_ENTRIES } from '@invimport/contracts'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { decodeHistoryCursor } from '#/agents/tools/history.service.ts'
 import { windowProgress } from './progress.service.ts'
 
@@ -49,6 +51,8 @@ function progressOf(events: ReturnType<typeof event>[], lines: Line[], own = [A,
 
   return windowProgress(store.pool, BATCH, events)
 }
+
+useSystemClock()
 
 describe('progress.service', () => {
   test('a session’s newest line is sent, with how far down its history the window reached', async () => {
@@ -119,6 +123,30 @@ describe('progress.service', () => {
         name,
       )
     }
+  })
+
+  test('a line left out is logged once, until a window has every line again', async (t) => {
+    const line = { session: A, seq: '3' }
+    // Another test may have left the batch failing.
+    await progressOf([announces(line)], [line])
+    const logs = captureLogs(t)
+    const damaged = { kind: 'session_status', payload: Buffer.from('{"batch_id":') }
+    await progressOf([damaged], [])
+    await progressOf([announces(line), damaged], [line])
+    await progressOf([announces(line)], [line])
+
+    assert.deepEqual(
+      logs.records.map(({ event, batch_id, announced, found }) => [
+        event,
+        batch_id,
+        announced,
+        found,
+      ]),
+      [
+        ['live_status_left_out', BATCH, 1, 0],
+        ['live_status_complete_again', BATCH, undefined, undefined],
+      ],
+    )
   })
 
   test('more sessions than a window may announce are cut short and uncovered', async () => {

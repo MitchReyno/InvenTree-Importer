@@ -7,6 +7,7 @@ import { OUTBOX_STREAM } from '#/agents/model.ts'
 import { encodeHistoryCursor } from '#/agents/tools/history.service.ts'
 import { statusLines, type StatusRef } from '#/agents/tools/outbox.service.ts'
 import type { Statements } from '#/db/statements.ts'
+import { keyedFailureRun } from '#/events/failure-run.ts'
 import { attemptsOfBatch } from '#/processing/reads.service.ts'
 import type { EventKind } from './topics.ts'
 
@@ -32,6 +33,12 @@ const SEQUENCE = /^[1-9][0-9]{0,18}$/
 
 /** PostgreSQL's largest `bigint`, which a query refuses to go past. */
 const MAX_SEQUENCE = 2n ** 63n - 1n
+
+/** Shared by every socket's passes, since each meets the same events. */
+const leftOut = keyedFailureRun({
+  failed: 'live_status_left_out',
+  recovered: 'live_status_complete_again',
+})
 
 /** What an event's bytes say, or null for bytes that say nothing readable. */
 function namedBy(payload: Buffer | null) {
@@ -75,7 +82,7 @@ export async function windowProgress(
 ): Promise<WindowProgress> {
   const announced = events.filter(({ kind }) => kind === STATUS_KIND)
   const refs = announced.flatMap(({ payload }) => statusRef(payload, batchId) ?? [])
-  if (refs.length === 0) {
+  if (announced.length === 0) {
     return NO_PROGRESS
   }
   const own = await attemptsOfBatch(db, batchId, [...new Set(refs.map((ref) => ref.sessionId))])
@@ -111,6 +118,15 @@ export async function windowProgress(
     }
   })
   const everyLine = lines.length === announced.length
+  if (everyLine) {
+    leftOut.succeeded(batchId, { batch_id: batchId })
+  } else {
+    leftOut.failed(batchId, {
+      batch_id: batchId,
+      announced: announced.length,
+      found: lines.length,
+    })
+  }
 
   return {
     sessions: sessions.slice(0, LIVE_MAX_PROGRESS_FRAMES),
