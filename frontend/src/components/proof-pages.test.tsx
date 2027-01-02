@@ -17,8 +17,10 @@ const batchViews = [
   'capture',
   'processing/overview',
   'review/lots',
+  'review/map',
   'review/records',
   'changes/ready',
+  'changes/added',
 ].map((tab) => tab && `${BATCH}/${tab}`)
 
 /** Each step's session page, for the jobs `ProcessingProof` gives it. */
@@ -30,12 +32,21 @@ const sessionPages = [
   ([step, job]) => `${BATCH}/processing/${step}/sessions/60000000-0000-4000-8000-0000000000${job}`,
 )
 
-/** The addresses that change what a page reads, by query; a page not listed reads none. */
+/** The views each page is mounted at, by query. A page not listed has one view and reads no query. */
 const ADDRESSES: Record<string, Record<string, string[]>> = {
   BatchCaptureProof: { '': batchViews, '?agents': batchViews },
   ChangesProof: { '': batchViews },
   ProcessingProof: {
-    '': ['overview', 'examine', 'research', 'images', 'agents', 'agents-heyyy', ...sessionPages],
+    '': [
+      'overview',
+      'examine',
+      'research',
+      'images',
+      'match',
+      'agents',
+      'agents-heyyy',
+      ...sessionPages,
+    ],
     '?groups': ['overview', 'research', 'images', 'agents', sessionPages[1]!],
     '?images=interrupted': ['overview', 'images', 'agents', sessionPages[2]!],
     '?images=vm-crash': ['overview', 'images', 'agents', sessionPages[2]!],
@@ -43,6 +54,21 @@ const ADDRESSES: Record<string, Record<string, string[]>> = {
     '?models=gone': ['overview', 'images'],
   },
   RecordsProof: { '': batchViews },
+  SettingsProof: {
+    '': [
+      'settings',
+      'settings/inventree',
+      'settings/defaults',
+      'settings/appearance',
+      'settings/developer',
+    ],
+    '?models=reading': ['settings'],
+    '?models=failed': ['settings'],
+    '?models=builtin': ['settings'],
+    '?models=stale': ['settings'],
+    '?models=gone': ['settings'],
+    '?models=setup_token': ['settings'],
+  },
 }
 
 const problems: string[] = []

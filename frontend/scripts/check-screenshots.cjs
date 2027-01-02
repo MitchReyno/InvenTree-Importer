@@ -208,7 +208,7 @@ function startVite(port) {
   return vite
 }
 
-// Waits until the page's text and height stop changing: its reads have arrived and are shown.
+// Waits until the page's text and height stop changing, which normally means its reads have arrived.
 async function waitUntilStill(cdp, name) {
   const deadline = Date.now() + STILL_TIMEOUT_MS
   let last
