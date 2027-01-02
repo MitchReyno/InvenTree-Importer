@@ -286,7 +286,8 @@ describe('lot-groups', () => {
       },
     }
     // The prompt names every lot it was owed for, so it is not sent once one of them is held.
-    await runSessionTurn(deps as never, attemptId, new AbortController().signal)
+    const putBack = await runSessionTurn(deps as never, attemptId, new AbortController().signal)
+    assert.strictEqual(putBack, 'queued')
     assert.strictEqual(sent, 0)
     for (const { lot_id: lotId } of before) {
       assert.include(prompt, lotId)
@@ -294,10 +295,6 @@ describe('lot-groups', () => {
     assert.ok(
       (await owed()).every((row) => !row.continued),
       'no debt is spent',
-    )
-    await fixture.db.pool.query(
-      "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
-      [attemptId],
     )
     hold = false
     // The turn ran: its group's open questions may leave it waiting, but it settles having run.

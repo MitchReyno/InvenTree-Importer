@@ -749,6 +749,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - Task 12.1's record lacked what was closed and whether a hold came at a turn's end, and task 12.2 didn't say that no pack changed.
   - The blank lines added between older entries are gone. The 2026-12-30T22:42 entry's "failed in the same run" was wrong: the tooling test failed in CI on the same commit, not in the Deep run.
   - Impact: the put-back reuses the path a changed inbox count takes, for resumed group turns only. A fresh turn names no owed lots, so it still sends and only the lots it works on spend their debt.
+- **2027-01-02T14:36+11:00, PR-E review round 2 (Opus 5.6, `5abd1d8fa`): nothing blocking, three small points, all introduced by this PR and fixed.** The spec named every released lot without an output, where the code names only those still owed a turn. The integration case now checks that the turn is put back by itself. A comment lost a clause that another comment already covers.
 
 ## Open items
 
