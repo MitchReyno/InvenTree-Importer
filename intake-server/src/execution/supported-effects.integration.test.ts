@@ -57,7 +57,7 @@ describe('supported-effects', () => {
       fixture.runnerConfig,
       row.workflow_id,
       JSON.parse(row.payload_bytes.toString('utf8')),
-      checkWriter,
+      { checkWriter },
     )
   }
   async function createChoice(fixture: Fixture, description?: string) {

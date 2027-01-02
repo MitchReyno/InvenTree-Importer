@@ -1,8 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, desc, eq, exists, gt, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, gt, notExists, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
-import { commands, outbox } from '#/db/schema.ts'
+import { commands } from '#/db/schema.ts'
 import { executorCancels } from '#/execution/schema.ts'
 import {
   manualApprovals,
@@ -13,6 +14,9 @@ import {
 } from './schema.ts'
 
 type Actor = { actorId: string }
+
+/** A run's other dispatches, beside the one a query is about. */
+const later = alias(manualDispatches, 'later')
 
 export const dispatchColumns = {
   id: manualDispatches.id,
@@ -99,76 +103,102 @@ export function selectLatestDispatchState(client: PoolClient, runId: string) {
   )
 }
 
-/** Joined: up to `limit` undelivered dispatches of the runner's deployment and target context. */
-export function selectUndeliveredDispatches(
-  pool: Pool,
-  config: { deploymentId: string; profile: { targetId: string; contextId: string } },
-  limit: number,
+type RunnerScope = { deploymentId: string; profile: { targetId: string; contextId: string } }
+
+/** Joined: the runner's deployment and target context's dispatches in `state`, oldest first. */
+function selectDispatchesIn(
+  client: Pool | PoolClient,
+  config: RunnerScope,
+  state: 'queued' | 'running',
 ) {
+  return queryDatabase(client)
+    .select({
+      id: manualDispatches.id,
+      runId: manualDispatches.runId,
+      workflowId: commands.workflowId,
+      payloadBytes: commands.payloadBytes,
+    })
+    .from(manualDispatches)
+    .innerJoin(commands, eq(commands.id, manualDispatches.commandId))
+    .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
+    .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
+    .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
+    .innerJoin(
+      manualPrepareCommands,
+      eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
+    )
+    .where(
+      and(
+        eq(manualPrepareCommands.deploymentId, config.deploymentId),
+        eq(manualPrepareCommands.targetId, config.profile.targetId),
+        eq(manualPrepareCommands.contextId, config.profile.contextId),
+        eq(manualDispatches.state, state),
+      ),
+    )
+    .orderBy(manualDispatches.sequence)
+}
+
+/** The next dispatch the runner would take, if any is queued. */
+export function selectWaitingDispatch(client: Pool | PoolClient, config: RunnerScope) {
+  return executeDatabaseQuery(selectDispatchesIn(client, config, 'queued').limit(1))
+}
+
+/** The dispatches a runner claimed and has not settled. */
+export function selectClaimedDispatches(client: Pool | PoolClient, config: RunnerScope) {
+  return executeDatabaseQuery(selectDispatchesIn(client, config, 'running'))
+}
+
+/** Joined: the state of a workflow's dispatch, as an attempt at it begins. */
+export function selectWorkflowDispatchState(client: Pool | PoolClient, workflowId: string) {
   return executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({ command_id: manualDispatches.commandId })
+    queryDatabase(client)
+      .select({ state: manualDispatches.state })
       .from(manualDispatches)
-      .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
-      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
-      .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
-      .innerJoin(
-        manualPrepareCommands,
-        eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
-      )
-      .innerJoin(outbox, eq(outbox.commandId, manualDispatches.commandId))
-      .where(
-        and(
-          eq(manualPrepareCommands.deploymentId, config.deploymentId),
-          eq(manualPrepareCommands.targetId, config.profile.targetId),
-          eq(manualPrepareCommands.contextId, config.profile.contextId),
-          isNull(outbox.ackedAt),
-          isNull(outbox.conflictCode),
-        ),
-      )
-      .orderBy(manualDispatches.sequence)
-      .limit(limit),
+      .innerJoin(commands, eq(commands.id, manualDispatches.commandId))
+      .where(eq(commands.workflowId, workflowId)),
   )
 }
 
-/** Joined: a dispatch of the runner's deployment and context that is queued and can be delivered. */
-export function selectWaitingDispatch(
-  pool: Pool,
-  config: { deploymentId: string; profile: { targetId: string; contextId: string } },
-) {
-  return executeDatabaseQuery(
+/** Whether the dispatch is still claimed, as an apply child asks before it sends anything. */
+export async function dispatchRunning(pool: Pool, id: string) {
+  const rows = await executeDatabaseQuery(
     queryDatabase(pool)
-      .select({ id: manualDispatches.id })
+      .select({ state: manualDispatches.state })
       .from(manualDispatches)
-      .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
-      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
-      .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
-      .innerJoin(
-        manualPrepareCommands,
-        eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
-      )
-      .innerJoin(outbox, eq(outbox.commandId, manualDispatches.commandId))
-      .where(
-        and(
-          eq(manualPrepareCommands.deploymentId, config.deploymentId),
-          eq(manualPrepareCommands.targetId, config.profile.targetId),
-          eq(manualPrepareCommands.contextId, config.profile.contextId),
-          eq(manualDispatches.state, 'queued'),
-          isNull(outbox.conflictCode),
-        ),
-      )
-      .limit(1),
+      .where(eq(manualDispatches.id, id)),
   )
+  return rows[0]?.state === 'running'
+}
+
+const dispatchById = (client: PoolClient, id: string) =>
+  queryDatabase(client)
+    .select({
+      id: manualDispatches.id,
+      runId: manualDispatches.runId,
+      sequence: manualDispatches.sequence,
+      state: manualDispatches.state,
+      recoveryBytes: manualDispatches.recoveryBytes,
+    })
+    .from(manualDispatches)
+    .where(eq(manualDispatches.id, id))
+
+/** One dispatch without its command, which may be what was refused. */
+export function selectDispatch(client: PoolClient, id: string) {
+  return executeDatabaseQuery(dispatchById(client, id))
+}
+
+export function lockDispatch(client: PoolClient, id: string) {
+  return executeDatabaseQuery(dispatchById(client, id).for('update'))
 }
 
 /**
- * Joined: up to `limit` queued dispatches of the runner's deployment and context whose run has a
- * cancellation, after `after` in sequence order. Only these can be revoked, so others never fill
- * a page.
+ * Joined: up to `limit` dispatches of the runner's deployment and context whose run has a
+ * cancellation, after `after` in sequence order: queued ones, and interrupted ones that are their
+ * run's latest. Only these can be revoked, so others never fill a page.
  */
-export function selectCancelledQueuedDispatches(
+export function selectCancelledDispatches(
   pool: Pool,
-  config: { deploymentId: string; profile: { targetId: string; contextId: string } },
+  config: RunnerScope,
   after: bigint,
   limit: number,
 ) {
@@ -178,6 +208,7 @@ export function selectCancelledQueuedDispatches(
         id: manualDispatches.id,
         command_id: manualDispatches.commandId,
         sequence: manualDispatches.sequence,
+        state: manualDispatches.state,
       })
       .from(manualDispatches)
       .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
@@ -192,7 +223,23 @@ export function selectCancelledQueuedDispatches(
           eq(manualPrepareCommands.deploymentId, config.deploymentId),
           eq(manualPrepareCommands.targetId, config.profile.targetId),
           eq(manualPrepareCommands.contextId, config.profile.contextId),
-          eq(manualDispatches.state, 'queued'),
+          or(
+            eq(manualDispatches.state, 'queued'),
+            and(
+              eq(manualDispatches.state, 'interrupted'),
+              notExists(
+                queryDatabase(pool)
+                  .select({ id: later.id })
+                  .from(later)
+                  .where(
+                    and(
+                      eq(later.runId, manualDispatches.runId),
+                      gt(later.sequence, manualDispatches.sequence),
+                    ),
+                  ),
+              ),
+            ),
+          ),
           gt(manualDispatches.sequence, after),
           exists(
             queryDatabase(pool)

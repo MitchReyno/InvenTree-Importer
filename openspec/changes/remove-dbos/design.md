@@ -59,7 +59,7 @@ Rejected: using the writer's lock for this. Apply's child holds that one, and ho
 
 ### D5. Inspect what was left running, holding the writer's lock
 
-At every start, the runner takes the writer's advisory lock on its own connection, trying again until it is free. It inspects each `running` dispatch in order, then gives the lock back. Only then does it take new work.
+At every start, the runner inspects each `running` dispatch in order, and ends each provenance-file request left `sending`. Each settlement is a transaction that holds the writer's advisory lock until it commits, tried again until that lock is free. Only then does the runner take new work.
 
 - An apply child that outlived its runner holds that lock until it stops, and it stops at its next step once its parent is gone or tells it to. So nothing is inspected while it can still send.
 - A child that has been forked but doesn't hold the lock yet is closed off from the other side. Once it has the lock, and before its first request, an apply child checks that its dispatch is still `running`, and a provenance-file child that its request is still `sending`. Either ends if not. The apply child is given its dispatch's ID for this. Inspection and this check both happen under the writer's lock, so one always sees the other.
@@ -82,7 +82,7 @@ An attempt that throws settles its dispatch:
 
 | The dispatch was | It becomes                                                                                               | Code                                        |
 | ---------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `queued`         | `interrupted`, with nothing sent                                                                         | `dispatch_refused`                          |
+| `queued`         | `interrupted`, with nothing sent, and its source released if the journal is settled                      | `dispatch_refused`                          |
 | `running`        | `finished` if its journal says the run is over, and `interrupted` if not or if the journal can't be read | none, or `original_run_inspection_required` |
 
 The run then reads "Needs checking", and the operator can resume it or cancel it. `finished` would be wrong for a refused start: the run would read "waiting to be queued", with a Start that does nothing. The reason is in the log and the row, not on the page, so the browser contract doesn't change.

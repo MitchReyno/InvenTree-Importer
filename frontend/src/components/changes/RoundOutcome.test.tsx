@@ -257,6 +257,18 @@ test('a queued round can be cancelled, once', async () => {
   expect(command.mock.calls).toEqual([[run, 'cancel']])
 })
 
+test('a round the runner refused or left to be checked can be cancelled, unless a result is unknown', async () => {
+  const stuck = { state: 'recovery_required', dispatch_state: 'interrupted' } as const
+  const run = round(stuck)
+  const command = show(run)
+  await press('Request cancellation')
+  expect(command.mock.calls).toEqual([[run, 'cancel']])
+
+  cleanup()
+  show(round({ ...stuck, operations: [line({ certainty: 'unknown' })] }))
+  expect(screen.queryByRole('button', { name: 'Request cancellation' })).toBeNull()
+})
+
 test('a round waiting for an answer says so on its line alone, with nothing to cancel', () => {
   const lost = line({ certainty: 'unknown' })
   show(round({ ...sending, operations: [lost], effect_certainty: 'unknown' }))

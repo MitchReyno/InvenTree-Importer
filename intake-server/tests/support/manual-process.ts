@@ -43,6 +43,7 @@ export async function manualProcess(
   let runner: ChildProcess | undefined
   let webDiagnostic = ''
   let webStderr = ''
+  let runnerStderr = ''
   const separateGroup = options.separateGroup === true
   const baseEnv = {
     PATH: process.env.PATH,
@@ -183,16 +184,16 @@ export async function manualProcess(
         ready = true
       }
     })
-    let diagnostic = ''
+    runnerStderr = ''
     runner.stderr!.on('data', (bytes) => {
-      diagnostic += bytes.toString()
+      runnerStderr += bytes.toString()
     })
     await until(
       'runner ready',
       async () => {
         if (runner!.exitCode !== null) {
           // Retain synthetic-only diagnostics locally for a failing qualification, never config content.
-          throw new Error(`manual_runner_failed:${diagnostic}`)
+          throw new Error(`manual_runner_failed:${runnerStderr}`)
         }
         return ready
       },
@@ -214,6 +215,10 @@ export async function manualProcess(
     /** Everything the web process has written to stderr since it last started. */
     get webStderr() {
       return webStderr
+    },
+    /** The same for the runner last started. */
+    get runnerStderr() {
+      return runnerStderr
     },
     get webChild() {
       return web

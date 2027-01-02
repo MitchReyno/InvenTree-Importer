@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, onTestFinished, test } from 'vitest'
 import { transaction } from '#/db/database.ts'
+import { APPLY_NOT_STARTED, type startRecordFiles } from '#/execution/supervisor.ts'
+import { ExternalGate } from '#/execution/ownership.service.ts'
 import { attachRecordFiles, stopRecordFiles } from '#/review/record-files.service.ts'
 import { manualRunSnapshot } from '#/review/runs.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { sendFilesInProcess } from '#test/support/in-process-apply.ts'
 import { manualFixture, type ManualFixture } from '#test/support/manual.ts'
 import { readRun, requestCancel, startedDispatch, writer } from '#test/support/manual-dispatch.ts'
 import {
@@ -12,6 +15,8 @@ import {
   pressFiles,
   sendFiles,
 } from '#test/support/record-files-pass.ts'
+
+import { interruptLeftFiles } from './record-files-pass.service.ts'
 
 useSystemClock()
 
@@ -47,6 +52,49 @@ describe('record-files-pass.service', () => {
     assert.notStrictEqual(after.revision, before.revision)
     assert.strictEqual((await uploads(fixture)) - sent, 2)
     assert.isFalse(await sendFiles(fixture), 'nothing more is due')
+  })
+
+  test('files wait while a dead runner’s host claim is left, and are sent once it is cleared', async () => {
+    const fixture = await ownFixture()
+    const { runId } = await appliedRound(fixture)
+    const left = await new ExternalGate(fixture.gateRoot).claim()
+
+    await expect(sendFiles(fixture)).rejects.toThrow('writer_claim_held')
+    assert.strictEqual((await read(fixture, runId)).state, 'queued')
+
+    await left.releaseAfterReap()
+    await sendFiles(fixture)
+    assert.deepInclude(await read(fixture, runId), { ended: 'done', attached: 1 })
+  })
+
+  test('files called off before their child starts are taken up again', async () => {
+    const fixture = await ownFixture()
+    const { runId } = await appliedRound(fixture)
+
+    await sendFiles(fixture, { start: () => Promise.reject(new Error(APPLY_NOT_STARTED)) })
+
+    assert.strictEqual((await read(fixture, runId)).state, 'queued')
+  })
+
+  test('a new runner ends files an earlier one left being sent, whose child then sends nothing', async () => {
+    const fixture = await ownFixture()
+    const { runId } = await appliedRound(fixture)
+    const start = async ({ recordFiles }: Parameters<typeof startRecordFiles>[0]) => {
+      let permits = 0
+      await interruptLeftFiles(fixture.runner.pool, fixture.runnerConfig, async () => {
+        permits += 1
+      })
+      assert.strictEqual(permits, 1)
+      assert.deepInclude(await read(fixture, runId), { state: 'ended', ended: 'interrupted' })
+      const sent = await uploads(fixture)
+      await expect(sendFilesInProcess(fixture, runId, recordFiles)).rejects.toThrow(
+        'apply_superseded',
+      )
+      assert.strictEqual(await uploads(fixture), sent)
+      throw new Error('the earlier runner is gone')
+    }
+
+    await sendFiles(fixture, { start })
   })
 
   test('files InvenTree refuses wait for Try again, which asks once', async () => {

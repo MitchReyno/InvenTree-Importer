@@ -13,7 +13,6 @@ import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
 import {
   attemptManualDispatch,
-  dispatchManualCommands,
   executeManualDispatch,
   settleRevokedDispatches,
   type DispatchWork,
@@ -54,12 +53,14 @@ function runner(dispatch: Parameters<typeof dispatchRow>[0] = {}, { complete = f
       { ...config, ...changes },
       command.workflow_id as string,
       payload,
-      checkWriter,
-      () => stopping,
       {
-        apply,
-        release: async (_config, { runId }) => {
-          released.push(runId)
+        checkWriter,
+        stopping: () => stopping,
+        work: {
+          apply,
+          release: async (_config, { runId }) => {
+            released.push(runId)
+          },
         },
       },
     )
@@ -188,14 +189,10 @@ describe('runner.service', () => {
       tables.manual_dispatch!.push(row)
       tables.command!.push(command)
       const attempt = () =>
-        attemptManualDispatch(
-          rest.pool,
-          rest.config,
-          command.workflow_id,
-          payload,
-          async () => undefined,
-          () => true,
-        )
+        attemptManualDispatch(rest.pool, rest.config, command.workflow_id, payload, {
+          checkWriter: async () => undefined,
+          stopping: () => true,
+        })
       return { attempt, command, row }
     }
 
@@ -245,14 +242,23 @@ describe('runner.service', () => {
           round.pass.config,
           command!.workflow_id as string,
           JSON.parse(String(command!.payload_bytes)),
-          async () => undefined,
-          () => false,
-          { apply: refusing('apply_unexpected'), release: async () => undefined },
+          {
+            checkWriter: async () => undefined,
+            work: { apply: refusing('apply_unexpected'), release: async () => undefined },
+          },
         )
 
         assert.strictEqual(outcome.kind, 'decided')
         assert.deepInclude(round.dispatches()[0], expected, String(status))
       }
+    })
+
+    test('is inspected though the writer is refused for good', async () => {
+      const { attempt, latest } = runner({ state: 'running' })
+      const checkWriter = refusing('writer_identity_refused')
+
+      assert.strictEqual((await attempt({ stopping: false, checkWriter })).kind, 'decided')
+      assert.strictEqual(latest().state, 'interrupted')
     })
 
     test('stays as it was settled', async () => {
@@ -358,32 +364,6 @@ describe('runner.service', () => {
     )
   })
 
-  test('one pass delivers the queue’s oldest commands, and no more than ten', async () => {
-    const { config, pool, queries } = runner()
-    const undelivered = queries.length
-    const sent: string[] = []
-    const scheduler = {
-      enqueue: async ({ workflowID }: { workflowID: string }) => {
-        sent.push(workflowID)
-      },
-      getWorkflow: async () => null,
-    }
-
-    assert.strictEqual(await dispatchManualCommands(pool, scheduler as never, config), 1)
-
-    assert.deepEqual(sent, [`stock:${RUN.runId}`])
-    const listed = queries.slice(undelivered).find(({ text }) => text.includes('limit'))!
-    assert.strictEqual(listed.values.at(-1), 10)
-    assert.strictEqual(
-      await dispatchManualCommands(pool, scheduler as never, {
-        ...config,
-        deploymentId: testId('b', 9),
-      }),
-      0,
-      'another deployment’s are left to its own runner',
-    )
-  })
-
   // Settling a cancelled dispatch opens the apply database, so the functional tests prove it.
   describe('a pass over cancelled dispatches', () => {
     /** One cancelled run's queued dispatch, as the pass's own statement lists it. */
@@ -395,10 +375,10 @@ describe('runner.service', () => {
         dispatches: run.tables.manual_dispatch,
         tables: run.tables,
         routes: [
-          // `selectCancelledQueuedDispatches`
+          // `selectCancelledDispatches`
           {
             match: /from "manual_dispatch" .* exists \(select/,
-            reply: ([deployment, target, context, state, after, limit]) => {
+            reply: ([deployment, target, context, state, , after, limit]) => {
               const { manual_dispatch, manual_prepare_command, executor_cancel } = run.tables
               const [command] = manual_prepare_command!
               const ours =
@@ -411,7 +391,7 @@ describe('runner.service', () => {
                 .filter((row) => executor_cancel!.some((found) => found.run_id === row.run_id))
                 .sort((a, b) => Number(a.sequence) - Number(b.sequence))
                 .slice(0, limit as number)
-                .map((row) => [row.id, row.command_id, row.sequence])
+                .map((row) => [row.id, row.command_id, row.sequence, row.state])
             },
           },
         ],

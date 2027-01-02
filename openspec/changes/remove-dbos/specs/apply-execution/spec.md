@@ -80,7 +80,7 @@ A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as
 
 - **GIVEN** a run that was cancelled and then resumed
 - **WHEN** the resumed dispatch is refused
-- **THEN** the run needs checking and keeps its source until the operator cancels it again.
+- **THEN** the run needs checking until it is resumed or cancelled again, the earlier cancellation ends nothing, and the source is free, as it was before the resume.
 
 #### Scenario: Refused after the claim
 
