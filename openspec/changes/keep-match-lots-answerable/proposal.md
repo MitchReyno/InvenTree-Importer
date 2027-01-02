@@ -9,7 +9,7 @@ No lot in Match should be stuck on a question that can't be answered, and each l
 ## Change identity and linked items
 
 - Canonical change name: `keep-match-lots-answerable`.
-- Fixes [#1584](https://github.com/MitchReyno/InvenTree-Importer/issues/1584), [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605), [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324), [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325), [#1828](https://github.com/MitchReyno/InvenTree-Importer/issues/1828), [#1829](https://github.com/MitchReyno/InvenTree-Importer/issues/1829), [#1830](https://github.com/MitchReyno/InvenTree-Importer/issues/1830), [#1810](https://github.com/MitchReyno/InvenTree-Importer/issues/1810), [#1831](https://github.com/MitchReyno/InvenTree-Importer/issues/1831), [#1856](https://github.com/MitchReyno/InvenTree-Importer/issues/1856), [#1861](https://github.com/MitchReyno/InvenTree-Importer/issues/1861), [#1880](https://github.com/MitchReyno/InvenTree-Importer/issues/1880), [#1899](https://github.com/MitchReyno/InvenTree-Importer/issues/1899), [#1909](https://github.com/MitchReyno/InvenTree-Importer/issues/1909), [#1910](https://github.com/MitchReyno/InvenTree-Importer/issues/1910) and [#1936](https://github.com/MitchReyno/InvenTree-Importer/issues/1936).
+- Fixes [#1584](https://github.com/MitchReyno/InvenTree-Importer/issues/1584), [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605), [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324), [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325), [#1828](https://github.com/MitchReyno/InvenTree-Importer/issues/1828), [#1829](https://github.com/MitchReyno/InvenTree-Importer/issues/1829), [#1830](https://github.com/MitchReyno/InvenTree-Importer/issues/1830), [#1810](https://github.com/MitchReyno/InvenTree-Importer/issues/1810), [#1831](https://github.com/MitchReyno/InvenTree-Importer/issues/1831), [#1856](https://github.com/MitchReyno/InvenTree-Importer/issues/1856), [#1861](https://github.com/MitchReyno/InvenTree-Importer/issues/1861), [#1880](https://github.com/MitchReyno/InvenTree-Importer/issues/1880), [#1899](https://github.com/MitchReyno/InvenTree-Importer/issues/1899), [#1909](https://github.com/MitchReyno/InvenTree-Importer/issues/1909), [#1910](https://github.com/MitchReyno/InvenTree-Importer/issues/1910), [#1936](https://github.com/MitchReyno/InvenTree-Importer/issues/1936), [#1764](https://github.com/MitchReyno/InvenTree-Importer/issues/1764) and [#1817](https://github.com/MitchReyno/InvenTree-Importer/issues/1817).
 - Planned, once its design is agreed: [#1948](https://github.com/MitchReyno/InvenTree-Importer/issues/1948).
 - Related changes: [`drop-stale-amendments`](../archive/2026-12-30-drop-stale-amendments/) dropped stale amendments merged into an identity, and this change extends its rule to the one that opened a question.
 
@@ -22,11 +22,12 @@ No lot in Match should be stuck on a question that can't be answered, and each l
 - An operator's correction of a lot Examine identified is lost in the same way (#1830). One the operator withdraws can leave its lot stuck, drop what Research found since, or stay in force (#1828). An MPN they take back stays theirs when Research read the same (#1829).
 - Research can replace an MPN the operator gave with a closer one, with no question, when they drafted its manufacturer or the lot is on an existing Part (#1831). It can replace their manufacturer with one whose name only agrees (#1856), also one only on the draft of a lot Examine identified (#1861). When Examine reads such a lot again, or the amendment the draft agreed with goes stale, Match drops what the draft confirmed until the next edit (#1880). When only an alias of Examine's still gives a confirmed MPN, the lot's MPN is lost (#1909). Match's read leaves out an MPN whose manufacturer they drafted (#1810).
 - A question about a lot on an existing Part offers add stock only for Parts the search found, so the operator can't keep the Part they chose (#1936). A lot they decided is asked about again when it first gets photos (#1948).
+- A lot left out as already imported stays so when the round that claimed it ends without adding it (#1764), or when the photos it was answered for leave (#1817).
 - Found while tracing these: a lot asked about as already added is searched again on every sweep once its round is over, for as long as InvenTree can't be read. No issue recorded it.
 
 ## Scope and non-goals
 
-In scope: which amendments must be current for a lot's question, in answers, Check again, the sweep and settlement; telling sessions of a drop; the sweep's loop above; where an operator lot's identifiers come from; when an operator's correction stands; and what a question offers a lot on an existing Part.
+In scope: which amendments must be current for a lot's question, in answers, Check again, the sweep and settlement; telling sessions of a drop; the sweep's loop above; where an operator lot's identifiers come from; when an operator's correction stands; what a question offers a lot on an existing Part; and how long Already imported holds.
 
 Out of scope: which outputs Match's reads treat as current; a stale base identity, which Examine publishes again; retrying a search by itself once InvenTree can be read again, which Check again does today.
 
@@ -47,7 +48,7 @@ None.
 
 ## Impact and dependencies
 
-Intake server (Match) only. No migration, contract or frontend change.
+Intake server (Match) only. Review's messages about a Part that was lost, and how the page words an answer, follow it. No migration or contract change.
 
 ## Open decisions and assumptions
 

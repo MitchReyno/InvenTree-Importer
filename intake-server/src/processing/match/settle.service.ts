@@ -46,6 +46,7 @@ import {
   standingOutcome,
   decodeRequest,
   lockMatch,
+  outcomePinned,
   type MatchRequest,
   type MatchRow,
 } from './state.service.ts'
@@ -104,6 +105,7 @@ export async function standingOf(
   const content = question ? decodeQuestionContent(question) : undefined
   return {
     identity: decodeIdentity(row),
+    withoutPhotos: row.binding.operator,
     ...(outcome
       ? {
           outcome: {
@@ -115,7 +117,15 @@ export async function standingOf(
         }
       : {}),
     ...(recorded
-      ? { recorded: { outcome: recorded.outcome, chosen: operatorsChoice(recorded) } }
+      ? {
+          recorded: {
+            outcome: recorded.outcome,
+            chosen: operatorsChoice(recorded),
+            covered: recorded.covered,
+            decidedFor: (await requestIdentity(client, row.lotId, recorded.generation))?.kind,
+            pinned: await outcomePinned(client, row, recorded, row.searchGeneration),
+          },
+        }
       : {}),
     ...(snapshot ? { captureTarget: captureTargetOf(snapshot, row.lotId) } : {}),
     ...(question && content
@@ -563,7 +573,7 @@ export async function settleInTransaction(
       break
     }
     case 'question': {
-      const question = matchQuestion(step.questionKind, lotLabel, found)
+      const question = matchQuestion(step.questionKind, lotLabel, found, step.leftOut)
       const opened = await openMatchQuestion(client, row, question, generation)
       outcomeRevision = opened.revision
       await updateRow(client, row.lotId, {

@@ -1,4 +1,9 @@
-import type { MatchIdentityDto, MatchOutcomeDto, MatchQuestionKindDto } from '@invimport/contracts'
+import type {
+  MatchDecisionDto,
+  MatchIdentityDto,
+  MatchOutcomeDto,
+  MatchQuestionKindDto,
+} from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
 import { CHOSEN_MODES } from '#/processing/match/choice.service.ts'
@@ -151,7 +156,18 @@ export function examinedLotMatch(lot: Kept) {
       identity: decodeIdentity(row),
       captureTarget: lot.binding().part_pk,
       ...(now ? { outcome: now } : {}),
-      ...(recorded ? { recorded } : {}),
+      withoutPhotos: row.binding.operator,
+      ...(recorded
+        ? {
+            recorded: {
+              ...recorded,
+              decidedFor: requestAt(recorded.generation).identity.kind,
+              pinned:
+                recorded.revision === row.identityRevision &&
+                recorded.keys === digestOf(requestAt(row.searchGeneration)),
+            },
+          }
+        : {}),
       ...(question
         ? {
             openQuestion: {
@@ -304,6 +320,10 @@ export function examinedLotMatch(lot: Kept) {
         recordedAt: new Date(0),
       }
     },
+    /** Whether the operator's last decision left the lot out, in force or not. */
+    leftOut: () =>
+      recorded?.outcome.basis.kind === 'decision' &&
+      recorded.outcome.basis.decision === 'already_imported',
     /** The decision in force for the latest search request (`standingOutcome`). */
     standing: () => outcome(lot.row().searchGeneration),
     /** As `recordOperatorChoice` does, once its search is requested. */
@@ -340,18 +360,19 @@ export function examinedLotMatch(lot: Kept) {
       open(found.candidates.length ? 'candidates' : lost)
     },
     /** Whether the open question takes this decision now. */
-    offers: (decision: 'new_part' | 'add_stock' | 'fill_gaps') =>
+    offers: (decision: MatchDecisionDto) =>
       asks() &&
       questionOptions(question!.content.kind, question!.content).some(
         ({ effect }) => effect.kind === 'decision' && effect.decision === decision,
       ),
     /** `settleAnswer`, once Capture has the lot on the decision's Part. */
-    decide: (decision: 'new_part' | 'add_stock' | 'fill_gaps') => {
+    decide: (decision: MatchDecisionDto) => {
       const { candidates, capture_part: own } = question!.content
       const covered = coveredOf({ candidates })
       const [only] = candidates
       const part = only?.kind === 'part' ? only : own && { part: own, missing: [] }
-      const candidate = decision === 'new_part' ? undefined : part
+      const onPart = decision === 'add_stock' || decision === 'fill_gaps'
+      const candidate = onPart ? part : undefined
       record(
         { kind: 'decision', decision },
         decisionModes(decision, candidate),

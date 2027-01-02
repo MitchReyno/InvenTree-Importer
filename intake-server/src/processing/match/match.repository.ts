@@ -29,7 +29,8 @@ const STALE_AMENDMENT = `(cardinality(${AMENDMENTS_BEHIND}) > 0
 
 /**
  * One page of the scope's lots whose Capture binding has moved on from Match's, or whose identity
- * or open question rests on an amendment that went stale, oldest look or write first. `looks` is a
+ * or open question rests on an amendment that went stale, or that is asked about or left out because
+ * a round claimed it, oldest look or write first. `looks` is a
  * jsonb array of `{ lot_id, skip, looked_at }`: a skipped lot is left out, and a look orders its lot
  * by the later of that look and the lot's last Match write.
  */
@@ -53,6 +54,10 @@ export async function driftedLots(
        AND (public.processing_match_binding(m.lot_id) IS DISTINCT FROM m.binding
             OR m.state='question' AND EXISTS (SELECT 1 FROM public.processing_match_question q
                        WHERE q.id=m.question_id AND q.state='open' AND q.kind='contribution')
+            OR m.state='decided' AND EXISTS (SELECT 1 FROM public.processing_match_outcome o
+                       JOIN public.processing_match_question q ON q.id=o.question_id
+                       WHERE o.lot_id=m.lot_id AND o.revision=m.outcome_revision
+                         AND q.kind='contribution')
             OR ${STALE_AMENDMENT})
        AND l.skip IS NOT TRUE
      ORDER BY GREATEST(l.looked_at, m.updated_at), m.lot_id
