@@ -77,3 +77,12 @@ export function emptySession({ attempt, running }: ShownSession) {
   }
   return attemptUnderWay(attempt) ? 'waiting' : 'ended'
 }
+
+/**
+ * The job whose session a view names, for what Processing alone can say of it before its history
+ * is read. A parked lot's own wait isn't its session's, so that one waits for the history.
+ */
+export function unreadSession(job: ProcessingJobDto | undefined, attemptId: string | undefined) {
+  const named = attemptId === undefined || attemptId === job?.attempt_id
+  return job?.session_state && !job.parked && named ? job : undefined
+}

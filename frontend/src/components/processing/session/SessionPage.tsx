@@ -19,7 +19,7 @@ import { conversation, filterCount, type ConversationFilter } from '#/processing
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
-import { emptySession, shownSession } from '#/processing/shown-session'
+import { emptySession, shownSession, unreadSession } from '#/processing/shown-session'
 import { waitingQuestion } from '#/processing/waiting-question'
 import { worstStanding, type Standing } from '#/queries/standing'
 import { color, radius, space } from '#/theme/generated/tokens'
@@ -159,6 +159,29 @@ export function SessionPage(props: Props) {
     <Link href={batchHref(batchId, { tab: 'processing', step })}>Back to {stepLabel}</Link>
   )
 
+  const verifiedJob = props.verified ? props.job : undefined
+  const shownState =
+    held &&
+    shownSession(held.session, historyStanding, { job: verifiedJob, standing: props.standing })
+  // While the history is first read its question may be about to show, so the line waits for it.
+  const waits =
+    shownState?.attempt ??
+    (historyStanding === 'unavailable' ? unreadSession(verifiedJob, props.attemptId) : undefined)
+  const asking = shownState?.attempt.id ?? verifiedJob?.attempt_id
+  const waitsOn =
+    waits &&
+    waitingQuestion(
+      waits,
+      questions.entries,
+      filter,
+      props.verified && asking ? props.openQuestions(asking) : undefined,
+    )
+
+  const showEntry = (entryId: string) => {
+    setFilter('all')
+    setReveal(entryId)
+  }
+
   // One frame for every state of the history, so the message box stays mounted as it loads.
   const frame = (parts: { header?: ReactNode; main: ReactNode; side?: ReactNode }) => (
     <Page>
@@ -168,6 +191,22 @@ export function SessionPage(props: Props) {
       <Columns>
         <Card>
           {parts.main}
+          {waitsOn && (
+            <SessionWaiting
+              {...(waitsOn.kind === 'hidden'
+                ? { show: () => showEntry(waitsOn.entryId) }
+                : {
+                    href: batchHref(batchId, {
+                      tab: 'processing',
+                      step,
+                      ...(waitsOn.questionId ? { questionId: waitsOn.questionId } : {}),
+                    }),
+                    text: waitsOn.questionId
+                      ? 'Open its question'
+                      : `See questions in ${stepLabel}`,
+                  })}
+            />
+          )}
           <Section>{composer}</Section>
         </Card>
         {parts.side}
@@ -175,7 +214,7 @@ export function SessionPage(props: Props) {
     </Page>
   )
 
-  if (!held) {
+  if (!held || !shownState) {
     const unavailable = historyStanding === 'unavailable'
 
     return frame({
@@ -203,15 +242,13 @@ export function SessionPage(props: Props) {
     })
   }
   const { session, entries } = held
+  const state = shownState
   const context = {
     batchId,
     jobId,
     step,
     ...(props.attemptId ? { attemptId: props.attemptId } : {}),
-    showEntry: (entryId: string) => {
-      setFilter('all')
-      setReveal(entryId)
-    },
+    showEntry,
     daysShown: true as const,
     outputEntry: (proposalId: string) =>
       entries.find(
@@ -222,28 +259,19 @@ export function SessionPage(props: Props) {
   const lots = groupLots(current, props.subjectLabel)
   const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
   const shown = shownLots(lots)
-  const state = shownSession(session, historyStanding, {
-    job: props.verified ? props.job : undefined,
-    standing: props.standing,
-  })
   const shownPending = unreadPendingSends(pending, held)
   const { startFresh, freshDisabled } = props.composer
   // One its lot moved on from, pinned or not, is history.
   const ended = continuationEnded(current?.continuation)
   const items = conversation({ ...held, entries: questions.entries })
   const empty = entries.length + shownPending.length === 0 ? emptySession(state) : null
-  const waitsOn = waitingQuestion(
-    state,
-    questions.entries,
-    filter,
-    props.verified ? props.openQuestions(state.attempt.id) : undefined,
-  )
   // A filter with nothing in it is left out, unless it is the one chosen.
   const filters = FILTERS.map((option) => ({
     ...option,
     count: filterCount(entries, option.id),
   })).filter(({ id, count }) => id === 'all' || id === filter || count > 0)
-  const hasControls = filters.length > 1 || held.below || older !== 'idle' || olderRead
+  const showOlderRead = olderRead && (olderRead.polled || olderRead.standing !== 'current')
+  const hasControls = filters.length > 1 || held.below || older !== 'idle' || showOlderRead
 
   return frame({
     header: (
@@ -291,9 +319,7 @@ export function SessionPage(props: Props) {
             )}
             {older === 'failed' && <Small role="alert">Older entries couldn’t be loaded.</Small>}
             {older === 'none' && <Small role="status">Nothing older was found.</Small>}
-            {olderRead && (olderRead.polled || olderRead.standing !== 'current') && (
-              <OlderStanding {...olderRead} />
-            )}
+            {showOlderRead && <OlderStanding {...olderRead} />}
           </Controls>
         )}
         {items.length + shownPending.length > 0 && (
@@ -325,20 +351,6 @@ export function SessionPage(props: Props) {
           </Section>
         )}
         {empty && <SessionStart doing={empty} />}
-        {waitsOn && (
-          <SessionWaiting
-            {...(waitsOn.kind === 'hidden'
-              ? { show: () => context.showEntry(waitsOn.entryId) }
-              : {
-                  href: batchHref(batchId, {
-                    tab: 'processing',
-                    step,
-                    ...(waitsOn.questionId ? { questionId: waitsOn.questionId } : {}),
-                  }),
-                  text: waitsOn.questionId ? 'Open its question' : `See questions in ${stepLabel}`,
-                })}
-          />
-        )}
         {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
       </>
     ),

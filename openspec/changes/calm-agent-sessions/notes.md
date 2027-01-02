@@ -30,6 +30,8 @@ None.
 
 - **2027-01-02T21:40+11:00, PR-B, round 2 (GPT-6.2 Sol on 095c1fef6):** One blocking finding and one not, both from this change. The waiting line read only the page's own lot, so another lot's question of a shared session went unnamed, and a kept draft could hide the line. It now reads every lot's open questions of the session, less those answered in this tab. A photo viewed at one page and cited at another was in both panels and is now matched by version. Rule for both rounds: which questions are open comes from Processing for the whole session, and the history only says whether a card shows. `questionsInSessions` is now the source for the page's line and its answered group.
 
+- **2027-01-02T22:15+11:00, PR-B, round 3 (GPT-6.2 Sol on 3812ecae9):** One blocking finding and one not, both from this change. The waiting line was missing while the history was unavailable. This was the third case of one class, so the line is no longer worked out inside the loaded page: one rule, read by the page's frame, covers every state of the history. Processing says whether the session waits and on what, and the history only says whether a card shows. It stays out of a first load, where the card may be about to appear. An older-read status that showed nothing still kept the toolbar's row; both now share one condition. Impact: `UnreadSessionState` and the line share `unreadSession`, so pinned and parked lots follow one rule; the drawer's header keeps its behaviour.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

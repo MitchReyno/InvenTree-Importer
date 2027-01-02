@@ -3,10 +3,9 @@ import { attemptHeader, H, history, question, status } from '#/test/session-hist
 import { waitingQuestion } from './waiting-question'
 
 const OTHER = 'f6000000-0000-4000-8000-00000000000f'
-const [attempt] = history([], {
+const [waiting] = history([], {
   attempts: [attemptHeader({ state: 'waiting_for_user', session_state: 'waiting_input' })],
 }).session.attempts
-const waiting = { attempt, standing: 'current' as const, running: false }
 const asked = question(4, 4)
 const working = status(1, 1, 'Working')
 
@@ -48,6 +47,6 @@ test('a session whose questions are all answered here leads nowhere', () => {
 })
 
 test('a session that isn’t waiting needs none', () => {
-  const running = { ...waiting, attempt: { ...attempt, state: 'running' as const } }
+  const running = { ...waiting, state: 'running' as const }
   expect(waitingQuestion(running, [working], 'all', [H.question])).toBeNull()
 })

@@ -1384,3 +1384,18 @@ test('a shared session waiting on another lot’s question leads to that questio
     `#${H.batch}/processing/research/${otherQuestion}`,
   )
 })
+
+test('a waiting session leads to its question while its history can’t be read', async () => {
+  const processing = client(() => Promise.reject(new Error('offline')))
+  const waiting = structuredClone(snapshot)
+  waiting.jobs[0].state = 'waiting_for_user'
+  waiting.jobs[0].session_state = 'waiting_input'
+  processing.read.mockResolvedValue(waiting)
+  mount(processing)
+
+  expect(await screen.findByText('Session history is unavailable.')).toBeInTheDocument()
+  expect(await screen.findByRole('link', { name: 'Open its question' })).toHaveAttribute(
+    'href',
+    `#${H.batch}/processing/research/${H.question}`,
+  )
+})
