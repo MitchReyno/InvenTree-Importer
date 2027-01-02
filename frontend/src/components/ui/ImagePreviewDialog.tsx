@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import styled from 'styled-components'
 import type { ImageAttributes } from '#/media/images'
 import { fittedStage, type Size } from '#/media/photo-frame'
+import { useKeyedState } from '#/media/useKeyedState'
 import { pixelBox, requestZoom } from '#/media/zoom'
 import { color, radius, ring, space } from '#/theme/generated/tokens'
 import { Dialog } from './Dialog'
@@ -28,9 +29,10 @@ const STAGE_HEIGHT = 'min(72vh, 900px)'
 export function ImagePreviewDialog({ image, alt, onClose }: ImagePreviewDialogProps) {
   const stage = useRef<PanZoomHandle>(null)
   const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 })
-  const [shown, setShown] = useState(ZOOM_RANGE.min)
-  const [settled, setSettled] = useState(ZOOM_RANGE.min)
-  const [failed, setFailed] = useState(false)
+  // A poll can change the image under an open dialog; the new one starts at Fit, untried.
+  const [shown, setShown] = useKeyedState(image.src, ZOOM_RANGE.min)
+  const [settled, setSettled] = useKeyedState(image.src, ZOOM_RANGE.min)
+  const [failed, setFailed] = useKeyedState(image.src, false)
   const content = pixelBox(
     fittedStage(stageSize, image.width / image.height, image.width * MAX_FIT_ENLARGEMENT),
   )
@@ -53,8 +55,8 @@ export function ImagePreviewDialog({ image, alt, onClose }: ImagePreviewDialogPr
           contentKey={image.src}
           disabled={failed}
           onResize={setStageSize}
-          onZoom={setShown}
-          onSettle={setSettled}
+          onZoom={(zoom) => setShown(() => zoom)}
+          onSettle={(zoom) => setSettled(() => zoom)}
         >
           {sized && !failed && (
             <Picture
@@ -62,7 +64,7 @@ export function ImagePreviewDialog({ image, alt, onClose }: ImagePreviewDialogPr
               alt={alt}
               draggable={false}
               decoding="async"
-              onError={() => setFailed(true)}
+              onError={() => setFailed(() => true)}
             />
           )}
         </Stage>

@@ -66,3 +66,16 @@ it('says when the image never loaded', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('The image couldn’t be loaded.')
   expect(screen.queryByRole('group', { name: 'Zoom' })).toBeNull()
 })
+
+it('starts afresh when its image changes while it is open', async () => {
+  const { rerender } = show()
+  await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+  await settleLibrary()
+  fireEvent.error(picture())
+
+  const other = { ...photo, src: '/other', srcSet: '/other?size=card 960w, /other 4000w' }
+  rerender(<ImagePreviewDialog image={other} alt="Packet front" onClose={() => {}} />)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(picture()).toHaveAttribute('src', '/other')
+  expect(picture()).toHaveAttribute('sizes', '800px')
+})
