@@ -394,7 +394,14 @@ describe('released-sequence', () => {
       const isOld = step.kind === 'parameter_change' && said?.confirmations !== world.confirmations
       const state = states.find(({ operationKey }) => operationKey === key)!
       const isUnsent = !state.createIntentId && !state.conflict && state.certainty === 'none'
-      const madeNothing = neverMade(state) || isUnsent
+      // One that waits on stock that may yet be known, or added, isn't over.
+      const hasNoStock = states.some(
+        (line) =>
+          line.kind === 'create_stock' &&
+          step.dependencies.includes(line.operationKey) &&
+          neverMade(line),
+      )
+      const madeNothing = neverMade(state) || (isUnsent && hasNoStock)
       const wanted = step.wanted_by ?? []
       const canGo = (wanted.length ? wanted : world.lots).some(isFree)
       const sendable = Boolean((step.may_prepare_again && canGo) || step.prepared_again)
