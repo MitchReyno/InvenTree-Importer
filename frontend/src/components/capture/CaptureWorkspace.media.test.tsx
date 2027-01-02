@@ -10,7 +10,7 @@ import { pickOption, pickerText } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import type { MediaClient } from '#/media/types'
-import type { SettingsPorts } from '#/capture/types'
+import type { CaptureEdit, SettingsPorts } from '#/capture/types'
 import { CaptureWorkspace } from './CaptureWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
@@ -340,7 +340,7 @@ test('an evidence group location is saved through the capture command', async ()
     ...snapshot,
     groups: [{ id: groupId, label: 'Bag X' }],
   } as MediaSnapshotDto)
-  const edit = vi.fn(async () => true)
+  const edit = vi.fn<CaptureEdit>(async () => true)
   render(
     <ApiClientsProvider value={{ media }}>
       <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
@@ -351,7 +351,7 @@ test('an evidence group location is saved through the capture command', async ()
   const field = await screen.findByRole('combobox', { name: 'Location for group Bag X' })
   await waitFor(() => expect(field).toBeEnabled())
   await pickOption(user, 'Location for group Bag X', 'Explicitly no location')
-  expect(edit).toHaveBeenCalledWith({
+  expect(edit.mock.lastCall?.[0]).toEqual({
     kind: 'group_location',
     group_id: groupId,
     location: { mode: 'clear' },
@@ -366,7 +366,7 @@ test('an unconfirmed group location stays chosen and dirty until retried or disc
     ...snapshot,
     groups: [{ id: groupId, label: 'Bag X' }],
   } as MediaSnapshotDto)
-  const edit = vi.fn(async () => false)
+  const edit = vi.fn<CaptureEdit>(async () => false)
   const dirty = vi.fn()
   render(
     <ApiClientsProvider value={{ media }}>
@@ -382,9 +382,9 @@ test('an unconfirmed group location stays chosen and dirty until retried or disc
   expect(pickerText('Location for group Bag X')).toBe('Explicitly no location')
   expect(dirty).toHaveBeenLastCalledWith(true)
   expect(screen.getByLabelText('Batch title')).toBeDisabled()
-  edit.mockResolvedValue(true as never)
+  edit.mockResolvedValue(true)
   await user.click(screen.getByRole('button', { name: 'Retry group location' }))
-  expect(edit).toHaveBeenLastCalledWith({
+  expect(edit.mock.lastCall?.[0]).toEqual({
     kind: 'group_location',
     group_id: groupId,
     location: { mode: 'clear' },

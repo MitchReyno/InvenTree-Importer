@@ -247,7 +247,7 @@ export const CaptureObservation = object({
   pk: PositivePk,
   target_context_id: Id,
   label,
-  /** A category's place in InvenTree's tree when read. Kept out of `mapping`, which later reads are compared with. */
+  /** A category's or location's place in InvenTree's tree when read. Kept out of `mapping`, which later reads are compared with. */
   path: Type.Optional(Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS })),
   /** Whether a category holds only subcategories, when read; absent when not known. */
   structural: Type.Optional(Type.Boolean()),

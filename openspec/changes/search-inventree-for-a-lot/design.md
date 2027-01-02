@@ -17,23 +17,31 @@
 
 `part` joins the models of the catalogue search and candidate routes, with a Part's IPN and whether it is active. The bounds are the others'.
 
-### D2. A Part found by something not shown is still listed
+### D2. A record found by something not shown is still listed
 
-InvenTree matches a Part by fields this page doesn't get. Ranking by what is shown would drop it, so the picker lists it after the ones it can rank. Other models have no such fields.
+InvenTree matches records by fields this page doesn't get, such as a Part's MPN, a location's tags or a company's website. Ranking by what is shown would drop them. They are listed after those whose own text matches, and before near spellings InvenTree didn't find.
+
+A number typed for anything but a Part still finds only its ID and names that hold it, so no other record takes the place of an ID.
 
 ### D3. What tells records of one name apart
 
 A location shows its path, and a Part its IPN and whether it is inactive.
 
+That must last once the batch has read them, when only the batch's own copy is listed. A location's observation now keeps its path, as a category's does. A Part's IPN and state come from the loaded list or the search, so they are missing only while InvenTree can't be searched or for a Part beyond the loaded list. Keeping them too would need more columns for little.
+
 ### D4. One read at a time in each form
 
 A read into the batch turns these forms off until it ends, so two picks can't be read together, and one flag for each form is enough.
 
-An evidence group saves its location as soon as it is chosen. From the pick until that save is answered, the group counts as unsaved.
+An evidence group saves its location as soon as it is chosen. From the pick until that save is answered, the group counts as unsaved. The batch isn't followed meanwhile, and an agent can write to it during the read. The save then goes again on the newer batch, unless this group's location is what changed.
 
 ## State, authority and failure behavior
 
-Nothing is stored beyond the observation, as for any other picked record.
+One stored field gains a model:
+
+| Field                                    | Meaning                         | Set by                              | Cleared by                               | Read by                    | Invariant                                        |
+| ---------------------------------------- | ------------------------------- | ----------------------------------- | ---------------------------------------- | -------------------------- | ------------------------------------------------ |
+| `capture_observation.path` of a location | Its path in InvenTree when read | The read that makes the observation | Never; a later read is a new observation | Pickers' labels and search | Shown only, and never compared with a later read |
 
 ## Verification strategy
 
@@ -45,7 +53,7 @@ Core flows touched: None. What is stored and how it is saved don't change.
 
 ## Migration, rollout and recovery
 
-None needed.
+Migration 0136 lets a location's observation hold a path. Locations read before it show none until they are read again.
 
 ## Risks and open decisions
 

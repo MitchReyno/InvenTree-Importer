@@ -4,7 +4,7 @@
 
 ### Requirement: A lot's pickers search InvenTree
 
-The pickers for a lot's own location and supplier, the existing Part its proposal reuses, and the location for a Part's lots or an evidence group SHALL search the configured InvenTree by name or exact ID, within the bounds of the other pickers. A location SHALL be shown with its path, and a Part with its IPN and whether it is inactive. The batch's own records SHALL stay on offer when InvenTree can't be searched.
+The pickers for a lot's own location and supplier, the existing Part its proposal reuses, and the location for a Part's lots or an evidence group SHALL search the configured InvenTree by name or exact ID, within the bounds of the other pickers. A location SHALL be shown with its path, also once the batch holds it. A Part SHALL be shown with its IPN and whether it is inactive, where InvenTree's record of it is loaded. The batch's own records SHALL stay on offer when InvenTree can't be searched.
 
 #### Scenario: Location for a lot in a new batch
 
@@ -24,6 +24,12 @@ The pickers for a lot's own location and supplier, the existing Part its proposa
 - **WHEN** the operator types "1N4148"
 - **THEN** "Fast diode" is listed, after any whose name or IPN matches
 
+#### Scenario: Two locations of one name, both read
+
+- **GIVEN** a batch that holds "Drawer 1" from "Cabinet A" and "Drawer 1" from "Cabinet B"
+- **WHEN** the operator types "drawer 1", whether or not InvenTree can be searched
+- **THEN** both are listed with their paths
+
 #### Scenario: InvenTree unavailable
 
 - **GIVEN** a batch that has read one location, and InvenTree unreachable
@@ -39,6 +45,12 @@ In those pickers, choosing a record the batch doesn't hold SHALL read it into th
 - **GIVEN** a group with no location
 - **WHEN** the operator picks a location found in InvenTree
 - **THEN** it is read into the batch and saved for the group, and the page counts it as unsaved until that save is answered
+
+#### Scenario: Batch changed while a group's location is read
+
+- **GIVEN** a group's location being read, when an agent adds a lot to the batch
+- **WHEN** the read ends
+- **THEN** the location is saved, unless the group's location was itself changed meanwhile
 
 #### Scenario: Read fails
 

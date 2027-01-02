@@ -2,7 +2,8 @@ import { useState } from 'react'
 import type { CaptureAssignedLocationChangeDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { AssignedLocationField } from '#/components/capture/AssignedLocationField'
 import { Small, Button } from '#/components/ui'
-import type { CaptureEdit } from '#/capture/types'
+import { same } from '#/capture/replan'
+import type { CaptureEdit, Replan, Snapshot } from '#/capture/types'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
 interface Props {
@@ -15,6 +16,9 @@ interface Props {
   reload?: () => Promise<void>
   onDirtyChange: (dirty: boolean) => void
 }
+
+const groupLocation = (batch: Snapshot, groupId: string) =>
+  batch.group_locations.find((item) => item.group_id === groupId)?.location
 
 /**
  * Owns one group's location draft: the chosen value stays visible and dirty until the capture
@@ -33,13 +37,21 @@ export function GroupLocationControl({
   const [state, setState] = useState<'idle' | 'saving' | 'failed' | 'discarding'>('idle')
   const [reloadFailed, setReloadFailed] = useState(false)
   const mounted = useMountedRef()
-  const saved = batch.group_locations.find((item) => item.group_id === groupId)?.location
+  const saved = groupLocation(batch, groupId)
 
   async function save(location: CaptureAssignedLocationChangeDto) {
     setDraft(location)
     setState('saving')
     onDirtyChange(true)
-    const result = await edit({ kind: 'group_location', group_id: groupId, location })
+    const change = { kind: 'group_location' as const, group_id: groupId, location }
+
+    // An agent can write while the location is being read; only another location here stops this.
+    const replan: Replan = (latest) =>
+      same(groupLocation(latest, groupId), saved)
+        ? { change }
+        : { problem: 'This group’s location changed meanwhile. Discard your change to see it.' }
+
+    const result = await edit(change, undefined, undefined, replan)
     if (result === false) {
       setState('failed')
       return

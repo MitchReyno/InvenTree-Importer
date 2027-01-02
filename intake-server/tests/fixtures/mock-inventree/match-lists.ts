@@ -1,5 +1,6 @@
 import type { Pool } from 'pg'
 import { templateDetail } from './catalogue.ts'
+import { searchWords } from './search.ts'
 import { FIRST_PKS, pagedRows, type Client, type Json } from './shared.ts'
 
 // Match's list reads: the rows, their order and how each model's list serialises them.
@@ -89,17 +90,19 @@ async function partsByPk(client: Client, pks: unknown[]) {
   return new Map(rows.map((row) => [String(row.pk), row]))
 }
 
+/**
+ * Parts that hold every word in one field or another. InvenTree looks in more
+ * (`PartList.search_fields`, part/api.py), such as keywords, MPNs and SKUs, which are left out here.
+ */
 function partSearch(query: URLSearchParams): MatchPage {
-  const search = query.get('search')
   return {
     sql: `
       SELECT * FROM fake_part
-      WHERE $1::text IS NULL
-         OR name ILIKE '%' || $1 || '%'
-         OR ipn ILIKE '%' || $1 || '%'
-         OR description ILIKE '%' || $1 || '%'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM unnest($1::text[]) word
+        WHERE NOT concat_ws(E'\\n', name, ipn, description) ILIKE '%' || word || '%')
       ORDER BY name, pk`,
-    values: [search],
+    values: [searchWords(query.get('search') ?? '')],
   }
 }
 

@@ -60,13 +60,19 @@ export function heldRecords(
   return withoutReplaced(batch, choices, value).map((choice) => {
     const observation = read.get(choice.value)
     const now = current.get(heldPk(batch, choice.value) ?? '')
+    const placed = observation?.model === 'location' || observation?.model === 'part'
     return {
       value: choice.value,
       known: [
-        { name: observation?.label ?? draftName(batch, choice.value) ?? choice.label },
+        {
+          name: observation?.label ?? draftName(batch, choice.value) ?? choice.label,
+          ...(observation?.path ? { path: observation.path } : {}),
+        },
         ...(now ? namesOf(now) : []),
       ],
-      label: choice.label,
+      label: placed
+        ? recordLabel(observation, now ? details(now) : placeDetails(observation))
+        : choice.label,
       ...(observation ? { pk: observation.pk } : {}),
       disabled: false,
     }
@@ -86,12 +92,19 @@ export function unreadRecords(
     .map((record) => ({
       value: `inventree:${record.pk}`,
       known: namesOf(record),
-      label: `${[record.name, ...details(record)].join(' · ')} (#${record.pk})`,
+      label: recordLabel({ label: record.name, pk: record.pk }, details(record)),
       pk: record.pk,
       disabled: false,
       record,
     }))
 }
+
+const recordLabel = ({ label, pk }: { label: string; pk: string }, more: string[]) =>
+  `${[label, ...more].join(' · ')} (#${pk})`
+
+/** The path kept with a location's read; a Part's IPN and state are known only from InvenTree. */
+const placeDetails = ({ label, path }: Pick<CaptureObservationDto, 'label' | 'path'>) =>
+  path && path !== label ? [path] : []
 
 /** InvenTree's names for it: a location's holds its path, and a Part also goes by its IPN. */
 function namesOf(record: CatalogueRecordDto): CatalogueOption['known'] {
@@ -108,7 +121,7 @@ function details(record: CatalogueRecordDto): string[] {
     return record.units ? [record.units] : []
   }
   if (record.kind === 'location') {
-    return record.path && record.path !== record.name ? [record.path] : []
+    return placeDetails({ label: record.name, path: record.path ?? undefined })
   }
   if (record.kind === 'part') {
     return [...(record.ipn ? [record.ipn] : []), ...(record.active ? [] : ['inactive'])]

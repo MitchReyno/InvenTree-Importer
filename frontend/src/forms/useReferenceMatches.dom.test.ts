@@ -93,6 +93,19 @@ test('a Part InvenTree finds by its part number is offered last, and a number st
   expect(found()).toEqual(['2904', '4', '3'])
 })
 
+test('what InvenTree finds by something not shown comes before near spellings it did not find', async () => {
+  const candidates = [category('8', 'Drawers'), category('9', 'Diodes')]
+  const results = [category('5', 'Bin')]
+  const { found, ask } = matching(async () => ({ results, exact: null }), { candidates })
+  ask({ input: 'drawrs', candidates })
+  await settle()
+  expect(found()).toEqual(['5', '8'])
+  // Too short to match within a name, which InvenTree did.
+  ask({ input: 'in', candidates })
+  await settle()
+  expect(found()).toEqual(['5'])
+})
+
 test('a failed search is told apart from one that found nothing', async () => {
   const failing = matching(async () => {
     throw new Error('catalogue_unavailable')

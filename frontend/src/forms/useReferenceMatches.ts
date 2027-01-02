@@ -148,15 +148,30 @@ export function useReferenceMatches({ input, candidates, status, search, check }
       [...merged.values()].map((record) => ({ ...record, secondary: secondary(record) })),
       query,
     )
-    // InvenTree also finds a Part by what its record here leaves out, such as an MPN or keyword.
+    // InvenTree also matches what a record here leaves out, such as an MPN or a tag. What it found
+    // comes before near spellings that only the list loaded earlier has.
     const shown = new Set(ranked.map(({ record }) => record.pk))
-    const others = (current?.results ?? []).filter(
-      ({ kind, pk }) => kind === 'part' && merged.has(pk) && !shown.has(pk),
+    const results = current?.results ?? []
+    // A number typed for other kinds is an ID, and nothing else is offered in its place.
+    const byId = /^\d+$/.test(query)
+    const others = results.filter(
+      ({ kind, pk }) => merged.has(pk) && !shown.has(pk) && (kind === 'part' || !byId),
     )
+    const answers = new Set(results.map(({ pk }) => pk))
+
+    const guessed = ({ record, tier }: (typeof ranked)[number]) =>
+      tier === 'fuzzy' && !answers.has(record.pk)
+
+    const asMatch = ({ record, tier }: (typeof ranked)[number]) => ({
+      record: merged.get(record.pk)!,
+      tier,
+    })
+
     return [
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
-      ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
+      ...ranked.filter((match) => !guessed(match)).map(asMatch),
       ...others.map((record) => ({ record, tier: 'fuzzy' as const })),
+      ...ranked.filter(guessed).map(asMatch),
     ]
   }, [candidates, query, current, absent])
 

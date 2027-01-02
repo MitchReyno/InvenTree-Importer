@@ -323,6 +323,7 @@ describe('mock-inventree-pickers', () => {
         ['132', 'BC547B'],
       ])
       assert.deepEqual(await searched('part', 'tr-9'), [['131', 'BC547']])
+      assert.deepEqual(await searched('part', 'tr-9 bc5'), [['131', 'BC547']])
       const typed = await reader().search('part', '132')
       assert.deepEqual(typed.exact_id, {
         status: 'found',

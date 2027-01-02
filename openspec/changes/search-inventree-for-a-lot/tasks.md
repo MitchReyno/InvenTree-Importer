@@ -13,10 +13,10 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type                          | Outcome                          | Prerequisites |                                                                            |   |                                           |      |                                                                                                                                                           |                                                  |
-| ---- | ----------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------- | - | ----------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| 1    | Server, contract and frontend | The pickers search InvenTree     | None          |                                                                            |   |                                           |      |                                                                                                                                                           |                                                  |
-| 2    | Sync and archive              | Specs synced and change archived | PR-A          | This plan, Parts in the catalogue routes and the five pickers. Fixes #1850 | 1 | The route has no other user, and is small | None | Base `main`; branch `fix/search-inventree-for-a-lot`; subject `fix(search-inventree-for-a-lot): search InvenTree for a lot's Part, location and supplier` | The checks named below, review, full tiers in CI |
+| Task | Type                          | Outcome                          | Prerequisites |
+| ---- | ----------------------------- | -------------------------------- | ------------- |
+| 1    | Server, contract and frontend | The pickers search InvenTree     | None          |
+| 2    | Sync and archive              | Specs synced and change archived | PR-A          |
 
 ## PR delivery map
 

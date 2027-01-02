@@ -66,7 +66,7 @@ describe('capture-read', () => {
     await expect(read({ tags: 'smd' }, true)).rejects.toThrow(/inventory_read_unavailable/)
   })
 
-  test('a category read keeps its path and kind beside its mapping', async () => {
+  test('a category read keeps its path and kind, and a location read its path', async () => {
     const read = (row: object) =>
       captureRead(async () => new Response(JSON.stringify({ pk: 12, name: 'Memory', ...row })))({
         model: 'category',
@@ -91,7 +91,10 @@ describe('capture-read', () => {
     const location = captureRead(
       async () => new Response('{"pk":12,"name":"Drawer","pathstring":"Bench/Drawer"}'),
     )
-    assert.deepEqual(await location({ model: 'location', pk: '12' }), { label: 'Drawer' })
+    assert.deepEqual(await location({ model: 'location', pk: '12' }), {
+      label: 'Drawer',
+      path: 'Bench/Drawer',
+    })
   })
 
   test('a parameter template is read with the values it takes, when InvenTree says', async () => {

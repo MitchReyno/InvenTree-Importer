@@ -115,6 +115,26 @@ it('a location goes by its path too, and a Part by its IPN and whether it is in 
   const read = observationOf(shelf, partBatch)
   const batch = { ...partBatch, observations: [...partBatch.observations, read] }
   const [held] = heldRecords(batch, [{ value: read.id, label: 'Shelf 2 (#51)' }], [shelf], '')
-  expect(held.known).toEqual([{ name: 'Shelf 2' }, { name: 'Shelf 2', path: 'Lab/Shelf 2' }])
+  const named = { name: 'Shelf 2', path: 'Lab/Shelf 2' }
+  expect(held.known).toEqual([named, named])
   expect([unfitRecord('location', read), unfitRecord('part', read)]).toEqual([null, null])
+})
+
+it('locations and Parts the batch has read are still told apart', () => {
+  const shelves = [place('51', 'Lab/Shelf 2'), place('52', 'Store/Shelf 2')]
+  const part = stockedPart('7', 'BC547', 'TR-9', false)
+  const reads = [...shelves, part].map((record) => observationOf(record, partBatch))
+  const batch = { ...partBatch, observations: [...partBatch.observations, ...reads] }
+  const choices = reads.map((read) => ({ value: read.id, label: `${read.label} (#${read.pk})` }))
+
+  const labels = (records: Parameters<typeof heldRecords>[2]) =>
+    heldRecords(batch, choices, records, '').map(({ label }) => label)
+
+  const placed = ['Shelf 2 · Lab/Shelf 2 (#51)', 'Shelf 2 · Store/Shelf 2 (#52)']
+  expect(labels([])).toEqual([...placed, 'BC547 (#7)'])
+  expect(labels([place('51', 'Attic/Shelf 2'), part])).toEqual([
+    'Shelf 2 · Attic/Shelf 2 (#51)',
+    placed[1],
+    'BC547 · TR-9 · inactive (#7)',
+  ])
 })

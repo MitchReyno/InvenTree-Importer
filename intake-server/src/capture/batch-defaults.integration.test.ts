@@ -238,7 +238,7 @@ describe('batch-defaults', () => {
       const location = batch.observations.find((item) => item.model === 'location')!
       const supplier = batch.observations.find((item) => item.model === 'company')!
       assert.strictEqual(location.pk, '11')
-      assert.strictEqual(location.label, 'Drawer 4')
+      assert.deepEqual([location.label, location.path], ['Drawer 4', 'Bench/Drawer 4'])
       assert.deepEqual(supplier.mapping, { kind: 'company', manufacturer: false, supplier: true })
       assert.deepEqual(batch.defaults.location, {
         mode: 'set',

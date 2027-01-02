@@ -2,34 +2,24 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureEdit } from '#/capture/types'
 import { render } from '#/test/render'
 import { GroupLocationControl } from './GroupLocationControl'
 
-type FieldProps = {
-  onChange: (value: { mode: 'unset' }) => void
-  onReading: (reading: boolean) => void
-}
+type FieldProps = { onChange: (value: { mode: 'unset' }) => void }
 
 vi.mock('#/components/capture/AssignedLocationField', () => ({
-  AssignedLocationField: ({ onChange, onReading }: FieldProps) => (
-    <>
-      <button type="button" onClick={() => onChange({ mode: 'unset' })}>
-        Choose location
-      </button>
-      <button type="button" onClick={() => onReading(true)}>
-        Start reading
-      </button>
-      <button type="button" onClick={() => onReading(false)}>
-        End reading
-      </button>
-    </>
+  AssignedLocationField: ({ onChange }: FieldProps) => (
+    <button type="button" onClick={() => onChange({ mode: 'unset' })}>
+      Choose location
+    </button>
   ),
 }))
 
 const batch = { id: 'b', group_locations: [] } as unknown as CaptureSnapshotDto
 
 function renderControl(
-  edit = vi.fn(async (): Promise<boolean> => false),
+  edit = vi.fn<CaptureEdit>(async () => false),
   reload = vi.fn(async () => undefined),
 ) {
   const onDirtyChange = vi.fn()
@@ -51,7 +41,7 @@ test('a refused group location stays dirty and offers retry or discard', async (
   const user = userEvent.setup()
   const { edit, onDirtyChange } = renderControl()
   await user.click(screen.getByRole('button', { name: 'Choose location' }))
-  expect(edit).toHaveBeenCalledWith({
+  expect(edit.mock.lastCall?.[0]).toEqual({
     kind: 'group_location',
     group_id: 'g',
     location: { mode: 'unset' },
@@ -74,24 +64,18 @@ test('a discard whose reload does not remount the control reports the reload as 
 
 test('a confirmed group location releases the guard', async () => {
   const user = userEvent.setup()
-  const { onDirtyChange } = renderControl(vi.fn(async (): Promise<boolean> => true))
+  const { onDirtyChange } = renderControl(vi.fn<CaptureEdit>(async () => true))
   await user.click(screen.getByRole('button', { name: 'Choose location' }))
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
-test('a location being read is unsaved work, and so is the save its read starts', async () => {
-  const user = userEvent.setup()
-
-  const press = (name: string) => user.click(screen.getByRole('button', { name }))
-
-  const { onDirtyChange } = renderControl(vi.fn(() => new Promise<boolean>(() => {})))
-  await press('Start reading')
-  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-  await press('End reading')
-  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
-
-  await press('Start reading')
-  await press('Choose location')
-  await press('End reading')
-  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+test('a save refused because the batch moved on is planned again while the location is unchanged', async () => {
+  const { edit } = renderControl()
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Choose location' }))
+  const [change, , , replan] = edit.mock.lastCall!
+  expect(replan!({ ...batch, revision: '9' })).toEqual({ change })
+  const moved = { group_id: 'g', version: '2', location: { mode: 'clear' as const } }
+  expect(replan!({ ...batch, group_locations: [moved] })).toEqual({
+    problem: 'This group’s location changed meanwhile. Discard your change to see it.',
+  })
 })

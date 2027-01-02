@@ -76,7 +76,10 @@ export function observationOf(
     const { kind, path, structural } = record
     return { ...read, model: kind, path, structural, mapping: { kind } }
   }
-  if (record.kind === 'location' || record.kind === 'part') {
+  if (record.kind === 'location') {
+    return { ...read, model: record.kind, ...(record.path ? { path: record.path } : {}) }
+  }
+  if (record.kind === 'part') {
     return { ...read, model: record.kind }
   }
   const mapping = {

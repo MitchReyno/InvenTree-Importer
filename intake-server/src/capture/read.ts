@@ -90,17 +90,22 @@ function readMapping(
   return value as InventoryMappingDto
 }
 
+/** A category's or location's path, left out when InvenTree sent none. */
+function treePlacement(row: Record<string, unknown>) {
+  const path = treePath(row)
+  return path ? { path } : {}
+}
+
 /** A category's path and kind, each left out when InvenTree sent none. */
 function categoryPlacement(row: Record<string, unknown>) {
-  const path = categoryPath(row)
   const structural = row.structural ?? null
   if (structural !== null && typeof structural !== 'boolean') {
     fail('inventory_response_invalid', 503)
   }
-  return { ...(path ? { path } : {}), ...(structural === null ? {} : { structural }) }
+  return { ...treePlacement(row), ...(structural === null ? {} : { structural }) }
 }
 
-function categoryPath(row: Record<string, unknown>) {
+function treePath(row: Record<string, unknown>) {
   const path = row.pathstring ?? null
   if (path === null || path === '') {
     return null
@@ -160,7 +165,12 @@ export function decodeInventoryObservation(operation: CaptureReadOperation, byte
     }
   }
   const values = operation.model === 'parameter_template' ? templateValues(row) : null
-  const placement = operation.model === 'category' ? categoryPlacement(row) : {}
+  const placement =
+    operation.model === 'category'
+      ? categoryPlacement(row)
+      : operation.model === 'location'
+        ? treePlacement(row)
+        : {}
   return {
     label,
     ...(mapping ? { mapping } : {}),
