@@ -141,7 +141,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Prerequisites: Task 3, for Match's facts, and decision 3.
 
-- Acceptance: The scenarios under "One answer for a lot's next round", "Which lots count as ready to add", "What isn't known about InvenTree", "A lot stopped by an older look at InvenTree", "Lots says what would stop a lot" and "Lots says which round has a lot".
+- Acceptance: The scenarios under "One answer for a lot's next round", "Which lots count as ready to add", "What isn't known about InvenTree", "A lot stopped by an older look at InvenTree", "Lots says what would stop a lot", "Lots says which round has a lot" and "Lot details".
 
 - TDD approach: #1492's example: a reviewed lot with no stock image counts as ready today.
 
@@ -153,7 +153,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - [ ] 4.2 GREEN: give `stops`, `notKnown` and `checkedAt` on the reads, and take ready from them on the server.
 
-- [ ] 4.3 Show them on Lots and Ready to add, with links to where each is settled.
+- [ ] 4.3 Show them on Lots and Ready to add, with links to where each is settled. Take Mark reviewed, the Blocking group and the counts from DR-4's table, in `DecisionPanel.tsx` and `ReviewWorkspace.tsx` too.
 
 - [ ] 4.4 Say which round has a lot, in place of the text that tells the operator to inspect it. Keep the issue's code for tabs left open.
 
@@ -177,7 +177,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: A stop that InvenTree no longer has stays shown until the lot is prepared again, and the page says so.
 
-- [ ] 5.1 RED: add the three scenarios, and one where Match searches again.
+- [ ] 5.1 RED: add the three scenarios, one where Match searches again and one where the batch's settings are saved.
 
 - [ ] 5.2 GREEN: read the last stopped preparation and its time, and leave its lots out of the count.
 
@@ -187,7 +187,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - PR delivery: PR-F.
 
-- Outcome: a round asks for a file only while a lot would still send it.
+- Outcome: a round asks for a file only while a lot's choices still ask for it, as DR-5's table says.
 
 - Scope and approach: `wantedBy` reads `asks` for files. Deletes `bringsFile`, `filesFor` and the file half of `same-change.ts`. Lots from a split, and lots with no Part, keep their rules. [DR-5](design.md#dr-5-four-questions-kept-apart).
 
@@ -199,7 +199,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Verification: `wanted-by.service.integration.test.ts`, the sequence test and the comparison test. Flow: `apply-run`.
 
-- Risks and decisions: This can make a step go quiet, so the sequence test's rule from task 1 has to cover files first.
+- Risks and decisions: This can make a step go quiet, so the sequence test's rule from task 1 has to cover files first. Nothing ends because InvenTree has something like it.
 
 - [ ] 6.1 Extend the sequence test with files chosen, cleared and cropped between rounds.
 
@@ -227,7 +227,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: Until #1702, adding the file in InvenTree by hand doesn't end it. The page says what does.
 
-- [ ] 7.1 RED: add the five scenarios, and one for a lot's own photo.
+- [ ] 7.1 RED: add every scenario, both for images included, and one for a lot's own photo.
 
 - [ ] 7.2 GREEN: list the files no round will send, on the lot and on its last round, and give `roundNeed` and attention a word for a round that asks only for that.
 

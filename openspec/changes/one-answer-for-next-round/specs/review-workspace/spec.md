@@ -33,3 +33,27 @@ A lot that a round has SHALL say so by the round's number, with a link to it whe
 - **GIVEN** a lot in a round that the operator may not open
 - **WHEN** the operator opens the lot
 - **THEN** it says a round has the lot, with no link or run id.
+
+## MODIFIED Requirements
+
+### Requirement: Lot details
+
+The Workspace SHALL have three panes: a lot list grouped by state, the lot's evidence, and details. Details SHALL show the record chain, problems, values with source chips, the lot's agent line, Exclude, and Mark reviewed, which is disabled with a stated reason while blocking problems with the lot's own facts, or warnings nobody has dismissed, remain, or while a round has the lot or isn't settled. What "Lots says what would stop a lot" allows a lot to be reviewed without SHALL be listed with the problems and SHALL NOT disable it.
+
+#### Scenario: Blocked lot
+
+- **GIVEN** a lot with two blocking problems
+- **WHEN** it is selected
+- **THEN** Mark reviewed is disabled with “Fix 2 blocking problems first”, and each problem shows its fix actions.
+
+#### Scenario: Lot details with the agent line
+
+- **GIVEN** a lot that a Research session is working on
+- **WHEN** it is selected
+- **THEN** details show “Research ·” with the session's latest status line and state, and a link to Research in Processing; a lot no session works on shows no agent line.
+
+#### Scenario: Only the image is missing
+
+- **GIVEN** a lot whose only problem is that no stock image is chosen
+- **WHEN** it is selected
+- **THEN** the problem shows its fix action, the lot is in the Blocking group, and Mark reviewed can be used.
