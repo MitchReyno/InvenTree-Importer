@@ -7,6 +7,7 @@ import type {
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
+import { HOLD_OVER } from '#/processing/identity-notices.service.ts'
 import { sealedMatchFor } from '#/processing/match-outcome.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
@@ -156,6 +157,7 @@ describe('queue.service', () => {
       reason: 'answer_received',
     })
     assert.include(item!.reason, 'keep it with keep_output')
+    assert.include(item!.reason, HOLD_OVER)
   })
 
   describe('work is queued afresh', () => {

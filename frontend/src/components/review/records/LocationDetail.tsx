@@ -7,10 +7,11 @@ import type {
   RecordExistingValuesDto,
 } from '@invimport/contracts'
 import type { ExistingValuesState } from '#/records/useBatchRecords'
-import { DisabledFeature, Link, Skeleton, Small } from '#/components/ui'
+import { DisabledFeature, Link, Skeleton, Small, StandingNote } from '#/components/ui'
 import { Label, Select } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
 import {
+  checksStanding,
   existingRead,
   locationPath,
   locationPathText,
@@ -47,7 +48,9 @@ export function LocationDetail({ batch, record, records, existing }: Props) {
             <Skeleton width="40%" height={space[5]} />
           ) : (
             locationPathText(path)
-          )}
+          )}{' '}
+          {/* A mapped location's own values, below, say how they stand. */}
+          {!record.mapped && <StandingNote standing={checksStanding(existing)} />}
         </dd>
         <dt>Used as</dt>
         <dd>{locationUseText(use)}</dd>

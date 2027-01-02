@@ -21,6 +21,7 @@ import { recordForKey } from '#/records/catalogue-drafts'
 import { forgetSent, sentKey } from '#/records/sent-answers'
 import { TYPE_LABELS, STATE_LABELS } from '#/records/model'
 import {
+  checksStanding,
   existingRead,
   locationPath,
   locationPathText,
@@ -37,6 +38,7 @@ import {
 } from '#/records/useBatchRecords'
 import { color, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
 import {
+  StandingNote,
   media,
   Banner,
   Button,
@@ -149,12 +151,7 @@ export function RecordsStage({
       ? restoredRecords
       : undefined
   const fromSnapshot = restored !== undefined
-  useSnapshotWriter(
-    'records',
-    batch.id,
-    recordsFresh.verified ? query.data : undefined,
-    recordsFresh.verifiedRead,
-  )
+  useSnapshotWriter('records', batch.id, recordsFresh.verifiedData, recordsFresh.verifiedOrder)
   const records = query.data ?? lastGood.current ?? restored
   useReportRefreshing(records !== undefined && query.isFetching)
   const type: RecordTypeDto =
@@ -422,6 +419,7 @@ export function RecordsStage({
               {ofType.length > 0 && shown.length === 0 && (
                 <Small>No {TYPE_LABELS[type].toLowerCase()} match this filter.</Small>
               )}
+              {type === 'location' && <StandingNote standing={checksStanding(existing)} />}
               {shown.map((record) => {
                 // A path still being read is left out of the row until it arrives.
                 const located =

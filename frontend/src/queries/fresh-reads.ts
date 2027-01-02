@@ -350,6 +350,11 @@ export class FreshReadRegistry {
     return this.#entries.get(hashKey(queryKey))?.verifiedData as T | undefined
   }
 
+  /** When the key's verifying read started, in the order `nextOrder` gives. */
+  verifiedOrder(queryKey: QueryKey) {
+    return this.#entries.get(hashKey(queryKey))?.verifiedRead?.startOrder
+  }
+
   /** Whether the key's query function goes through `track`, so `noteHint` fences its requests. */
   tracked(queryKey: QueryKey) {
     return (this.#entries.get(hashKey(queryKey))?.generations ?? 0) > 0
@@ -404,6 +409,11 @@ export class FreshReadRegistry {
       return false
     }
     return adopted.startOrder > entry.displayStamp || this.#covered(entry, 'display')
+  }
+
+  /** The key's last live hint, as an order: a new value means what it reads may have changed. */
+  lastHint(queryKey: QueryKey) {
+    return this.#entries.get(hashKey(queryKey))?.displayStamp ?? 0
   }
 
   /** Whether the adopted read started after the key's command cutoff and last boundary. */

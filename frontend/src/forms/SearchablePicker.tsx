@@ -23,6 +23,8 @@ import {
 import { Small } from '#/components/ui/primitives'
 import { visuallyHidden } from '#/components/ui/VisuallyHidden'
 import { media } from '#/components/ui/media'
+import type { CatalogueCheck } from '#/catalogue/check'
+import { CheckedMenu } from './CheckedMenu'
 import { DescribedInput } from './DescribedInput'
 import { Label } from './inputs'
 import { PickerSelect } from './PickerSelect'
@@ -56,6 +58,8 @@ export type SearchablePickerProps<O> = {
   placeholder: string
   onMenuOpen?: () => void
   onMenuClose?: () => void
+  /** When the options were last read from InvenTree, said at the foot of the open menu. */
+  check?: CatalogueCheck
   /** A line below the picker, which also describes it. */
   status?: string
   /** The id of text elsewhere that also describes the picker. */
@@ -98,6 +102,7 @@ export function SearchablePicker<O>({
   placeholder,
   onMenuOpen,
   onMenuClose,
+  check,
   status,
   describedBy,
   labelHidden = false,
@@ -110,8 +115,8 @@ export function SearchablePicker<O>({
 }: SearchablePickerProps<O>) {
   const id = useId()
   const statusId = `${id}-status`
-  // Stable for the picker's life: a new Input component would remount the field and lose focus.
-  const parts = useMemo(() => ({ Input: DescribedInput<O> }), [])
+  // Stable for the picker's life: a new component would remount the field and lose focus.
+  const parts = useMemo(() => ({ Input: DescribedInput<O>, Menu: CheckedMenu<O> }), [])
   const styles = useMemo(() => pickerStyles<O>(compact), [compact])
   const [menuOpen, setMenuOpen] = useState(false)
   // With in-menu actions the picker closes the menu on a pick itself, so such an action leaves it open.
@@ -170,6 +175,7 @@ export function SearchablePicker<O>({
           statusId: [status && statusId, describedBy].filter(Boolean).join(' ') || undefined,
           searchRef: inputRef,
           announceRequired: required,
+          check,
         }}
         aria-invalid={invalid || undefined}
         options={options}

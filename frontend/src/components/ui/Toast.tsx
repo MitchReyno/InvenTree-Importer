@@ -18,6 +18,8 @@ type ToastProps = {
   message: string
   action?: { label: string; onClick: () => void }
   durationMs?: number
+  /** The message says something didn't happen, so it is announced at once, as an alert. */
+  alert?: boolean
   onDismiss: () => void
 }
 
@@ -29,6 +31,7 @@ export function Toast({
   message,
   action,
   durationMs = DEFAULT_DURATION_MS,
+  alert = false,
   onDismiss,
 }: ToastProps) {
   const [hovered, setHovered] = useState(false)
@@ -63,7 +66,8 @@ export function Toast({
     >
       {/* The live region holds only the message: an open modal hides the rest, Undo included,
           and a live region would keep it exposed. */}
-      <span role="status" aria-live="polite">
+      {/* TODO(#1934): a polite region added with its message may go unannounced; an alert doesn't. */}
+      <span role={alert ? 'alert' : 'status'} aria-live={alert ? undefined : 'polite'}>
         {message}
       </span>
       {action && (

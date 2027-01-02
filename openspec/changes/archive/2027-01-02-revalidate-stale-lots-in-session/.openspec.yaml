@@ -1,0 +1,31 @@
+schema: bench-intake
+created: 2026-12-21
+x-planning:
+  # sizing estimate: L — an identity revision counted by content with an identical identity left unstored; one revision-based pin check with about a dozen readers; three release paths removed, with a hold control item, reworded stale notices and a decision notice; a close_question tool with each question's identity revision and a closure table; a keep_output tool with a generic patch, a table and its display; two pack migrations with cutovers; a seeded sequence test; a live VM check; in five delivery PRs plus the archive PR (A to E, and Z).
+  type: Feature
+  priority: High
+  size: L
+  decision: Done
+  conditions: BI-072 (`bi-072-notify-sessions-of-overrides`) PR-A to PR-E merged
+    in step with this change's bundles (PR-E before this change's PR-C, since
+    both replace Research's pack rows), and BI-072 archived before this change's
+    PR-Z; RV-8 (#1282) delivered before PR-C.
+  evidence: "PR-A merged in #1575, PR-B in #1583 with a follow-up in #1587, PR-C
+    in #1645, PR-D in #1687 and PR-E (the live VM check) in #1922."
+  prerequisites:
+    - bi-072-notify-sessions-of-overrides
+    - bi-071-decide-fields-from-confidence
+  intent: "When a lot's identity goes stale because a reading or region was
+    corrected, or Examine publishes it again, the Research and Images sessions
+    already working on the lot are told what went stale and why, and decide for
+    themselves whether to redo all, part or none of their work: keeping their
+    earlier output for the new revision, whole or with a patch of what changed,
+    or publishing a new one, and closing their own questions that the change
+    settled. The lot is no longer released and requeued for this, and an
+    identity published again unchanged causes no redo."
+  delivery:
+    mergedImplementation: "#1922"
+    acceptance: "The live VM check (#1922), on Claude and Codex: one Research and
+      one Images session kept three lots through five operator corrections, with
+      no new session claimed. Both providers kept earlier outputs, whole and
+      patched, and an identity published again unchanged stored nothing."

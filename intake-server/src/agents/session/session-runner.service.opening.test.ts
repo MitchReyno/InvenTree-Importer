@@ -73,6 +73,15 @@ describe('how a session opens', () => {
     assert.strictEqual(text, 'You have 3 new inbox item(s). Call read_inbox and continue.')
   })
 
+  test('a resumed session is told which lots Match released and it has stored nothing for', () => {
+    const lots = [testId('c', 1), testId('c', 2)]
+    for (const pending of [0, 2]) {
+      const text = openingText(manifest('images'), pending, true, ATTEMPT, lots)
+      assert.ok(text.startsWith(`You have ${pending} new inbox item(s).`), text)
+      assert.include(text, `Match has released ${lots.join(', ')}`)
+    }
+  })
+
   test('a stage session opens with its brief, not a list of evidence', () => {
     const input = manifest('research')
     const first = opening(input, 2)

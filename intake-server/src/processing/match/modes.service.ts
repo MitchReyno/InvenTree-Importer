@@ -248,15 +248,20 @@ export async function continuationOwed(client: PoolClient, attemptId: string) {
   return rows.rows[0]?.owed === true
 }
 
-/** The `match` items of the modes an attempt applied and still owes a turn in. */
+/** A mode an attempt applied and still owes a turn in: its `match` item, and the lot it is for. */
+export interface OwedMode {
+  itemId: string
+  lotId: string
+}
+
 export async function owedModes(
   client: PoolClient,
   attemptId: string,
   /** For a lot group, only the lots this turn can work on; a held lot keeps its debt. */
   lotIds?: readonly string[],
-) {
+): Promise<OwedMode[]> {
   const rows = await selectOwedModes(client, attemptId, lotIds ? [...lotIds] : null)
-  return rows.rows.map((row) => row.inbox_item_id)
+  return rows.rows.map((row) => ({ itemId: row.inbox_item_id, lotId: row.lot_id }))
 }
 
 /**

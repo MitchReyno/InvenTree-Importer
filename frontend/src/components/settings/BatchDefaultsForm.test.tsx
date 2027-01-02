@@ -163,3 +163,20 @@ test('a choice undone back to what is saved is no longer unsaved', async () => {
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 })
+
+test('with a choice open, a saved record’s state is the newest read’s, not the one chosen over', async () => {
+  const { reread } = show()
+  const location = { pk: '11', label: null, status: 'not_found' as const }
+  reread({ ...loaded, location })
+  expect(screen.getByText(/location wasn't found in InvenTree/)).toBeVisible()
+  await press('No supplier')
+  expect(screen.getByText(/location wasn't found in InvenTree/)).toBeVisible()
+
+  reread(loaded)
+  expect(screen.queryByText(/wasn't found in InvenTree/)).toBeNull()
+  expect(pickerText('Default location')).toContain('Drawer 4')
+  // Replaced by another save, it is no longer what new batches start with.
+  reread({ ...loaded, location })
+  reread({ ...newer, location: { pk: '12', label: 'Drawer 5', status: 'found' } })
+  expect(screen.queryByText(/wasn't found in InvenTree/)).toBeNull()
+})
