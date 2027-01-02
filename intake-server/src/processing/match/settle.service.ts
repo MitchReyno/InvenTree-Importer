@@ -21,6 +21,7 @@ import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
+  chosenImages,
   coveredOf,
   IDENTIFY_MODES,
   nextStep,
@@ -35,11 +36,11 @@ import { tellStaleAmendments } from './stale-amendments.service.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   requestKeysDigest,
-  outcomePinned,
   currentOutcome,
   decodeIdentity,
   latestOutcome,
   sameBinding,
+  standingOutcome,
   decodeRequest,
   lockMatch,
   type MatchRequest,
@@ -93,12 +94,7 @@ export async function standingOf(
   row: MatchRow,
   snapshot?: CaptureSnapshotDto,
 ): Promise<MatchStanding> {
-  // Only an outcome decided for this identity and key set stands; none is carried to another.
-  const inForce = await currentOutcome(client, row)
-  const outcome =
-    inForce && (await outcomePinned(client, row, inForce, row.searchGeneration))
-      ? inForce
-      : undefined
+  const outcome = await standingOutcome(client, row)
   const recorded = await latestOutcome(client, row.lotId)
 
   const chosen = async (generation: bigint) =>
@@ -580,22 +576,14 @@ export async function settleInTransaction(
     case 'keep': {
       const kept = (await currentOutcome(client, row))!
       let outcome = kept.outcome
-      const image = result.chosenPartImage
-      if (
-        standing.outcome?.chosen &&
-        image &&
-        image.pk === kept.targetPartPk &&
-        (outcome.images.mode !== 'stock' || outcome.images.part_image === image.present)
-      ) {
+      const images = chosenImages(standing, result.chosenPartImage)
+      if (images) {
         outcome = await recordOutcome(client, row, {
           basis: kept.outcome.basis,
-          modes: {
-            research: kept.outcome.research,
-            images: { stage: 'images', mode: 'stock', part_image: !image.present },
-          },
+          modes: { research: kept.outcome.research, images },
           covered: kept.covered,
           generation: kept.generation,
-          targetPartPk: image.pk,
+          targetPartPk: kept.targetPartPk ?? undefined,
         })
         outcomeRevision = BigInt(outcome.revision)
       }
