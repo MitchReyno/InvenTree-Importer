@@ -230,7 +230,7 @@ test('a proposal expands to its sources, provisional questions and links', async
   const page = within(details).getByRole('link', { name: /ww1\.microchip\.com/ })
   expect(page).toHaveAttribute('target', '_blank')
   expect(page.getAttribute('rel')).toContain('noreferrer')
-  expect(page).toHaveTextContent('agent-reported')
+  expect(page.parentElement).toHaveTextContent('agent-reported')
 })
 
 test('a named Part links to Records', async () => {

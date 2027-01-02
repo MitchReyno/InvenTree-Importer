@@ -25,7 +25,7 @@ import {
   status as sessionStatusEntry,
 } from '#/test/session-history'
 import { deferred } from './test/deferred'
-import { fail, raw, updateRequired, type FakeRequest } from './test/fake-intake'
+import { fail, networkFailure, raw, updateRequired, type FakeRequest } from './test/fake-intake'
 import {
   appServer,
   attentionOf,
@@ -553,6 +553,65 @@ test('navigating away from the session page while holding a chat draft across a 
     expect(await screen.findByText(/Your unsaved input is preserved/)).toBeVisible()
     expect(composer).toHaveValue('Keep this draft across Back to Research')
     expect(location.hash).toBe(sessionPage)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('a settings save with no answer is never sent to the restored database, and its draft stays until discarded', async () => {
+  const user = fakeTime()
+  history.replaceState(null, '', '#settings/agents/defaults')
+  const server = appServer()
+  fakeSockets()
+  agentRoutes(server)
+    .on('PUT /api/v1/agent-settings', () => networkFailure())
+    .on('GET /api/v1/readiness', () => ({
+      status: 'ready',
+      api_version: 'bench-intake-app/1',
+      deployment: 'restricted-local-development',
+      identity: 'development_key',
+      web: 'unavailable',
+      media: 'disabled',
+      updates: 'websocket-with-polling-fallback',
+      apply: 'separately-supervised',
+      apply_target: 'owned_test',
+    }))
+  const view = render(<App />)
+
+  const saves = () => writesSent().filter(({ path }) => path === '/api/v1/agent-settings')
+
+  const atOnce = async () =>
+    within((await screen.findAllByRole('group', { name: 'Sessions at once' })).at(-1)!)
+
+  try {
+    expect((await atOnce()).getByRole('status')).toHaveTextContent('3')
+    await user.click((await atOnce()).getByRole('button', { name: 'One more' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('Couldn’t confirm the save.')).toBeVisible()
+    expect(saves()).toHaveLength(1)
+
+    // The backup holds neither the value first read nor the draft's.
+    const restoredSettings = agentSettings('5', null, { session_concurrency: 1 })
+    server.on('GET /api/v1/agent-settings', () => restoredSettings)
+    server.setPhase('online', { history: restoredHistory })
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    const discard = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(discard).toBeEnabled())
+    await elapse(30_000)
+    expect((await atOnce()).getByRole('status')).toHaveTextContent('4')
+    expect(saves()).toHaveLength(1)
+
+    await user.click(discard)
+    await waitFor(() => expect(screen.queryByText(/database was restored/)).toBeNull())
+    await elapse(30_000)
+    expect(screen.queryByText('Couldn’t confirm the save.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect((await atOnce()).getByRole('status')).toHaveTextContent('1')
+    expect(saves()).toHaveLength(1)
   } finally {
     view.unmount()
   }

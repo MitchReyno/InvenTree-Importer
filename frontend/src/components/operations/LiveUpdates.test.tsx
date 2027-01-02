@@ -4,6 +4,7 @@ import { QueryObserver, useQuery, type QueryClient } from '@tanstack/react-query
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type ProviderStatusDto } from '@invimport/contracts'
 import { liveAgentSettings } from '@invimport/contracts/testing'
+import { sessionListKey } from '#/agents/session-list'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -1532,6 +1533,40 @@ describe('relevance-scoped reconciliation', () => {
     view.unmount()
   })
 
+  test('a gate waiting for a read keeps waiting through progress and status-only frames', async () => {
+    const { client, view, socket, registry } = twoBatches()
+    await live(socket)
+    const processing = processingReader(client, registry)
+    await act(async () => {
+      processing.answer(0, '1')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    const ready = () => registry.settledAfterHint(processing.key, 0)
+
+    expect(ready()).toBe(true)
+    act(() => socket.frame(changedFrame('2', { topics: ['sessions'] })))
+    expect(ready()).toBe(false)
+
+    for (const sequence of ['3', '4']) {
+      act(() => socket.frame(progressFrame(sequence)))
+      expect(ready()).toBe(false)
+      act(() => socket.frame(changedFrame(sequence, { progress_count: 1, status_covered: true })))
+      expect(ready()).toBe(false)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(ready()).toBe(false)
+    }
+    await act(async () => {
+      processing.answer(1, '4')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(ready()).toBe(true)
+    processing.stop()
+    view.unmount()
+  })
+
   test('a read that fails after the hint is made once per hint, not followed up', async () => {
     const { reads, keys, view, socket, registry } = twoBatches()
     await live(socket)
@@ -1809,6 +1844,76 @@ describe('pushed status lines', () => {
     expect(client.getQueryState(statusKey)?.status).toBe('success')
   })
 
+  test.each([
+    ['session list', sessionListKey(fixtureScope, { filter: 'all' })],
+    // Opened on another batch, which only orders its rows.
+    ['header', serverQueryKey(fixtureScope, 'header-work', otherBatch)],
+  ])('a failed %s read is made again by any batch’s pushed lines', async (_name, key) => {
+    const { client, socket } = await connected()
+    const read = vi.fn(async () => 'Rows')
+    const observer = new QueryObserver(client, {
+      queryKey: key,
+      queryFn: freshReads(client).track(key, () => read()),
+    })
+    const stop = observer.subscribe(() => undefined)
+    await settleFrames()
+    act(() => socket.frame(progressFrame('2')))
+    act(() => socket.frame(changedFrame('2', covered)))
+    await settleFrames()
+    expect(read).toHaveBeenCalledTimes(1)
+
+    read.mockRejectedValueOnce(new Error('offline'))
+    await act(() => client.refetchQueries({ queryKey: key }))
+    act(() => socket.frame(progressFrame('3')))
+    act(() => socket.frame(changedFrame('3', covered)))
+    await settleFrames()
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(client.getQueryState(key)?.status).toBe('success')
+    stop()
+  })
+
+  test('a read of no known kind loses its proof but is not fetched, whatever was pushed', async () => {
+    const { client, socket } = await connected()
+    const key = [...serverQueryKey(fixtureScope), 'not-a-family']
+    const registry = freshReads(client)
+    const read = vi.fn(async () => 'Unknown')
+    const observer = new QueryObserver(client, {
+      queryKey: key,
+      queryFn: registry.track(key, read),
+    })
+    const stop = observer.subscribe(() => undefined)
+    await settleFrames()
+    expect(registry.settledAfterHint(key, 0)).toBe(true)
+    act(() => socket.frame(progressFrame('2')))
+    act(() => socket.frame(changedFrame('2', covered)))
+    await settleFrames()
+
+    expect(registry.settledAfterHint(key, 0)).toBe(false)
+    expect(read).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  test.each<[string, (socket: Socket) => void]>([
+    ['the connection is lost', (socket) => socket.onclose?.({ code: 1012 })],
+    ['a new ready comes', (socket) => socket.frame(readyFrame())],
+  ])('a line whose window never came is not shown once %s', async (_case, interrupt) => {
+    const { socket } = await connected()
+    act(() => socket.frame(progressFrame('2')))
+    expect(pushed()).toBeEmptyDOMElement()
+    act(() => interrupt(socket))
+    expect(pushed()).toBeEmptyDOMElement()
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    const next = Socket.instances.at(-1)!
+    act(() => {
+      next.onopen?.()
+      next.frame(readyFrame())
+    })
+    // The same position again, now from a server that pushed nothing for it.
+    act(() => next.frame(changedFrame('2')))
+
+    expect(pushed()).toBeEmptyDOMElement()
+  })
+
   test.each<[string, (socket: Socket) => void]>([
     ['a new ready', (socket) => socket.frame({ ...readyFrame(), cursors: [] })],
     [
@@ -1826,4 +1931,36 @@ describe('pushed status lines', () => {
     act(() => end(socket))
     expect(pushed()).toBeEmptyDOMElement()
   })
+})
+
+test('a server that stays away is tried less and less often, up to 30 seconds apart and a little jitter', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', Socket)
+  const random = vi.spyOn(Math, 'random')
+  const view = render(
+    <ServerStateProvider scope={fixtureScope} client={createServerQueryClient()}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
+        <span />
+      </LiveUpdates>
+    </ServerStateProvider>,
+  )
+  for (const [base, chance] of [
+    [1000, 0.4],
+    [2000, 0],
+    [4000, 0.8],
+    [8000, 0.4],
+    [16_000, 0],
+    [30_000, 0.8],
+    [30_000, 0.4],
+  ]) {
+    random.mockReturnValue(chance)
+    const wait = base + chance * 250
+    const tries = Socket.instances.length
+    act(() => Socket.instances.at(-1)!.onclose?.({ code: 1006 }))
+    await act(() => vi.advanceTimersByTimeAsync(wait - 1))
+    expect(Socket.instances).toHaveLength(tries)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(Socket.instances).toHaveLength(tries + 1)
+  }
+  view.unmount()
 })

@@ -41,3 +41,24 @@ test.each([undefined, H.attempt])('a folded line links to the session (attempt %
     sessionPageHref(H.batch, 'research', H.job, attempt ?? null),
   )
 })
+
+test.each([
+  ['in one day', 9, false],
+  ['over midnight', 30, true],
+])('where the list shows days, a group %s dates its entries: %#', (_when, hours, dated) => {
+  const on = (hour: number) => new Date(2026, 10, 6, hour).toISOString()
+
+  const entries = [
+    { ...status(1, 1, 'First'), at: on(8) },
+    { ...status(2, 2, 'Second'), at: on(hours) },
+  ]
+  render(
+    <HistoryRow
+      item={{ kind: 'group', id: 'group', summary: 'Both', entries }}
+      context={{ ...context, daysShown: true }}
+    />,
+  )
+
+  const row = screen.getByText('First').closest('li')!
+  expect(/Nov/.test(row.textContent)).toBe(dated)
+})

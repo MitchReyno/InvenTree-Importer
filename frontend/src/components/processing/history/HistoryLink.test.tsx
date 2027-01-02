@@ -84,7 +84,8 @@ test('a failure opens the session shown, or the newest when none is named', () =
 
 test('a web page opens apart from the app and is marked as the agent’s claim', () => {
   show({ kind: 'external_url', url: 'https://example.com/a', label: 'example.com' })
-  const link = screen.getByRole('link', { name: /example\.com ↗ agent-reported/ })
+  const link = screen.getByRole('link', { name: 'example.com ↗' })
+  expect(link.parentElement).toHaveTextContent('example.com ↗ agent-reported')
   expect(link).toHaveAttribute('href', 'https://example.com/a')
   expect(link).toHaveAttribute('target', '_blank')
   expect(link).toHaveAttribute('rel', 'noopener noreferrer')
