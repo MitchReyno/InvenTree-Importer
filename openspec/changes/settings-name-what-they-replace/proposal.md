@@ -31,11 +31,12 @@ Included:
 - The `batch_settings` edit, the instruction edit, and every page that sends one.
 - **Keep my edits**, its effect on each setting, and when its permission ends.
 - A supplier logo's upload: it goes during a conflict, Keep waits for it, and the operator can drop it.
+- A conflict over the supplier names both suppliers, because the form shows only one.
 - A new client level. No migration, as nothing new is stored.
 
 Not included:
 
-- Showing which setting differs, or choosing per setting. The banner and its buttons stay.
+- Showing which setting differs, apart from the supplier, or choosing per setting. The banner's buttons stay.
 - Saving without the operator when two clients changed different settings. A conflict still waits for them.
 - Stock defaults, which keep their own comparison and choices.
 - Review and Records forms.

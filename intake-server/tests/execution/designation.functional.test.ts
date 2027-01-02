@@ -891,7 +891,6 @@ describe('designation', () => {
       // writer is, with nothing asked.
       const config: ManualRunnerConfig = {
         runnerDatabaseUrl: url.toString(),
-        schedulerDatabaseUrl: url.toString(),
         applyDatabaseUrl: url.toString(),
         gateRoot: fixture.gateRoot,
         deploymentId,
@@ -900,7 +899,7 @@ describe('designation', () => {
       const reads = server.calls.length
       const payload = { runId: randomUUID() }
       await expect(
-        executeManualDispatch(runner.pool, config, 'manual-no-dispatch', payload, server.send),
+        executeManualDispatch(runner.pool, config, randomUUID(), payload, server.send),
       ).rejects.toThrow(/manual_dispatch_authority_missing/)
       assert.strictEqual(server.calls.length, reads, 'neither the version nor the writer was read')
     } finally {

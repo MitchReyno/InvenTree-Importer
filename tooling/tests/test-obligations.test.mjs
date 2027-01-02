@@ -1202,22 +1202,19 @@ test('a type-only import, and the word query that is not a call on a client, mar
       "import { type Db } from '#/db/database.ts'\n\nexport function same(db: Db) {\n  return db\n}\n",
     'intake-server/src/named.ts':
       'declare function query(text: string): string\n\nexport function build(text: string) {\n  const query2 = { query: text }\n  return query(query2.query)\n}\n',
-    'intake-server/src/flow-types.ts':
-      "import type { DBOS } from '@dbos-inc/dbos-sdk'\n\nexport function same(value: DBOS) {\n  return value\n}\n",
     'intake-server/src/spawn-types.ts':
       "import type { ChildProcess } from 'node:child_process'\n\nexport function same(value: ChildProcess) {\n  return value\n}\n",
   })
-  for (const file of ['driver', 'typed', 'named', 'flow-types', 'spawn-types']) {
+  for (const file of ['driver', 'typed', 'named', 'spawn-types']) {
     assert.deepEqual(found[`src/${file}.ts`], [], file)
   }
 })
 
-test('route modules, workflow files and files that start a process are marked', (t) => {
+test('route modules and files that start a process are marked', (t) => {
   const found = triggers(t, {
     'intake-server/src/things/routes.ts': 'export const routes = []\n',
     'intake-server/src/things/credential-routes.ts': 'export const routes = []\n',
     'intake-server/src/things/subroutes.ts': 'export const routes = []\n',
-    'intake-server/src/flow.ts': importing('DBOS', '@dbos-inc/dbos-sdk'),
     'intake-server/src/spawn.ts': importing('spawn', 'node:child_process'),
     'intake-server/src/thread.ts': importing('Worker', 'worker_threads'),
     'intake-server/src/both.ts': `import { spawn } from 'node:child_process'\n${QUERY}`,
@@ -1231,7 +1228,6 @@ test('route modules, workflow files and files that start a process are marked', 
   assert.deepEqual(found['src/things/routes.ts'], ['route'])
   assert.deepEqual(found['src/things/credential-routes.ts'], ['route'])
   assert.deepEqual(found['src/things/subroutes.ts'], [])
-  assert.deepEqual(found['src/flow.ts'], ['workflow'])
   assert.deepEqual(found['src/spawn.ts'], ['process'])
   assert.deepEqual(found['src/thread.ts'], ['process'])
   assert.deepEqual(found['src/both.ts'], ['sql', 'process'])
@@ -1407,7 +1403,7 @@ test('contracts’ transport file is reached by a loopback test through the gene
 
 test('an entry point owes only the test its entry names, whatever else it imports', (t) => {
   const files = {
-    'intake-server/src/worker-main.ts': `import { DBOS } from '@dbos-inc/dbos-sdk'\nimport { spawn } from 'node:child_process'\n${QUERY}\nexport const used = [DBOS, spawn]\n`,
+    'intake-server/src/worker-main.ts': `import { spawn } from 'node:child_process'\n${QUERY}\nexport const used = [spawn]\n`,
     'intake-server/tests/agents/worker.functional.test.ts': TEST_STARTING(
       '../../src/worker-main.ts',
     ),
@@ -2044,7 +2040,7 @@ test('under ten written lines, two may be uncovered and three may not', (t) => {
   assert.deepEqual(ruled(directory).rules, [])
 })
 
-test('test files, forwarding, markup, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
+test('test files, forwarding, markup, SQL and route files and entry points are left out; process and transport files count', (t) => {
   const directory = repository(t, {
     'intake-server/src/a.ts': LOGIC,
     [REGISTER_FILE]: registerOf({
@@ -2070,7 +2066,6 @@ test('test files, forwarding, markup, SQL, route and workflow files and entry po
       (_, n) => `export const start${n} = (path) => spawn(path)\n`,
     ).join('')}`,
     'intake-server/src/things/routes.ts': steps('routes', 10),
-    'intake-server/src/flow.ts': `import { DBOS } from '@dbos-inc/dbos-sdk'\n${steps('flow', 10)}export const used = DBOS\n`,
     'intake-server/src/worker-main.ts': steps('main', 10),
     'intake-server/src/both.ts': `import { spawn } from 'node:child_process'\n${QUERY}${steps('both', 10)}export const used = spawn\n`,
     'intake-server/src/spawn.ts': `${SPAWN}${steps('more', 10)}`,
@@ -2086,7 +2081,6 @@ test('test files, forwarding, markup, SQL, route and workflow files and entry po
       'src/reads.ts': missed,
       'src/start.ts': missed,
       'src/things/routes.ts': missed,
-      'src/flow.ts': missed,
       'src/worker-main.ts': missed,
       'src/both.ts': missed,
       'src/spawn.ts': missed,

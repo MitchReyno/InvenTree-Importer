@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import type { MatchOutcomeDto } from '@invimport/contracts'
+import type { MatchContributionHitDto, MatchOutcomeDto } from '@invimport/contracts'
 import {
   LOT,
   lotCandidate,
@@ -17,6 +17,7 @@ import {
   IDENTIFY_MODES,
   nextStep,
   operatorsChoice,
+  restsOnClaim,
   outcomeRecord,
   outcomeTarget,
   questionCoveredOf,
@@ -25,7 +26,10 @@ import {
 } from './outcome.ts'
 
 describe('outcome', () => {
-  function decided(decision: 'add_stock' | 'new_part', covered: string): MatchStanding {
+  function decided(
+    decision: 'add_stock' | 'new_part' | 'already_imported',
+    covered: string,
+  ): MatchStanding {
     const outcome = outcomeRecord(
       LOT,
       2n,
@@ -61,6 +65,63 @@ describe('outcome', () => {
     const covered = coveredOf({ candidates: [partCandidate()] })
     assert.isFalse(operatorsChoice({ covered, targetPartPk: '144' }))
     assert.isFalse(operatorsChoice({ covered: '[]', targetPartPk: null }))
+  })
+
+  test('a lot left out for a round’s claim is asked about once nothing claims it', () => {
+    const own = { pk: '200', name: 'Other', has_image: true, state: 'active' as const }
+    const contribution = { readable: false as const }
+    const claimed = coveredOf({ candidates: [], contribution })
+    const { outcome } = decided('already_imported', claimed)
+    assert.isTrue(restsOnClaim(outcome!))
+    assert.isFalse(
+      restsOnClaim({ ...outcome!, covered: coveredOf({ candidates: [partCandidate()] }) }),
+    )
+    assert.isFalse(restsOnClaim(decided('new_part', claimed).outcome!))
+
+    const base = decided('already_imported', claimed)
+    const standing = { ...base, recorded: outcome! }
+    const asked = (questionKind: 'candidates' | 'target_lost' | 'unresolved') =>
+      ({ kind: 'question', questionKind, leftOut: 'round_over' }) as const
+    assert.deepEqual(nextStep(matchResult({ contribution }), standing), { kind: 'keep' })
+    const stock = { readable: true, stock: 'created' } as MatchContributionHitDto
+    assert.deepEqual(nextStep(matchResult({ contribution: stock }), standing), { kind: 'keep' })
+    assert.deepEqual(nextStep(matchResult(), standing), asked('unresolved'))
+    assert.deepEqual(nextStep(matchResult({ capture_part: own }), standing), asked('target_lost'))
+    const found = matchResult({ candidates: [partCandidate()] })
+    assert.deepEqual(nextStep(found, standing), asked('candidates'))
+  })
+
+  test('work never starts on a lot left out, which is asked about once the answer no longer holds', () => {
+    const { outcome, identity } = decided('already_imported', coveredOf({ candidates: [] }))
+    const holds = { decidedFor: 'examine' as const, pinned: true }
+    const step = (
+      recorded: Partial<NonNullable<MatchStanding['recorded']>>,
+      standing: Partial<MatchStanding> = {},
+      result = matchResult(),
+    ) =>
+      nextStep(result, {
+        ...{ identity, outcome, recorded: { ...outcome!, ...holds, ...recorded } },
+        ...standing,
+      })
+    const asked = (leftOut: string) => ({ kind: 'question', questionKind: 'unresolved', leftOut })
+    const gone = { outcome: undefined } as unknown as MatchStanding
+
+    assert.deepEqual(step({}), { kind: 'keep' })
+    assert.deepEqual<unknown>(step({}, { withoutPhotos: true }), asked('photos_left'))
+    assert.deepEqual(step({ decidedFor: 'operator' }, { withoutPhotos: true }), { kind: 'keep' })
+    for (const result of [matchResult(), matchResult({ searched: 'local_only', keys: [] })]) {
+      assert.deepEqual<unknown>(step({ pinned: false }, gone, result), asked('identity_changed'))
+      assert.deepEqual<unknown>(step({}, gone, result), asked('reopened'))
+    }
+    assert.deepEqual<unknown>(step({}, {}, matchResult({ candidates: [partCandidate()] })), {
+      kind: 'question',
+      questionKind: 'candidates',
+      leftOut: 'found_changed',
+    })
+
+    // Once asked, a repeat search that finds the same leaves the question.
+    const openQuestion = { kind: 'unresolved' as const, covered: questionCoveredOf(matchResult()) }
+    assert.deepEqual(step({ pinned: false }, { ...gone, openQuestion }), { kind: 'keep_question' })
   })
 
   test('a question follows the lot’s Part in Capture only where its candidates don’t offer it', () => {
@@ -191,7 +252,7 @@ describe('outcome', () => {
     // A question opened after add stock leaves the decision recorded but not in force.
     const asking: MatchStanding = {
       identity: { kind: 'examine', proposal_id: PROPOSAL },
-      recorded: { outcome: added },
+      recorded: { outcome: added, covered: '[]' },
       openQuestion: { kind: 'target_lost', covered: questionCoveredOf(matchResult()) },
     }
     assert.deepEqual(nextStep(matchResult(), asking), { kind: 'keep_question' })
@@ -211,12 +272,18 @@ describe('outcome', () => {
     // The outcome stands for the identity it was decided for.
     assert.deepEqual(nextStep(matchResult(), cleared), { kind: 'keep' })
     // Under a new identity no outcome carries over: it is decided afresh, a decision included.
-    const renewed: MatchStanding = { identity: operator, recorded: { outcome: clearOutcome } }
+    const renewed: MatchStanding = {
+      identity: operator,
+      recorded: { outcome: clearOutcome, covered: '[]' },
+    }
     assert.deepEqual(nextStep(matchResult(), renewed), { kind: 'clear' })
-    assert.deepEqual(nextStep(found, { identity: operator, recorded: { outcome: added } }), {
-      kind: 'question',
-      questionKind: 'candidates',
-    })
+    assert.deepEqual(
+      nextStep(found, { identity: operator, recorded: { outcome: added, covered: '[]' } }),
+      {
+        kind: 'question',
+        questionKind: 'candidates',
+      },
+    )
   })
 
   test('what a Part lacks is part of what a decision covers', () => {
@@ -398,7 +465,7 @@ describe('outcome', () => {
     assert.deepEqual(
       nextStep(matchResult(), {
         identity: standing.identity,
-        recorded: { outcome: outcome.outcome, chosen: true },
+        recorded: { outcome: outcome.outcome, covered: '[]', chosen: true },
         captureTarget: null,
       }),
       { kind: 'clear' },

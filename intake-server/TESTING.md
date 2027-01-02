@@ -133,7 +133,7 @@ Give a value's producer and its readers the same clock.
 The root guide's [trigger table](../TESTING.md#where-an-integration-or-functional-test-is-required) is the rule, and `pnpm test:obligations` checks it. In this package:
 
 - A file that runs SQL owes an integration test: a `*.repository.ts` file, a file that calls `.query(`, and a file that imports `queryDatabase`, `executeDatabaseQuery`, `transaction` or a helper the register lists from `src/db/`. A service that takes a client and only calls repository functions does not; the repository does. A repository owes no unit test.
-- A route module (`routes.ts`, `*-routes.ts`) owes an integration test that assembles the app. A file that imports the workflow SDK at run time owes an integration test.
+- A route module (`routes.ts`, `*-routes.ts`) owes an integration test that assembles the app.
 - A file that imports `node:child_process` or `node:worker_threads` at run time owes a functional test.
 - A process's main file (`main.ts`, `*-main.ts`) is an entry point once it is listed in `tooling/test-obligations/register.json` with the functional test that starts it by path. It then owes nothing else.
 
@@ -174,8 +174,8 @@ Before simulating inventory responses, follow [fixture semantics and fault injec
 - For protected-target refusal, assert both zero injected transport invocations and zero hits on a controlled endpoint configured as protected.
   Separately assert independent actual method/path/body and exact counts on an allowed disposable endpoint. Redirects must not reach their controlled sink.
   Never substitute the protected real URL, even to prove a guard works.
-- Process tests must observe a durable checkpoint before killing, reap the child before recovery, and check retained workflow identity/full inputs and actual executing-handler version.
-  Bound polling and clean up owned children in `finally`. An observed scheduler restart is not proof of physical writer ownership, lost remote ACK recovery, cross-host exclusion or all future interleavings.
+- Process tests must observe a durable checkpoint before killing, reap the child before recovery, and check retained command identity/full inputs and actual executing-handler version.
+  Bound polling and clean up owned children in `finally`. An observed process restart is not proof of physical writer ownership, lost remote ACK recovery, cross-host exclusion or all future interleavings.
   Test physical ownership and recovery at the actual apply seam.
 - A test that starts a worker or other user of its fixture's database registers both with `ownedResources` (`@invimport/test-kit/owned`), which releases them in reverse order.
   Cleanup registered through `testCleanup` runs in registration order, so a fixture disposed by its own hook drops its database while a worker started after it may still be connected.

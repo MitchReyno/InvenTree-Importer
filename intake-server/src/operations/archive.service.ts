@@ -23,25 +23,13 @@ import {
   type ArchiveManifest,
 } from './archive-model.ts'
 import { nativePgTools, type PgTools } from './pg-tools.ts'
-import { operationalDatabase, requireOperationalDatabase } from './config.ts'
+import { requireOperationalDatabase } from './config.ts'
 
 interface ArchiveConfig {
   databaseUrl: string
-  schedulerDatabaseUrl: string
   gateRoot: string
   blobRoot?: string
   archive: string
-}
-
-function sameDatabase(config: ArchiveConfig) {
-  const identity = (raw: string) => {
-    const { url, name } = operationalDatabase(raw)
-    return `${url.hostname}:${url.port || '5432'}/${name}`
-  }
-
-  if (identity(config.databaseUrl) !== identity(config.schedulerDatabaseUrl)) {
-    throw new Error('coherent_scheduler_database_required')
-  }
 }
 
 async function hashDump(path: string) {
@@ -132,13 +120,12 @@ async function copyArchivedBlobs(
   }
 }
 
-/** Same-database scheduler and table locks give one committed database/blob cut. */
+/** Table locks give one committed database/blob cut. */
 export async function backupArchive(
   pool: Pool,
   config: ArchiveConfig,
   tools: PgTools = nativePgTools,
 ) {
-  sameDatabase(config)
   await requireOperationalDatabase(pool, config.databaseUrl)
   const gate = await requireDisabledGate(config.gateRoot)
   if (config.blobRoot) {
@@ -175,13 +162,12 @@ export async function backupArchive(
     const archived = await copyArchivedBlobs(client, store, objects)
     // The limits apply to the blobs the archive holds, not to collected rows it skipped.
     const manifest = archiveManifest({
-      format: 'bench-intake-archive/1',
+      format: 'bench-intake-archive/2',
       database_sha256: '0'.repeat(64),
       external_binding_sha256: gate.bindingSha256,
       store_id: storeId,
       blobs: archived,
       migrations: await expectedMigrations(),
-      scheduler: 'same-database',
       credentials: 'excluded',
       activation: 'externally-disabled',
     })
@@ -241,7 +227,6 @@ export async function restoreArchive(
   config: ArchiveConfig,
   tools: PgTools = nativePgTools,
 ) {
-  sameDatabase(config)
   await requireOperationalDatabase(pool, config.databaseUrl)
   const gate = await requireDisabledGate(config.gateRoot)
   const { archive, manifest } = await inspectArchive(config.archive)

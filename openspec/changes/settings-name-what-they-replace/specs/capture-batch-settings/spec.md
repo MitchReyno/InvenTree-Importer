@@ -2,7 +2,7 @@
 
 ### Requirement: A settings save replaces only what the operator saw
 
-A save from Batch settings SHALL carry only the settings the operator changed, each with the value it replaces. The server SHALL compare that value with the saved one in the save's own transaction, and SHALL refuse the whole save, naming the settings, when any was changed to something else since. A setting already saved as the new value SHALL NOT count as changed. A new supplier or location that a save starts, changes or stops using SHALL be compared in the same way.
+A save from Batch settings SHALL carry only the settings the operator changed, each with the value it replaces. The server SHALL compare that value with the saved one in the save's own transaction, and SHALL refuse the whole save, naming the settings, when any was changed to something else since. A setting already saved as the new value SHALL NOT count as changed. A new supplier or location that a save starts, changes or stops using SHALL be compared in the same way. A save that edits a new supplier or location SHALL also be refused when the settings wouldn't use it afterwards, even if a Part still does.
 
 #### Scenario: Another client changed a different setting
 
@@ -34,6 +34,12 @@ A save from Batch settings SHALL carry only the settings the operator changed, e
 - **WHEN** the save reaches the server
 - **THEN** it is refused, and the other client's description stays
 
+#### Scenario: Another supplier was chosen since
+
+- **GIVEN** a new supplier that a Part also names, edited by the operator, and another supplier chosen for the batch by another client since
+- **WHEN** the edit reaches the server
+- **THEN** it is refused and neither supplier changes
+
 ### Requirement: Custom instructions replace only the text they were typed over
 
 Every save of custom instructions, for the batch or an evidence group, SHALL carry the text it was typed over. The server SHALL refuse it in the save's own transaction when other text has been saved since, and the page SHALL keep what was typed.
@@ -59,6 +65,12 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 - **GIVEN** an operator who chose a supplier, and another client that recorded No supplier
 - **WHEN** the operator keeps their edits
 - **THEN** their supplier is saved with No supplier off, as one choice
+
+#### Scenario: Each client has its own supplier
+
+- **GIVEN** a refused supplier, and another supplier saved by another client since
+- **WHEN** the page asks the operator what to do
+- **THEN** it names both suppliers, and the form still shows what the operator typed
 
 #### Scenario: One new supplier edited by both clients
 

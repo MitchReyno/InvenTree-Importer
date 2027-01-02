@@ -468,6 +468,9 @@ export async function latestOutcome(client: PoolClient, lotId: string) {
     outcome: value as MatchOutcomeDto,
     covered: latest.coveredBytes.toString('utf8'),
     targetPartPk: latest.targetPartPk,
+    generation: latest.generation,
+    identityRevision: latest.identityRevision,
+    keysDigest: latest.keysDigest,
   }
 }
 

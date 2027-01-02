@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
+import { RECOVERY_KIND } from '#/review/recovery-command.ts'
 import { publishManualRun } from '#/review/events.service.ts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
@@ -7,14 +7,14 @@ import {
   claimDispatch,
   lockDispatch,
   lockRunDispatchDecision,
-  lockWorkflowDispatch,
+  lockAttemptedDispatch,
   noteDispatchWait,
   selectCancelledDispatches,
   selectClaimedDispatches,
-  selectWorkflowDispatchState,
+  selectAttemptedDispatchState,
   selectDispatch,
   selectLatestDispatchState,
-  selectWorkflowDispatch,
+  selectAttemptedDispatch,
   settleDispatch,
   settleRunningDispatch,
 } from '#/review/dispatches.repository.ts'
@@ -54,7 +54,6 @@ import { RunnerLockLostError } from './runner-lock.ts'
 
 export interface ManualRunnerConfig {
   runnerDatabaseUrl: string
-  schedulerDatabaseUrl: string
   applyDatabaseUrl: string
   gateRoot: string
   deploymentId: string
@@ -161,10 +160,7 @@ async function settleCommandIfNeverRuns(pool: Pool, config: ManualRunnerConfig, 
   const command = (await selectCommandById(pool, commandId))[0]
   const payload: unknown = strictJson(command.payloadBytes.toString('utf8'))
   return transaction(pool, async (client) => {
-    return settleIfNeverRuns(
-      client,
-      await readDispatch(client, config, command.workflowId, payload, false),
-    )
+    return settleIfNeverRuns(client, await readDispatch(client, config, command.id, payload, false))
   })
 }
 
@@ -192,7 +188,7 @@ export interface AttemptOptions {
 export async function attemptManualDispatch(
   pool: Pool,
   config: ManualRunnerConfig,
-  workflowId: string,
+  commandId: string,
   payload: unknown,
   options: AttemptOptions = {},
 ): Promise<DispatchAttempt<StockSnapshot>> {
@@ -205,12 +201,12 @@ export async function attemptManualDispatch(
   } = options
   let retained: Retained
   try {
-    const [dispatch] = await selectWorkflowDispatchState(pool, workflowId)
+    const [dispatch] = await selectAttemptedDispatchState(pool, commandId)
     // Only a claim needs the writer: a claimed dispatch is inspected whatever its state.
     const wait = dispatch?.state === 'queued' ? await claimWait(config, checkWriter) : null
     retained = await transaction(pool, async (client) => {
       await requireProcessFence(client, fence, 'ownership')
-      return retainDispatch(client, config, workflowId, payload, wait, stopping, work)
+      return retainDispatch(client, config, commandId, payload, wait, stopping, work)
     })
   } catch (error) {
     if (waitReason(error) === 'database_unavailable') {
@@ -231,7 +227,7 @@ export async function attemptManualDispatch(
   )
 
   const inspect = async (client: PoolClient) => {
-    await retainDispatch(client, config, workflowId, payload, null, stopping, work)
+    await retainDispatch(client, config, commandId, payload, null, stopping, work)
   }
 
   try {
@@ -362,7 +358,7 @@ export async function inspectClaimedDispatches(
       const payload: unknown = strictJson(claimed.payloadBytes.toString('utf8'))
       await transaction(pool, async (client) => {
         await permit(client)
-        await retainDispatch(client, config, claimed.workflowId, payload, null, () => true, work)
+        await retainDispatch(client, config, claimed.commandId, payload, null, () => true, work)
       })
     } catch (error) {
       const passes = error instanceof WriterBusyError || error instanceof RunnerLockLostError
@@ -448,12 +444,12 @@ export type ManualDispatchApply = (
 export async function executeManualDispatch(
   pool: Pool,
   config: ManualRunnerConfig,
-  workflowId: string,
+  commandId: string,
   payload: unknown,
   send?: typeof fetch,
   apply?: ManualDispatchApply,
 ) {
-  const outcome = await attemptManualDispatch(pool, config, workflowId, payload, {
+  const outcome = await attemptManualDispatch(pool, config, commandId, payload, {
     checkWriter: () => requireDesignatedWriter(pool, config.deploymentId, config.profile, send),
     ...(apply ? { work: dispatchWork(apply) } : {}),
   })
@@ -513,7 +509,7 @@ function dispatchWork(apply: ManualDispatchApply = superviseApply): DispatchWork
 const DISPATCH_WORK = dispatchWork()
 
 interface CheckedDispatch {
-  row: Awaited<ReturnType<typeof lockWorkflowDispatch>>[number]
+  row: Awaited<ReturnType<typeof lockAttemptedDispatch>>[number]
   authority: RunAuthority
   recoveryIds: string[]
 }
@@ -524,7 +520,7 @@ interface ReadDispatch extends CheckedDispatch {
 }
 
 /**
- * Takes the run's dispatch-decision lock, then locks the workflow's dispatch and checks it against
+ * Takes the run's dispatch-decision lock, then locks the command's dispatch and checks it against
  * its command and run; a mismatch is refused. The source of a dispatch that will never run, or
  * that `inspects` finds claimed, is released between the two where its journal is settled, so the
  * target is never locked while the dispatch row is held. Under the decision lock a queued dispatch
@@ -536,7 +532,7 @@ interface ReadDispatch extends CheckedDispatch {
 async function readDispatch(
   client: PoolClient,
   config: ManualRunnerConfig,
-  workflowId: string,
+  commandId: string,
   payload: unknown,
   inspects: boolean,
   work: DispatchWork = DISPATCH_WORK,
@@ -547,7 +543,7 @@ async function readDispatch(
     client,
     config,
     payload,
-    await selectWorkflowDispatch(client, workflowId),
+    await selectAttemptedDispatch(client, commandId),
   )
   const verificationOnly = await supportedVerificationOnly(
     client,
@@ -567,7 +563,7 @@ async function readDispatch(
     client,
     config,
     payload,
-    await lockWorkflowDispatch(client, workflowId),
+    await lockAttemptedDispatch(client, commandId),
   )
   return { ...read, neverRuns: refusal }
 }
@@ -608,7 +604,7 @@ async function checkedDispatch(
   client: PoolClient,
   config: ManualRunnerConfig,
   payload: unknown,
-  result: Awaited<ReturnType<typeof lockWorkflowDispatch>>,
+  result: Awaited<ReturnType<typeof lockAttemptedDispatch>>,
 ): Promise<CheckedDispatch> {
   const row = result[0]
   if (!row) {
@@ -624,7 +620,6 @@ async function checkedDispatch(
     row.target_context_id !== config.profile.contextId ||
     authority.plan.deploymentId !== config.deploymentId ||
     row.handler_version !== authority.plan.build ||
-    row.queue_name !== DISPATCH_QUEUE ||
     canonical(payload) !== row.payload_bytes.toString('utf8')
   ) {
     throw new Error('manual_dispatch_binding_mismatch')
@@ -647,7 +642,7 @@ async function checkedDispatch(
   if (
     canonical(expected) !== row.payload_bytes.toString('utf8') ||
     (recoveryIds.length
-      ? row.kind !== RECOVERY_KIND || row.workflow_id !== recoveryWorkflowId(row.id)
+      ? row.kind !== RECOVERY_KIND
       : row.kind !== 'apply' || row.command_id !== authority.commandId)
   ) {
     throw new Error('manual_dispatch_binding_mismatch')
@@ -669,13 +664,13 @@ async function settleIfNeverRuns(client: PoolClient, read: ReadDispatch) {
 async function retainDispatch(
   client: PoolClient,
   config: ManualRunnerConfig,
-  workflowId: string,
+  commandId: string,
   payload: unknown,
   writerWait: DispatchWait | null,
   stopping: () => boolean,
   work: DispatchWork,
 ): Promise<Retained> {
-  const read = await readDispatch(client, config, workflowId, payload, true, work)
+  const read = await readDispatch(client, config, commandId, payload, true, work)
   const { row, authority, recoveryIds } = read
   const retained = { kind: 'retained' as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
   if (await settleIfNeverRuns(client, read)) {

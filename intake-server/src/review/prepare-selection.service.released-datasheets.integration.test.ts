@@ -2,6 +2,7 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import type { CaptureEditDto, CaptureSnapshotDto, ManualRunDto } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
+import { loseSends } from '#test/support/losing-rounds.ts'
 import { BATCHES } from '#test/support/every-kind-batches.ts'
 import { readRun } from '#test/support/manual-dispatch.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
@@ -152,6 +153,22 @@ describe('a manufacturer part’s datasheet after an earlier round', () => {
 
     assert.deepEqual(await files(), DATASHEETS)
     assert.deepEqual(await again(runId), Array(2).fill({ may: false, prepared: '2' }))
+  })
+
+  test('one that failed twice was prepared again, though InvenTree had its part by then', async (t) => {
+    const batch = await makerBatch(t)
+    const { a, again, approved, choose, fixture } = batch
+    await choose(a)
+    const losing = async () => {
+      const runId = await approved(await batch.prepared())
+      await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'manufacturer_datasheet')
+      return runId
+    }
+    // The second round names the part by its number, so its steps have other keys.
+    const first = await losing()
+    const second = await losing()
+    assert.deepEqual(await again(first), Array(2).fill({ may: false, prepared: '2' }))
+    assert.deepEqual(await again(second), Array(2).fill({ may: true, prepared: undefined }))
   })
 
   test('one said not made that had landed isn’t sent beside itself', async (t) => {

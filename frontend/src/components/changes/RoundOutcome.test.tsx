@@ -438,7 +438,13 @@ test.each<[string, Partial<Operation>, RegExp]>([
 })
 
 const stockStep = (extra: Partial<SupportedEffectResultDto>) =>
-  effect({ kind: 'create_stock', operation_key: LOT, part_subject_id: LOT, ...extra })
+  effect({
+    kind: 'create_stock',
+    operation_key: LOT,
+    part_subject_id: LOT,
+    wanted_by: [LOT],
+    ...extra,
+  })
 
 test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
   ['not sent yet', [], {}, 'Not added yet.'],
@@ -602,7 +608,9 @@ test('a step of an excluded lot leads to that lot, where it is included again', 
   })
   show(run, { batch: { ...batch, lots: [{ ...lot!, excluded }] } })
   const row = screen.getByText('Packet A · 10').parentElement!
-  expect(row).toHaveTextContent(/Its lot is excluded, so it isn’t sent unless you include/)
+  expect(row).toHaveTextContent(
+    /The only lot that could still send it is excluded, so it isn’t sent unless you include/,
+  )
   expect(within(row).getByRole('link', { name: `See in Lots: ${lot!.label}` })).toHaveAttribute(
     'href',
     batchHref(batch.id, { tab: 'review', view: 'lots', lotId: LOT }),
@@ -617,6 +625,7 @@ test('a step of a Part leads to a lot of it that can still be prepared', () => {
     certainty: 'none',
     rejected: true,
     may_prepare_again: true,
+    wanted_by: [added, left],
   })
   const lots = [added, left].map((lot) => ({ id: lot, label: lot, part_subject_id: PART }))
   const run = round({
@@ -631,6 +640,28 @@ test('a step of a Part leads to a lot of it that can still be prepared', () => {
   expect(screen.getByRole('link', { name: /^See in Processing › Images/ })).toHaveAttribute(
     'href',
     `#${id(1)}/processing/images?lot=${left}`,
+  )
+})
+
+test('a change to a Part the batch has twice leads to the one whose lot still wants it', () => {
+  const [cleared, wanting, other] = [id(21), id(22), id(11)]
+  const change = effect({
+    kind: 'parameter_change',
+    part_subject_id: PART,
+    certainty: 'none',
+    rejected: true,
+    may_prepare_again: true,
+    wanted_by: [wanting],
+  })
+  const lots = [
+    { id: cleared, label: 'First', part_subject_id: PART },
+    { id: wanting, label: 'Second', part_subject_id: other },
+  ]
+  const shown = { ...batch, lots } as unknown as CaptureSnapshotDto
+  show(round({ state: 'settled_incomplete', supported_effects: [change] }), { batch: shown })
+  expect(screen.getByRole('link', { name: /^See in Records/ })).toHaveAttribute(
+    'href',
+    batchHref(batch.id, { tab: 'review', view: 'records', recordType: 'part', recordId: other }),
   )
 })
 
@@ -838,6 +869,7 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
     label: 'Power',
     conflict: 'record_kept_as_found',
     remote_pks: ['9101'],
+    wanted_by: [LOT],
   })
   const run = round({
     state: 'settled_incomplete',

@@ -128,10 +128,10 @@ export async function approveContribution(
       canonical({ runId: run, approvalId: approval, planDigest: digest.toString('hex') }),
     )
     await client.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,
-         queue_name,payload_bytes,payload_digest)
-       VALUES($1,$2,$3,$4,'apply',$5,$6,'bench-apply',$7,$8)`,
-      [command, actorId, targetId, contextId, plan.build, `stock:${run}`, payload, sha256(payload)],
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,
+         payload_bytes,payload_digest)
+       VALUES($1,$2,$3,$4,'apply',$5,$6,$7)`,
+      [command, actorId, targetId, contextId, plan.build, payload, sha256(payload)],
     )
     await client.query(
       'INSERT INTO executor_run(id,approval_id,command_id,target_id,original_key) VALUES($1,$2,$3,$4,$5)',

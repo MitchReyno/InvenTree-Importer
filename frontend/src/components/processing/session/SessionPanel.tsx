@@ -1,8 +1,6 @@
 import styled from 'styled-components'
-import {
-  SessionFailureDetails,
-  FAILED_SESSION_STATES,
-} from '#/components/agents/SessionFailureDetails'
+import { SessionFailureDetails } from '#/components/agents/SessionFailureDetails'
+import { attemptFailed, FAILED_SESSION_STATES } from '#/agents/failed-session'
 import type { ProcessingJobDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
 import { RawOutputButton } from '#/components/agents/RawOutputButton'
@@ -83,7 +81,8 @@ export function SessionPanel(props: Props) {
       (entry) => entry.who === 'agent' && entry.attempt === shown.attempt.number,
     )
     const noStatus = statuses.length === 0 && history.data.before === undefined
-    const failed = current && (current.failure || FAILED_SESSION_STATES.has(sessionState))
+    const failed =
+      current && attemptFailed({ failure: current.failure, session_state: sessionState })
     const rawOutput = rawOutputReader(client)
     return (
       <>

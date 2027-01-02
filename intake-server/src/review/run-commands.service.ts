@@ -7,9 +7,8 @@ import {
   selectLatestDispatchState,
 } from './dispatches.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
-import { insertOutbox } from '#/db/outbox.repository.ts'
 import { sha256 } from '#/digest.ts'
-import { RECOVERY_KIND, DISPATCH_QUEUE, recoveryWorkflowId } from './recovery-command.ts'
+import { RECOVERY_KIND } from './recovery-command.ts'
 import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
 import {
   givenAnswerRefusal,
@@ -177,12 +176,9 @@ export async function runCommand(
           targetContextId: config.targetContextId,
           kind: RECOVERY_KIND,
           handlerVersion: authority.plan.build,
-          workflowId: recoveryWorkflowId(dispatchId),
-          queueName: DISPATCH_QUEUE,
           payloadBytes: bytes,
           payloadDigest: sha256(bytes),
         })
-        await insertOutbox(client, { commandId })
         const recoveryBytes = Buffer.from(canonical(recoveryIds))
         await insertRecoveryDispatch(client, dispatchId, runId, config, commandId, recoveryBytes)
         await publishManualRun(client, runId)

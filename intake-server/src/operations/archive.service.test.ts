@@ -62,7 +62,7 @@ describe('archive.service', () => {
 
       assert.strictEqual(
         queries[ran('LOCK TABLE')]!.text,
-        'LOCK TABLE public.media_blob,dbos.workflow_status IN SHARE MODE',
+        'LOCK TABLE public.media_blob,public.capture_batch IN SHARE MODE',
       )
       const read = queries.findIndex(({ text }) => text.includes('FROM public.media_blob'))
       assert.isBelow(ran('LOCK TABLE'), read)
@@ -134,11 +134,7 @@ describe('archive.service', () => {
       const { tools, config, gate, root } = await archiveWorld(t)
       const { pool } = await archiveDatabase()
       const other = await archiveDatabase({ name: 'intake_other' })
-      const elsewhere = { ...config, schedulerDatabaseUrl: `${SOURCE_URL}_2` }
 
-      await expect(backupArchive(pool, elsewhere, tools)).rejects.toThrow(
-        'coherent_scheduler_database_required',
-      )
       await expect(backupArchive(other.pool, config, tools)).rejects.toThrow(
         'operational_database_mismatch',
       )

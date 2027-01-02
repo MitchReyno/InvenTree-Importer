@@ -589,8 +589,8 @@ describe('evidence-observations', () => {
       )
       await refused(
         fixture.writer.pool,
-        `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       VALUES(gen_random_uuid(),$1,$2,$3,'apply','x','x','x','\\x7b7d',decode(repeat('00',32),'hex'))`,
+        `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+       VALUES(gen_random_uuid(),$1,$2,$3,'apply','x','\\x7b7d',decode(repeat('00',32),'hex'))`,
         [fixture.identity.actor, fixture.identity.target, fixture.identity.context],
       )
       await fixture.db.pool.query(

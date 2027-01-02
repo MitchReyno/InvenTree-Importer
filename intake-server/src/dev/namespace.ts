@@ -25,7 +25,6 @@ export async function provisionNamespace(
     apiUrl: await login('api'),
     processingUrl: await login('processing'),
     mediaUrl: await login('media'),
-    schedulerUrl: await login('scheduler'),
     blobRoot,
     channelSecret: registerSecret(randomBytes(32).toString('hex'), 'channel secret'),
   }

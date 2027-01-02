@@ -186,6 +186,34 @@ describe('step-record.service', () => {
     }
   })
 
+  test('a step goes on the record another round made, where its own round made none', () => {
+    const lost = (kind: StepKind) => ({ [kind]: { certainty: 'none' as const, remotePks: [] } })
+    const on = (plan: EffectsPlan, kind: StepKind, create: StepKind, made: [string, string][]) => {
+      const states = statesOf(plan, { ...lost(create), [kind]: { rejected: true } })
+      const records = stepRecords(plan, states, new Map(), new Map(made), deleted())
+      return records.get(firstOf(states, kind).operationKey)?.goes_on
+    }
+    const subject = catalogue.parts[0]!.subjectId
+    assert.deepEqual(on(catalogue, 'part_attachment', 'create_part', [[subject, '901']]), {
+      model: 'part',
+      pk: '901',
+    })
+    assert.isUndefined(on(catalogue, 'part_attachment', 'create_part', []))
+    const lot = stock.operations[0]!.operationKey
+    assert.deepEqual(on(stock, 'stock_note', 'create_stock', [[lot, '7102']]), {
+      model: 'stockitem',
+      pk: '7102',
+    })
+
+    // An outcome that isn't known may be another record than the one the other round made.
+    const unknown = statesOf(stock, {
+      create_stock: { certainty: 'unknown', remotePks: [] },
+      stock_note: { rejected: true },
+    })
+    const made = new Map([[lot, '7102']])
+    assert.isEmpty(stepRecords(stock, unknown, new Map(), made, deleted()))
+  })
+
   test('an item and a manufacturer part go with their Part, which alone is found deleted', () => {
     const part: TargetRecord = { model: 'Part', pk: PART }
     for (const kind of ['link_stock_barcode', 'stock_note', 'manufacturer_datasheet'] as const) {
@@ -250,7 +278,7 @@ describe('step-record.service', () => {
       const states = applied.map((state) => (state === link ? { ...state, ...fields } : state))
       const again = new Map(way ? [[link.operationKey, way]] : [])
       const looks = await roundLooks(client, run.plan, states)
-      const records = stepRecords(run.plan, states, again, looks)
+      const records = stepRecords(run.plan, states, again, new Map(), looks)
       return Object.fromEntries(records)
     }
     const on = (fields: Partial<StepRecordDto> = {}) => ({

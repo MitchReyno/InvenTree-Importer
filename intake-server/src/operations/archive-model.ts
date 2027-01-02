@@ -7,13 +7,12 @@ export const MAX_ARCHIVE_BYTES = 8 * 1024 * 1024 * 1024
 export const MAX_ARCHIVE_BLOBS = 10000
 export const MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 export interface ArchiveManifest {
-  format: 'bench-intake-archive/1'
+  format: 'bench-intake-archive/2'
   database_sha256: string
   external_binding_sha256: string
   store_id: string
   blobs: { digest: string; size: string }[]
   migrations: { name: string; sha256: string }[]
-  scheduler: 'same-database'
   credentials: 'excluded'
   activation: 'externally-disabled'
 }
@@ -31,14 +30,12 @@ export function archiveManifest(value: unknown): ArchiveManifest {
     'store_id',
     'blobs',
     'migrations',
-    'scheduler',
     'credentials',
     'activation',
   ]
   if (
     Object.keys(row).sort().join(',') !== keys.sort().join(',') ||
-    row.format !== 'bench-intake-archive/1' ||
-    row.scheduler !== 'same-database' ||
+    row.format !== 'bench-intake-archive/2' ||
     row.credentials !== 'excluded' ||
     row.activation !== 'externally-disabled' ||
     typeof row.external_binding_sha256 !== 'string' ||

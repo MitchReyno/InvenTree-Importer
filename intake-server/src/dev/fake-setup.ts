@@ -19,7 +19,7 @@ import { localGateRoot, localRunnerConfigPath } from './writer-files.ts'
 export async function fakeState(root: string, admin: URL): Promise<FakeDevState> {
   const db = await createRetainedDatabase(admin)
   try {
-    const { schedulerUrl, ...common } = await provisionNamespace(db, root, {
+    const common = await provisionNamespace(db, root, {
       profile: 'owned-disposable',
     })
     const { target: targetId, context: contextId } = common.identity
@@ -38,7 +38,6 @@ export async function fakeState(root: string, admin: URL): Promise<FakeDevState>
 
     const runnerConfig: ManualRunnerConfig = {
       runnerDatabaseUrl: await provisionLogin(db.pool, db.url, 'runner'),
-      schedulerDatabaseUrl: schedulerUrl,
       applyDatabaseUrl: await provisionLogin(db.pool, db.url, 'apply'),
       gateRoot,
       deploymentId: deployment.deploymentId,

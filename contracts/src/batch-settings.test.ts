@@ -200,6 +200,39 @@ describe('a new record', () => {
     })
   })
 
+  test('can’t be edited once another client chose something else, though a Part keeps it', () => {
+    const edit = settingsEdit(acme, state({ supplier: supplied(COMPANY) }, [company('Bolt')]))!
+    assert.deepEqual(edit.settings, {})
+    assert.deepEqual(settingsAfter(acme, edit), {
+      settings: acme.settings,
+      drafts: [company('Bolt')],
+    })
+
+    const elsewhere = { ...CHANGES.supplier }
+    const refused = { changed: [CHANGED_DRAFTS] }
+    assert.deepEqual(
+      settingsAfter(state({ supplier: elsewhere }, [company('Acme')]), edit),
+      refused,
+    )
+    // Saved as the edit makes it, it is still one that nothing here would use.
+    assert.deepEqual(
+      settingsAfter(state({ supplier: elsewhere }, [company('Bolt')]), edit),
+      refused,
+    )
+  })
+
+  test('of a location can’t be edited once another client chose another one', () => {
+    const stored = (name: string) =>
+      state({ default_location: { mode: 'draft', draft_id: SHELF } }, [
+        { ...shelf, value: { ...shelf.value, name } } as CaptureReferenceDraftDto,
+      ])
+    const edit = settingsEdit(stored('Shelf'), stored('Drawer'))!
+    assert.deepEqual(settingsAfter(stored('Shelf'), edit), stored('Drawer'))
+    assert.deepEqual(settingsAfter(state({ default_location: { mode: 'clear' } }, [shelf]), edit), {
+      changed: [CHANGED_DRAFTS],
+    })
+  })
+
   test('of the other kind stays as it is saved, and one only a Part names is left to it', () => {
     const settings = { ...acme.settings, default_location: { mode: 'draft', draft_id: SHELF } }
     const both = { settings, drafts: [...acme.drafts, shelf, company('Maker', OTHER)] } as never

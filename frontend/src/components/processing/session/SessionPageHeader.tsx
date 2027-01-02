@@ -1,15 +1,17 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
-import { DebugDetails, EventTime, Link } from '#/components/ui'
-import { FAILED_SESSION_STATES } from '#/components/agents/SessionFailureDetails'
+import { Button, DebugDetails, EventTime, media } from '#/components/ui'
+
+import { FAILED_SESSION_STATES } from '#/agents/failed-session'
 import { RawOutputButton } from '#/components/agents/RawOutputButton'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
+import { modelName } from '#/processing/model-name'
 import { attemptsOldestFirst } from '#/processing/session-history'
 import type { ShownSession } from '#/processing/shown-session'
 import type { Standing } from '#/queries/standing'
 import { SessionState } from './SessionState'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
+import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Metadata = SessionHistoryDto['session']
 type Attempt = Metadata['attempts'][number]
@@ -28,12 +30,14 @@ function modelWords(attempt: Attempt) {
   if (!attempt.selection) {
     return 'Deterministic fixture'
   }
-  return `${PROVIDER[attempt.selection.provider]} · ${attempt.actual_model ?? attempt.selection.model}`
+  const id = attempt.actual_model ?? attempt.selection.model
+  const name = modelName(id)
+  return name === id ? `${PROVIDER[attempt.selection.provider]} ${id}` : name
 }
 
 /**
- * The session page's header: step and subject, provider and model, where it runs, its web
- * setting, its span from when it was first queued, and how many attempts it has had.
+ * The session page's header: step and subject, state, model and span from when it was first queued,
+ * with where it runs, its web setting and its attempts on request.
  */
 export function SessionPageHeader({
   title,
@@ -41,6 +45,7 @@ export function SessionPageHeader({
   shown,
   standing,
   lotHref,
+  back,
   rawOutput,
 }: {
   title: string
@@ -49,6 +54,8 @@ export function SessionPageHeader({
   /** How everything the header says of the session's state stands. */
   standing: Standing
   lotHref?: string
+  /** The way back to the step that lists this session. */
+  back?: ReactNode
   rawOutput?: RawOutputReader
 }) {
   const headingId = useId()
@@ -63,19 +70,33 @@ export function SessionPageHeader({
       <TitleRow>
         <h2 id={headingId}>{title}</h2>
         <SessionState facts={current} standing={standing} />
+        <Actions>
+          {lotHref && (
+            <Button as="a" size="sm" href={lotHref}>
+              Open lot in Review
+            </Button>
+          )}
+          {back}
+        </Actions>
       </TitleRow>
       <Facts>
-        {modelWords(current)} · {RUNS_ON[current.runs_on]} · {webWords(current)} · queued{' '}
-        <EventTime at={first.queued_at} />
-        {current.ended && (
-          <>
-            {current.ended.source === 'transition' ? ' to ' : ' · last activity '}
-            <EventTime at={current.ended.at} />
-          </>
-        )}{' '}
-        · {count} {count === 1 ? 'attempt' : 'attempts'}
+        <span>
+          {modelWords(current)} · queued <EventTime at={first.queued_at} />
+          {current.ended && (
+            <>
+              {current.ended.source === 'transition' ? ' to ' : ' · last activity '}
+              <EventTime at={current.ended.at} />
+            </>
+          )}
+        </span>
+        <details>
+          <summary>Details</summary>
+          <p>
+            Runs {RUNS_ON[current.runs_on]} · {webWords(current)} · {count}{' '}
+            {count === 1 ? 'attempt' : 'attempts'}
+          </p>
+        </details>
       </Facts>
-      {lotHref && <Link href={lotHref}>Open lot in Review</Link>}
       {failed && rawOutput && (
         <div>
           <RawOutputButton attemptId={current.id} reader={rawOutput} />
@@ -118,8 +139,28 @@ const TitleRow = styled.div`
   }
 `
 
-const Facts = styled.p`
-  margin: 0;
+const Actions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${space[4]};
+  margin-left: auto;
+`
+
+const Facts = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${space[1]} ${space[4]};
+  p {
+    margin: ${space[1]} 0 0;
+  }
+  summary {
+    cursor: pointer;
+    ${media.compact} {
+      min-height: ${size.touch};
+      line-height: ${size.touch};
+    }
+  }
   font-size: ${typeVar.small.size};
   color: ${color.muted};
   overflow-wrap: anywhere;

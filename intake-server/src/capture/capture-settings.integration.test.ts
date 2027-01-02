@@ -3,6 +3,7 @@ import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { observe, snapshotOf } from '#test/support/batch-routes.ts'
 import { existingPartBatch, PART_144 } from '#test/support/existing-part-batch.ts'
+import { supplierSettings } from '#test/support/new-supplier.ts'
 import { orderedSettings, orderSetting } from '#test/support/order-settings.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import { captureService } from '#/capture/capture.service.ts'
@@ -415,6 +416,27 @@ describe('capture-settings', () => {
     } finally {
       await fixture.dispose()
     }
+  })
+
+  test('a new supplier a Part keeps is not edited once another client chose another one', async (t) => {
+    const { accepted, fixture, batchId, settings, companyPart } = await existingPartBatch(t)
+    const rockby = { draft_id: randomUUID(), name: 'Rockby' }
+    const company = { draft_id: rockby.draft_id, kind: 'company' as const }
+    await accepted(await settings(supplierSettings([rockby])))
+    await accepted(companyPart('supplier', { company, number: 'R-1' }))
+    const shown = await snapshotOf(fixture, batchId)
+    await accepted(
+      await settings(supplierSettings([{ draft_id: randomUUID(), name: 'Mouser' }, rockby])),
+    )
+    const theirs = await snapshotOf(fixture, batchId)
+    assert.lengthOf(theirs.reference_drafts, 2)
+
+    const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: theirs.revision,
+      change: settingsSave(shown, supplierSettings([{ ...rockby, description: 'Mine' }])),
+    })
+    assert.deepEqual([status, value.code, value.fields], [412, 'setting_changed', ['drafts']])
+    assert.deepEqual(await snapshotOf(fixture, batchId), theirs)
   })
 
   test('a batch keeps its purchase order settings, off or on, and no number too long', async (t) => {

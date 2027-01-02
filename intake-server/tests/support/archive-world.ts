@@ -48,7 +48,7 @@ export async function archiveDatabase({
   name = 'intake_dev',
   blobs = [],
   referenced = [],
-  relations = ['public.media_blob', 'dbos.workflow_status'],
+  relations = ['public.media_blob', 'public.capture_batch'],
   migrations,
   store = STORE_ID,
   refuses,
@@ -125,7 +125,6 @@ export async function archiveWorld(t: TestHooks, files: Buffer[] = []) {
   }
   const config: ArchiveConfig = {
     databaseUrl: SOURCE_URL,
-    schedulerDatabaseUrl: SOURCE_URL,
     gateRoot: gate,
     blobRoot,
     archive: join(root, 'archive'),
@@ -133,7 +132,6 @@ export async function archiveWorld(t: TestHooks, files: Buffer[] = []) {
   const fresh: ArchiveConfig = {
     ...config,
     databaseUrl: FRESH_URL,
-    schedulerDatabaseUrl: FRESH_URL,
     blobRoot: join(root, 'restored'),
   }
   const blobFile = (digest: string) => join(blobRoot, 'objects', digest.slice(0, 2), digest)

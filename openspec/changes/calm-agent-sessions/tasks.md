@@ -45,11 +45,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-B.
 
-- [ ] 2.1 Add the spec delta for the layout.
+- [x] 2.1 Add the spec delta for the layout.
 
-- [ ] 2.2 Header and conversation as cards, with filters and panels only when they hold something.
+- [x] 2.2 Header and conversation as cards, with filters and panels only when they hold something.
 
-- [ ] 2.3 Say what a session with no entries is doing, and always show a waiting session's question.
+- [x] 2.3 Say what a session with no entries is doing, and always show a waiting session's question.
 
 ## 3. Question card
 

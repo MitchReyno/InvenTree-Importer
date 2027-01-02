@@ -60,7 +60,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 - Unit and policy files cannot import database or process support. Outside intake, they also cannot import support that writes files or uses the network.
   The guard decides; this only catches a misplaced file early. It sees imports, re-exports, literal `require` calls and the names destructured from `fs`, `fs.promises` or a `promises` binding; other forms are left to the guard.
 - A frontend `*.test.ts` file contains no JSX.
-- ESLint flags a runtime import of `node:child_process`, `pg` or `@dbos-inc/dbos-sdk` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed. Intake also permits runtime `pg` imports for stubs.
+- ESLint flags a runtime import of `node:child_process` or `pg` in a unit or policy file, including a frontend `*.test.ts` file, so the editor shows it at once. Type-only imports are allowed. Intake also permits runtime `pg` imports for stubs.
 
 **Real waits** are not blocked, because the runners use timers themselves. Use fake timers in unit tests: `vi.useFakeTimers()`, or `t.mock.timers` in a file kept on the built-in runner. A real wait shows up in the speed report.
 

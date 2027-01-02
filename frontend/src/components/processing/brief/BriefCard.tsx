@@ -105,7 +105,7 @@ export function BriefCard({
       <summary id={summaryId}>
         <HistoryText>{briefRefSummary(reference, label)}</HistoryText>
         <HistoryTime>
-          <EventTime at={reference.at} />
+          <EventTime at={reference.at} clockOnly={context.daysShown} />
         </HistoryTime>
       </summary>
       {open && (

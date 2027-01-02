@@ -30,13 +30,9 @@ describe('grants', () => {
     assert.isEmpty(approval.filter((table) => apply.includes(table)))
   })
 
-  test('delivery only acknowledges the outbox', () => {
+  test('the runner writes none of a run’s tables', () => {
     assert.deepEqual(tables('delivery', 'INSERT'), [])
-    assert.deepEqual(tables('delivery', 'UPDATE'), [
-      'outbox.delivery_attempts',
-      'outbox.acked_at',
-      'outbox.conflict_code',
-    ])
+    assert.deepEqual(tables('delivery', 'UPDATE'), [])
   })
 
   test('no purpose deletes, updates a whole table, or designates a target', () => {
