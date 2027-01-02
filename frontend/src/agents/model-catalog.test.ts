@@ -2,7 +2,13 @@ import { expect, test } from 'vitest'
 import { BUILT_IN_MODEL_CATALOG, type AgentProviderCatalogDto } from '@invimport/contracts'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
 import { eventTimeText } from '#/components/ui'
-import { catalogLine, catalogViews, listRead, type CatalogReads } from './model-catalog'
+import {
+  catalogLine,
+  catalogViews,
+  listRead,
+  listStanding,
+  type CatalogReads,
+} from './model-catalog'
 
 const NOW = new Date(2026, 10, 26, 10, 0).getTime()
 const YESTERDAY_1640 = new Date(2026, 10, 25, 16, 40).toISOString()
@@ -113,4 +119,15 @@ test('the list help says what is shown in place of a read that failed', () => {
   expect(catalogLine(builtin({ state: 'never_read' }), NOW)).toBe(
     'Built-in list, may be out of date',
   )
+})
+
+test.each([
+  ['current', claude({})],
+  ['unavailable', claude({ state: 'failed', failure: 'timeout' })],
+  ['updating', claude({ state: 'reading' })],
+  ['updating', claude({ state: 'stale_sign_in' })],
+  ['unavailable', claude({ state: 'stale_sign_in', failure: 'timeout' })],
+  ['current', builtin({ state: 'never_read' })],
+] as const)('what a list says of a model is %s, by its own state', (standing, view) => {
+  expect(listStanding(view)).toBe(standing)
 })

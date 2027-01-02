@@ -33,3 +33,13 @@ it('useLocalDay catches up when a tab that slept past midnight is shown again', 
   act(() => void document.dispatchEvent(new Event('visibilitychange')))
   expect(result.current).toEqual(next)
 })
+
+it('useLocalDay still moves on after the clock is set back', () => {
+  const { result } = renderHook(() => useLocalDay())
+  const today = result.current
+  vi.setSystemTime(new Date(2026, 11, 31, 23, 50))
+  act(() => void vi.advanceTimersByTime(10_000))
+  expect(result.current).toBe(today)
+  act(() => void vi.advanceTimersByTime(600_000))
+  expect(result.current).toEqual(next)
+})

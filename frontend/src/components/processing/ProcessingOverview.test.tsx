@@ -613,10 +613,21 @@ describe('InstructionField', () => {
     await waitFor(() => expect(pause).toHaveBeenCalledWith(true))
     unmount()
 
-    overview({ source: withSession, pause: { paused: true, change: pause } })
+    const held = overview({ source: withSession, pause: { paused: true, change: pause } })
     const paused = screen.getByRole('region', { name: 'Agent sessions' })
     expect(paused).toHaveTextContent('Paused: no session starts new work until you resume.')
     expect(within(paused).getByRole('button', { name: 'Resume' })).toBeVisible()
+    held.unmount()
+
+    // Another tab may have resumed it since a read that can't be made again.
+    overview({
+      source: withSession,
+      pause: { paused: true, change: pause },
+      standing: 'unavailable',
+    })
+    expect(screen.getByRole('region', { name: 'Agent sessions' })).not.toHaveTextContent(
+      'no session starts new work',
+    )
   })
 
   it('calls only running work running', () => {

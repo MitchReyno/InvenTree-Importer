@@ -363,10 +363,12 @@ export function ProcessingWorkspace({
       ? modelName(runsOn, runsModel.model)
       : null
   // What is offered depends on the settings and that provider's list alike.
-  const listStanding = runsModel ? catalog.standingOf(runsModel.provider) : 'current'
-  const modelStanding = worstStanding([settingsStanding, listStanding])
+  const modelStanding = worstStanding([
+    settingsStanding,
+    runsModel ? catalog.standingOf(runsModel.provider) : 'current',
+  ])
   const modelWarning =
-    modelGone || (catalogSource && agentSettings.data && listStanding !== 'current') ? (
+    modelGone || (catalogSource && runsModel && modelStanding !== 'current') ? (
       <ModelWarning name={modelGone} standing={modelStanding} />
     ) : undefined
   // The batch's own read says whether it is paused; a change shows once it is read again. Pause

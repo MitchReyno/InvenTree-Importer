@@ -11,7 +11,7 @@ import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import type { Standing } from '#/queries/standing'
 import { READ_NOT_STARTED, requestProblem } from '#/components/agents/credential-failure'
-import { catalogBusy, catalogViews } from './model-catalog'
+import { catalogBusy, catalogViews, listStanding } from './model-catalog'
 import { useRefusals } from './useRefusals'
 
 /** How often the list is read while a read runs or it is from an earlier sign-in, at first. */
@@ -248,14 +248,18 @@ export function useModelCatalog(
         },
       }),
     /**
-     * How the provider's list stands for `authentication`, the saved sign-in methods. A list not
-     * read yet has nothing to qualify, so it counts as current.
+     * How the provider's list stands for the saved sign-in methods. Before the first answer there
+     * is nothing to qualify, so it counts as current.
      */
     standingOf: (provider: AgentProviderId): Standing => {
-      if (query.isError || query.fetchStatus === 'paused') {
+      if (query.isPending && query.fetchStatus !== 'paused') {
+        return 'current'
+      }
+      if (!current) {
         return 'unavailable'
       }
-      return otherSignIn(provider) ? 'updating' : 'current'
+
+      return listStanding(catalogViews(held, true, authentication)[provider])
     },
     refresh,
     signInsSaved,

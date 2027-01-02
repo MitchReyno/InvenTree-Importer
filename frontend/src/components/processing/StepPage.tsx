@@ -3,7 +3,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, WorkStep } from '#/processing/source'
 import type { StepSummary } from '#/processing/lot-steps'
-import type { Standing } from '#/queries/standing'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, space, type } from '#/theme/generated/tokens'
 import {
   linkTouchArea,
@@ -85,7 +85,8 @@ export function StepPage({
         <Title>{label}</Title>
         {help && <HelpButton label={`About ${label}`} explanation={help} />}
         {modelWarning}
-        <StandingNote standing={standing} />
+        {/* The session rows and their count are the list's own, and their pauses Processing's. */}
+        <StandingNote standing={worstStanding([standing, sessionList?.standing ?? 'current'])} />
         <FieldNote>{[said, sessionCount(sessions.length)].filter(Boolean).join(' · ')}</FieldNote>
         <CaptureLink href={batchHref(batchId, { tab: 'capture' })}>Evidence in Capture</CaptureLink>
       </Head>
@@ -109,11 +110,7 @@ export function StepPage({
       )}
       {(anySessions || sessionList?.more.canLoadMore) && (
         <Card aria-label="Sessions">
-          <SessionsHead>
-            <CardTitle>Sessions</CardTitle>
-            {/* Without the list the rows are Processing's own, which the page's heading covers. */}
-            {sessionList && <StandingNote standing={sessionList.standing} />}
-          </SessionsHead>
+          <CardTitle>Sessions</CardTitle>
           <SessionRows
             sessions={sessions}
             more={sessionList?.more}
@@ -131,12 +128,6 @@ export function StepPage({
     </Page>
   )
 }
-
-const SessionsHead = styled.div`
-  display: flex;
-  align-items: baseline;
-  gap: ${space[3]};
-`
 
 /** The step's own sessions, counted beside its lots; nothing when it has none. */
 function sessionCount(count: number) {

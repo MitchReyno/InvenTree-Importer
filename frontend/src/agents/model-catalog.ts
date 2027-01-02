@@ -10,6 +10,7 @@ import {
   type AgentSettingsStage,
 } from '@invimport/contracts'
 import { eventTimeText } from '#/components/ui'
+import type { Standing } from '#/queries/standing'
 
 /** Every effort the providers name today, as the Effort select shows it. */
 const EFFORT_LABEL: Record<string, string> = {
@@ -201,6 +202,26 @@ function providerView(
     readIn: read.read_in,
     source: read.source,
     draft: null,
+  }
+}
+
+/**
+ * How what a provider's list says of a model stands. One never read, or listing nothing for this
+ * sign-in, has no list to be behind.
+ */
+export function listStanding({ state, readFailed }: ProviderCatalogView): Standing {
+  switch (state) {
+    case 'failed':
+    case 'unavailable':
+      return 'unavailable'
+    case 'stale_sign_in':
+      return readFailed ? 'unavailable' : 'updating'
+    case 'reading':
+      return 'updating'
+    case 'current':
+    case 'never_read':
+    case 'not_listed':
+      return 'current'
   }
 }
 

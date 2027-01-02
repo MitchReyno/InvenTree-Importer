@@ -240,7 +240,9 @@ export function ProcessingOverview({
                 />
               )}
             </TitleRow>
-            {pause?.paused && <Muted>Paused: no session starts new work until you resume.</Muted>}
+            {pause?.paused && standing === 'current' && (
+              <Muted>Paused: no session starts new work until you resume.</Muted>
+            )}
             <SessionRows
               sessions={sessions}
               more={sessionList?.more}
