@@ -1062,7 +1062,7 @@
         {
           "file": "src/processing/attempts/attempt-state.repository.ts",
           "function": "selectAttemptedJobs",
-          "fingerprint": "b00e47d2f9f8947e",
+          "fingerprint": "08cb8285c2717cfa",
           "count": 1
         }
       ]
@@ -2909,19 +2909,16 @@
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "b00e47d2f9f8947e",
+      "fingerprint": "3c11cc68d0da4058",
       "count": 1,
       "access": "read",
       "tables": {
         "agent_session": "agents",
         "command": "db",
-        "processing_attempt": "processing",
-        "processing_input": "processing",
-        "processing_job": "processing",
-        "processing_lot_work": "processing"
+        "processing_attempt": "processing"
       },
       "constants": ["agentSessions", "commands"],
-      "reason": "Reads a batch's attempted jobs with the handler version and turn count of each attempt, so a first turn no worker here can run says so."
+      "reason": "Reads which queued attempts wait for a first turn another handler version queued, so a job no worker here can start says so. Records never asks, as it reads no session table."
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",

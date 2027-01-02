@@ -38,7 +38,7 @@ Documents only. Each round's fixes were checked against the deltas, the state ta
 
 ### Impact check before review
 
-- **Readers of what moved:** `queuedAhead`, `wakeCandidates`, `waitForClaim`, `executeSessionCommand` and `dispatchProcessingCommands` have no readers left. `selectAttemptedJobs` gained two columns, and its callers run on roles that can read `command` and `agent_session`.
+- **Readers of what moved:** `queuedAhead`, `wakeCandidates`, `waitForClaim`, `executeSessionCommand` and `dispatchProcessingCommands` have no readers left. The version check is its own query, which Records never makes, because Records reads no session table.
 - **Siblings:** the scan and the count of waiting sessions share one set of rules (`startable`).
 - **Order:** a pass wakes idle sessions and then starts queued ones, so an answer is read within one pass. Instructions are relayed before both.
 - **State:** the three maps in `sessionStarts` are in the design's table or explained beside it. Each entry ends by time, by a claim or with the process.
@@ -58,3 +58,9 @@ Documents only. Each round's fixes were checked against the deltas, the state ta
 It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/InvenTree-Importer/issues/1941): a queued session that no worker can start still reads as about to start.
 
 **Round 2**, the same reviewer on `f864081b0`: every finding closed and no new behaviour problem. One guide sentence and one test comment still described the old wait, and are corrected.
+
+### CI after round 2
+
+- **Records read a session table.** The version check had joined `agent_session` into the jobs query that Records shares, which `agent-hints` forbids. It is now a query of its own.
+- **Two turns started together.** Until a guest reports the VM's memory it holds one turn. `concurrent-relay-turns` had relied on the claim's old wait for the second turn to start. It now tries again, as the worker's passes do.
+- **The fixture's logins.** A test counted four, one of them the scheduler's. There are three.

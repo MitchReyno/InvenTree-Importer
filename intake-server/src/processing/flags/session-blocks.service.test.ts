@@ -10,7 +10,7 @@ const ANY_JOB = /^select "id" from "processing_job"/
 /** A job as the attempted-jobs read selects it, on its current attempt `now`. */
 const attemptedJob = () => {
   const none = Buffer.alloc(0)
-  const attempt = ['now', 'now', 'running', 'command', '1', none, none, 'processing/5', '1']
+  const attempt = ['now', 'now', 'running', 'command', '1', none, none]
   return ['job', FAKE_BATCH, null, 'examine', '1', 'running', ...attempt]
 }
 

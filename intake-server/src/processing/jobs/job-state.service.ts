@@ -13,7 +13,10 @@ import {
 } from '#/processing/media.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionHandlerVersion } from '#/processing/sessions/session-policy.ts'
-import { selectAttemptedJobs } from '#/processing/attempts/attempt-state.repository.ts'
+import {
+  selectAttemptedJobs,
+  selectFirstTurnsOfOtherVersion,
+} from '#/processing/attempts/attempt-state.repository.ts'
 import { selectEndedJobs, selectUnclaimedJobs } from './jobs.repository.ts'
 
 /**
@@ -82,11 +85,25 @@ function inputCurrent(job: SelectedJob, capture: CaptureSnapshotDto, media: JobM
   return ready && job.currentAttemptId === job.attemptId && !capture.archived
 }
 
+/**
+ * The attempts whose first turn only another handler version may run, so they never start here. It
+ * reads session tables, so a read that leaves those alone (Records) doesn't ask.
+ */
+export async function otherVersionAttempts(client: PoolClient, jobs: readonly SelectedJob[]) {
+  const queued = jobs.filter((job) => job.attemptState === 'queued').map((job) => job.attemptId)
+  const rows = queued.length
+    ? await selectFirstTurnsOfOtherVersion(client, queued, sessionHandlerVersion)
+    : []
+  return new Set(rows.map((row) => row.attemptId))
+}
+
+/** `otherVersion` is `otherVersionAttempts`, for a read that shows what blocks a job. */
 export function inputCurrency(
   config: ProcessingConfig,
   job: SelectedJob,
   capture: CaptureSnapshotDto,
   media: JobMedia,
+  otherVersion: ReadonlySet<string> = new Set(),
 ): InputCurrency {
   const input = decodeSessionInput(job.inputBytes, job.inputDigest)
   // Per-proposal currentness replaces whole-input sealing for sessions (design D5).
@@ -95,9 +112,8 @@ export function inputCurrency(
     return { current, blockedCode: media.blockedCode }
   }
   const otherProfile = input.profile_id !== String(config.profileId)
-  // A session's first turn runs only under the handler version that queued it.
-  const otherVersion = job.turnCount === 0n && job.handlerVersion !== sessionHandlerVersion
-  const incompatibleQueued = job.attemptState === 'queued' && (otherProfile || otherVersion)
+  const incompatibleQueued =
+    job.attemptState === 'queued' && (otherProfile || otherVersion.has(job.attemptId))
   return incompatibleQueued ? { current, blockedCode: 'worker_version_conflict' } : { current }
 }
 

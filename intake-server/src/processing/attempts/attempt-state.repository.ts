@@ -1,5 +1,5 @@
 import { commands } from '#/db/schema.ts'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -140,21 +140,37 @@ export function selectEvidenceLeadKnows(
 export function selectAttemptedJobs(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({
-        ...jobColumns,
-        handlerVersion: commands.handlerVersion,
-        turnCount: agentSessions.turnCount,
-      })
+      .select(jobColumns)
       .from(processingJobs)
       // The job's own attempt, or the lot group's it is a member of, with the lot's own input.
       // A lot job waiting unclaimed has no attempt; `unclaimedJobs` lists it.
       .innerJoin(processingLotWork, eq(processingLotWork.jobId, processingJobs.id))
       .innerJoin(processingAttempts, eq(processingAttempts.id, processingLotWork.attemptId))
       .innerJoin(processingInputs, eq(processingInputs.id, processingLotWork.inputId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .leftJoin(agentSessions, eq(agentSessions.attemptId, processingAttempts.id))
       .where(eq(processingJobs.batchId, batchId))
       .orderBy(processingJobs.subjectId, processingJobs.stage),
+  )
+}
+
+/** Which of these attempts wait for a first turn that another handler version queued. */
+export function selectFirstTurnsOfOtherVersion(
+  client: PoolClient,
+  attemptIds: string[],
+  handlerVersion: string,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ attemptId: processingAttempts.id })
+      .from(processingAttempts)
+      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
+      .innerJoin(agentSessions, eq(agentSessions.attemptId, processingAttempts.id))
+      .where(
+        and(
+          inArray(processingAttempts.id, attemptIds),
+          eq(agentSessions.turnCount, 0n),
+          ne(commands.handlerVersion, handlerVersion),
+        ),
+      ),
   )
 }
 
