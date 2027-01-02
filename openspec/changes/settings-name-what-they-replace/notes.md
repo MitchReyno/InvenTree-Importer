@@ -16,7 +16,7 @@
 
 - 2027-01-02T15:30+11:00, plan: notes on task 2 arrive with PR-B, which holds that work.
 
-- 2027-01-02T15:30+11:00, task 1.5: a save works out what it replaces as it is sent, from the batch at the queue's revision (`standsOn`). A settings draft can wait behind another save, so what it was queued from can be out of date. A retry gives the same request, because that batch can't move while an answer is missing.
+- 2027-01-02T15:30+11:00, task 1.5: a save works out what it replaces as it is sent, from the batch at the queue's revision (`standsOn`). A settings draft can wait behind another save, so what it was queued from can be out of date. A retry repeats the change kept with its key.
 
 - 2027-01-02T15:30+11:00, task 1.5: Keep reads the review before the batch when instructions were changed here. Instructions saved between the two reads are then refused.
 
@@ -32,3 +32,12 @@
 - 2027-01-02T15:05+11:00: from the next round on, a fresh Claude Opus 5.6 reviews instead of `gpt-6.3-astra`.
 - 2027-01-02T15:48+11:00, impact check before PR-A's first round. Searched for every other use of `batch_settings`, the instructions route and `revision_conflict`. Only the Records fixture still reads the edit unchanged, for its stock defaults. A 412 is already a conflict on every page. Tried to break it with a lost reply then Retry, a draft waiting behind another save, a review older than this page's own save, and text composed over a newer save.
   - Found: nothing checked that an edit is based on what Keep read, or on what the panel followed. Both have tests now, and each fails without its line.
+- 2027-01-02T16:07+11:00, PR-A round 1, a fresh Claude Opus 5.6 on d164a65e8: 2 blocking, 4 not.
+  - `Introduced`, blocking: instructions seen while text was typed over them were never followed after that text went, so old ones stayed on the page as saved. The panel marked each version as followed even when it couldn't show it. It now keeps no mark. It follows a review at least as new as its own last save, whenever nothing is typed or unconfirmed.
+  - `Introduced`, blocking: **Keep my edits** pressed twice could change what a lost save replaced, so its retry was another request. A second press is ignored, and a save is kept whole with its key.
+  - `Introduced`, found while fixing that: the read after a refused stock default could also change a later save whose answer was lost. Keeping the save whole covers it.
+  - `Introduced`: two comments said only that the queue freezes a payload, and one fixture was misformatted. Both fixed.
+  - `Pre-existing`: after Keep, a setting put back to its first value can be taken for no change. PR-B fixes it with #1694, because its queue holds no saved values.
+  - `Introduced`, accepted in the design's risks: Processing and the evidence groups can only discard after a conflict.
+- 2027-01-02T16:25+11:00, impact check before round 2. Listed again everything that sets `standsOn`, `stockBase` or a lane's saved value. Only settings and the logo add to a payload as they send, and both are now kept by key. An instruction's base can't move while its answer is missing. Tried a review from before this page's own save, a second Keep, and a refusal's read that answers after a later save was lost.
+  - Found: a first fix for the instructions let that older review replace text just saved here. The rule above has no such case, and a test covers it.

@@ -206,10 +206,11 @@ async function seedSupplied(fixture: Awaited<ReturnType<typeof manualProcess>>) 
   const { id: observation_id, target_context_id, pk } = value as CaptureObservationDto
   const reference = { observation_id, target_context_id, model: 'company' as const, pk }
   const bought = { absent: false, selection: { mode: 'existing' as const, reference } }
-  await capture.edit(settingsSave(capture.batch, {
+  await capture.edit(
+    settingsSave(capture.batch, {
       intent: { ...effectiveSettingsIntent(capture.batch), supplier: bought },
     }),
- )
+  )
   return capture
 }
 

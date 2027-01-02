@@ -17,6 +17,7 @@ import { fixtureScope, render } from '#/test/render'
 import { changedValues, savedSettings } from '#/test/saved-settings'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
+import { BatchSettingsPanel } from './BatchSettingsPanel'
 import { CaptureWorkspace } from './CaptureWorkspace'
 import {
   ApiClientsProvider,
@@ -398,6 +399,74 @@ test('instructions composed while newer ones arrive are sent with the text they 
   await idle()
   expect(instructionsField()).toHaveValue('電子')
   expect(instructs).toEqual([expect.objectContaining({ text: '電子', base: '' })])
+})
+
+test('edits are kept once, however often it is asked', async () => {
+  const reads = [deferred<CaptureSnapshotDto>(), deferred<CaptureSnapshotDto>()]
+  const read = vi.fn(() => reads[read.mock.calls.length - 1].promise)
+  const { user, title } = setup({ read })
+  await user.type(title, ' A')
+  await idle()
+  await refuse(saves[0])
+  await user.click(keepButton())
+  expect(keepButton()).toBeDisabled()
+  await user.click(keepButton())
+  expect(read).toHaveBeenCalledTimes(1)
+
+  await act(async () => reads[0].reject(new TypeError('network')))
+  await settle()
+  expect(keepButton()).toBeEnabled()
+})
+
+/** The panel given each batch and review by the test, as the page reads them. */
+function panelShowing(instruct?: SettingsPorts['instruct']) {
+  const ports: SettingsPorts = {
+    connected: true,
+    save: vi.fn(),
+    accept: vi.fn(),
+    read: async () => batch,
+    instruct: instruct ?? vi.fn(),
+    readReview: vi.fn(),
+  }
+
+  return (revision: string, operatorReview?: OperatorReviewDto) => (
+    <BatchSettingsPanel
+      batch={{ ...batch, revision }}
+      ports={ports}
+      operatorReview={operatorReview}
+      observe={vi.fn()}
+      reload={async () => undefined}
+      onDirty={() => undefined}
+    />
+  )
+}
+
+test('instructions that arrived while they were typed over are followed once that is put back', async () => {
+  const shown = panelShowing()
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const view = render(shown('1', theirs('One', '1')))
+  view.rerender(shown('2'))
+  await settle()
+  await user.type(instructionsField(), '!')
+  view.rerender(shown('2', theirs('Two', '2')))
+  expect(instructionsField()).toHaveValue('One!')
+  await user.type(instructionsField(), '{Backspace}')
+  expect(instructionsField()).toHaveValue('Two')
+})
+
+test('a review from before instructions were saved here never replaces them', async () => {
+  const instruct = vi.fn(async ({ text }: { text: string }) => theirs(text, '3'))
+  const shown = panelShowing(instruct)
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const view = render(shown('1', theirs('One', '1')))
+  view.rerender(shown('2'))
+  await user.type(instructionsField(), '!')
+  await idle()
+  await settle()
+  expect(instruct).toHaveBeenCalledTimes(1)
+  view.rerender(shown('2', theirs('One', '2')))
+  await settle()
+  expect(instructionsField()).toHaveValue('One!')
 })
 
 test('a lost instructions save is sent again as it was, without another check', async () => {
@@ -1709,6 +1778,32 @@ test('a default the operator changed that was saved since is shown, and they kee
     currency: { mode: 'set', value: 'NZD' },
     base: { currency: { mode: 'set', value: 'AUD' } },
   })
+})
+
+test('a lost save is sent again as it was, though the defaults it stood on were read since', async () => {
+  const reading = deferred<CaptureSnapshotDto>()
+  const { user, title } = setup({ read: () => reading.promise })
+  await user.type(title, ' A')
+  await idle()
+  await act(async () =>
+    saves[0].reject(new IntakeRequestError(409, 'stock_field_changed', undefined, ['currency'])),
+  )
+
+  // The refusal's read is still on its way when the next save goes and its reply is lost.
+  await user.type(title, ' B')
+  await idle()
+
+  const sent = ({ change, revision, key }: Save) => structuredClone({ change, revision, key })
+
+  const lost = sent(saves[1])
+  await act(async () => saves[1].reject(new TypeError('network')))
+  await act(async () => reading.resolve(withCurrency('AUD', '5')))
+  await settle()
+
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await settle()
+  expect(saves).toHaveLength(3)
+  expect(sent(saves[2])).toEqual(lost)
 })
 
 test('a default the operator changed that was saved since can be taken in place of theirs', async () => {
