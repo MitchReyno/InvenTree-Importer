@@ -19,8 +19,8 @@ test('each answer offered is one button, and sends itself', async () => {
 })
 
 test.each<[HandAnswerDto, RegExp]>([
-  ['done', /^You said this was done in InvenTree$/],
-  ['nothing_to_do', /^You said there is nothing to do$/],
+  ['done', /^You answered : done in InvenTree$/],
+  ['nothing_to_do', /^You answered : nothing to do$/],
 ])(
   'an answer of %s is the operator’s, with its time, and can be taken back',
   async (said, words) => {

@@ -100,15 +100,20 @@ const rounds = [
     ...MADE,
     tolerance: { ...refusal('data'), remote_pks: ['3001'] },
     grade: DIFFERS,
-    manufacturerPart: {
-      ...refusal(),
-      hand_record: { answer: 'done', answered_at: '2026-12-12T09:30:00.000Z' },
-    },
+    manufacturerPart: refusal(),
     supplierPart: {},
   }),
   round(
     5,
-    { ...MADE, tolerance: kept('3001'), manufacturerPart: NOT_MADE, supplierPart: {} },
+    {
+      ...MADE,
+      tolerance: kept('3001'),
+      manufacturerPart: {
+        ...NOT_MADE,
+        hand_record: { answer: 'done', answered_at: '2026-12-21T09:30:00.000Z' },
+      },
+      supplierPart: {},
+    },
     files('not_sent', { state: 'queued', ended: null, waiting_on: 'server_version_unreadable' }),
   ),
   round(

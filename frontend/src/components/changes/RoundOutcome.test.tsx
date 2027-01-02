@@ -902,7 +902,7 @@ describe('a step no round can send', () => {
     const row = screen.getByText('Stock note').parentElement!
     expect(row.querySelector('p')).toHaveTextContent(`${NOTE_REFUSED} It isn’t sent again.`)
     expect(row).not.toHaveTextContent(BY_HAND)
-    expect(within(row).getByText(/^You said this was done in InvenTree/)).toBeVisible()
+    expect(within(row).getByText(/^You answered : done in InvenTree$/)).toBeVisible()
     expect(row.querySelector('time')).toHaveAttribute('dateTime', answered_at)
     // Its record stays linked, and nothing sends the operator to change what was refused.
     const [link, ...others] = within(row).getAllByRole('link')

@@ -11,8 +11,8 @@ const ACTIONS: Record<HandAnswerDto, string> = {
 
 /** The operator's own word, so it never reads as something a round sent or checked. */
 const SAID: Record<HandAnswerDto, string> = {
-  done: 'You said this was done in InvenTree',
-  nothing_to_do: 'You said there is nothing to do',
+  done: 'done in InvenTree',
+  nothing_to_do: 'nothing to do',
 }
 
 interface Props {
@@ -30,7 +30,7 @@ export function HandAnswers({ title, step, busy, answer }: Props) {
     return (
       <>
         <Small>
-          {SAID[said.answer]} <EventTime at={said.answered_at} />
+          You answered <EventTime at={said.answered_at} />: {SAID[said.answer]}
         </Small>
         <CommandButton disabled={busy} onClick={() => answer(null)}>
           Take back your answer: {title}
