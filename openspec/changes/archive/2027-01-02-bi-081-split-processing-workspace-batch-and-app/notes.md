@@ -30,6 +30,8 @@ Implementation started on 2027-01-01.
   - Start fresh now also waits for the read a decision came from and for the agent settings it used (`freshEligibility`), so `StartFreshContext` carries both. The archive flag and the retired lots come from the newest read.
   - Batch keeps three stores by batch ID, not four: the sharper-photo requests moved to the shared pending sends.
   - Adopting a restored history now also forgets the keys of messages a receipt lookup didn't find (`forgetNotFound`), inside the run `useBootstrapLifecycle` takes.
+- **2027-01-02T14:11+11:00, PR-C, same `main` taken in:** `useBootstrapLifecycle` calls `forgetNotFound` where App did, just before the gate adopts the history. No test on `main` noticed without it, so the hook's suite gained one.
+- **2027-01-02T14:11+11:00, all three PRs:** #1782 is fixed, so the screenshot check covers all 14 fixture pages. Captures of `main` differ from its own baseline on the `changes` pages and `evidence-viewer`, and the PRs are judged against repeated captures of both.
 
 ## Decisions made during implementation
 
@@ -47,9 +49,21 @@ Implementation started on 2027-01-01.
   - Dependency lists are as before: `[id]` on the four memos and `[unavailable]` on the retry Effect.
   - Reaching tests: the `Batch.*` component suites, the thirteen `App.*.feature` suites and `ProcessingShell.feature`.
 
+- **2027-01-01T19:55+11:00, PR-C, derivation on top of PR-B:**
+  - `useBootstrapLifecycle` takes `hasUnsavedInput` and `onDirtyChange`, and returns the eleven values App reads afterwards. Every hook from `refetchBootstrapRef` to `refreshBootstrap` is inside, in its old order.
+  - `useFeatureClients` takes the bootstrap, history, history epoch and gate. It returns the scope, the clients App passes on itself and the set it provides.
+  - Compared line by line with `App.tsx` before the move, only the update-required comparisons and the bootstrap type's name differ. Dependency lists are as before and still name `writesBlocked`.
+  - The gate's own `blocked()` and `latch()` keep their direct comparisons. They are the rule's definition, not readers of it.
+  - Reaching tests: the thirteen `App.*.feature` suites, `ProcessingShell.feature`, `write-gate.dom`, `IntakeConnection` and `ServerState`.
+
+- **2027-01-01T19:55+11:00, PR-C:** BI-028's PR-B4 opened as #1791 during this work, so the plan now says whichever lands second takes the other in. A trial merge had no conflict.
+
 ## Open items
 
-- Pre-existing: #1782, the `header-disclosure` fixture page (from #194).
+- Introduced: none.
+- Pre-existing: #1914, `Batch.follow.test.tsx` runs near its time budget, so Test speed can fail. It fails on `main` too.
+
+\#1782, the pre-existing `header-disclosure` fixture failure (from #194), is fixed on `main`.
 
 ## Pre-review adversarial pass
 
@@ -74,6 +88,11 @@ Implementation started on 2027-01-01.
   - Readers: `Batch.tsx` was the only reader of the stores' memos, the retry hook and the two route functions. Siblings: no other page keys stores by batch this way.
   - State: each store is still made when the page mounts or `id` changes. The retry timer still starts when saved values become unreadable and stops on recovery or unmount.
   - Tried a store that ignores `id`, a retry that goes on after unmount, and swapped Changes screens. Each failed a new test.
+- **2027-01-01T19:55+11:00, PR-C, before review:**
+  - Readers: App was the only reader of the moved code. Other files that compare with `update_required` are listed in the proposal as out of scope.
+  - Order: both hooks are called where their runs were, so the Effects keep their order, route-chunk preloading last.
+  - Tried each rule the tests name: a retry that joins, a refresh that replaces, a handoff offered after a needed update, and media without the capability each failed a test. Three guards did not fail alone, because the code checks the generation twice; removing each pair is recorded on the PR.
+  - A prepared read left over after a restore ends can't be seen from outside the hook, so the test checks what the operator sees: the next restore offers nothing until its own bootstrap is read.
 
 ## Review rounds
 
@@ -103,3 +122,16 @@ Implementation started on 2027-01-01.
 - **2027-01-01T19:42+11:00, PR-B round 1, Codex gpt-6.2-sol, on `394577d4`:** 0 blocking, 3 non-blocking. Fixed: routes without an ID are compared exactly, and the notes record the dependency lists. The third asked whether the request-target check had run: it had, and the PR lists it.
 - **2027-01-01T20:10+11:00, PR-A round 3, Codex gpt-6.2-sol, on `da38441c`:** 0 blocking, 3 non-blocking, all plan wording and all fixed: a partial list of the bootstrap hook's outputs, a check list that read as if CI's part had run, and a missing suite in the proposal.
 - **2027-01-01T20:12+11:00, PR-B round 2, Codex gpt-6.2-sol, on `9adc3f8e`:** 0 blocking, 2 non-blocking, both fixed: the retry test now checks the full five seconds after an attempt ends, and the notes list every import and input.
+- **2027-01-01T20:14+11:00, PR-C round 1, Codex gpt-6.2-sol, on `036ea8c5`:** 0 blocking, 2 non-blocking, both fixed: the health reply in the restore-handoff cases is now valid apart from its history header, and the design describes the guarantee the test can see.
+- **2027-01-01T20:40+11:00, final round over all three PRs, Codex gpt-6.2-sol, on `c6d8bc8c`:** 0 blocking, 1 non-blocking, fixed: task 3's acceptance said suites that gain cases pass unchanged. That wording fix was not reviewed again.
+- **2027-01-01T20:20+11:00, PR-C, after CI:** Coverage showed no unit test ran four moved lines. The access, bootstrap, restore-boundary and restore-handoff feature suites cover two of them. They passed with either of the others disabled, which read bootstrap again after a reply naming no history. That gap is from before the move. Hook tests now cover all four.
+- **2027-01-01T20:45+11:00, PR-C, Codex gpt-6.2-sol, on the tests added after CI (`8ec37009`):** 1 blocking, 2 non-blocking, all fixed: the access-check test now proves the session check is sent before bootstrap is read, the refusal uses the server's message, and the entry above names the suites.
+- **2027-01-01T20:50+11:00, PR-C, Codex gpt-6.2-sol, on `1ce6213c`:** 0 blocking, 1 non-blocking, fixed: bootstrap in the access test now reports the refusal until the check completes, as the server's shared session access does. With that reply the test hung: a refused read waits for access and is then sent again, so the test now starts the read, restores access and sees it succeed.
+- **2027-01-02T14:22+11:00, PR-A, Codex gpt-6.2-sol, on `fd29c14c` (`main` taken in):** 0 blocking, 1 non-blocking, fixed: the screenshots had not been repeated. They now have been, on PR-A and on PR-C's head, with no change beyond what repeated captures of `main` show. Merged as #1787.
+- **2027-01-02T14:22+11:00, PR-B and PR-C, Codex gpt-6.2-sol, on `e8110f7b` (`main` taken in):** 1 blocking, 2 non-blocking, all fixed. The feature-client test passed with a client missing, so it now names each one. The design said tests are unchanged where two cases were added. The screenshots were still running.
+- **2027-01-02T14:26+11:00, PR-C, Codex gpt-6.2-sol, on `f8130e7e`:** 1 blocking, fixed: the same test passed without the inbox half of the batch client. That client is the only one built from two, and the test now checks both.
+- **2027-01-02T14:30+11:00, PR-C, Codex gpt-6.2-sol, on `eac8164f`:** 1 blocking, fixed: the same test passed with the batch client's halves in the wrong order. Three rounds found the same kind of gap, so the test no longer checks which clients exist. It sends one read through each and checks the address.
+- **2027-01-02T14:33+11:00, PR-C, Codex gpt-6.2-sol, on `dc3d367d`:** 1 blocking, fixed: the reads were sent only with media enabled. They are now sent with it on and off.
+- **2027-01-02T14:37+11:00, PR-C, Codex gpt-6.2-sol, on `26462ae3`:** 0 blocking, 1 non-blocking, declined: a wrong CSRF token given to the media client would pass the hook test. The browser test that uploads a photo would catch it. PR-B merged as #1794.
+- **2027-01-02T14:51+11:00, PR-C merged as #1797, which closed #1193.** Test speed was red on PR-B and PR-C for `Batch.follow.test.tsx` alone (#1914, pre-existing: it also fails on `main`).
+- **2027-01-02T14:53+11:00, PR-Z, Codex gpt-6.2-sol, on `2049e290`:** 2 blocking, both fixed: #1914 was missing from the open items, and BI-078's archived proposal still linked to BI-077's old directory.

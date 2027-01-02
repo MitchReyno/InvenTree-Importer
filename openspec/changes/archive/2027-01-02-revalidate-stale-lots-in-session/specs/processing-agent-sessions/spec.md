@@ -218,7 +218,7 @@ An identity change SHALL close no question. A `/7` session SHALL be able to clos
 
 ### Requirement: Sessions work under an identity revision
 
-A `/7` Research or Images session SHALL work under the identity revision it was sealed with until it acknowledges a `match` item carrying a later one. It SHALL NOT publish or keep an output for a lot, ask about it or flag it unless the lot's identity is current at that revision.
+A `/7` Research or Images session SHALL work under the identity revision it was sealed with until it acknowledges a `match` item carrying a later one, and also under a revision that its own merged amendment made. It SHALL NOT publish or keep an output for a lot, ask about it or flag it unless the lot's identity is current at a revision it works under.
 
 #### Scenario: Changed between a read and a publish
 
@@ -240,7 +240,7 @@ A `/7` Research or Images session SHALL work under the identity revision it was 
 
 ### Requirement: Lots leave a group only for these causes
 
-A `/7` lot SHALL leave its Research or Images group only when Match skips its stage, its Capture binding cannot continue, it is cancelled, retired or regrouped, its session fails, or Start fresh (the operator starting the stage again for that lot) moves it. An identity change SHALL NOT release it. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
+A `/7` lot SHALL leave its Research or Images group only when Match skips its stage, its Capture binding cannot continue, it is cancelled, retired or regrouped, its session fails, or Start fresh (the operator starting the stage again for that lot) moves it. An identity change SHALL NOT release it. A failed session's incomplete lots SHALL be requeued one by one, each once in a row, and Start fresh on a lot SHALL move it to a new session.
 
 #### Scenario: Amendment holds one Images lot
 
@@ -266,6 +266,28 @@ A `/7` lot SHALL leave its Research or Images group only when Match skips its st
 - **THEN** the command accepts the restart, the lot waits for a replacement, and the worker can claim the replacement once the old slot is released after confirmed process exit.
 
 ## MODIFIED Requirements
+
+### Requirement: A finished lot starts again for a notice once its output is out of force
+
+A lot that a failed session had finished SHALL stay Done and keep its output. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, the system SHALL queue the lot's stage again, unless its batch is paused, Match doesn't let it start, or a limit below applies. Its next session SHALL be given every unread notice. A notice that would wake no session yet SHALL NOT queue it.
+
+#### Scenario: A notice after the group failed
+
+- **GIVEN** a Research session that finished a lot and then failed, once, so that recovery left the lot Done
+- **WHEN** the operator corrects the count of an observation the lot's output relied on
+- **THEN** the lot's Research is queued again although its identity is unchanged, and the new session reads what was corrected.
+
+#### Scenario: A notice the failed session never read
+
+- **GIVEN** a lot's first session, which finished it, was then told that a count the output relied on had changed, and failed before reading it
+- **WHEN** the failed group is recovered
+- **THEN** the lot is queued again and its next session is given the notice.
+
+#### Scenario: A new identity after the failure
+
+- **GIVEN** a lot left Done by its first session, which finished it and then failed
+- **WHEN** Examine names the lot as something else, and its photos can be used
+- **THEN** Match queues its stages under the new identity as for any finished lot that no session still holds, once, and the session that starts reads every notice waiting for the lot.
 
 ### Requirement: A session can ask a question that blocks approval
 

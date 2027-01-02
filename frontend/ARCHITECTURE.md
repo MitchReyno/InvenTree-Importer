@@ -33,7 +33,7 @@ Pinned TanStack Query coordinates bootstrap, batch reads, manual workspace and a
 `queries/client.ts` explicitly disables retries and focus/reconnect refetch; manual/activity observers poll every two seconds.
 Loopback reads attempt even when browser connectivity reports offline. Existing client deadlines still bound requests; cache cancellation does not claim physical cancellation of non-abortable ports.
 
-`components/query/ServerStateProvider.tsx` owns an in-memory cache. App separates bootstrap from the private cache and keys its lifetime by origin, actor, target and target-context IDs.
+`components/query/ServerStateProvider.tsx` owns an in-memory cache. [`useBootstrapLifecycle`](src/lifecycle/useBootstrapLifecycle.ts) reads bootstrap outside the private cache. App keys that cache's lifetime by origin, actor, target and target-context IDs.
 Scope replacement cancels and clears the previous private cache and drops that scope's waiting snapshot writes; the next scope deletes its stored snapshots (below).
 `useServerScope()` and `serverQueryKey(scope, ...resourceIds)` provide the shared seam for additional readers.
 
@@ -67,7 +67,7 @@ A failed read leaves settings paused and offers explicit refresh. Discarding uns
 ## Retained media and crop state
 
 Bootstrap exposes optional media capability only for an initialized, explicitly configured
-private store. App supplies the generated media client only when that capability is true.
+private store. `useFeatureClients` supplies the generated media client only when that capability is true.
 Media components keep original bytes, request keys/revisions and crop identities outside the
 observation cache. Failed, paused or unfetched-this-mount reads disable new media commands
 without resetting pending input. Capture and media dirtiness remain separate.

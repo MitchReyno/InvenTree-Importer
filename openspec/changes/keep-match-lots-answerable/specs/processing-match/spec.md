@@ -28,9 +28,9 @@ From when a merged amendment goes stale until the lot has been matched again wit
 #### Scenario: Research that began with the dropped amendment had finished
 
 - **GIVEN** a lot with two merged amendments giving the same identifiers, whose Research began with both and has finished
-- **WHEN** the first goes stale and is dropped, and the new match lets Research run
-- **THEN** Research starts again on the new identity, once.
-- **AND** the same holds when its session had failed after finishing, whichever of the drop and the recovery comes first.
+- **WHEN** the first goes stale and is dropped
+- **THEN** Research stays finished with its output, in the same session, and is told of the drop there
+- **AND** when its group had failed after it finished, its output still counts, whichever of the drop and the recovery comes first.
 
 #### Scenario: Check again before the drop
 

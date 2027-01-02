@@ -62,6 +62,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **2027-01-02, task 2:** only #1324 is left in it. Corrections of a lot Examine identified are task 3, and `main`'s code for them is back. Round 8 found that fixing one of their faults alone left a lot with nothing to move it on. Taken out with them: what the operator takes back (#1829) and a drafted manufacturer's MPN in `confirmedKeysOf` (#1831), which #1324 doesn't need.
 - **2027-01-02, task 2:** the half of #1829 about lots the operator added is back in it. Rounds 10 and 11 both came from Match holding an MPN the operator had withdrawn, so #1324 does need that rule. The half about corrections stays in task 3.
 - **2027-01-02, task 3:** #1861 joined it. The merge now reads a draft's identifiers while the identity is Examine's, so the same rule covers it.
+- **2027-01-02, the delta follows `revalidate-stale-lots-in-session`.** That change archived first and changed the last scenario of "A lot waits until it is matched without its stale amendment": finished Research stays finished and is told of the drop. This change's copy of the scenario now says the same, so its sync won't undo it.
 
 ## Unexpected challenges
 

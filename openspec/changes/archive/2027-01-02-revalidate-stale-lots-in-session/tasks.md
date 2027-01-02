@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `revalidate-stale-lots-in-session` (appears in every delivering branch and commit/PR subject). It has no BI number.
-- Related changes: [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) (BI-072), whose interim release this replaces and whose bundles PR-A to PR-E come first; [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071), whose PR-B gives the identity's `undetermined` fields and the review rule; [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068), which follows this change.
+- Related changes: [`bi-072-notify-sessions-of-overrides`](../2026-12-29-bi-072-notify-sessions-of-overrides/) (BI-072), whose interim release this replaces and whose bundles PR-A to PR-E come first; [`bi-071-decide-fields-from-confidence`](../2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071), whose PR-B gives the identity's `undetermined` fields and the review rule; [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) (BI-068), which follows this change.
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-match`, `processing-coordination` and `processing-workspace`.
 - Reuse decision: no package. Today's `match` item continuation, `effectiveMatch`, `memberBlock` and the control lane carry the lot through an identity change; two new tools and two tables let a session keep or patch an output and close its own questions; the patch applier is about forty lines over the kind's own schema, so no JSON Patch package.
 - RV-8 (a stale amendment leaves the lot's identity, [design D14](design.md#d14-a-stale-amendment-leaves-the-identity-rv-8)) was decided on 2026-12-29 and is delivered by #1282's own PR before PR-C. RV-1 to RV-7 were decided by Mitch on 2026-12-21 ([notes.md](notes.md#decisions)); RV-7 means an answer to a question asked before an identity change needs no confirmation.
@@ -349,11 +349,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change revalidate-stale-lots-in-session`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 13.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 13.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 13.2 Re-copy the three MODIFIED blocks drafted from BI-072's delta ("Evidence-based currentness", "Changed facts leave the identity alone", and "A session can ask a question that blocks approval", which `openspec validate` reports archive would refuse until BI-072 is archived) from the main specs, keeping this change's edits; run `pnpm openspec:overlap --change revalidate-stale-lots-in-session`, then sync the delta specs into the main specs.
+- [x] 13.2 Re-copy the three MODIFIED blocks drafted from BI-072's delta ("Evidence-based currentness", "Changed facts leave the identity alone", and "A session can ask a question that blocks approval", which `openspec validate` reports archive would refuse until BI-072 is archived) from the main specs, keeping this change's edits; run `pnpm openspec:overlap --change revalidate-stale-lots-in-session`, then sync the delta specs into the main specs.
 
-- [ ] 13.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 13.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

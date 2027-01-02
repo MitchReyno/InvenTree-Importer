@@ -2,18 +2,18 @@
 
 ## Context and grounding
 
-The [proposal](proposal.md) lists each file's parts. The rules the split keeps are in the [frontend architecture](../../../frontend/ARCHITECTURE.md): reads are observations and never command authority; drafts, pinned questions and payload-bound intents live outside the query cache; a refresh never resets a draft; the write gate fences writes at a history boundary or when the server requires an update. [Lifecycle handoff rules](../../../frontend/src/lifecycle/README.md) and [fresh reads](../../../frontend/src/queries/README.md) govern bootstrap, the restore boundary and command gates.
+The [proposal](proposal.md) lists each file's parts. The rules the split keeps are in the [frontend architecture](../../../../frontend/ARCHITECTURE.md): reads are observations and never command authority; drafts, pinned questions and payload-bound intents live outside the query cache; a refresh never resets a draft; the write gate fences writes at a history boundary or when the server requires an update. [Lifecycle handoff rules](../../../../frontend/src/lifecycle/README.md) and [fresh reads](../../../../frontend/src/queries/README.md) govern bootstrap, the restore boundary and command gates.
 
 Nontrivial: each file mixes state owners whose timing (render order, Effect order, synchronous dirty reports) tests can observe.
 
 ## Goals and constraints
 
-- Each of the three components keeps its props and the markup it renders, so every test that mounts them is unchanged.
+- Each of the three components keeps its props and the markup it renders, so every existing test case that mounts them is unchanged.
 - No behaviour change:
   - the same requests at the same moments, focus moves and dirty-guard reports;
   - the same hooks in the same order, so the same Effects run in the same order with the same dependencies.
 - **A hook moves only as a contiguous run.** A run is an unbroken span of source, with the values derived between its hooks. It moves whole and in order, no hook in the span stays behind, and the custom hook is called where the span was. Anything else that is extracted is a plain function.
-- Every new file with logic ships a colocated test of the right project ([frontend testing](../../../frontend/TESTING.md#vitest-projects)): `unit` for plain functions, `unit-dom` for hooks.
+- Every new file with logic ships a colocated test of the right project ([frontend testing](../../../../frontend/TESTING.md#vitest-projects)): `unit` for plain functions, `unit-dom` for hooks.
 
 ## Decisions and alternatives
 
@@ -93,13 +93,13 @@ New tests, colocated:
   - for `useBootstrapLifecycle`, the `prepared` generation check, the two refetch options and `HistoryChanged` reaching the caller.
 - **`stage-route.test.ts`** (unit) for the moved route decisions.
 - **`write-gate.dom.test.ts`.** First a case characterizing `blocked()` for `update_required`, with and without a boundary or lost access. Then cases showing `requiresUpdate` and `updateRequired()` agree with it.
-- **The latch regression.** `App.restore-handoff.feature.test.tsx` gains a case, passing before and after the move, where `update_required` latches while a restored read is prepared and dirty input holds the boundary. It checks that the handoff becomes unavailable, dirty input and the current scope survive, the stale read cannot be adopted, and the gate stays latched. A separate case checks that `prepared` clears when the boundary ends.
+- **The latch regression.** `App.restore-handoff.feature.test.tsx` gains a case, passing before and after the move, where `update_required` latches while a restored read is prepared and dirty input holds the boundary. It checks that the handoff becomes unavailable, dirty input and the current scope survive, the stale read cannot be adopted, and the gate stays latched. A hook test checks what clearing `prepared` is for: after one restore is loaded, the next offers nothing until its own bootstrap is read.
 
 Each PR runs:
 
 - `pnpm typecheck`, `pnpm lint:frontend`, `pnpm build`, `pnpm test:obligations` and the suites that reach the moved file; the whole of `pnpm test:frontend` runs in CI;
 - `pnpm --filter @invimport/frontend check:request-targets`;
-- the screenshot diff: `pnpm screenshots:frontend -- --update` on the base commit, then `pnpm screenshots:frontend`, which must report no changed shot. Until #1782 is fixed, every page but `header-disclosure` is compared with `--only`. A difference on a page that also varies between captures of the base is settled by capturing both commits again.
+- the screenshot diff: `pnpm screenshots:frontend -- --update` on the base commit, then `pnpm screenshots:frontend`, which must report no changed shot. A difference on a page that also varies between captures of the base is settled by capturing both commits again.
 
 The result goes on the PR as evidence. The e2e journey `e2e/journeys/routes.spec.ts` runs in CI.
 

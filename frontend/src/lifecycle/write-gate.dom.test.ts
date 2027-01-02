@@ -8,9 +8,12 @@ import {
   ForeignTarget,
   HistoryChanged,
   readsOnly,
+  requiresUpdate,
   UnqualifiedHistory,
   sendToIntake,
   WritesBlocked,
+  type WriteBlock,
+  type WriteGate,
 } from './write-gate'
 
 const url = (path: string) => new URL(path, location.origin)
@@ -768,6 +771,49 @@ test('losing access is said after an update or a restore, and before a missing d
   expect(gate.blocked()).toBe('history_changed')
   gate.latch('update_required')
   expect(gate.blocked()).toBe('update_required')
+})
+
+test('a needed update is what blocks the page, before or after a boundary or lost access', () => {
+  const losses = [
+    () => {},
+    (gate: WriteGate) => gate.markBoundary(),
+    (gate: WriteGate) => gate.setAccess(false),
+    (gate: WriteGate) => gate.latch('no_database'),
+  ]
+  for (const lose of losses) {
+    const before = createWriteGate()
+    before.latch('update_required')
+    lose(before)
+    expect(before.blocked()).toBe('update_required')
+
+    const after = createWriteGate()
+    lose(after)
+    after.latch('update_required')
+    expect(after.blocked()).toBe('update_required')
+  }
+})
+
+test('the update rule is the same asked of the gate or of what blocks it', () => {
+  const others: (WriteBlock | null)[] = [null, 'no_database', 'history_changed', 'no_access']
+  expect(others.some(requiresUpdate)).toBe(false)
+  expect(requiresUpdate('update_required')).toBe(true)
+
+  const gate = createWriteGate()
+  const steps = [
+    () => {},
+    () => gate.latch('no_database'),
+    () => gate.setAccess(false),
+    () => gate.markBoundary(),
+    () => gate.latch('update_required'),
+    () => gate.setAccess(true),
+    () => gate.adoptHistory(HISTORY_B),
+  ]
+  const answers = steps.map((step) => {
+    step()
+    expect(gate.updateRequired()).toBe(requiresUpdate(gate.blocked()))
+    return gate.updateRequired()
+  })
+  expect(answers).toEqual([false, false, false, false, true, true, true])
 })
 
 test('an answer to a request sent before access was lost is still used', async () => {

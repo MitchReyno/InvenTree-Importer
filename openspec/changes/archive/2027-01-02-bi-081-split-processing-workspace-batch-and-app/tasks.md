@@ -39,7 +39,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: none.
 
-- Acceptance: the ProcessingWorkspace suites pass unchanged; `workspace-rules.test.ts` covers each function; the screenshot diff shows no change on the pages it can capture (#1782).
+- Acceptance: the ProcessingWorkspace suites pass unchanged; `workspace-rules.test.ts` covers each function; the screenshot diff shows no change.
 
 - TDD approach: write `workspace-rules.test.ts` against the extracted functions with hand-written expected values; show one case discriminates by flipping a condition, then restore it from a backup.
 
@@ -88,7 +88,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - Prerequisites: none.
 
 - Acceptance:
-  - The thirteen `App.*.feature` suites, `ProcessingShell.feature` and `write-gate.dom.test.ts` pass unchanged.
+  - Every existing case in the thirteen `App.*.feature` suites, `ProcessingShell.feature` and `write-gate.dom.test.ts` passes unchanged. The restore-handoff and write-gate suites gain the cases the design describes.
   - The new hook tests and the latch regression the design describes pass.
   - The screenshot diff shows no change.
 
@@ -98,13 +98,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: re-trace the run's inputs and outputs first; if anything now sits inside the run that is not part of the lifecycle, split the hook there or stop and record why.
 
-- [ ] 3.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
+- [x] 3.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 3.2 Write the `blocked()` case and the latch regression on today's code; add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
+- [x] 3.2 Write the `blocked()` case and the latch regression on today's code; add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
 
-- [ ] 3.3 Move both runs into their hooks with their tests.
+- [x] 3.3 Move both runs into their hooks with their tests.
 
-- [ ] 3.4 Update the docs named in the scope; run every check in the verification list and put the results on the PR.
+- [x] 3.4 Update the docs named in the scope; run the verification list's local checks and put the results on the PR, where CI runs the rest.
 
 ## 4. Sync specs and archive
 
@@ -116,11 +116,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change bi-081-split-processing-workspace-batch-and-app`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 4.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 4.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 4.2 Run `pnpm openspec:overlap --change bi-081-split-processing-workspace-batch-and-app` (`skip_specs: true`: no delta specs to sync).
+- [x] 4.2 Run `pnpm openspec:overlap --change bi-081-split-processing-workspace-batch-and-app` (`skip_specs: true`: no delta specs to sync).
 
-- [ ] 4.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 4.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
