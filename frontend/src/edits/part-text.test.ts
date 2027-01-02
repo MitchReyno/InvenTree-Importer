@@ -5,7 +5,7 @@ import { partDescription, partName, partTags } from './part-text'
 import type { SavedValue } from './saved-value'
 
 const saves = <Value>(value: SavedValue<Value>, next: Value) => {
-  const change = value.change(next, value.read(readBatch)!)
+  const change = value.change(next, value.read(readBatch)!, readBatch)
   const spec = applyRecordChange(readBatch, change).specs.get(partA)!
   return value.read(chooses(readBatch, partA, { mode: 'create', spec }))
 }
@@ -24,9 +24,9 @@ test('a Part with nothing chosen has none of them', () => {
 })
 
 test('typed text stands for the value as it is stored', () => {
-  expect(partName(partA).parse('  Film  10R ')).toBe('Film  10R')
-  expect(partDescription(partA).parse(' Carbon film,\n  axial ')).toBe('Carbon film, axial')
-  expect(partDescription(partA).parse('  ')).toBeNull()
-  expect(partTags(partA).parse(' SMD, , axial,SMD ')).toEqual(['SMD', 'axial'])
-  expect(partTags(partA).parse('')).toEqual([])
+  expect(partName(partA).parse('  Film  10R ', '')).toBe('Film  10R')
+  expect(partDescription(partA).parse(' Carbon film,\n  axial ', null)).toBe('Carbon film, axial')
+  expect(partDescription(partA).parse('  ', null)).toBeNull()
+  expect(partTags(partA).parse(' SMD, , axial,SMD ', [])).toEqual(['SMD', 'axial'])
+  expect(partTags(partA).parse('', [])).toEqual([])
 })

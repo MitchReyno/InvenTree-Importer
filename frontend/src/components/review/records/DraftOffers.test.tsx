@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { drawLive } from '#/test/live-batch'
 import { render } from '#/test/render'
 import { listedOptions, pickOption, picker } from '#/test/picker'
 import { RecordDetail } from './RecordDetail'
@@ -285,7 +286,20 @@ describe('choosing drafts on a Part', () => {
 
   it('adds a draft template through its link, saying the parameter was absent', async () => {
     const user = userEvent.setup()
-    const save = show(batchWith(), partRecord())
+    const { changes, lose } = drawLive(
+      (batch, save) => (
+        <RecordDetail
+          batch={batch}
+          record={partRecord()}
+          save={save}
+          disabled={false}
+          reportFor={() => vi.fn()}
+        />
+      ),
+      batchWith(),
+    )
+    // Only what is sent matters here.
+    lose('lost unsaved')
     await user.click(picker('Add a parameter'))
     // The template the Part already has isn't offered again.
     expect(listedOptions()).toEqual(['Not chosen', 'Tolerance (new)'])
@@ -293,17 +307,19 @@ describe('choosing drafts on a Part', () => {
     await pickOption(user, 'Mapping in this category', 'Tolerance in Resistors (new link)')
     await user.type(screen.getByLabelText('Value'), ' 1% ')
     await user.click(screen.getByRole('button', { name: 'Add parameter' }))
-    expect(save).toHaveBeenLastCalledWith({
-      kind: 'record',
-      target: { kind: 'parameter', part_subject_id: partId, template_draft_id: id(51) },
-      operation: {
-        op: 'set_parameter',
-        template: draftRef(51, 'parameter_template'),
-        category_mapping: draftRef(54, 'category_parameter'),
-        value: '1%',
-        base: null,
+    expect(changes()).toEqual([
+      {
+        kind: 'record',
+        target: { kind: 'parameter', part_subject_id: partId, template_draft_id: id(51) },
+        operation: {
+          op: 'set_parameter',
+          template: draftRef(51, 'parameter_template'),
+          category_mapping: draftRef(54, 'category_parameter'),
+          value: '1%',
+          base: null,
+        },
       },
-    })
+    ])
   })
 
   it('removes a parameter on a draft with the parameter it removes as the base', async () => {

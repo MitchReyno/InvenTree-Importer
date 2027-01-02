@@ -2,13 +2,15 @@ import { sameSaved, type CaptureEditDto, type CaptureSnapshotDto } from '@invimp
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { expect, test } from 'vitest'
 import { createEditServer, Refused } from '#/test/edit-server'
-import { partA, readBatch } from '#/test/records-stage'
+import { partA, readBatch, ref } from '#/test/records-stage'
 import { createEdits, type Edits, type Sender } from './edits'
+import { addedParameter, NO_PARAMETER, type AddedParameter } from './part-parameter'
+import { partSourcing, type Sourcing } from './part-sourcing'
 import { partDescription, partName, partTags } from './part-text'
 import type { SavedValue } from './saved-value'
 
 /*
- * Random orders of typing, picks, saves, lost replies, late reads and another client's saves, with
+ * Random orders of typing, choices, records being read, saves, lost replies, late reads and another client's saves, with
  * events landing between a save's own calls too. After every step:
  *
  * 1. This page replaced no saved value it had not shown.
@@ -25,7 +27,40 @@ import type { SavedValue } from './saved-value'
 const HARNESS = 'frontend/saved-value-edits'
 const STEPS = 40
 
-const VALUES = [partName(partA), partDescription(partA), partTags(partA)] as SavedValue<unknown>[]
+const added = addedParameter(partA)
+const supplier = partSourcing(partA, 'supplier')
+
+const VALUES = [
+  partName(partA),
+  partDescription(partA),
+  partTags(partA),
+  supplier,
+  added,
+] as SavedValue<unknown>[]
+
+/** What can be chosen in a form that holds more than what is typed. */
+const COMPANIES = [ref(909, 'company'), ref(911, 'company'), null]
+const TEMPLATES = [
+  {
+    template: { reference: ref(904, 'parameter_template'), label: 'Resistor type' },
+    mapping: ref(906, 'category_parameter'),
+  },
+  // The Part has this one already, as when another client added it since the form was drawn.
+  {
+    template: { reference: ref(903, 'parameter_template'), label: 'Composition' },
+    mapping: ref(905, 'category_parameter'),
+  },
+]
+
+/** Whether its form would send it. */
+function complete({ key }: SavedValue<unknown>, value: unknown) {
+  if (key === supplier.key) {
+    const { company, code } = value as Sourcing
+    return company !== null && code !== ''
+  }
+  const parameter = value as AddedParameter
+  return key !== added.key || Boolean(parameter.template && parameter.value)
+}
 
 // Text that passes through the same value written differently, and through what is saved.
 const TEXTS = [
@@ -70,7 +105,7 @@ async function run(seed: number) {
   /** Fields whose text was last typed in a way of its own, and so stays until they are left. */
   const ownText = new Set<string>()
   const shown = new Map(VALUES.map((value) => [value.key, [value.read(readBatch)]]))
-  const tokens = new Map<string, number>()
+  const tokens = new Map<string, number[]>()
   /** The saved value each edit may replace: the one it was started from, kept over or saved here. */
   const replaces = new Map<string, unknown>()
   const stale: [SavedValue<unknown>, number][] = []
@@ -80,6 +115,9 @@ async function run(seed: number) {
   let sending: Promise<unknown> | null = null
   let keys = 0
   let quiet = false
+
+  const savedFor = (value: SavedValue<unknown>, batch = edits.latest()!) =>
+    value.read(batch, view(value).value)
 
   const view = (value: SavedValue<unknown>) => edits.look(value, value.read(readBatch))
 
@@ -94,11 +132,11 @@ async function run(seed: number) {
    */
   function noteSaved(batch: CaptureSnapshotDto) {
     for (const value of VALUES) {
-      if (open?.key === value.key && same(open.value, value.read(batch))) {
+      if (open?.key === value.key && same(open.value, value.read(batch, open.value))) {
         replaces.set(value.key, open.value)
       }
       const mine = typed.get(value.key)
-      if (!typed.has(value.key) || !same(mine, value.read(batch))) {
+      if (!typed.has(value.key) || !same(mine, value.read(batch, mine))) {
         continue
       }
       // Their field holds what is saved, so what they type next is over that.
@@ -123,7 +161,7 @@ async function run(seed: number) {
     noteShown()
     for (const value of VALUES) {
       const seen = view(value)
-      const newest = value.read(edits.latest()!)
+      const newest = savedFor(value)
       const picking = tokens.has(value.key)
       if (!edits.unsaved(value.key) && newest !== undefined && !ownText.has(value.key)) {
         expect(seen.text, `${what}: an old value still shown`).toBe(value.text(newest))
@@ -173,8 +211,9 @@ async function run(seed: number) {
           const reply = server.edit(intent.request, intent.key)
           if (reply === server.read() && reply !== before) {
             for (const value of VALUES) {
-              const was = value.read(before)
-              if (!same(was, value.read(reply))) {
+              const about = open!.key === value.key ? open!.value : undefined
+              const was = value.read(before, about)
+              if (!same(was, value.read(reply, about))) {
                 const known = shown.get(value.key)!.some((item) => same(item, was))
                 expect(known, `replaced ${JSON.stringify(was)}, which was never shown`).toBe(true)
               }
@@ -223,7 +262,10 @@ async function run(seed: number) {
       settled()
     }
     if (outcome) {
-      replaces.set(value.key, sent)
+      const on = typed.has(value.key) ? typed.get(value.key) : sent
+      if (value.subject?.(on) === value.subject?.(sent)) {
+        replaces.set(value.key, sent)
+      }
     }
     if (outcome && typed.has(value.key) && same(typed.get(value.key), sent)) {
       typed.delete(value.key)
@@ -242,6 +284,63 @@ async function run(seed: number) {
     }
   }
 
+  /** Notes what the operator's own value is now, and whether that leaves anything unsaved. */
+  function operatorHas(value: SavedValue<unknown>, meant: unknown) {
+    const newest = value.read(edits.latest()!, meant)
+    typed.set(value.key, meant)
+    if (same(meant, newest)) {
+      replaces.set(value.key, newest)
+      if (open?.key !== value.key || same(meant, open.value)) {
+        typed.delete(value.key)
+      }
+    }
+  }
+
+  function noteText(value: SavedValue<unknown>) {
+    const { text, value: held } = view(value)
+    if (text === value.text(held)) {
+      ownText.delete(value.key)
+    } else {
+      ownText.add(value.key)
+    }
+  }
+
+  /** Chooses in the form: the part of a value that isn't typed, or else the whole. */
+  function choose(value: SavedValue<unknown>) {
+    const now = view(value)
+    const whole = value.parse(pick(TEXTS), now.value)
+
+    let next: (held: unknown) => unknown = () => whole
+
+    let over: unknown
+    if (value.key === supplier.key) {
+      const company = pick(COMPANIES)
+      next = (held) => ({ ...(held as Sourcing), company })
+    } else if (value.key === added.key) {
+      const chosen = random() < 0.2 ? null : pick(TEMPLATES)
+      next = (held) => (chosen ? { ...(held as AddedParameter), ...chosen } : NO_PARAMETER)
+      over = NO_PARAMETER
+    }
+    const meant = next(ownText.has(value.key) ? value.parse(now.text, now.value) : now.value)
+    starts(value)
+    if (over !== undefined) {
+      replaces.set(value.key, over)
+    }
+    edits.change(value, next, now.saved, over)
+    noteText(value)
+    operatorHas(value, meant)
+  }
+
+  function endRead(value: SavedValue<unknown>, token: number) {
+    const left = tokens.get(value.key)!.filter((other) => other !== token)
+    if (left.length > 0) {
+      tokens.set(value.key, left)
+    } else {
+      tokens.delete(value.key)
+    }
+    edits.picked(value.key, token)
+  }
+
   type Event = { when: () => boolean; do: () => Promise<void> | void }
 
   const events = (value: SavedValue<unknown>): Record<string, Event> => {
@@ -253,24 +352,27 @@ async function run(seed: number) {
         do: () => {
           // Often what is saved, as the field would show it.
           const text = random() < 0.2 ? value.text(now.saved) : pick(TEXTS)
-          const newest = value.read(edits.latest()!)
+          const newest = savedFor(value)
+          const parsed = value.parse(text, now.value)
           starts(value)
           edits.type(value, text, now.saved)
-          expect(view(value).text).toBe(text)
-          ownText.delete(value.key)
-          if (value.text(view(value).value) !== text) {
-            ownText.add(value.key)
+          // A form that chose what it is about is empty again once that is saved as typed.
+          if (!value.subject || edits.unsaved(value.key)) {
+            expect(view(value).text).toBe(text)
           }
-          tokens.delete(value.key)
-          const meant = text === value.text(newest) ? newest : view(value).value
-          typed.set(value.key, meant)
-          if (same(meant, newest)) {
-            replaces.set(value.key, newest)
-            if (!mine || same(meant, open?.value)) {
-              typed.delete(value.key)
-            }
-          }
+          noteText(value)
+
+          // What is saved, or was, can hold what typed text can't say, and is then meant by it.
+          const means = (held: unknown) =>
+            held !== undefined && value.text(held) === text && same(value.parse(text, held), parsed)
+
+          const meant = [newest, view(value).value, parsed].find(means) ?? parsed
+          operatorHas(value, meant)
         },
+      },
+      choose: {
+        when: () => !now.gone,
+        do: () => choose(value),
       },
       leave: {
         when: () => true,
@@ -280,22 +382,22 @@ async function run(seed: number) {
         },
       },
       pick: {
-        when: () => !now.gone && !tokens.has(value.key),
+        when: () => !now.gone && (tokens.get(value.key)?.length ?? 0) < 2,
         do: () => {
           starts(value)
-          tokens.set(value.key, edits.pick(value, now.saved))
+          const token = edits.pick(value, now.saved)
+          tokens.set(value.key, [...(tokens.get(value.key) ?? []), token])
         },
       },
       picked: {
         when: () => tokens.has(value.key),
         do: () => {
-          const token = tokens.get(value.key)!
-          const found = random() < 0.7 ? value.parse(pick(TEXTS)) : undefined
-          tokens.delete(value.key)
-          edits.picked(value, token, found)
-          if (found !== undefined) {
-            typed.set(value.key, found)
+          const token = pick(tokens.get(value.key)!)
+          // What was read is chosen first, and only then is the read over.
+          if (random() < 0.7 && !now.gone) {
+            choose(value)
           }
+          endRead(value, token)
           noteSaved(edits.latest()!)
           stale.push([value, token])
         },
@@ -304,11 +406,13 @@ async function run(seed: number) {
         when: () => stale.length > 0,
         do: () => {
           const [from, token] = pick(stale)
-          edits.picked(from, token, from.parse('Late'))
+          const before = view(from)
+          edits.picked(from.key, token)
+          expect(view(from), 'a read ended twice').toEqual(before)
         },
       },
       save: {
-        when: () => now.canSave && sending === null,
+        when: () => now.canSave && sending === null && complete(value, now.value),
         do: async () => {
           expect(now.standing).toBe('edited')
           open = { key: value.key, value: now.value }
@@ -367,10 +471,15 @@ async function run(seed: number) {
       other: {
         when: server.hasPart,
         do: () => {
+          const about =
+            value.key === added.key ? { ...NO_PARAMETER, ...pick(TEMPLATES) } : undefined
+          const had = value.read(server.read(), about)
           // A saved tag can hold a comma, which typed text can't say.
           const next =
-            value.label === 'Tags' && random() < 0.3 ? ['Bag, Box'] : value.parse(pick(TEXTS))
-          if (!same(next, value.read(server.read()))) {
+            value.label === 'Tags' && random() < 0.3
+              ? ['Bag, Box']
+              : value.parse(pick(TEXTS), about ?? had)
+          if (!same(next, had)) {
             server.other(value, next)
           }
         },
@@ -380,7 +489,8 @@ async function run(seed: number) {
         when: () =>
           server.hasPart() &&
           typed.has(value.key) &&
-          !same(typed.get(value.key), value.read(server.read())),
+          complete(value, typed.get(value.key)) &&
+          !same(typed.get(value.key), value.read(server.read(), typed.get(value.key))),
         do: () => server.other(value, typed.get(value.key)),
       },
       unrelated: { when: () => true, do: server.unrelated },
@@ -392,7 +502,8 @@ async function run(seed: number) {
           reads.push(server.read())
           edits.read(server.read())
           noteSaved(edits.latest()!)
-          const shows = now.sending === 'unknown' && same(open?.value, value.read(edits.latest()!))
+          const shows =
+            now.sending === 'unknown' && same(open?.value, value.read(edits.latest()!, open?.value))
           expect(shows && view(value).sending, 'a read answers a lost save').toBeFalsy()
         },
       },
@@ -427,11 +538,7 @@ async function run(seed: number) {
     edits.read(server.read())
     noteSaved(edits.latest()!)
     for (const value of VALUES) {
-      const token = tokens.get(value.key)
-      if (token !== undefined) {
-        tokens.delete(value.key)
-        edits.picked(value, token, undefined)
-      }
+      tokens.get(value.key)?.forEach((token) => endRead(value, token))
       if (view(value).sending === 'unknown') {
         await finish(value, open!.value, () => edits.again(sender))
         edits.read(server.read())
@@ -444,11 +551,15 @@ async function run(seed: number) {
         edits.keepMine(value)
         replaces.set(value.key, view(value).saved)
       }
+      if (!complete(value, view(value).value)) {
+        edits.discard(value.key)
+        typed.delete(value.key)
+      }
       if (edits.unsaved(value.key)) {
         const mine = view(value).value
         open = { key: value.key, value: mine }
         await finish(value, mine, () => edits.save(value, sender))
-        expect(value.read(server.read())).toEqual(mine)
+        expect(value.read(server.read(), mine)).toEqual(mine)
       }
       check('the end')
       expect(edits.unsaved(value.key)).toBe(false)
@@ -471,7 +582,18 @@ test('an edit is never lost or saved over a value nobody was shown, whatever the
   if (fullCorpus()) {
     expect([...taken].sort()).toEqual(
       [
-        ...['again', 'discard', 'end', 'givePart', 'keep', 'leave', 'load', 'other', 'overtaken'],
+        ...[
+          'again',
+          'choose',
+          'discard',
+          'end',
+          'givePart',
+          'keep',
+          'leave',
+          'load',
+          'other',
+          'overtaken',
+        ],
         ...['pick', 'picked', 'readLate', 'readNow', 'same', 'save', 'take', 'takePart', 'type'],
         'unrelated',
       ].sort(),

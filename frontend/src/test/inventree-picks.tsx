@@ -13,6 +13,7 @@ import {
   recordCatalogue,
   type InventreeMapping,
 } from '#/components/capture/fixtures/record-catalogue'
+import { withRead } from './edit-server'
 import { id } from './records-stage'
 import { render } from './render'
 
@@ -114,9 +115,8 @@ type Given = {
   read?: CaptureObserve
 }
 
-/** Renders a form over a batch that gains each record read into it, as `Batch` keeps them. */
-export function renderGaining(
-  form: (batch: CaptureSnapshotDto) => ReactElement,
+/** InvenTree as a page finds it, and reads a record of it into the batch through `gain`. */
+export function inventreeReads(
   {
     batch: first,
     inventree = [],
@@ -124,6 +124,7 @@ export function renderGaining(
     catalogue = recordCatalogue(inventree, first, mappings),
     read,
   }: Given,
+  gain: (observation: CaptureObservationDto) => void,
 ) {
   const held: CaptureObserve = async (model, pk) =>
     model === 'category_parameter'
@@ -136,28 +137,32 @@ export function renderGaining(
           first,
         )
 
-  let changed: (next: (batch: CaptureSnapshotDto) => CaptureSnapshotDto) => void = () => {}
-
   const observe = vi.fn<CaptureObserve>(async (model, pk) => {
     const observation = await (read ?? held)(model, pk)
     if (observation) {
-      changed((now) => {
-        if (now.observations.some((item) => item.id === observation.id)) {
-          throw new Error('the server gives each read its own ID')
-        }
-        return { ...now, observations: [...now.observations, observation] }
-      })
+      gain(observation)
     }
     return observation
   })
 
+  return { clients: { catalogue }, observe }
+}
+
+/** Renders a form over a batch that gains each record read into it, as `Batch` keeps them. */
+export function renderGaining(form: (batch: CaptureSnapshotDto) => ReactElement, given: Given) {
+  let changed: (next: (batch: CaptureSnapshotDto) => CaptureSnapshotDto) => void = () => {}
+
+  const { clients, observe } = inventreeReads(given, (observation) =>
+    changed((now) => withRead(now, observation)),
+  )
+
   function Form() {
-    const [batch, setBatch] = useState(first)
+    const [batch, setBatch] = useState(given.batch)
     changed = setBatch
     return form(batch)
   }
 
-  const view = render(<Form />, { clients: { catalogue }, commands: { observe } })
+  const view = render(<Form />, { clients, commands: { observe } })
 
   const change = (next: (batch: CaptureSnapshotDto) => CaptureSnapshotDto) =>
     act(() => changed(next))

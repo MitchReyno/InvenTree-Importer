@@ -15,9 +15,9 @@ import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { knownSources } from '#/operator/value-evidence'
 import type { RecordAsk } from '#/processing/agent-requests'
 import { AskControl } from './AskControl'
-import { parameterTarget } from './ParameterEditor'
 import { useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
+import { parameterTarget } from '#/edits/part-parameter'
 
 type Props = {
   batch: CaptureSnapshotDto

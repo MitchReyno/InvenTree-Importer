@@ -6,6 +6,7 @@ import { partName } from '#/edits/part-text'
 import { deferred } from '#/test/deferred'
 import { applied, mountFollowed } from '#/test/followed-batch'
 import { batchId, installOperatorReviewTest } from '#/test/operator-review'
+import { pickerText, pickOption } from '#/test/picker'
 import { open, partA, readBatch } from '#/test/records-stage'
 
 installOperatorReviewTest()
@@ -32,7 +33,7 @@ async function typing(typed: string) {
 
   /** Another client saves the name, unread until the page asks. */
   const theirs = (value: string) =>
-    page.change((read) => applied(read, name.change(value, name.read(read)!)), partA)
+    page.change((read) => applied(read, name.change(value, name.read(read)!, read)), partA)
 
   const reads = async () => {
     await page.readAgain('capture')
@@ -188,12 +189,12 @@ test('what was said of an unanswered save goes once a read shows it was saved', 
   })
   await save()
   await screen.findByText(/Not known whether/)
-  const composition = screen.getByLabelText('Composition')
-  await user.type(composition, ' film')
-  await user.click(button('Save Composition'))
+  await pickOption(user, 'Move to category', 'Capacitors')
+  await user.click(screen.getByRole('checkbox', { name: 'Drop Composition' }))
+  await user.click(button('Save category'))
   expect(await screen.findByText(/An earlier save is unconfirmed/)).toBeVisible()
   await reads()
   await waitFor(() => expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull())
   expect(screen.queryByText(/Not known whether/)).toBeNull()
-  expect((composition as HTMLInputElement).value).toMatch(/ film$/)
+  expect(pickerText('Move to category')).toBe('Capacitors')
 })

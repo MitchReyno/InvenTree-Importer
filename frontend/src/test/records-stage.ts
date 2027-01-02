@@ -14,7 +14,9 @@ import userEvent from '@testing-library/user-event'
 import type {
   BatchRecordDto,
   BatchRecordsDto,
+  CaptureCatalogueDraftRecordDto,
   CaptureSnapshotDto,
+  CatalogueDraftDto,
   InventoryPartSpecDto,
 } from '@invimport/contracts'
 
@@ -345,3 +347,18 @@ export async function open(user: ReturnType<typeof userEvent.setup>, type: RegEx
   await user.click(await screen.findByRole('button', { name: type }))
   await user.click(screen.getByRole('button', { name: record }))
 }
+
+/** A record the batch drafted, as Capture gives it (`catalogueDraft`, capture/capture.service.ts). */
+export const draftedRecord = (shape: CatalogueDraftDto) =>
+  ({
+    ...shape,
+    version: '1',
+    actor_id: fixtureScope.actorId,
+    created_at: '2026-12-01T00:00:00.000Z',
+  }) as CaptureCatalogueDraftRecordDto
+
+/** The batch with these drafts alone, as when another client drafts or retires one. */
+export const withDrafts = (
+  before: CaptureSnapshotDto,
+  ...catalogue_drafts: CaptureCatalogueDraftRecordDto[]
+) => nextCapture(before, { events: 1, batch: 1 }, (read) => ({ ...read, catalogue_drafts }))

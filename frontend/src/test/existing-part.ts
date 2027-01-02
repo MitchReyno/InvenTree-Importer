@@ -2,6 +2,7 @@
 // The Part follows `existingPartBatch` (`intake-server/tests/support/existing-part-batch.ts`).
 
 import {
+  emptySettingsIntent,
   validate,
   type BatchRecordDto,
   type CaptureSnapshotDto,
@@ -62,8 +63,14 @@ export function withNewSupplier(
   return {
     ...partBatch,
     settings_intent: {
-      value: { supplier: { absent: false, selection: { mode: 'draft', draft_id: id(811) } } },
+      value: {
+        ...emptySettingsIntent(),
+        supplier: { absent: false, selection: { mode: 'draft', draft_id: id(811) } },
+      },
       default_location_draft: null,
+      version: '7',
+      actor_id: id(2),
+      created_at: '2026-12-20T10:00:00.000Z',
     },
     reference_drafts: [
       {

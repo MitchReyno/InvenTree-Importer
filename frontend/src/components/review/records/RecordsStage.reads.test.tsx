@@ -27,7 +27,7 @@ import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 import { ReadsBatch } from '#/test/live-batch'
-import { pickOption } from '#/test/picker'
+import { picker, pickOption } from '#/test/picker'
 import { batch, context, open, partA, partC, readBatch, records } from '#/test/records-stage'
 import {
   confirmedTolerance,
@@ -260,12 +260,12 @@ describe('RecordsStage with saves that move the revision', () => {
     await user.type(name, 'Carbon resistor')
     await user.click(screen.getByRole('button', { name: 'Save name' }))
 
-    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeDisabled())
+    await waitFor(() => expect(picker('Move to category')).toBeDisabled())
     // Its edit compares the newest read itself, so it needn't wait for Records.
     expect(screen.getByLabelText('Name')).toBeEnabled()
     expect(screen.queryByText(/Records may be out of date/)).not.toBeInTheDocument()
     arrive()
-    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeEnabled())
+    await waitFor(() => expect(picker('Move to category')).toBeEnabled())
   })
 
   it('ignores an unknown record type in the route', async () => {

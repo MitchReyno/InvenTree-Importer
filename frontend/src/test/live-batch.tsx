@@ -2,10 +2,12 @@ import { act } from '@testing-library/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { CaptureEditOrUnknown } from '#/capture/types'
+import type { RecordSave } from '#/components/review/records/draft'
 import { useEdits } from '#/context'
 import { createEdits } from '#/edits/edits'
 import type { SavedValue } from '#/edits/saved-value'
 import { createEditServer, Refused } from './edit-server'
+import { inventreeReads } from './inventree-picks'
 import { partA, readBatch } from './records-stage'
 import { render } from './render'
 
@@ -23,8 +25,9 @@ type Answer = 'lost' | 'lost unsaved'
  * `commit` in `Batch` ends them: with the batch, false when nothing was saved, or null.
  */
 export function drawLive(
-  form: (batch: CaptureSnapshotDto) => ReactNode,
+  form: (batch: CaptureSnapshotDto, save: RecordSave) => ReactNode,
   start: CaptureSnapshotDto = readBatch,
+  inventree: Omit<Parameters<typeof inventreeReads>[0], 'batch'> = {},
 ) {
   const server = createEditServer(partA, start)
   const edits = createEdits()
@@ -71,13 +74,19 @@ export function drawLive(
     }
   }
 
+  /** The record's save, for a button that still sends its own (`RecordsStage`). */
+  const save: RecordSave = async (change, basis, after, replan) =>
+    (await editOrUnknown(change, after ?? server.read().revision, basis, replan)) as Awaited<
+      ReturnType<RecordSave>
+    >
+
   function Page() {
     const [batch, setBatch] = useState(start)
     show = setBatch
     return (
       <>
         <ReadsBatch batch={batch} />
-        {form(batch)}
+        {form(batch, save)}
       </>
     )
   }
@@ -86,7 +95,16 @@ export function drawLive(
     intent = null
   }
 
-  render(<Page />, { edits, commands: { editOrUnknown, forgetUnanswered } })
+  const { clients, observe } = inventreeReads({ batch: start, ...inventree }, (observation) => {
+    server.observe(observation)
+    show(server.read())
+  })
+
+  render(<Page />, {
+    edits,
+    clients,
+    commands: { editOrUnknown, forgetUnanswered, observe },
+  })
 
   const read = () => act(() => show(server.read()))
 
@@ -94,6 +112,7 @@ export function drawLive(
     edits,
     server,
     read,
+    observe,
     /** What each save sent, in order. */
     changes: () => sent.map(({ change }) => change),
     /** The next save's answer is lost, with or without its being saved. */

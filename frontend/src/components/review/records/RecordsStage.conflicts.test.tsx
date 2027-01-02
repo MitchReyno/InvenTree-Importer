@@ -10,11 +10,12 @@ import {
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { BatchCommandsProvider } from '#/context'
+import { specOf } from '#/records/model'
 import { batchCommands } from '#/test/batch-commands'
 import { ReadsBatch } from '#/test/live-batch'
 import { pickOption, pickerText } from '#/test/picker'
 import { render } from '#/test/render'
-import { batch, open, partA, partB, records, ref } from '#/test/records-stage'
+import { batch, entry, open, partA, partB, records, ref } from '#/test/records-stage'
 import { RecordsStage } from './RecordsStage'
 
 type User = ReturnType<typeof userEvent.setup>
@@ -36,6 +37,29 @@ const manufacturerPart: BatchRecordDto = {
   label: 'CF-47 · Carbon film resistor',
   target: { kind: 'manufacturer_part', part_subject_id: partA },
 }
+
+/** A manufacturer is proposed only while its Part has none (`contracts/src/records-projection.ts`). */
+function proposedFor(batch: CaptureSnapshotDto): BatchRecordDto[] {
+  return specOf(batch, partA)?.manufacturer
+    ? []
+    : [
+        entry({
+          key: 'company:proposed:manufacturer:vsy',
+          type: 'company',
+          label: 'VSY',
+          state: 'choose',
+          part_ids: [partA],
+          proposed: {
+            role: 'manufacturer',
+            name: 'VSY',
+            reason: 'The reel label reads VSY',
+            number: 'R-10',
+            likely: null,
+          },
+        }),
+      ]
+}
+
 const yageo = { company: ref(909, 'company'), sku: 'S-47' }
 
 const change = (target: RecordChangeDto['target'], operation: Operation): RecordChangeDto => ({
@@ -93,6 +117,13 @@ function Stage({
     return saved
   }
 
+  function load() {
+    setLoaded(true)
+    setCurrent((value) =>
+      [...(lost && refused ? [refused] : []), ...elsewhere].reduce(applied, value),
+    )
+  }
+
   return (
     <BatchCommandsProvider
       value={batchCommands({
@@ -105,24 +136,24 @@ function Stage({
       <button onClick={() => setCurrent((value) => later.reduce(applied, value))}>
         Another tab saves
       </button>
+      <button onClick={load}>The page reads again</button>
       <RecordsStage
         batch={current}
         client={{
           read: async () => ({
             ...records,
             revision: current.revision,
-            records: [...records.records, manufacturerPart].map((record): BatchRecordDto => {
-              const sharing = record.key === 'company:supplier:12'
-              return sharing ? { ...record, part_ids: [partA, partB] } : record
-            }),
+            records: [...records.records, manufacturerPart, ...proposedFor(current)].map(
+              (record): BatchRecordDto => {
+                const sharing = record.key === 'company:supplier:12'
+                return sharing ? { ...record, part_ids: [partA, partB] } : record
+              },
+            ),
           }),
         }}
         onDirtyChange={vi.fn()}
         reload={async () => {
-          setLoaded(true)
-          setCurrent((value) =>
-            [...(lost && refused ? [refused] : []), ...elsewhere].reduce(applied, value),
-          )
+          load()
           return true
         }}
       />
@@ -148,6 +179,13 @@ function stage({
 
 const load = async (user: User) =>
   user.click(await screen.findByRole('button', { name: 'Load current values, keep this draft' }))
+
+/** The page reads what an unanswered save made of the batch. */
+async function readAfterLost(user: User) {
+  await screen.findByText(/Not known whether/)
+  await user.click(screen.getByRole('button', { name: 'The page reads again' }))
+  expect(screen.queryByText(/Not known whether/)).toBeNull()
+}
 
 const changed = (label: string) =>
   screen.findByRole('group', { name: `${label} changed since you started editing` })
@@ -280,9 +318,8 @@ describe('a value saved elsewhere while the operator had a draft over it', () =>
     await open(user, /^Supplier parts/, 'S-47 · Carbon film resistor')
     await retype(user, 'SKU', 'Mine')
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    await screen.findByRole('button', { name: 'Load current values, keep this draft' })
     await user.type(screen.getByLabelText('SKU'), ' too')
-    await load(user)
+    await readAfterLost(user)
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
     expect(screen.queryByText(/Changed since you started editing/)).not.toBeInTheDocument()
@@ -443,6 +480,22 @@ describe('a save that was stored though its answer was lost', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('leaves no company to use again', async () => {
+    const user = userEvent.setup()
+    const start = structuredClone(batch)
+    const { choice } = start.parts.find((item) => item.id === partA)!
+    if (choice.mode === 'create') {
+      choice.spec.manufacturer = null
+    }
+    stage({ lost: true, start })
+    await open(user, /^Companies/, 'VSY')
+    await pickOption(user, 'Use another manufacturer', 'Vishay (#601)')
+    await user.click(screen.getByRole('button', { name: 'Use this manufacturer' }))
+    await readAfterLost(user)
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'VSY' })).toBeNull())
+    expect(screen.queryByText(/can’t be saved/)).toBeNull()
+  })
+
   it('leaves no new parameter to add again', async () => {
     const user = userEvent.setup()
     stage({ lost: true })
@@ -451,7 +504,7 @@ describe('a save that was stored though its answer was lost', () => {
     await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
     await user.type(screen.getByLabelText('Value'), 'Axial')
     await user.click(screen.getByRole('button', { name: 'Add parameter' }))
-    await load(user)
+    await readAfterLost(user)
     expect(await screen.findByLabelText('Resistor type')).toHaveValue('Axial')
     expect(screen.queryByLabelText('Value')).not.toBeInTheDocument()
     expect(screen.queryByText(/Changed since you started editing/)).not.toBeInTheDocument()
@@ -465,9 +518,8 @@ describe('a save that was stored though its answer was lost', () => {
     await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
     await user.type(screen.getByLabelText('Value'), 'Axial')
     await user.click(screen.getByRole('button', { name: 'Add parameter' }))
-    await screen.findByRole('button', { name: 'Load current values, keep this draft' })
     await user.type(screen.getByLabelText('Value'), ' 5 mm')
-    await load(user)
+    await readAfterLost(user)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add parameter' })).toBeEnabled())
     expect(screen.queryByText(/Changed since you started editing/)).not.toBeInTheDocument()
     sent.mockClear()

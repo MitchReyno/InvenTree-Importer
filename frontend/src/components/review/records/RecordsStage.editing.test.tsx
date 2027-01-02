@@ -7,6 +7,7 @@ import { render } from '#/test/render'
 import { RecordsStage } from './RecordsStage'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { ReadsBatch } from '#/test/live-batch'
 import {
   batch,
   entry,
@@ -183,7 +184,7 @@ describe('RecordsStage, editing a record', () => {
 
   it('edits a supplier SKU once for every lot using the Part', async () => {
     const user = userEvent.setup()
-    const { edit } = stage()
+    const { lastChange } = stage()
     await open(user, /^Supplier parts/, 'S-47 · Carbon film resistor')
     const detail = screen.getByRole('region', { name: 'S-47 · Carbon film resistor' })
 
@@ -192,7 +193,7 @@ describe('RecordsStage, editing a record', () => {
     await user.clear(sku)
     await user.type(sku, ' S-48 ')
     await user.click(within(detail).getByRole('button', { name: 'Save' }))
-    expect(edit).toHaveBeenCalledWith({
+    expect(lastChange()).toEqual({
       kind: 'record',
       target: { kind: 'supplier_part', part_subject_id: partA },
       operation: {
@@ -260,7 +261,7 @@ describe('RecordsStage, editing a record', () => {
     await user.clear(value)
     await user.type(value, 'Metal film')
     await user.click(within(detail).getByRole('button', { name: 'Save Composition' }))
-    expect(edit).toHaveBeenLastCalledWith({
+    expect(lastChange()).toEqual({
       kind: 'record',
       target,
       operation: {
@@ -282,7 +283,7 @@ describe('RecordsStage, editing a record', () => {
     await pickOption(user, 'Mapping in this category', 'Category 81 / template 202', detail)
     await user.type(within(detail).getByLabelText('Value'), 'Axial')
     await user.click(within(detail).getByRole('button', { name: 'Add parameter' }))
-    expect(edit).toHaveBeenLastCalledWith({
+    expect(lastChange()).toEqual({
       kind: 'record',
       target: { kind: 'parameter', part_subject_id: partA, template_pk: '202' },
       operation: {
@@ -370,6 +371,7 @@ describe('RecordsStage, editing a record', () => {
     }
     render(
       <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+        <ReadsBatch batch={withoutMaker} />
         <RecordsStage
           batch={withoutMaker}
           client={{
@@ -398,11 +400,13 @@ describe('RecordsStage, editing a record', () => {
 
     await pickOption(user, 'Use another manufacturer', 'Yageo (#12)', detail)
     await user.click(within(detail).getByRole('button', { name: 'Use this manufacturer' }))
-    expect(edit).toHaveBeenLastCalledWith({
-      kind: 'record',
-      target: { kind: 'manufacturer_part', part_subject_id: partA },
-      operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: 'R-10', base: null },
-    })
+    expect(edit.mock.lastCall?.slice(0, 1)).toEqual([
+      {
+        kind: 'record',
+        target: { kind: 'manufacturer_part', part_subject_id: partA },
+        operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: 'R-10', base: null },
+      },
+    ])
   })
 
   it('offers only templates a Part can use, and saves a description on one trimmed line', async () => {

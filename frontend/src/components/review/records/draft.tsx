@@ -236,7 +236,17 @@ export function useRecordSave<Change extends CaptureEditDto['change'] = FormChan
         }
       : undefined
 
-  return { send, problem, busy, retry }
+  return {
+    send,
+    problem,
+    busy,
+    retry,
+    /** Another save of the form takes over what the last one was told. */
+    forget() {
+      setProblem('')
+      setUnsaved(false)
+    },
+  }
 }
 
 export function SaveRow({

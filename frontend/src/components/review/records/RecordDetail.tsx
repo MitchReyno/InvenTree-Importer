@@ -43,6 +43,7 @@ import { CatalogueDraftEditor } from './CatalogueDraftEditor'
 import { DraftOffers } from './DraftOffers'
 import { recordScope, referenceKey } from '@invimport/contracts'
 import { draftOf } from '#/records/catalogue-drafts'
+import { sourcingOf } from '#/edits/part-sourcing'
 import { PartDecision } from './PartDecision'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
@@ -238,19 +239,9 @@ function choosesPart(batch: CaptureSnapshotDto, record: BatchRecordDto) {
 }
 
 /** The role a company part record is for, and what its Part has for it. */
-function sourcingOf(
-  kind: 'manufacturer_part' | 'supplier_part',
-  { manufacturer, supplier }: CapturePartSpecDto,
-) {
-  return kind === 'manufacturer_part'
-    ? {
-        role: 'manufacturer' as const,
-        current: manufacturer && { company: manufacturer.company, code: manufacturer.mpn },
-      }
-    : {
-        role: 'supplier' as const,
-        current: supplier && { company: supplier.company, code: supplier.sku },
-      }
+function companyPart(kind: 'manufacturer_part' | 'supplier_part', spec: CapturePartSpecDto) {
+  const role = kind === 'manufacturer_part' ? 'manufacturer' : 'supplier'
+  return { role, shown: sourcingOf(spec, role) } as const
 }
 
 /** One record: its values with who set them, what an edit reaches, and its editor. */
@@ -532,7 +523,8 @@ export function RecordDetail({
             {...view}
             batch={withReads(view.batch)}
             save={save}
-            disabled={form.disabled}
+            disabled={unsavable || form.closed}
+            pressable={!form.disabled}
             report={form.reportFor('proposed')}
           />
         )}
@@ -609,9 +601,8 @@ export function RecordDetail({
           <SourcingEditor
             batch={withReads(view.batch)}
             partId={view.target.part_subject_id}
-            {...sourcingOf(view.target.kind, view.spec)}
-            save={save}
-            disabled={form.disabled}
+            {...companyPart(view.target.kind, view.spec)}
+            disabled={unsavable || form.closed}
             report={form.reportFor('sourcing')}
           />
         )}
@@ -672,7 +663,8 @@ export function RecordDetail({
           <ParameterEditor
             {...view}
             save={save}
-            disabled={form.disabled}
+            disabled={unsavable || form.closed}
+            removable={!form.disabled}
             report={form.reportFor('parameter')}
           />
         )}

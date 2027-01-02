@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useBatchCommands, useEdits, useRecordSaving } from '#/context'
 import { reportDirty, type DirtyReport } from '#/navigation/unsaved-changes'
 import type { Sender } from './edits'
@@ -61,6 +61,19 @@ export function useSavedValue<Value>(
   }, [disabled, edits, key])
   useEffect(() => () => edits.leave(key), [edits, key])
 
+  const reads = useRef(new Map<string, number>())
+
+  /** Tells the edit when a picker of its form starts and ends reading a record into the batch. */
+  const reading = (picker: string) => (now: boolean) => {
+    const token = reads.current.get(picker)
+    if (now) {
+      reads.current.set(picker, edits.pick(definition, view.saved))
+    } else if (token !== undefined) {
+      reads.current.delete(picker)
+      edits.picked(key, token)
+    }
+  }
+
   const sender: Sender = {
     async send(change, revision, replan) {
       const saved = await editOrUnknown(change, revision, undefined, replan)
@@ -82,6 +95,11 @@ export function useSavedValue<Value>(
     ...view,
     // Over the value this drew, which is newer than `shown` while the page waits to follow a read.
     type: (text: string) => edits.type(definition, text, view.saved),
+    /** `next` is given the value as it is then. `over` is what it replaces, where that changes. */
+    change: (next: (value: Value) => Value, over?: Value) =>
+      edits.change(definition, next, view.saved, over),
+    reading,
+    readingOf: (picker: string) => view.standing === 'reading' && reads.current.has(picker),
     leave: () => edits.leave(key),
     keepMine: () => edits.keepMine(definition),
     takeSaved: () => edits.discard(key),
@@ -89,3 +107,5 @@ export function useSavedValue<Value>(
     again: () => deliver(() => edits.again(sender)),
   }
 }
+
+export type HeldValue<Value> = ReturnType<typeof useSavedValue<Value>>

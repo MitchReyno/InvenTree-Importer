@@ -18,7 +18,8 @@ type Props = Omit<CataloguePickerProps, 'fixed'> & {
    * choice only while it is one of these, since a later read can show it mapping another pair.
    */
   choices: readonly PickerChoice[]
-  onChange: (value: string) => void
+  /** Given the value to store, and the observation behind it when it was just read. */
+  onChange: (value: string, read?: CaptureObservationDto) => void
 }
 
 /**
@@ -52,7 +53,7 @@ export function MappingPicker({
       mapping.template_id === template
         ? null
         : 'now maps another category or template',
-    onRead: ({ id }) => onChange(id),
+    onRead: (observation) => onChange(observation.id, observation),
     onUnfit: forget,
     onReading,
   })
