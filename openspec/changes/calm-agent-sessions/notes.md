@@ -32,6 +32,8 @@ None.
 
 - **2027-01-02T22:15+11:00, PR-B, round 3 (GPT-6.2 Sol on 3812ecae9):** One blocking finding and one not, both from this change. The waiting line was missing while the history was unavailable. This was the third case of one class, so the line is no longer worked out inside the loaded page: one rule, read by the page's frame, covers every state of the history. Processing says whether the session waits and on what, and the history only says whether a card shows. It stays out of a first load, where the card may be about to appear. An older-read status that showed nothing still kept the toolbar's row; both now share one condition. Impact: `UnreadSessionState` and the line share `unreadSession`, so pinned and parked lots follow one rule; the drawer's header keeps its behaviour.
 
+- **2027-01-02T22:45+11:00, PR-B, round 4 (GPT-6.2 Sol on 08f55d3bf):** One blocking finding and one not, both from this change. Processing can report an end before the history refresh lands, so an empty page could say nothing was recorded. It now says so only when the history itself lists the attempt as ended, and otherwise that the history is still updating. Groups worked out their days once per entry, and now once per group and only where days show. Impact: the page joins two reads, so each claim was checked against the read it needs: working, waiting to start and the waiting line need only Processing, and nothing recorded needs the history.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

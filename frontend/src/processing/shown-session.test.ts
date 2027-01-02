@@ -51,7 +51,14 @@ test.each([
       .attempts
     const running = session_state === 'running'
 
-    expect(emptySession({ attempt, running, standing: 'current' })).toBe(doing)
+    expect(emptySession({ attempt, running, standing: 'current' }, attempt)).toBe(doing)
     expect(attemptUnderWay(attempt)).toBe(underWay)
   },
 )
+
+test('a session Processing says has ended recorded nothing only once its history says so too', () => {
+  const ready = job({ state: 'ready', session_state: 'finished' })
+  const shown = shownSession(session, 'current', { job: ready, standing: 'current' })
+
+  expect(emptySession(shown, session.attempts[0])).toBe('behind')
+})

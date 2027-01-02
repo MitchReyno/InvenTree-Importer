@@ -6,6 +6,7 @@ const DOING = {
   working: 'The agent is working. What it does will show here.',
   waiting: 'Waiting to start. What the agent does will show here.',
   ended: 'This session recorded nothing.',
+  behind: 'This session has ended. Its history is still updating.',
 }
 
 /** What a session that has done nothing yet is doing, so a busy one doesn't look stuck. */

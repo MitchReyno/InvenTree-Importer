@@ -66,16 +66,23 @@ export function attemptUnderWay({ state }: Pick<SessionHistoryAttemptDto, 'state
 
 /**
  * What a session with an empty history is doing: nothing to add where a failure or a wait for the
- * operator already says so.
+ * operator already says so. Processing can say it ended before the history catches up, so only a
+ * history read after the end shows that nothing was recorded.
  */
-export function emptySession({ attempt, running }: ShownSession) {
+export function emptySession(
+  { attempt, running }: ShownSession,
+  listed: Pick<SessionHistoryAttemptDto, 'state'> | undefined,
+) {
   if (attemptFailed(attempt) || WAITING_ON_OPERATOR.has(attempt.state)) {
     return null
   }
   if (running) {
     return 'working'
   }
-  return attemptUnderWay(attempt) ? 'waiting' : 'ended'
+  if (attemptUnderWay(attempt)) {
+    return 'waiting'
+  }
+  return listed && !attemptUnderWay(listed) ? 'ended' : 'behind'
 }
 
 /**

@@ -264,7 +264,7 @@ export function SessionPage(props: Props) {
   // One its lot moved on from, pinned or not, is history.
   const ended = continuationEnded(current?.continuation)
   const items = conversation({ ...held, entries: questions.entries })
-  const empty = entries.length + shownPending.length === 0 ? emptySession(state) : null
+  const empty = entries.length + shownPending.length === 0 ? emptySession(state, current) : null
   // A filter with nothing in it is left out, unless it is the one chosen.
   const filters = FILTERS.map((option) => ({
     ...option,
