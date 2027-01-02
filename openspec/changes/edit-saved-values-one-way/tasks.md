@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.1 Confirm the trial's rule as merged, and bring this design up to date with it.
 
-- [ ] 1.2 RED: the seeded sequence test, and one failing test each for #1426 and #1900.
+- [ ] 1.2 RED: the seeded sequence test, and with reads that change without a new revision, and one failing test each for #1426 and #1900.
 
 - [ ] 1.3 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
 
@@ -95,7 +95,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.1 Settle what counts as one value for each form, and write it in the definition.
 
-- [ ] 2.2 RED then GREEN: a choice whose new record was retired is still named (#1908).
+- [ ] 2.2 RED then GREEN: a choice whose new record was retired is still named (#1908), and one whose answer was lost is saved once it is read (#1946).
 
 - [ ] 2.3 Move each form, and give the Part decision a base, also when it is saved unchanged.
 
@@ -141,7 +141,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: The server compares lots, Parts and exclusions.
 
-- Scope and approach: `contracts` and `intake-server/src/capture`. The forms send the base they hold now.
+- Scope and approach: `contracts` and `intake-server/src/capture`. The forms send what the operator was last told is saved, or what they began from.
 
 - Prerequisites: Task 3.
 
@@ -157,9 +157,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.2 RED then GREEN: refuse each old base with one new refusal, and write nothing.
 
-- [ ] 4.3 Send bases from every caller, buttons included, and raise the client level.
+- [ ] 4.3 Send bases from every caller, buttons included, and raise the client level. `useReplan` hands the change what the operator was last told of.
 
-- [ ] 4.4 Count how often a Part's whole choice asks in the agents' scripted run.
+- [ ] 4.4 Tell the new refusal from a moved revision by its code, and keep the names it carries.
+
+- [ ] 4.5 RED then GREEN on the page, for a lot, a Part, leaving a lot out and comparing matches: it changes elsewhere, the operator is told, saves again, and it is saved.
+
+- [ ] 4.6 Count how often a Part's whole choice asks in the agents' scripted run.
 
 ## 5. Review's lots
 
@@ -209,7 +213,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.1 RED then GREEN: each pick counts as unsaved.
 
-- [ ] 6.2 Add bases for a region's place and readings, and raise the client level.
+- [ ] 6.2 Add bases for a region's place, readings and visible count, and for a suggested new version, and raise the client level.
 
 - [ ] 6.3 Move the forms, stop holding a batch back on the Map, and delete `useReplan`, `Replan` and `useRegionChoice`. A file's lot joins the list. Test a reading on Examine: type, save something beside it, leave.
 
@@ -241,7 +245,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 7.4 Put the Map's `link()` behind the same sender.
 
-- [ ] 7.5 Then stop holding newer files back, except while a group's instructions are typed, and remove the frozen revision. A file selection keeps its own.
+- [ ] 7.5 Then stop holding newer files back, except while a group's instructions are typed, and remove the frozen revision. A file selection keeps its own, and joins the list.
 
 ## 8. Processing
 

@@ -13,3 +13,7 @@
   - Two were again a form or a page left out: a group's instructions hold newer files back after PR-G, and the field questions are also on Examine.
   - The plan had one table of forms and another of what stops waiting, and nothing compared them. There is now one table of every page, made by following its imports. It also moved `ObservationMove` to PR-E and `TellExamine` to PR-F, which the review hadn't found.
   - The owner was told most forms already save again by themselves. Records, files and instructions don't.
+- 2027-01-02T16:27:12+11:00 Review round 4 of the plan (Claude Opus 5.6, `cb12ed775`): two blocking, eight not. All fixed in the plan. It found no missing form.
+  - Between PR-D and PR-E, **Save again to replace** would have been refused for ever, because the form would name what it began from and not what it was last told.
+  - "Newest by revision" missed changes that raise no revision, such as a deleted photo.
+  - \#1946 joined the fixes. A review of #1907 found it.

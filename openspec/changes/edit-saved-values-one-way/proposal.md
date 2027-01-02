@@ -19,16 +19,17 @@ After this change:
 - Replaces the plan in [#1693](https://github.com/MitchReyno/InvenTree-Importer/pull/1693), `forms-keep-their-revision`, closed unmerged. [The design](design.md#why-the-last-plan-stopped-and-this-one-may-not) says what is different.
 - Planned fix for these, all `Pre-existing`:
 
-| Issue                                                                 | What is wrong                                                      | Fixed by         |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------- |
-| [#1426](https://github.com/MitchReyno/InvenTree-Importer/issues/1426) | A field goes on showing a value another tab put back               | PR-A, PR-B       |
-| [#1900](https://github.com/MitchReyno/InvenTree-Importer/issues/1900) | The page asks to discard an edit that is already saved             | PR-A, PR-B       |
-| [#1908](https://github.com/MitchReyno/InvenTree-Importer/issues/1908) | A choice goes blank when the new record it names is retired        | PR-B             |
-| [#1931](https://github.com/MitchReyno/InvenTree-Importer/issues/1931) | Some picks are never counted as unsaved                            | PR-C, PR-E, PR-F |
-| [#1905](https://github.com/MitchReyno/InvenTree-Importer/issues/1905) | Unsaved work in a lot is lost when another tab retires the lot     | PR-E             |
-| [#1698](https://github.com/MitchReyno/InvenTree-Importer/issues/1698) | Saving one thing on Processing drops what is typed elsewhere there | PR-H             |
+| Issue                                                                 | What is wrong                                                        | Fixed by         |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------- |
+| [#1426](https://github.com/MitchReyno/InvenTree-Importer/issues/1426) | A field goes on showing a value another tab put back                 | PR-A, PR-B       |
+| [#1900](https://github.com/MitchReyno/InvenTree-Importer/issues/1900) | The page asks to discard an edit that is already saved               | PR-A, PR-B       |
+| [#1908](https://github.com/MitchReyno/InvenTree-Importer/issues/1908) | A choice goes blank when the new record it names is retired          | PR-B             |
+| [#1931](https://github.com/MitchReyno/InvenTree-Importer/issues/1931) | Some picks are never counted as unsaved                              | PR-C, PR-E, PR-F |
+| [#1905](https://github.com/MitchReyno/InvenTree-Importer/issues/1905) | Unsaved work in a lot is lost when another tab retires the lot       | PR-E             |
+| [#1946](https://github.com/MitchReyno/InvenTree-Importer/issues/1946) | A choice whose save landed, but whose answer was lost, stays unsaved | PR-B             |
+| [#1698](https://github.com/MitchReyno/InvenTree-Importer/issues/1698) | Saving one thing on Processing drops what is typed elsewhere there   | PR-H             |
 
-\#1676 and #1694 belong to the trial. #1531, #1863, #1427 and #1476 are fixed, and their rules carry over.
+\#1676 and #1694 belong to the trial. #1531 and #1863 are fixed. #1427 and #1476 are fixed by #1907, and the rules of all four carry over.
 
 ## Current behavior and evidence
 
