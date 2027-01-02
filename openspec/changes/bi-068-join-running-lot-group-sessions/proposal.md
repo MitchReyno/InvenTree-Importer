@@ -9,7 +9,7 @@ After this change such a lot joins an existing session that has room. It joins b
 ## Change identity and linked items
 
 - Canonical change name: `bi-068-join-running-lot-group-sessions`.
-- Prerequisite: [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/), which changes when a lot leaves its session and the claim's per-lot checks. In progress.
+- Prerequisite: [`revalidate-stale-lots-in-session`](../archive/2027-01-02-revalidate-stale-lots-in-session/), which changes when a lot leaves its session and the claim's per-lot checks. Archived.
 - Builds on [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/), delivered.
 - Follow-up: [`join-lots-mid-turn`](../join-lots-mid-turn/), which would hand a lot to a turn already running.
 - Replaces the plan in #1009, which did not converge in review.

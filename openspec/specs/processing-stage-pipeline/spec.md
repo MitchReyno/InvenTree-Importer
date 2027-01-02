@@ -115,7 +115,7 @@ An agent question SHALL name the field or fields it affects and, for each of its
 
 An answer, or an operator correction of a proposal, SHALL be delivered to the session that asked and to every session that relies on the changed field. That includes sessions which started from it but have published nothing yet. When an answer changes the identity, Research and Images SHALL receive it through their inbox rather than being cancelled.
 
-For `/7` Research and Images sessions, which serve lot groups, an identity change that the group's own session did not make SHALL instead release that lot from the group and requeue it as its own job through Match, and the session SHALL receive a revision naming the release; its other lots continue. The session's own amendment, and the merge and search it triggers, SHALL keep the lot in the group.
+For `/7` Research and Images sessions, which serve lot groups, an identity change SHALL keep the lot in its group, whoever made it: the lot waits until its new identity has settled with Match, the session is told what changed and which of its outputs no longer hold, and its other lots continue. Only a Capture binding that Match's settlement cannot continue SHALL requeue the lot as its own job through Match.
 
 #### Scenario: Corrected part number
 
@@ -127,7 +127,13 @@ For `/7` Research and Images sessions, which serve lot groups, an identity chang
 
 - **GIVEN** a `/7` Research session serving lots A and B
 - **WHEN** the operator corrects lot A's identity, and the session's own amendment refines lot B's identity
-- **THEN** lot A is released and requeued through Match with the session told, and lot B stays in the group.
+- **THEN** lot A stays in the group, waiting until Match settles its new identity, with the session told; and lot B stays in the group.
+
+#### Scenario: Moved to a draft with other identifiers
+
+- **GIVEN** a `/7` Research session serving lots A and B, A on draft Part X
+- **WHEN** the operator moves A to draft Part Y confirming other identifiers, and Match's settlement cannot continue the session's binding
+- **THEN** lot A is requeued through Match as its own job with the session told, and lot B stays in the group.
 
 ### Requirement: Superseded values invalidate relying proposals immediately
 
@@ -168,8 +174,7 @@ Every `/7` `examine-identity/2` SHALL keep, when published, its lot as it was: e
 
 - **GIVEN** a stable `/7` identity for a lot whose Research session has run, citing an observation
 - **WHEN** the operator moves that observation's region
-- **THEN** the identity is stale, and the lead session is told to look at the lot again
-- **AND** when the lead publishes the identity again, the lot is released from its Research session and queued again
+- **THEN** the identity is stale, the lot stays in its Research session and waits for its identity, the session is told to stop work on the lot, and the lead session is told to publish the lot's identity again
 
 #### Scenario: Unchanged lot passes the gate
 
@@ -430,7 +435,7 @@ An `examine-facts/1` SHALL rely on the quantity field and an `examine-identity/2
 
 ### Requirement: Changed facts leave the identity alone
 
-Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, request a Match search, or stop, release or supersede the lot's Research or Images work. A Research session working on the lot SHALL see the lot's current facts in its brief's current view, and SHALL be told when a value it used changes ("A changed value stales the outputs that used it"). Of the corrections to one of the lot's observations, only a change to what it reads or to its region SHALL make the identity stale, and such a change SHALL still release the lot's Research and Images work that has run.
+Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, request a Match search, or stop, release or supersede the lot's Research or Images work. A Research session working on the lot SHALL see the lot's current facts in its brief's current view, and SHALL be told when a value it used changes ("A changed value stales the outputs that used it"). Of the corrections to one of the lot's observations, only a change to what it reads or to its region SHALL make the identity stale, and such a change SHALL hold the lot in its Research and Images sessions until its identity is current again, as "A lot stays in its sessions when its identity changes" says. A count or same-item correction SHALL be told to the lot's Research and Images sessions only where it made their work stale.
 
 #### Scenario: Quantity corrected while Research runs
 
@@ -441,14 +446,20 @@ Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, 
 #### Scenario: The identity is republished
 
 - **GIVEN** the same lot
-- **WHEN** Examine publishes a new `examine-identity/2` for it
-- **THEN** the earlier identity is retired and Match searches again, as before, and the lot's facts stay current.
+- **WHEN** Examine publishes a new `examine-identity/2` for it with a different MPN
+- **THEN** the earlier identity is retired and Match searches again, the lot stays in its Research session and waits for the search, and the lot's facts stay current.
+
+#### Scenario: A count correction tells only what it staled
+
+- **GIVEN** a lot with a Research session whose outputs do not cite the lot's observations, and an Images session whose crop cites one
+- **WHEN** the operator corrects that observation's visible count
+- **THEN** the lead and the Images session are told, naming the quantity, and the Research session is not
 
 #### Scenario: A reading is corrected
 
 - **GIVEN** the same lot, whose identity cites an observation reading "74HC00"
 - **WHEN** the operator corrects that reading to "74HCT00"
-- **THEN** the identity is stale, and the lead session is told of both readings and to look at the lot again
+- **THEN** the identity is stale, the lot stays in its Research and Images sessions, and the lead session is told to publish the lot's identity again
 
 ### Requirement: Each agent value's outcome is worked out by the app
 
@@ -808,3 +819,25 @@ A count or same-item correction to one of a lot's observations SHALL leave the l
 - **GIVEN** a cleared lot with a Research output that cites its observation and whose match note gave a search key, merged after an amendment that cites the observation too
 - **WHEN** the operator corrects that observation's visible count
 - **THEN** the output is stale and its session is told, the amendment stays current, and Research and Images may still run
+
+### Requirement: An identity published again unchanged changes nothing
+
+A `/7` Examine identity identical to the lot's current identity, while that identity is current, SHALL NOT be stored: no search is requested, nothing goes stale, no session is told, and the lead is told nothing was stored. An identity with the same content that differs in anything else SHALL be stored and SHALL keep the lot's identity revision; outputs citing the identity it replaced SHALL go stale and their sessions SHALL be asked to decide.
+
+#### Scenario: The lead publishes the same identity
+
+- **GIVEN** a lot whose current identity gives MPN 74HC00 by Texas Instruments at High, and whose Research and Images have published current outputs
+- **WHEN** the lead publishes an identical identity for the lot
+- **THEN** the tool returns the current identity with `unchanged`, no proposal or search is added, every output stays current and no session is told
+
+#### Scenario: The same MPN at a higher confidence
+
+- **GIVEN** a lot at identity revision 3 whose current identity gives MPN 74HC00 at Low, which BI-071 asks the operator about, and a current Research output citing that identity
+- **WHEN** the lead re-reads the lot and publishes the same MPN, manufacturer and aliases with the MPN at High
+- **THEN** it is stored and replaces the current one, the lot stays at revision 3 and its outcome stays in force, the MPN is no longer asked, the Research output is stale, and the Research session is told to decide on it with no hold
+
+#### Scenario: Equal content after a reading correction
+
+- **GIVEN** a lot at identity revision 3 whose identity went stale when the operator corrected a reading
+- **WHEN** the lead publishes an identity with the same MPN, manufacturer and aliases
+- **THEN** it is stored and replaces the stale one, the lot stays at revision 3, and its outcome stays in force
