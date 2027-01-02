@@ -153,7 +153,11 @@ function processingClient() {
   } satisfies ProcessingClient
 }
 
-function mount(read: Client['read'], route = `${batchId}/processing/examine/${questionId}`) {
+function mount(
+  read: Client['read'],
+  route = `${batchId}/processing/examine/${questionId}`,
+  poll: number | false = false,
+) {
   const client = { read: vi.fn(read) } as unknown as Client
   const processingRead = processingClient()
 
@@ -167,9 +171,9 @@ function mount(read: Client['read'], route = `${batchId}/processing/examine/${qu
     />
   )
 
-  // A connected live channel: Capture reads on hints and recovery, not on a poll.
+  // By default a connected live channel: Capture reads on hints and recovery, not on a poll.
   const live = (at: string) => (
-    <RetainedPollIntervalContext.Provider value={false}>
+    <RetainedPollIntervalContext.Provider value={poll}>
       {ui(at)}
     </RetainedPollIntervalContext.Provider>
   )
@@ -367,6 +371,74 @@ test('the notice reads again every 5 s and clears itself once a read works', asy
   const settledReads = vi.mocked(client.read).mock.calls.length
   await act(() => vi.advanceTimersByTimeAsync(15000))
   expect(client.read).toHaveBeenCalledTimes(settledReads)
+})
+
+test.each([
+  ['live', false, 5_000],
+  ['live but not for every batch', 15_000, 5_000],
+  ['lost', 2_000, 2_000],
+] as const)(
+  'while Capture can’t be read, one timer reads it again, with updates %s',
+  async (_, poll, every) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let failing = false
+    const starts: number[] = []
+    mount(
+      async () => {
+        starts.push(Date.now())
+        if (failing) {
+          throw new Error('server_unreachable')
+        }
+        return saved
+      },
+      `${batchId}/capture`,
+      poll,
+    )
+    await screen.findByLabelText('Batch title')
+    failing = true
+    await act(async () => {
+      await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'capture', batchId) })
+    })
+    expect(await screen.findByText(/Couldn’t load the latest values/)).toBeInTheDocument()
+
+    starts.length = 0
+    await act(() => vi.advanceTimersByTimeAsync(4 * every + 500))
+    expect(starts).toHaveLength(4)
+    const gaps = starts.slice(1).map((at, index) => at - starts[index])
+    for (const gap of gaps) {
+      expect(gap).toBeGreaterThanOrEqual(every)
+    }
+  },
+)
+
+test('an outage that ends with nothing changed leaves later changes to the page’s own rules', async () => {
+  const user = userEvent.setup()
+  let failing = false
+  let current = saved
+  mount(async () => {
+    if (failing) {
+      throw new Error('server_unreachable')
+    }
+    return current
+  }, `${batchId}/capture`)
+  const title = await screen.findByLabelText('Batch title')
+
+  const readAgain = () =>
+    act(async () => {
+      await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'capture', batchId) })
+    })
+
+  failing = true
+  await readAgain()
+  expect(await screen.findByText(/Couldn’t load the latest values/)).toBeInTheDocument()
+  failing = false
+  await readAgain()
+  await waitFor(() => expect(screen.queryByText(/Couldn’t load the latest values/)).toBeNull())
+
+  await user.type(title, ' draft')
+  current = answered
+  await readAgain()
+  expect(screen.getByLabelText('Batch title')).toHaveValue('Packet questions draft')
 })
 
 test('an automatic retry that works while a draft is unsaved clears the notice and keeps the draft and its revision', async () => {

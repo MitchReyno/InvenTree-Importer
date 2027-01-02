@@ -106,6 +106,13 @@ export interface FreshRead<T> {
   reason?: FreshReason
   /** The same tests on the cache as it is now, for a check at dispatch. */
   commandsReadyNow: () => boolean
+  /**
+   * As `commandsReadyNow`, for a screen that shows `verifiedData` and sends a revision with each
+   * command: a retained read a hint overtook may have landed since, but what is shown still stands.
+   */
+  verifiedDataReadyNow: () => boolean
+  /** When `verifiedData`'s read started, in the registry's order. */
+  verifiedOrder: number | undefined
   settledAfterHintNow: () => boolean
   /** `current` checked on the cache now: verified, settled, the shown read, and the page's test. */
   currentNow: () => boolean
@@ -188,20 +195,26 @@ export function useFreshRead<T>({
   })
 
   const renderedRead = registry.adoptedOrder(queryKey)
+  const verifiedOrder = verified ? registry.verifiedOrder(queryKey) : undefined
   const lastRead = registry.lastReadOrder(queryKey)
   const readSinceMount =
     enabled && mountOrder !== undefined && lastRead !== undefined && lastRead > mountOrder
 
+  function healthyNow() {
+    registry.checkCoverage()
+    const state = client.getQueryState(queryKey)
+
+    return (
+      state?.status === 'success' &&
+      state.fetchStatus !== 'paused' &&
+      !registry.unavailableSinceRead(queryKey)
+    )
+  }
+
   // At dispatch the cache must still hold the read this render showed: a newer one may have
   // changed what the command would act on, so the operator sees it first.
   function readyNow(test: 'verified' | 'afterHint') {
-    registry.checkCoverage()
-    const state = client.getQueryState(queryKey)
-    const healthy =
-      state?.status === 'success' &&
-      state.fetchStatus !== 'paused' &&
-      !registry.unavailableSinceRead(queryKey) &&
-      registry.adoptedOrder(queryKey) === renderedRead
+    const healthy = healthyNow() && registry.adoptedOrder(queryKey) === renderedRead
     const proven =
       test === 'verified'
         ? registry.verified(queryKey, mountOrder) && registry.showsVerified(queryKey)
@@ -228,8 +241,14 @@ export function useFreshRead<T>({
         ? 'current'
         : 'updating',
     verifiedData: verified ? registry.verifiedData<T>(queryKey) : undefined,
+    verifiedOrder,
     reason: freshReason(failed, verified),
     commandsReadyNow: () => readyNow('verified'),
+    verifiedDataReadyNow: () =>
+      enabled &&
+      healthyNow() &&
+      registry.verified(queryKey, mountOrder) &&
+      registry.verifiedOrder(queryKey) === verifiedOrder,
     settledAfterHintNow: () => readyNow('afterHint'),
     currentNow: () => {
       const state = client.getQueryState<T>(queryKey)

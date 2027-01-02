@@ -194,7 +194,9 @@ export function ManualWorkspace({
     workspaceFresh.verified ? workspaceQuery.data : undefined,
     workspaceFresh.verifiedRead,
   )
-  const workspace = workspaceFresh.data
+  // The verified read, so a command sends what is shown: a later read a hint overtook waits for its
+  // replacement rather than taking the screen and holding the commands back.
+  const workspace = workspaceFresh.verifiedData ?? workspaceFresh.data
   const connectionLost = workspaceFresh.phase === 'failed'
   // Only a read this mount saw start can enable commands; cached and restored data never do.
   const waitingForFirstRead = displayOnly || !workspaceFresh.verified
@@ -327,7 +329,7 @@ export function ManualWorkspace({
 
   /** The gate checked again when a command is sent, so a render made before a newer read can't send. */
   function commandsReadyNow() {
-    return !displayOnly && workspaceFresh.commandsReadyNow()
+    return !displayOnly && workspaceFresh.verifiedDataReadyNow()
   }
 
   function reviewLots(ids: string[]) {
@@ -475,8 +477,9 @@ export function ManualWorkspace({
   }
 
   const { lastRead } = workspaceFresh
+  const shownRead = workspaceFresh.verifiedOrder ?? lastRead
   // A command opens what it made before the list is read again, so nothing is missing until then.
-  const listLanded = !busy && lastRead !== undefined && lastRead > commandOrder
+  const listLanded = !busy && shownRead !== undefined && shownRead > commandOrder
   const notLanded: ListRead = connectionLost ? 'failed' : 'waiting'
   const listRead = listLanded ? 'landed' : notLanded
   // A wait alone is said on each command; a command under way or a lost connection has its banner.

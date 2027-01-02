@@ -18,7 +18,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
-import { useFreshRead, useRecoveryInterval } from '#/queries/useFreshRead'
+import { useFreshRead, useRecoveryInterval, type FreshRead } from '#/queries/useFreshRead'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
@@ -196,16 +196,19 @@ export function Batch({
   const queryClient = useQueryClient()
   const gate = useWriteGate()
   const queryKey = serverQueryKey(scope, 'capture', id)
+  const registry = freshReads(queryClient)
   // Through the fresh-read registry, so a cache write is told from a network read.
   const captureFresh = useFreshRead({
     queryKey,
     queryFn: () => client.read(id),
     // While coverage is lost or truncated, a clean view adopts a newer snapshot and a dirty
-    // draft compares against it.
-    refetchInterval: pollInterval,
+    // draft compares against it. This is its only timer, so a failed read retries on it too.
+    refetchInterval: () =>
+      registry.unavailableSinceRead(queryKey)
+        ? Math.min(pollInterval || SAVED_VALUES_RETRY_MS, SAVED_VALUES_RETRY_MS)
+        : pollInterval,
   })
   const captureQuery = captureFresh.query
-  const registry = freshReads(queryClient)
   const mountSignal = useMountSignal()
   const processingKey = serverQueryKey(scope, 'processing', id)
 
@@ -703,31 +706,32 @@ export function Batch({
     }
   }
 
-  /**
-   * Reads saved values again while they can't be read, adopting them only with nothing unsaved.
-   * It runs for Batch's mount: the read that clears the notice is still adopted.
-   */
+  /** Adopts the read that ended an outage, only with nothing unsaved. */
+  function takeRecovered(value: CaptureSnapshotDto) {
+    // Drafts keep their pinned revision; their saves meet the usual conflict checks. An
+    // unconfirmed save can only be retried on the batch it was sent for.
+    const held = dirtyNow.current || editPending.current || editIntent.current !== null
+    if (held || !isNewer(value, { revision: shownRevision.current ?? '0' })) {
+      return
+    }
+    if (onProcessing.current) {
+      followBatch(value, Date.now())
+      setCurrent(null)
+      setError('')
+    } else {
+      adoptSavedValues(value)
+    }
+  }
+
+  /** Reads saved values now, rather than at the next retry. */
   async function retrySavedValues() {
     if (editPending.current) {
       return
     }
     try {
-      const value = await readSavedValues(mountSignal(), { joinRunning: true })
-      // Drafts keep their pinned revision; their saves meet the usual conflict checks. An
-      // unconfirmed save can only be retried on the batch it was sent for.
-      const held = dirtyNow.current || editPending.current || editIntent.current !== null
-      if (held || !isNewer(value, { revision: shownRevision.current ?? '0' })) {
-        return
-      }
-      if (onProcessing.current) {
-        followBatch(value, Date.now())
-        setCurrent(null)
-        setError('')
-      } else {
-        adoptSavedValues(value)
-      }
+      takeRecovered(await readSavedValues(mountSignal(), { joinRunning: true }))
     } catch {
-      // Still unavailable, or abandoned: the notice and its timer carry on, or are gone.
+      // Still unavailable, or abandoned: the notice and the read's retries carry on, or are gone.
     }
   }
 
@@ -867,7 +871,7 @@ export function Batch({
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
   const savedValuesUnavailable = accepted !== null && registry.unavailableSinceRead(queryKey)
-  useSavedValuesRetry(savedValuesUnavailable, retrySavedValues)
+  useOnRecovery(savedValuesUnavailable, captureFresh, () => registry.nextOrder(), takeRecovered)
   // With nothing loaded yet there are no values to show, so the read's failure is the error.
   const visibleError =
     error ||
@@ -1193,32 +1197,27 @@ const SnapshotFields = styled.pre`
   font-size: ${typeVar.mono.size};
 `
 
-/** While saved values can't be read, reads them again every few seconds until it works. */
-function useSavedValuesRetry(unavailable: boolean, retry: () => Promise<void>) {
-  const attempt = useEffectEvent(retry)
-  // A timer, stopped on recovery or unmount; each attempt waits for the last to finish. An
-  // attempt under way is left to finish, so the read that recovers is adopted.
+/** Gives `recovered` the first verified read after the saved values couldn't be read. */
+function useOnRecovery<T>(
+  unavailable: boolean,
+  { verifiedData, verifiedOrder }: Pick<FreshRead<T>, 'verifiedData' | 'verifiedOrder'>,
+  nextOrder: () => number,
+  recovered: (value: T) => void,
+) {
+  const take = useEffectEvent(recovered)
+  const startedAfter = useEffectEvent(nextOrder)
+  // The registry's order when the outage began: only a read started since ends it.
+  const outage = useRef<number | null>(null)
   useEffect(() => {
-    if (!unavailable) {
-      return
+    if (unavailable) {
+      outage.current ??= startedAfter()
+    } else if (
+      outage.current !== null &&
+      verifiedData !== undefined &&
+      (verifiedOrder ?? 0) > outage.current
+    ) {
+      outage.current = null
+      take(verifiedData)
     }
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    const schedule = () => {
-      timer = setTimeout(() => {
-        void attempt().then(() => {
-          if (!stopped) {
-            schedule()
-          }
-        })
-      }, SAVED_VALUES_RETRY_MS)
-    }
-
-    schedule()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [unavailable])
+  }, [unavailable, verifiedData, verifiedOrder])
 }
