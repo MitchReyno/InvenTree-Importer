@@ -40,7 +40,9 @@ PR-A delivers listed preview sizes, skeletons and the larger view. Only the sync
 
 - **Full CI, 2027-01-02, commit c51c85a43:** the policy tier failed because `selectFirstThumbnail` now also reads the preview's width and height, which changes its fingerprint in `table-ownership.json`. The tables, owner and removal filter are the same, so only the fingerprint was regenerated.
 
-- **Merge of `main`, 2027-01-03:** the client level became 32. `main` had added `PhotoTile`, the session page's small photos, and a lower height for question pictures on a phone. `PhotoTile` now offers its listed sizes, shows the skeleton and tries a failed picture again. It is a link to Capture, so it doesn't open larger. Question pictures ask for the smaller size on a phone.
+- **Merge of `main`, 2027-01-03:** the client level became 32. `main` had added `PhotoTile`, the session page's small photos, and a lower height for question pictures on a phone. `PhotoTile` now offers its listed sizes and shows the skeleton. A picture that fails still gives way to its name, as on `main`. It is a link to Capture, so it doesn't open larger. Question pictures ask for the smaller size on a phone.
+
+- **Round 7, 2027-01-03, commit 4981f69ac (fresh Opus 5.6 agent), on the merge:** 0 blocking, 2 non-blocking, both fixed: a wrong claim here about `PhotoTile`, and no test of a question picture's width on a phone.
 
 ## Open items
 
