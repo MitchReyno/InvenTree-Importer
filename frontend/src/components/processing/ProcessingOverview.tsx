@@ -5,16 +5,16 @@ import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
 import type { LotSteps } from '#/processing/lot-steps'
 import { worstStanding, type Standing } from '#/queries/standing'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
+import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   AiMark,
-  EventTime,
   linkTouchArea,
   Count,
   ProgressSegments,
   type ProgressStep,
   HelpButton,
   StandingNote,
+  media,
 } from '#/components/ui'
 import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
@@ -40,7 +40,7 @@ type Props = {
   instructions: ReactNode
   /** The recent activity card's content. */
   activity: ReactNode
-  /** Starting work by hand, folded into the progress card. */
+  /** Starting work by hand, folded under the instructions. */
   queue?: ReactNode
   /** The batch attention read the header counts from; absent while it loads or has failed. */
   attention?: BatchAttentionDto
@@ -48,10 +48,6 @@ type Props = {
   attentionStanding?: Standing
   /** Each live lot's Research and Images state. */
   lots: LotSteps[]
-  /** When this batch's first agent session started. */
-  startedAt?: string
-  /** How many current lots were formed and when the last was, when every time is known. */
-  lotsFormed?: { count: number; at: string }
   /** How many sessions may run at once, from the agent settings. */
   sessionLimit?: number
   /** How the settings read behind that limit stands. */
@@ -72,8 +68,6 @@ type Props = {
   /** The bars stay still while the read they come from is not current. */
   still?: boolean
   onOpenSession: OpenSession
-  /** Match's open questions. */
-  matchQuestions: number
 }
 
 /** A step's bar, with the same states and fill as the masthead's activity popover. */
@@ -101,8 +95,8 @@ function headline(working: number, standing: Standing) {
 }
 
 /**
- * Processing at a glance, after the canvas: progress, questions and activity on the left, the
- * batch's sessions beside them. Review and Changes counts stay on their tabs.
+ * Processing at a glance, after the canvas: progress across the top, then what needs the operator
+ * and what happened, with the batch's sessions and instructions beside them.
  */
 export function ProcessingOverview({
   batchId,
@@ -113,9 +107,6 @@ export function ProcessingOverview({
   attention,
   attentionStanding = 'updating',
   lots,
-  matchQuestions,
-  startedAt,
-  lotsFormed,
   sessionLimit,
   limitStanding = 'current',
   pause,
@@ -134,39 +125,37 @@ export function ProcessingOverview({
   const working = source.sessions.length
     ? runningSessions
     : source.steps.reduce((total, step) => total + step.running, 0)
+  const hasSessions =
+    sessions.length > 0 ||
+    source.sessions.length > 0 ||
+    sessionList?.more.canLoadMore ||
+    sessionsStanding === 'unavailable'
 
   return (
-    <Columns>
-      <Main>
-        <Card aria-label="Progress">
-          <TitleRow>
-            <CardTitle>{headline(working, standing)}</CardTitle>
-            {/* Match's questions come from the attention read. */}
-            <StandingNote
-              standing={
-                matchQuestions > 0 ? worstStanding([standing, attentionStanding]) : standing
-              }
-            />
-            <HelpButton
-              label="About Processing"
-              explanation="Agents work on the server. Closing this browser does not cancel saved work."
-            />
-            {(startedAt || lotsFormed) && (
-              <Muted>
-                {startedAt && (
-                  <>
-                    Started <EventTime at={startedAt} />
-                  </>
-                )}
-                {startedAt && lotsFormed && ' · '}
-                {lotsFormed && (
-                  <>
-                    {plural(lotsFormed.count, 'lot')} formed by <EventTime at={lotsFormed.at} />
-                  </>
-                )}
-              </Muted>
-            )}
-          </TitleRow>
+    <Page>
+      <Card aria-label="Progress">
+        <TitleRow>
+          <CardTitle>{headline(working, standing)}</CardTitle>
+          <StandingNote standing={standing} />
+          <HelpButton
+            label="About Processing"
+            explanation="Agents work on the server. Closing this browser does not cancel saved work."
+          />
+          {pause && (hasSessions || pause.paused) && (
+            <PauseSlot>
+              <PauseButton
+                paused={pause.paused}
+                change={pause.change}
+                unavailableReason={pause.unavailableReason}
+                readyNow={pause.readyNow}
+              />
+            </PauseSlot>
+          )}
+        </TitleRow>
+        {pause?.paused && standing === 'current' && (
+          <Muted>Paused: no session starts new work until you resume.</Muted>
+        )}
+        <div>
           <ProgressSegments
             size="lg"
             still={still}
@@ -176,97 +165,87 @@ export function ProcessingOverview({
             {source.steps.map((step) => (
               <li key={step.step}>
                 <a href={batchHref(batchId, { tab: 'processing', step: step.step })}>
-                  {step.jobs > 0 ? `${step.label} · ${step.ready} of ${step.jobs}` : step.label}
+                  {step.label}
+                  {step.jobs > 0 && <Muted>{` ${step.ready} of ${step.jobs}`}</Muted>}
                 </a>
               </li>
             ))}
-            <li>
-              <a href={batchHref(batchId, { tab: 'processing', step: 'match' })}>
-                {matchQuestions > 0 ? `Match · ${matchQuestions} need you` : 'Match'}
-              </a>
-            </li>
           </StepLabels>
-          {instructions}
-          {queue}
-        </Card>
+        </div>
+      </Card>
 
-        <Card aria-label="Needs you">
-          <CardTitle>Needs you</CardTitle>
-          <NeedsYouCard
-            batchId={batchId}
-            attention={attention}
-            standing={attentionStanding}
-            source={source}
-            sourceStanding={standing}
-          />
-        </Card>
-
-        {lots.length > 0 && (
-          <Card aria-label="Lots">
-            <CardTitle>Lots</CardTitle>
-            <LotTable batchId={batchId} lots={lots} />
-          </Card>
-        )}
-
-        <Card aria-label="Recent activity">
-          <CardTitle>Recent activity</CardTitle>
-          {activity}
-        </Card>
-      </Main>
-
-      {(sessions.length > 0 ||
-        source.sessions.length > 0 ||
-        sessionList?.more.canLoadMore ||
-        sessionsStanding === 'unavailable') && (
-        <Aside>
-          <Card aria-label="Agent sessions">
-            <TitleRow>
-              <CardTitle>
-                <AiMark>Agent sessions</AiMark>
-              </CardTitle>
-              <Count value={sessions.length} />
-              <StandingNote
-                standing={worstStanding([
-                  // The rows are the session list's; who is working comes from Processing.
-                  standing,
-                  sessionsStanding,
-                  sessionLimit === undefined ? 'current' : limitStanding,
-                ])}
-              />
-              <Muted>
-                {runningSessions} working
-                {sessionLimit !== undefined && ` · limit ${sessionLimit}`}
-              </Muted>
-              {pause && (
-                <PauseButton
-                  paused={pause.paused}
-                  change={pause.change}
-                  unavailableReason={pause.unavailableReason}
-                  readyNow={pause.readyNow}
-                />
-              )}
-            </TitleRow>
-            {pause?.paused && standing === 'current' && (
-              <Muted>Paused: no session starts new work until you resume.</Muted>
-            )}
-            <SessionRows
-              sessions={sessions}
-              more={sessionList?.more}
-              recovery={sessionRecovery}
-              statusStale={sessionStatusStale}
-              paused={source.paused}
-              onOpen={onOpenSession}
-              pageHref={(session) =>
-                sessionPageHref(batchId, session.step, session.jobId, session.attemptId ?? null)
-              }
+      <Columns>
+        <Main>
+          <Card aria-label="Needs you">
+            <NeedsYouCard
+              batchId={batchId}
+              attention={attention}
+              standing={attentionStanding}
+              source={source}
+              sourceStanding={standing}
             />
-            <SmallLink href="#agents">All sessions, every batch</SmallLink>
+          </Card>
+
+          {lots.length > 0 && (
+            <Card aria-label="Lots">
+              <CardTitle>Lots</CardTitle>
+              <LotTable batchId={batchId} lots={lots} />
+            </Card>
+          )}
+
+          <Card aria-label="Recent activity">
+            <CardTitle>Recent activity</CardTitle>
+            {activity}
+          </Card>
+        </Main>
+
+        <Aside>
+          {hasSessions && (
+            <Card aria-label="Agent sessions">
+              <TitleRow>
+                <CardTitle>
+                  <AiMark>Agent sessions</AiMark>
+                </CardTitle>
+                <Count value={sessions.length} />
+                <StandingNote
+                  standing={worstStanding([
+                    // The rows are the session list's; who is working comes from Processing.
+                    standing,
+                    sessionsStanding,
+                    sessionLimit === undefined ? 'current' : limitStanding,
+                  ])}
+                />
+                {sessionLimit !== undefined && <Muted>limit {sessionLimit}</Muted>}
+              </TitleRow>
+              <SessionRows
+                sessions={sessions}
+                more={sessionList?.more}
+                recovery={sessionRecovery}
+                statusStale={sessionStatusStale}
+                paused={source.paused}
+                onOpen={onOpenSession}
+                pageHref={(session) =>
+                  sessionPageHref(batchId, session.step, session.jobId, session.attemptId ?? null)
+                }
+              />
+              <SmallLink href="#agents">All sessions, every batch</SmallLink>
+            </Card>
+          )}
+          <Card aria-label="Instructions">
+            {instructions}
+            {queue}
           </Card>
         </Aside>
-      )}
-    </Columns>
+      </Columns>
+    </Page>
   )
 }
+
+const Page = styled.div`
+  display: grid;
+  gap: ${space[7]};
+  min-width: 0;
+`
 
 // The canvas's flex bases, as on Capture: the main column takes the room until both no longer fit.
 const Columns = styled.div`
@@ -301,17 +280,17 @@ const TitleRow = styled.div`
   }
 `
 
+/** One column per segment of the bar above, with its gap, so each label sits under its own. */
 const StepLabels = styled.ul`
   display: flex;
   gap: ${space[1]};
-  margin: 0;
+  margin: ${space[3]} 0 0;
   padding: 0;
   list-style: none;
   li {
     flex: 1;
     display: grid;
-    justify-items: center;
-    text-align: center;
+    justify-items: start;
     min-width: 0;
   }
   a {
@@ -320,14 +299,24 @@ const StepLabels = styled.ul`
     font-weight: ${typeVar.bodyStrong.weight};
     ${linkTouchArea}
   }
-  span {
-    ${type.small}
-    color: ${color.muted};
+  ${Muted} {
+    display: block;
+    font-weight: ${typeVar.small.weight};
   }
+`
+
+const PauseSlot = styled.span`
+  margin-left: auto;
 `
 
 const SmallLink = styled.a`
   ${type.small}
   color: ${color.accent};
   ${linkTouchArea}
+  /* Its touch area is its own row, clear of the session link above. */
+  ${media.compact} {
+    display: inline-flex;
+    align-items: center;
+    min-height: ${size.touch};
+  }
 `

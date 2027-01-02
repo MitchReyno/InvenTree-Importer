@@ -659,9 +659,9 @@ test('the Overview doesn’t list the previous revision’s attention items whil
     clients: { processing, attention },
   })
   const needsYou = await screen.findByRole('region', { name: 'Needs you' })
-  // Only the first revision's attention read fills this section; Processing's fallback has no sections.
-  const asked = await within(needsYou).findByRole('region', { name: 'Questions · Processing' })
-  expect(within(asked).getByText(PROMPT)).toBeInTheDocument()
+  // Only the attention read gives a count; Processing's fallback has none.
+  await within(needsYou).findByText('1')
+  expect(within(needsYou).getByText(PROMPT)).toBeInTheDocument()
 
   view.rerender(ui(`${batchId}/processing/images/${questionId}`))
   await user.type(await screen.findByLabelText('Quantity'), ANSWER.value)
@@ -679,8 +679,7 @@ test('the Overview doesn’t list the previous revision’s attention items whil
 
   await act(async () => nextAttention.resolve(attentionAfter))
   const landed = screen.getByRole('region', { name: 'Needs you' })
-  const changed = await within(landed).findByRole('region', { name: 'Lots · Review' })
-  expect(within(changed).getByText('Reel A')).toBeInTheDocument()
+  expect(await within(landed).findByRole('link', { name: '1 in Review' })).toBeInTheDocument()
   expect(within(landed).queryByText(PROMPT)).not.toBeInTheDocument()
   expect(processing.answer).toHaveBeenCalledTimes(1)
 })

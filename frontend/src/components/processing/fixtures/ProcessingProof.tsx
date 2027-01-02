@@ -1050,6 +1050,7 @@ export function ProcessingProof() {
                   sessionId={processingLink?.session ?? null}
                   answerOutcomes={answerOutcomes}
                   attention={attention}
+                  attentionStanding="current"
                   navigate={() => {}}
                   onDirtyChange={() => {}}
                   onSaved={async () => {}}

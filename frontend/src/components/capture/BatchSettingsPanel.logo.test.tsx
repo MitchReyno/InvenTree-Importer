@@ -334,6 +334,8 @@ test('Keep my edits says that it waits for a logo, and keeps its focus', async (
   const read = vi.fn(() => new Promise<never>(() => undefined))
   const uploadLogo = vi.fn(() => uploaded.promise as Promise<never>)
   const { user, choose } = await supplierInConflict({ read, uploadLogo })
+  // The refusal reads the newer batch too.
+  read.mockClear()
   const keep = keepButton()
   await choose()
   act(() => keep.focus())

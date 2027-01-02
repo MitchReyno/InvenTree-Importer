@@ -149,6 +149,8 @@ async function keepWhileReading() {
   await page.user.type(page.title, ' A')
   await idle()
   await refuse(saves[0])
+  // The refusal reads the newer batch too.
+  reads.mockClear()
   await page.user.click(keepButton())
   return {
     ...page,

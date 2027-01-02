@@ -49,15 +49,22 @@ The server accepts a setting when the saved value equals `base` or `value`. Othe
 
 ### What is one setting
 
-| Setting on the wire             | Value                                                       |
-| ------------------------------- | ----------------------------------------------------------- |
-| `title`                         | Text                                                        |
-| `default_location`              | The location choice, with its new record                    |
-| `supplier`                      | The choice and No supplier, with its new record             |
-| `order_number`, `purchase_date` | Auto, None or Manual                                        |
-| `shared_tags`, `auto_tags`      | The tags, and the Auto switch                               |
-| `purchase_order`                | The order's settings, or null before it was first turned on |
-| `batch_note`, `order_note`      | Text, or null                                               |
+**Each setting is compared, kept and sent exactly as the server compares it, never in parts.** That is the one rule for the whole form. The page's units are the server's own names, so a part of one can't be a unit. A unit test fails if the two lists differ.
+
+| Setting                         | What it holds                                                                       | The server compares                               | The page compares, keeps and sends |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------- |
+| `title`                         | Text                                                                                | The text                                          | The same                           |
+| `default_location`              | The location choice, with its new record                                            | The choice, and the whole record beside it        | Both, as one                       |
+| `supplier`                      | The choice and No supplier, with its new record                                     | The choice with No supplier, and the whole record | Both, as one                       |
+| `order_number`, `purchase_date` | Auto, None or Manual with its text, each on its own                                 | The mode with its text                            | The same                           |
+| `shared_tags`                   | The tags                                                                            | The whole list                                    | The same                           |
+| `auto_tags`                     | The Auto switch                                                                     | The switch                                        | The same                           |
+| `purchase_order`                | Which order, on or off, Receiving and Lots without a number, or null before a first | All of it, or null                                | The same                           |
+| `batch_note`, `order_note`      | Text, or null, each on its own                                                      | The text or null                                  | The same                           |
+| Custom instructions             | Text, saved by an edit of their own                                                 | The text (`operator-commands.service.ts`)         | The same                           |
+| Each stock default              | One default, such as the tags, or a price with its currency                         | That whole default (`planStockDefaultsEdit`)      | The same, with its own choices     |
+
+The server compares the settings in `settingsAfter`, and the page in `sameUnit`. Both compare a whole value with `sameSaved`.
 
 New records travel beside them as `drafts: [{ draft_id, kind, base, value }]`. `base` is null for one the batch doesn't have, and `value` is null for one the settings no longer use. A save that starts or stops using a new record must name it, or it is refused, so no change to that record goes unseen.
 
@@ -82,7 +89,7 @@ The form keeps two copies of the settings: `base` and `values`. What is unsaved 
 
 **A supplier is one value: the choice, No supplier, and everything in the new record it names.** A location is the same. Nothing inside it is merged. If both clients changed any of it and the results differ, it is a conflict, and Keep takes the operator's whole version over exactly what it read. So the question names every detail that would be replaced. Main's Keep already saves the whole supplier, without saying so.
 
-What two people do to one new supplier at once is the one place where Keep can put back a detail that the operator didn't change. That is a known limit ([#2002](https://github.com/MitchReyno/InvenTree-Importer/issues/2002)), and the question says so first.
+What two people do to one new supplier, one new location or the purchase order at once is the one place where Keep can put back a detail that the operator didn't change. That is a known limit ([#2002](https://github.com/MitchReyno/InvenTree-Importer/issues/2002)), and the question says so first.
 
 **What was seen of a new record moves with what is shown of it.** The form holds each record twice, in `values` and in `base`. When the two come apart, an old detail looks like an edit, or another client's looks seen. So:
 
@@ -91,14 +98,13 @@ What two people do to one new supplier at once is the one place where Keep can p
 - A confirmed save settles the whole supplier it sent. Dropping a record says nothing of what it holds by then, so that one's `base` stays as it was.
 - A logo doesn't join a record that has gone back to what is saved, because it was chosen over what that was before.
 - One that this page's own save retired has no `base` any more. Picked again, it is sent whole.
+- Putting a setting back moves that setting and the records it named, and nothing else. Another setting's save can be on its way, and its answer would then make old text look like an edit.
 
 So the form differs from `base` only where the operator changed it, except for a draft that Keep allowed. The random orders check that after every step.
 
 `settingsEdit` compares every record it is given. So the page gives it only the records its settings use.
 
-The purchase order is three settings here: which order and whether it is on, Receiving, and Lots without a number. They are sent as one.
-
-Each of the order's choices is compared with what it was taken from, before any other is taken. Until an order has been saved there is no `base` for part of one, so it stays empty while any choice is refused. Otherwise the first order that both clients turn on would take an edit for no edit.
+**The purchase order is one value too.** If both clients changed any of its choices and the results differ, it is a conflict, and Keep takes the operator's whole order. The question names each choice that would be replaced. It is part of the same limit, because main's Keep saves the whole order as well.
 
 ### Keep my edits
 
@@ -118,7 +124,7 @@ A conflict with nothing left unsaved ends, because there is nothing to choose.
 
 ### The question names what Keep would replace
 
-A conflict over the supplier is hard to judge from "settings changed elsewhere", because the form shows only the operator's, and Keep takes all of it. So the page merges the newest batch without permission. When the supplier or the location is among the conflicts, it says above the same two buttons what would be replaced: the choice, No supplier, and each detail of the new record that differs, a logo included. Until it has read the batch that refused the save, it says that it can't tell yet. The form keeps what was typed until a button is pressed. Other settings keep today's message.
+A conflict over a setting with several details is hard to judge from "settings changed elsewhere", because the form shows only the operator's, and Keep takes all of it. So the page merges the newest batch without permission. When the supplier, the location or the purchase order is among the conflicts, it says above the same two buttons what would be replaced: the choice, No supplier, each detail of the new record that differs, a logo included, and each of the order's choices that differs. Until it has read the batch that refused the save, it says that it can't tell yet. The form keeps what was typed until a button is pressed. Other settings keep today's message.
 
 ## State, authority and failure behavior
 
@@ -157,7 +163,8 @@ Nothing new is persisted. On the page:
 | The same, for instructions                                                        | Nothing is saved again. The answer is the review as it is by then, and only this page's own text moves `base` |
 | Keep pressed again after its save was refused                                     | The edits only made here are still edits, and are sent again                                                  |
 | A logo upload confirmed while composing instructions                              | Both are sent once composing ends                                                                             |
-| Both clients first turn on a purchase order                                       | Each of its choices that differs is a conflict                                                                |
+| Both clients first turn on a purchase order                                       | A conflict if any of its choices differ. Keep saves the operator's whole order                                |
+| Another of the order's choices is saved after Keep                                | Refused, and the whole order is asked about again                                                             |
 | A photo added elsewhere before a logo upload                                      | The upload reads the media revision first. One added between the two refuses it, and it sends itself again    |
 | Retry finds the request was never saved                                           | It is saved, or refused as a conflict                                                                         |
 | A save refused for another reason                                                 | The edit stays; the next change is a new payload                                                              |
@@ -181,7 +188,8 @@ Nothing new is persisted. On the page:
 | The same after Keep, edited again before that save is answered                    | Permission ends, and it is refused and asked again in the same way                                            |
 | A new supplier picked while a save that retires it is on its way                  | Its `base` goes with it, so it is sent whole and nothing is asked                                             |
 | A Part's new supplier chosen here and edited elsewhere                            | Compared through the record it names                                                                          |
-| A purchase order made since                                                       | Its settings go back to what is saved, base included                                                          |
+| A purchase order made since                                                       | Its settings go back to what is saved, base included. No other setting moves                                  |
+| A purchase order that can't be turned off                                         | It is on again, with any choice made on it since still an edit                                                |
 | Discard                                                                           | `values` go back to `base`, then follow                                                                       |
 
 ### Tried on paper
@@ -191,6 +199,7 @@ Nothing new is persisted. On the page:
 - **Remembering only the kept draft.** Then a put-back value would be sent over the newer one. So the earlier `base` is kept too.
 - **A Part's new record never used by the settings.** Naming every unused record would make each form unsaved for ever. Only records the settings stop using are named.
 - **Merging two clients' edits to one new supplier field by field.** Rounds 4, 5 and 6 each found another order where a field's `base` no longer said what was seen. With one value there is no part to lose track of.
+- **The order's three choices as settings of their own.** The server compares them as one, so a page that compared them apart needed a special case for the first order, and still missed one of them. Comparing them apart on the server too would work, but a first order has no value to compare each with.
 - **Only sending the choice with every edit to its record.** The server would then trust each page to do it. Its own rule can't be forgotten, so both are there.
 - **A logo inside a permission.** Three review rounds each found another order in which a waiting logo went over another client's. See [the upload](#an-upload-and-keep-never-overlap).
 - **Another client's logo while one uploads.** The upload replaces nothing. The logo is compared when its supplier is saved, as any edit is.
@@ -237,7 +246,7 @@ No migration and no stored shape changes. A new client level makes the server re
 
 - Processing and the evidence groups have no Keep. Instructions refused there stay as typed, and the operator discards them to see the saved text, as they do today after a conflict.
 - Keep can need another press when others save at the same moment. Nothing is lost.
-- When two people edit one new supplier or location at once, Keep saves one whole version. The question says what it replaces. Saving both would need a choice for each field, which is out of scope ([#2002](https://github.com/MitchReyno/InvenTree-Importer/issues/2002)).
+- When two people edit one new supplier, one new location or the purchase order at once, Keep saves one whole version. The question says what it replaces. Saving both would need a choice for each field, which is out of scope ([#2002](https://github.com/MitchReyno/InvenTree-Importer/issues/2002)).
 - A client that saves a new record which neither its settings nor the save uses is refused. Only two test fixtures did that, and both now choose the supplier they add.
 - Keep waits for a logo on its way, for as long as the upload's own time limit or until the operator drops it.
 - A form closed during an upload, or a logo dropped after it did arrive, can leave an unused image in the batch's photos. The operator can remove it there.

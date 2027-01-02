@@ -128,6 +128,10 @@ function taking(unit: Unit, into: Held, from: Held): Held {
   return { ...values, drafts: values.drafts.filter(({ draft_id: id }) => used.has(id)) }
 }
 
+it('compares each setting whole, as the server does', () => {
+  expect([...SETTINGS_UNITS].sort()).toEqual(Object.keys(held().settings).sort())
+})
+
 describe('a setting saved by someone else', () => {
   it.each(ALL)('%s follows unless it was edited here, and no other setting moves', (unit) => {
     const base = at(0)
@@ -157,7 +161,7 @@ describe('a setting saved by someone else', () => {
   })
 
   // With only two values, both sides can't change one differently.
-  const CLASHING = ALL.filter((unit) => !['auto_tags', 'receiving'].includes(unit))
+  const CLASHING = ALL.filter((unit) => unit !== 'auto_tags')
 
   it.each(CLASHING)('%s edited on both sides is the operator’s to allow', (unit) => {
     const base = at(0)
@@ -211,6 +215,12 @@ describe('a kept edit', () => {
     const ended = withPermissionsEnded(draft)
     expect(ended).toEqual(edited(base, held({ title: 'Mine' })))
     expect(merge(draft, held({ title: 'Later' })).conflicts).toEqual(['title'])
+  })
+
+  it('needs no permission once what it was first made over is saved again', () => {
+    const { draft, conflicts } = merge(allow().draft, base)
+    expect(conflicts).toEqual([])
+    expect(draft).toEqual(edited(base, held({ title: 'Mine' })))
   })
 
   it('needs no permission once it is what is saved, or is dropped', () => {
@@ -611,33 +621,37 @@ it('a permission for the settings stays while only the instructions are read', (
 })
 
 describe('a purchase order first turned on by both clients', () => {
-  const turnedOn = (missing_sku: 'ask' | 'link' | 'placeholder', id = '1') =>
-    held({
-      purchase_order: {
-        draft_id: ORDER.replace(/.$/u, id),
-        enabled: true,
-        receiving: 'receive',
-        missing_sku,
-      },
-    })
+  const turnedOn = (
+    missing_sku: 'ask' | 'link' | 'placeholder',
+    receiving: 'receive' | 'link' = 'receive',
+  ) => held({ purchase_order: { draft_id: ORDER, enabled: true, receiving, missing_sku } })
 
-  it('asks about each choice that differs', () => {
-    const { conflicts } = merge(edited(held(), turnedOn('link')), turnedOn('ask', '2'), ALL)
-    expect(conflicts).toEqual(['order', 'missing_sku'])
+  const mine = edited(held(), turnedOn('link'))
+
+  it('is asked about whole, whichever of its choices differ', () => {
+    for (const theirs of [turnedOn('ask'), turnedOn('link', 'link')]) {
+      const { draft, conflicts } = merge(mine, theirs)
+      expect(conflicts).toEqual(['purchase_order'])
+      expect(draft).toEqual(mine)
+    }
   })
 
-  it('still asks about one choice after the others agree', () => {
-    const first = merge(edited(held(), turnedOn('link')), turnedOn('ask'))
-    expect(first.conflicts).toEqual(['missing_sku'])
-    expect(first.draft.base.settings.purchase_order).toBeNull()
-    expect(merge(first.draft, turnedOn('ask')).conflicts).toEqual(['missing_sku'])
+  it('is asked about again when another choice is saved after Keep', () => {
+    const { draft } = merge(mine, turnedOn('ask'), ALL)
+    const later = turnedOn('ask', 'link')
+    expect(settingsAfter(later, settingsEdit(draft.base, draft.values)!)).toEqual({
+      changed: ['purchase_order'],
+    })
+    const again = merge(draft, later)
+    expect(again.conflicts).toEqual(['purchase_order'])
+    expect(again.draft).toEqual(mine)
   })
 
   it('has to be allowed again once one of its choices changes', () => {
-    const { draft } = merge(edited(held(), turnedOn('link')), turnedOn('ask', '2'), ALL)
-    expect(draft.base).toEqual(turnedOn('ask', '2'))
+    const { draft } = merge(mine, turnedOn('ask'), ALL)
+    expect(draft.base).toEqual(turnedOn('ask'))
     const changed = afterChange({ ...draft, values: turnedOn('placeholder') })
-    expect(changed.base.settings.purchase_order).toBeNull()
+    expect(changed).toEqual(edited(held(), turnedOn('placeholder')))
   })
 })
 
@@ -676,24 +690,7 @@ describe('a confirmed save', () => {
     expect(after).toEqual(edited(held({ title: 'Mine.' }), draft.values))
   })
 
-  it('takes the server’s form of each of an order’s choices', () => {
-    const order = (missing_sku: 'ask' | 'link' | 'placeholder') => ({
-      draft_id: ORDER,
-      enabled: true,
-      receiving: 'receive' as const,
-      missing_sku,
-    })
-
-    const values = held({ purchase_order: order('placeholder') })
-    const change = {
-      settings: { purchase_order: { base: null, value: order('link') } },
-      drafts: [],
-    }
-    const saved = held({ purchase_order: order('ask') })
-    expect(afterSave(edited(held(), values), change, saved)).toEqual(edited(saved, values))
-  })
-
-  it('bases a later edit of any of an order’s choices on it', () => {
+  it('bases a later edit of any of an order’s choices on the whole order it sent', () => {
     const order = (receiving: 'receive' | 'link', missing_sku: 'ask' | 'link') =>
       held({ purchase_order: { draft_id: ORDER, enabled: true, receiving, missing_sku } })
 
@@ -754,6 +751,16 @@ describe('a confirmed save', () => {
     })
   })
 
+  it('is shown in a supplier it edited, put aside while the order was put back', () => {
+    const part = held({}, [company()])
+    const typed = held({ supplier: names(COMPANY) }, [company({ name: 'Mine' })])
+    const change = settingsEdit(part, typed)!
+    const aside = { ...typed, settings: { ...typed.settings, supplier: existing } }
+    const back = putBack(edited(part, aside), part, ['purchase_order'])
+    const after = afterSave(back, change, typed)
+    expect(after).toEqual(edited(typed, aside))
+  })
+
   it('bases a supplier it retired, picked since, on nothing', () => {
     const before = held({}, [company()])
     const picked = held({ supplier: names(COMPANY), title: 'Mine' }, [company()])
@@ -794,15 +801,19 @@ describe('settings put back as saved', () => {
     expect(back.values.settings.purchase_order?.receiving).toBe('receive')
   })
 
-  it('still ask about the order’s other choices when no order was saved before', () => {
-    const order = (id: string, receiving: 'receive' | 'link') =>
-      held({ purchase_order: { draft_id: id, enabled: true, receiving, missing_sku: 'ask' } })
+  it('take the order whole, so that a later change to it is compared with that', () => {
+    const order = (draft_id: string, receiving: 'receive' | 'link') =>
+      held({ purchase_order: { draft_id, enabled: true, receiving, missing_sku: 'ask' } })
 
-    const [mine, saved] = [order(ORDER, 'link'), order(OTHER, 'receive')]
-    const back = putBack(edited(held(), mine), saved, ['order'])
-    expect(sameUnit('order', back.values, saved)).toBe(true)
-    expect(merge(back, saved).conflicts).toEqual(['receiving'])
-    expect(putBack(edited(held(), mine), saved, ['order', 'receiving']).base).toEqual(saved)
+    const saved = order(OTHER, 'receive')
+    const back = putBack(edited(held(), order(ORDER, 'link')), saved, ['purchase_order'])
+    expect(back).toEqual(edited(saved, saved))
+    const changed = { ...back, values: order(OTHER, 'link') }
+    expect(merge(changed, saved).conflicts).toEqual([])
+    const switchedOff = held({
+      purchase_order: { ...saved.settings.purchase_order!, enabled: false },
+    })
+    expect(merge(changed, switchedOff).conflicts).toEqual(['purchase_order'])
   })
 
   it('show a record that is then unused as it is saved', () => {
@@ -810,6 +821,16 @@ describe('settings put back as saved', () => {
     const mine = held({ supplier: names(COMPANY) }, [company({ description: 'Mine' })])
     const saved = held({}, [company({ description: 'Theirs' })])
     expect(putBack(edited(base, mine), saved, ['supplier'])).toEqual(edited(saved, saved))
+  })
+
+  it('show one that was replaced here as it is saved, before and after that is kept', () => {
+    const base = held({ supplier: names(COMPANY) }, [company()])
+    const mine = held({ supplier: existing }, [company({ description: 'Mine' })])
+    const saved = held({}, [company({ description: 'Theirs' })])
+    const draft = edited(base, mine)
+    for (const each of [draft, merge(draft, saved, ALL).draft]) {
+      expect(putBack(each, saved, ['supplier'])).toEqual(edited(saved, saved))
+    }
   })
 
   it('bring a supplier’s new record back, and leave another as entered', () => {

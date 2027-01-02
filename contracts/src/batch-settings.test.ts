@@ -218,6 +218,26 @@ describe('a new record', () => {
     )
   })
 
+  test('is named as gone when a form that chose it doesn’t hold it, so the server can refuse', () => {
+    const { supplier } = acme.settings
+    const edit = settingsEdit(acme, state({ ...acme.settings }, []))!
+    assert.deepEqual(edit.settings, { supplier: { base: supplier, value: supplier } })
+    assert.deepEqual(
+      edit.drafts.map(({ value }) => value),
+      [null],
+    )
+  })
+
+  test('isn’t named for a change of another setting, so another client’s edit to it stays', () => {
+    const edit = settingsEdit(acme, state({ ...acme.settings, title: 'Trays' }, [company('Acme')]))!
+    assert.deepEqual(edit.drafts, [])
+    const renamed = state(acme.settings, [company('Renamed')])
+    assert.deepEqual(
+      settingsAfter(renamed, edit),
+      state({ ...acme.settings, title: 'Trays' }, [company('Renamed')]),
+    )
+  })
+
   test('can’t be edited once another client chose something else, though a Part keeps it', () => {
     const edit = settingsEdit(acme, state({ supplier: supplied(COMPANY) }, [company('Bolt')]))!
     const elsewhere = (name: string) => state({ supplier: CHANGES.supplier }, [company(name)])

@@ -591,12 +591,26 @@ export function BatchSettingsPanel({
   }
 
   /**
-   * Shows the settings an order refused as they are saved, or the order itself when it named none,
-   * and sends whatever else was changed with them.
+   * Shows the settings an order refused as they are saved, and sends whatever else was changed with
+   * them. A refusal that names none is of the order being left, so it is the batch's order again.
    */
   function putOrderBack(fields: readonly string[]) {
     const units = ORDER_MADE_WITH.filter((unit) => fields.includes(unit))
-    restoreOrder(units.length ? units : ['order'])
+    if (units.length) {
+      restoreOrder(units)
+      return
+    }
+    const saved = savedValues(batch, '').settings.purchase_order
+    if (saved) {
+      const { draft_id, enabled } = saved
+      setValue('intent.purchase_order', {
+        ...saved,
+        ...getValues('intent.purchase_order'),
+        draft_id,
+        enabled,
+      })
+    }
+    queueSettings(batch)
   }
 
   function restoreOrder(units: readonly Unit[]) {
