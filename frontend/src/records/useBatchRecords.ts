@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { hashKey, useQueries, useQueryClient } from '@tanstack/react-query'
 import {
   MAX_EXISTING_RECORDS,
   defaultLocationDraft,
@@ -20,6 +20,7 @@ import { WritesBlocked } from '#/lifecycle/write-gate'
 import { CATALOGUE_CHECK_MS, type CatalogueCheck } from '#/catalogue/check'
 import { freshReads } from '#/queries/fresh-reads'
 import { useReadStandings } from '#/queries/standing'
+import { settledChunks, type ChunkVisit } from './settled-chunks'
 import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
 
@@ -225,36 +226,15 @@ export function useExistingValues(
   const baseLookupEnabled =
     useLookup && !lookupClosed && !isRevisionStale && revision !== undefined && chunks.length > 0
 
-  let settledPrefix = 0
-  if (baseLookupEnabled && revision !== undefined) {
-    const now = Date.now()
-    while (settledPrefix < chunks.length) {
-      const state = queryClient.getQueryState(
-        existingChunkQueryKey(scope, batchId, revision, chunks[settledPrefix]),
-      )
-      const age = now - (state?.dataUpdatedAt ?? 0)
-      const freshSuccess =
-        state?.status === 'success' &&
-        !state.isInvalidated &&
-        state.fetchStatus !== 'fetching' &&
-        age < CATALOGUE_CHECK_MS
-      // One being read again still counts, or the chunks after it would lose their own timers. One
-      // left longer, as on a return to the page, is read before them.
-      const rereading =
-        state?.status === 'success' &&
-        state.fetchStatus === 'fetching' &&
-        age < 2 * CATALOGUE_CHECK_MS
-      const errored = state?.status === 'error'
-      if (freshSuccess || rereading || errored) {
-        settledPrefix += 1
-      } else {
-        break
-      }
-    }
-  }
-
   const chunkQueryKeys = chunks.map((chunk) =>
     existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
+  )
+  const visit = useRef<ChunkVisit>(new Map())
+  const settledPrefix = settledChunks(
+    visit.current,
+    baseLookupEnabled ? chunkQueryKeys.map((key) => hashKey(key)) : [],
+    (hash) => queryClient.getQueryCache().get(hash)?.state,
+    Date.now(),
   )
   // Renders again on a live hint or an expired read, so a chunk that failed starts retrying.
   const chunkStandings = useReadStandings(chunkQueryKeys)
