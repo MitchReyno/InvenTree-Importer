@@ -16,15 +16,16 @@ The fault is that the page's judgment of what is newest decides what is written.
 
 ## Decisions and alternatives
 
-### Three PRs, server first
+### Four PRs, server first
 
 The contract is strict, so the server and the page change their requests together. The page's own logic can follow.
 
 1. **The server compares.** The contract, the server, and a small change to the page: each setting is sent with the value of the batch its save was going to replace anyway. Settings then save and conflict as they do today. Instructions are sent with the text they were typed over, so the server refuses old ones over newer ones. Keep still allows whatever the form holds once its read answers.
-2. **The merge.** Pure functions that say what follows, what stays and what needs permission. Nothing calls them yet.
-3. **The page uses it.** What the operator didn't change follows, and Keep permits one draft over one value. This closes #1676 and #1694.
+2. **The rule.** How a form's value stands against what is saved, and how long a permission lasts. Alone, because other forms need it first.
+3. **The merge.** Pure functions that say what follows, what stays and what needs permission. Nothing calls them yet.
+4. **The page uses it.** What the operator didn't change follows, and Keep permits one draft over one value. This closes #1676 and #1694.
 
-No old shape is read at any point. Each is safe alone: the first can only refuse more than today, the second changes nothing an operator sees, and the third sends the same requests with fewer settings in them.
+No old shape is read at any point. Each is safe alone: the first can only refuse more than today, the next two change nothing an operator sees, and the last sends the same requests with fewer settings in them.
 
 ### The rule is in one place
 
@@ -89,7 +90,7 @@ Each part of a setting is compared with what that part was taken from, before an
 4. Otherwise move each conflict's `base`, and remember its draft and its earlier `base`.
 5. Send at the revision read.
 
-A remembered permission ends at the next edit that changes the draft. If the draft went back to its earlier `base`, the field shows the saved value. Otherwise `base` goes back, so the server refuses it and the operator is asked again.
+A remembered permission ends at the next edit that changes the draft, or once nothing is left unsaved. If the draft went back to its earlier `base`, the field shows the saved value. Otherwise `base` goes back, so the server refuses it and the operator is asked again.
 
 ### The queue no longer holds saved values
 
@@ -140,6 +141,8 @@ Nothing new is persisted. On the page:
 | A logo upload against a record renamed elsewhere           | Keep leaves the operator's name, and the logo joins it                                                        |
 | A logo upload confirmed while its record's save is waiting | It joins the record, and a permission covers the record with its logo                                         |
 | A new supplier dropped here and edited elsewhere           | Refused; Keep allows it                                                                                       |
+| The same, replaced by one that a Part names                | Refused; Keep allows it                                                                                       |
+| A logo upload fails after Keep                             | The supplier follows what is saved, unless it was edited here                                                 |
 | A new supplier edited here and dropped elsewhere           | A conflict; Keep brings it back with the edit                                                                 |
 | A Part's new supplier chosen here and edited elsewhere     | Compared through the record it names                                                                          |
 | A purchase order made since                                | Its settings go back to what is saved, base included                                                          |

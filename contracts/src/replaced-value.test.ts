@@ -1,6 +1,17 @@
 import { assert, describe, test } from 'vitest'
 import { mayReplace, permissionStanding, sameSaved, valueStanding } from './replaced-value.ts'
 
+const ignoringCase = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
+
+/** The same three values, alike by the default comparison, and only by the caller's own. */
+const spelled = (...values: [string, string, string]) => [
+  { values, same: undefined },
+  {
+    values: values.map((value, at) => [value, value.toLowerCase(), value.toUpperCase()][at]),
+    same: ignoringCase,
+  },
+]
+
 describe('a value saved over another', () => {
   test('compares what the values hold, whatever the order of their fields', () => {
     assert.isTrue(sameSaved({ a: '1', b: [null] }, { b: [null], a: '1' }))
@@ -28,33 +39,44 @@ describe('a value saved over another', () => {
     )
   })
 
-  test('stands by who changed it', () => {
-    const edited = { base: 'Old', value: 'Mine' }
-    const untouched = { base: 'Old', value: 'Old' }
-    assert.equal(valueStanding(untouched, 'Theirs'), 'untouched')
-    assert.equal(valueStanding(edited, 'Mine'), 'agreed')
+  test('is compared as the caller compares', () => {
+    assert.isFalse(mayReplace('OLD', { base: 'old', value: 'mine' }))
+    assert.isTrue(mayReplace('OLD', { base: 'old', value: 'mine' }, ignoringCase))
+  })
+})
+
+describe('a form’s value', () => {
+  test.each([
+    // base, value, saved, standing, and the same while a change is on its way
+    ['Old', 'Old', 'Old', 'untouched', 'agreed'],
+    ['Old', 'Old', 'Theirs', 'untouched', 'clash'],
     // Also where it was changed and changed back: it is what this was typed over.
-    assert.equal(valueStanding(edited, 'Old'), 'edited')
-    assert.equal(valueStanding(edited, 'Theirs'), 'clash')
+    ['Old', 'Mine', 'Old', 'edited', 'edited'],
+    ['Old', 'Mine', 'Mine', 'agreed', 'agreed'],
+    ['Old', 'Mine', 'Theirs', 'clash', 'clash'],
+  ])('taken from %s, now %s, with %s saved, is %s', (base, value, saved, standing, waiting) => {
+    for (const { values, same } of spelled(base, value, saved)) {
+      const held = { base: values[0], value: values[1] }
+      assert.equal(valueStanding(held, values[2], { same }), standing)
+      assert.equal(valueStanding(held, values[2], { same, pending: true }), waiting)
+    }
   })
+})
 
-  test('counts a change it doesn’t show yet', () => {
-    const waiting = { base: 'Old', value: 'Old' }
-    assert.equal(valueStanding(waiting, 'Theirs', { pending: true }), 'clash')
-    assert.equal(valueStanding(waiting, 'Old', { pending: true }), 'agreed')
-  })
-
-  test('uses the caller’s own comparison', () => {
-    const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
-    assert.equal(valueStanding({ base: 'old', value: 'OLD' }, 'Theirs', { same }), 'untouched')
-    assert.isTrue(mayReplace('OLD', { base: 'old', value: 'mine' }, same))
-  })
-
-  test('is allowed for one draft only', () => {
-    const permission = { draft: 'Mine', before: 'Old' }
-    assert.equal(permissionStanding('Mine', permission), 'lasts')
-    assert.equal(permissionStanding('Old', permission), 'put back')
-    assert.equal(permissionStanding('Mine!', permission), 'ended')
-    assert.equal(permissionStanding('Old', permission, { pending: true }), 'ended')
+describe('a permission', () => {
+  test.each([
+    // draft, before, value, standing, and the same while a change is on its way
+    ['Mine', 'Old', 'Mine', 'lasts', 'lasts'],
+    ['Mine', 'Old', 'Old', 'put back', 'ended'],
+    ['Mine', 'Old', 'Mine!', 'ended', 'ended'],
+    // Given only for a change on its way, so there is no edit of its own.
+    ['Old', 'Old', 'Old', 'put back', 'lasts'],
+    ['Old', 'Old', 'Mine', 'ended', 'ended'],
+  ])('for %s over %s, with %s shown, %s', (draft, before, value, standing, waiting) => {
+    for (const { values, same } of spelled(draft, before, value)) {
+      const permission = { draft: values[0], before: values[1] }
+      assert.equal(permissionStanding(values[2], permission, { same }), standing)
+      assert.equal(permissionStanding(values[2], permission, { same, pending: true }), waiting)
+    }
   })
 })

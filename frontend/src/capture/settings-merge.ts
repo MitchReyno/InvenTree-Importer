@@ -1,3 +1,4 @@
+/** @planned settings-name-what-they-replace The Batch settings panel uses it in the next change. */
 import {
   permissionStanding,
   sameSaved,
@@ -170,23 +171,31 @@ function mergedRecord(
   if (recordNamed(unit, merged) !== id) {
     return null
   }
+  // Only this side gives up the other new record it replaces, so an edit to that elsewhere counts.
+  const replaced = recordNamed(unit, base)
+  const givesUp = replaced !== id && replaced === recordNamed(unit, saved)
+  const [givenUp, givenUpNow] = [base, saved].map((held) =>
+    replaced && givesUp ? recordOf(held, replaced) : undefined,
+  )
   const record: Fields = {}
   const before: Fields = {}
-  let { clash } = chosen
+  let clash = chosen.clash || !sameSaved(givenUp?.value ?? null, givenUpNow?.value ?? null)
   for (const [field, value] of Object.entries(mine.value)) {
     const [from, theirs] = [was, now].map((each) => (each.value as Fields)[field])
     const each = mergedValue(value, from, theirs)
+    const logoClash = logoWaits && field === 'logo' && !sameSaved(theirs, from)
     record[field] = each.value
-    before[field] = each.clash ? from : theirs
-    clash ||= each.clash || (logoWaits && field === 'logo' && !sameSaved(theirs, from))
+    before[field] = each.clash || logoClash ? from : theirs
+    clash ||= each.clash || logoClash
   }
 
   const recorded = (held: Held, value: Fields) =>
     withRecord(held, id, { ...mine, value } as unknown as CaptureReferenceDraftDto)
 
+  const earlier = recorded(withChoice(unit, merged, chosen.clash ? base : saved), before)
   return {
     values: recorded(merged, record),
-    before: recorded(withChoice(unit, merged, chosen.clash ? base : saved), before),
+    before: givenUp ? withRecord(earlier, givenUp.draft_id, givenUp) : earlier,
     clash,
   }
 }
@@ -195,6 +204,15 @@ const without = (kept: SettingsDraft['kept'], unit: Unit) => {
   const { [unit]: _ended, ...others } = kept
   return others
 }
+
+/**
+ * `base` without an order again, if it had none, for when one of the order's choices still waits.
+ * Taking another of them took them all.
+ */
+const withoutFirstOrder = (base: Held, earlier: Held): Held =>
+  earlier.settings.purchase_order
+    ? base
+    : { ...base, settings: { ...base.settings, purchase_order: null } }
 
 type MergeRules = {
   units: readonly Unit[]
@@ -241,12 +259,8 @@ export function mergeSaved(
       }
     }
   }
-  // Without an order in the base, taking one of its choices took them all, the refused one too.
   const refused = ORDER_UNITS.some((unit) => conflicts.includes(unit) && !permitted.has(unit))
-  if (refused && !base.settings.purchase_order) {
-    const settings = { ...next.base.settings, purchase_order: null }
-    next = { ...next, base: { ...next.base, settings } }
-  }
+  next = { ...next, base: refused ? withoutFirstOrder(next.base, base) : next.base }
   return { draft: units.includes('supplier') ? withOtherRecords(next, saved) : next, conflicts }
 }
 
@@ -277,8 +291,9 @@ export function withPermissionsEnded(draft: SettingsDraft): SettingsDraft {
 const permissions = ({ kept }: SettingsDraft) => Object.entries(kept) as [Unit, Permission][]
 
 /**
- * The form after the operator changed it. A permission lasts while its draft does: put back, the
- * field shows the saved value, and changed to anything else, it may replace that no longer.
+ * The form after the operator changed it, or a logo's upload failed. A permission lasts while its
+ * draft does: put back, the field shows the saved value, and changed to anything else, it may
+ * replace that no longer. With nothing left unsaved it isn't needed.
  */
 export function afterChange(draft: SettingsDraft, logoFor?: string | null): SettingsDraft {
   let next = draft
@@ -287,11 +302,15 @@ export function afterChange(draft: SettingsDraft, logoFor?: string | null): Sett
     const { values, base } = next
     const same = comparing(unit, values)
     const pending = logoWaitsFor(unit, values, logoFor)
+    const kept = without(next.kept, unit)
+    if (!pending && same(values, base)) {
+      next = { values, base, kept }
+      continue
+    }
     const standing = permissionStanding(values, permission, { same, pending })
     if (standing === 'lasts') {
       continue
     }
-    const kept = without(next.kept, unit)
     next =
       standing === 'put back'
         ? { values: withUnit(unit, values, base, allowed), base, kept }
@@ -347,7 +366,8 @@ export function putBack(draft: SettingsDraft, saved: Held, units: readonly Unit[
     values = withUnit(unit, values, saved)
     kept = without(kept, unit)
   }
-  return { values, base, kept }
+  const waiting = ORDER_UNITS.some((unit) => !sameUnit(unit, values, saved))
+  return { values, base: waiting ? withoutFirstOrder(base, draft.base) : base, kept }
 }
 
 /** The form once its own save of the instructions is confirmed. */

@@ -24,9 +24,11 @@
 
 - 2027-01-02T15:30+11:00, task 1.5: [#1935](https://github.com/MitchReyno/InvenTree-Importer/issues/1935), [#1930](https://github.com/MitchReyno/InvenTree-Importer/issues/1930) (both introduced by #1925) and #1929 (`Pre-existing`, from #87) have their `TODO` markers here. `Pre-existing` for this change.
 
-- 2027-01-02T17:54+11:00, plan: the page's work is split again. PR-B is now the merge alone, and the page is PR-C. `valueStanding` and `permissionStanding` are its first commit, so `edit-saved-values-one-way` can take them early.
+- 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are a pull request of their own, from `main`, because `edit-saved-values-one-way` needs `valueStanding` before PR-B is ready. `permissionStanding` goes with it, to keep the rule in one place.
 
-- 2027-01-02T17:54+11:00, task 2: random forms put through the merge found one fault. With no order saved before, accepting one of the order's choices took the whole saved order as `base`, a refused choice included, so the next comparison saw no conflict. `Introduced`, and fixed here.
+- 2027-01-02T17:54+11:00, plan: the page's work is split again. PR-B is now the merge alone, and the page is PR-C.
+
+- 2027-01-02T17:54+11:00, task 3: random forms put through the merge found one fault. With no order saved before, accepting one of the order's choices took the whole saved order as `base`, a refused choice included, so the next comparison saw no conflict. `Introduced`, and fixed here.
 
 ## Review rounds
 
@@ -54,3 +56,21 @@
   - `Introduced`, all fixed: two guides named the wrong scope or owner, the tests' stand-in for the server gave unchanged records a new version, and some panel tests showed a review at a revision the page would never pass.
 - 2027-01-02T17:58+11:00, impact check before PR-B's first round. Nothing imports the merge yet, and the two new functions in contracts change nothing for the server. Tried to break the merge with 20,000 random sets of forms: nothing edited here is lost, nothing in conflict moves, what isn't edited follows, and a permission ends when its draft is put back or a later value is saved.
   - Found: the purchase order fault above. Six rules also had no test that failed without them, and have one now.
+- 2027-01-02T18:06+11:00, round 1 on 52732cb5e, a fresh Claude Opus 5.6: nothing wrong in normal use, and a test gap that had to be closed. All findings are `Introduced`.
+  - The tests missed six ways to break them, mostly a caller's own comparison being ignored. Covered now.
+  - The comments didn't say what a change still on its way, a looser comparison or an unanswered save means. They do now.
+  - A permission given while only an upload waits has a draft equal to its earlier value, so it lasted after that upload failed. Left for PR-B at first.
+- 2027-01-02T18:06+11:00, impact check before round 2: only comments and tests changed. Nothing calls either function yet, and the server's comparison is as it was. Broke the functions in 13 ways, and a test failed each time.
+- 2027-01-02T18:14+11:00, round 2 on 45350c165, a fresh Claude Opus 5.6: nothing blocking, 4 smaller. All `Introduced`, and fixed.
+  - The permission above is now put back once nothing waits, by asking that before whether it lasts.
+  - Two more faults in `valueStanding` passed the tests, both with a change on its way. The comment on a permission didn't explain its three results. Round 1's entry claimed too much.
+- 2027-01-02T18:14+11:00, impact check before round 3: asking in the other order changes an answer only when a permission's draft equals its earlier value. Nothing calls it yet. Broke the functions in 16 ways, and a test failed each time.
+- 2027-01-02T18:23+11:00, round 3 on 58e13f84b, a fresh Claude Opus 5.6: nothing blocking, 3 smaller, all `Introduced`. Three rounds in a row found a combination with no test. PR-B replaces the single cases with a table of every combination, each also with a change on its way and with a caller's own comparison.
+  - For PR-C: a finished upload has to join its supplier before the permission is asked about again.
+- 2027-01-02T18:20+11:00, PR-B round 1, a fresh Claude Opus 5.6 on 55d54b9ca: 1 blocking, 3 not. All `Introduced`, and fixed.
+  - Blocking: a supplier replaced here by one that a Part names hid another client's edit to the replaced one, and the next save dropped it. Only the record chosen now was compared. Both are now, while the saved settings still use the first.
+  - A permission that covered a waiting logo didn't end fully when the supplier changed again, so the logo could go over another client's without being asked about.
+  - Putting back which order is used took the order's other choices as seen, as in the fault found before this round. One helper now does both.
+  - A test comment hid that Lots without a number was never in conflict in the tests.
+- 2027-01-02T18:20+11:00, impact check before PR-B round 2. The random forms had passed because none held a record that only a Part names, or a logo. With both added, 20,000 pass.
+  - Found: a first fix also asked when both clients had replaced the supplier alike. And once a logo failed, a permission with nothing left unsaved stayed, so the next edit of that supplier would have been refused. Both fixed.
