@@ -1,4 +1,3 @@
-import { clock, sleep } from '#/time/clock.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { repairLotIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from '../claim-gate.service.ts'
@@ -30,9 +29,6 @@ import {
   openingManifest,
   turnPending,
 } from './turn-opening.service.ts'
-
-const SLOT_WAIT_MS = 500
-const SLOT_WAIT_LIMIT_MS = 30_000
 
 /** What a claim needs of the runner's dependencies. */
 export interface TurnClaimDeps {
@@ -80,9 +76,19 @@ export function isIdleClaim(claimed: unknown): claimed is readonly ['idle', Sess
   return Array.isArray(claimed)
 }
 
+/** What a claim came to: a turn to drive, why there is none, or undefined without a free slot. */
+export type TurnClaim = Awaited<ReturnType<typeof claimTurn>>
+
+/** A claim that started a turn. */
+export function isStartedTurn(
+  claimed: TurnClaim,
+): claimed is Exclude<TurnClaim, string | undefined | readonly unknown[]> {
+  return typeof claimed === 'object' && !isIdleClaim(claimed)
+}
+
 /**
  * Claims the session's next turn with a slot, or says why it can't start: undefined without a
- * free slot, for which the caller waits.
+ * free slot, when the session stays queued.
  */
 export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
   const { pool, config } = deps
@@ -96,7 +102,7 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
     if (!row || row.lineageId !== (group ? group.lineageId : row.jobId)) {
       throw new Error('session_not_queued')
     }
-    // The retained command, not the workflow that delivered the attempt, binds the account.
+    // The retained command binds the account.
     if (
       row.actorId !== config.actorId ||
       row.targetId !== config.targetId ||
@@ -191,7 +197,7 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
       }
       return ['idle', idle] as const
     }
-    // Without a free slot the session stays queued; the caller waits and tries again.
+    // Without a free slot the session stays queued for a later pass.
     if (!(await claimSessionSlot(client, config, attemptId, deps.turnCapacity))) {
       if (groupLots?.changed) {
         await publish(client, row.batchId, 'processing_changed')
@@ -209,8 +215,8 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
     if (state !== 'running') {
       throw new Error('session_not_queued')
     }
-    // The turn this claim committed, read under the session row's lock: a duplicate workflow
-    // may have run and requeued the session since `row` was read.
+    // The turn this claim committed, read under the session row's lock: another claim may have
+    // run and requeued the session since `row` was read.
     const claimedRows = await selectProviderSession(client, attemptId)
     const claimedTurn = claimedRows[0].turnCount
     await recordSlotTurn(client, attemptId, claimedTurn)
@@ -252,25 +258,4 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
       pending: await turnPending(client, { group, jobId: row.jobId }, attemptId),
     }
   })
-}
-
-/**
- * Tries `claim` until it gives a result, or gives `queued` once the wait's limit passes or the
- * worker shuts down. A bounded wait: the workflow gives its worker back and the wake sweep starts
- * another.
- */
-export async function waitForClaim<Claimed>(
-  claim: () => Promise<Claimed | undefined>,
-  signal: AbortSignal,
-): Promise<Claimed | 'queued'> {
-  const waitUntil = clock.now() + SLOT_WAIT_LIMIT_MS
-  let claimed = await claim()
-  while (!claimed) {
-    await sleep(SLOT_WAIT_MS, { signal }).catch(() => undefined)
-    if (signal.aborted || clock.now() > waitUntil) {
-      return 'queued'
-    }
-    claimed = await claim()
-  }
-  return claimed
 }

@@ -1,11 +1,14 @@
-import { useRef, useState, type SyntheticEvent } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 import styled from 'styled-components'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SessionHistoryBriefDto, SessionHistoryBriefRefDto } from '@invimport/contracts'
 import { EventTime } from '#/components/ui'
 import { useRetainedPollInterval, useServerScope } from '#/context'
 import { briefRefSummary, briefSummaryId } from '#/processing/brief-view'
+import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
+import { useReadStanding } from '#/queries/standing'
+import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { BriefBody } from './BriefBody'
 import type { HistoryContext } from '#/components/processing/history/HistoryLink'
@@ -17,9 +20,17 @@ export type BriefLoader = (
   attemptId: string,
 ) => Promise<SessionHistoryBriefDto>
 
+let openings = 0
+
+function nextOpening() {
+  openings += 1
+
+  return openings
+}
+
 /**
- * Keyed by the server scope, as private reads are, but outside its prefix, so live updates
- * neither cancel nor re-read a brief; a scope change still clears it with the whole cache.
+ * Keyed by the server scope, as private reads are, but outside its prefix, so reads of the scope
+ * leave a brief alone: only a change to the batch's media reads it again (`live-relevance.ts`).
  */
 function briefQueryKey(
   scope: ServerScope,
@@ -35,9 +46,8 @@ function briefQueryKey(
 /**
  * The brief an attempt started from, as the first item after its divider. Collapsed, it
  * summarises the brief from the counts it was sealed with, which the history page carries;
- * its entries are read only when the operator opens it, and read again each time they do. Live
- * updates don't re-read an open brief; evidence removed while it is open shows gone when it is
- * next opened.
+ * its entries are read only when the operator opens it, and read again each time they do. An open
+ * brief is read again when the batch's media changes, since evidence may have been removed from it.
  */
 export function BriefCard({
   reference,
@@ -53,40 +63,41 @@ export function BriefCard({
 }) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
+  const queryClient = useQueryClient()
   const { batchId, jobId } = context
   const id = label === undefined ? reference.attempt_id : `${reference.attempt_id}:${jobId}`
   const summaryId = briefSummaryId(id)
   const [open, setOpen] = useState(false)
-  // Each opening reads under a key of its own, so a read from an earlier opening, settled or
-  // still in flight, never shows: evidence removed while it was closed can't come back from it.
+  // Each opening reads under a key of its own, on any page, so a read from an earlier opening,
+  // settled or still in flight, never shows: evidence removed meanwhile can't come back from it.
   const [opening, setOpening] = useState(0)
   // Set while the operator's retry is in flight, so its button stays where their focus is.
   const [retrying, setRetrying] = useState(false)
-  const retryButton = useRef<HTMLButtonElement>(null)
+  const queryKey = briefQueryKey(scope, batchId, jobId, reference.attempt_id, opening)
+  const recovery = useRecoveryInterval(queryKey, open, pollInterval)
   const query = useQuery({
-    queryKey: briefQueryKey(scope, batchId, jobId, reference.attempt_id, opening),
-    queryFn: () => load(batchId, jobId, reference.attempt_id),
+    queryKey,
+    queryFn: freshReads(queryClient).track<SessionHistoryBriefDto>(queryKey, () =>
+      load(batchId, jobId, reference.attempt_id),
+    ),
     enabled: open,
-    refetchInterval: open ? pollInterval : false,
+    // One never read yet waits for the operator's own retry, whose button would otherwise flicker.
+    refetchInterval: ({ state }) => open && (state.data ? recovery : pollInterval),
   })
+  const standing = useReadStanding(queryKey)
 
   function toggled(event: SyntheticEvent<HTMLDetailsElement>) {
     const opened = event.currentTarget.open
     if (opened) {
-      setOpening((count) => count + 1)
+      setOpening(nextOpening())
     }
     setOpen(opened)
   }
 
   async function retry() {
     setRetrying(true)
-    const result = await query.refetch()
-    // The button goes once the brief is read; focus follows only if the operator is still on it.
-    const stillOnRetry = document.activeElement === retryButton.current
+    await query.refetch()
     setRetrying(false)
-    if (result.data && stillOnRetry) {
-      document.getElementById(summaryId)?.focus()
-    }
   }
 
   return (
@@ -100,10 +111,11 @@ export function BriefCard({
       {open && (
         <BriefBody
           brief={query.data}
+          standing={standing}
           failed={query.isError}
           retrying={retrying}
           retry={() => void retry()}
-          retryButton={retryButton}
+          onRetryGone={() => document.getElementById(summaryId)?.focus()}
         />
       )}
     </BriefDisclosure>

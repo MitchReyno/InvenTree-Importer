@@ -153,15 +153,6 @@ export function fakeLotClaim({
       ...routes,
       // `selectSearchedAmendments`: Research never amended these lots
       { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
-      // `searchedForExamine`
-      {
-        match: 'SELECT 1 FROM public.processing_match_search',
-        reply: ([lot_id]) =>
-          work.find('processing_match_search', { lot_id }).filter(({ request_bytes }) => {
-            const { identity } = JSON.parse(String(request_bytes)) as MatchRequest
-            return identity.kind === 'examine'
-          }),
-      },
       // `selectLeadJobOfBatch`
       {
         match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",

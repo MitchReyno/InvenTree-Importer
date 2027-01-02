@@ -6,11 +6,15 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { transaction } from '#/db/database.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { claimSessionSlot, releaseSessionSlot, sessionSlotsToSpare } from './slots.service.ts'
+import { selectSessionsAwaitingSlot } from './session-starts.repository.ts'
+import { startableSessions } from './session-starts.service.ts'
+import { startRules } from './start-rules.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { requeueLot } from '#test/support/stage-sessions.ts'
 import { existingPart } from '#test/support/match-lots.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { queueSessionResume } from './session-runner.service.ts'
 
 useSystemClock()
@@ -21,6 +25,17 @@ describe('session slots to spare', () => {
   /** Read on the `agent_writer` connection, as the lot claim reads it. */
   function spare(fixture: Fixture) {
     return transaction(fixture.writer.pool, (client) => sessionSlotsToSpare(client, fixture.config))
+  }
+
+  /** What the worker would start next, and how many sessions wait for a slot. */
+  async function queue(fixture: Fixture) {
+    const [sessions, slots] = await Promise.all([
+      startableSessions(fixture.runner.pool, fixture.config),
+      transaction(fixture.runner.pool, (client) =>
+        selectSessionsAwaitingSlot(client, startRules(fixture.config)),
+      ),
+    ])
+    return { next: sessions.map((session) => session.attemptId), waiting: slots[0].waiting }
   }
 
   async function limit(fixture: Fixture, value: number) {
@@ -79,16 +94,6 @@ describe('session slots to spare', () => {
     test('a lot Match holds keeps no place in the slot queue ahead of runnable work', async (t) => {
       const batch = await formedBatch(t)
       const { fixture, batchId } = batch
-      const current = await fixture.http('/agent-settings')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: (current.value as { revision: string }).revision,
-          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-          session_concurrency: 1,
-        }),
-      )
       const crystal = await batch.lot('16 mhz crystal')
       const led = await batch.lot('led 0603 red')
       const attempts = [
@@ -102,33 +107,22 @@ describe('session slots to spare', () => {
         [attempts.map((row) => row.attempt_id)],
       )
       // Hold the lot with the oldest queued session; the other lot's first session, queued behind
-      // it, still claims the one slot.
+      // it, comes first once it is held.
       const held = created.rows[0].subject_id
       const runnable = created.rows.find((row) => row.subject_id !== held)!
       assert.ok(created.rows.indexOf(runnable) > 0)
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), false)
-      })
+      const before = await queue(fixture)
+      assert.strictEqual(before.next[0], created.rows[0].id)
       const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [held] })
       assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), true)
-      })
+      const after = await queue(fixture)
+      assert.strictEqual(after.next[0], runnable.id)
+      assert.isBelow(after.waiting, before.waiting)
     })
 
     test('a lot relinked by a path that asks Match nothing keeps no place in the slot queue', async (t) => {
       const batch = await formedBatch(t)
       const { fixture, batchId } = batch
-      const current = await fixture.http('/agent-settings')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: (current.value as { revision: string }).revision,
-          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-          session_concurrency: 1,
-        }),
-      )
       const crystal = await batch.lot('16 mhz crystal')
       const led = await batch.lot('led 0603 red')
       const attempts = [
@@ -144,32 +138,21 @@ describe('session slots to spare', () => {
       const held = created.rows[0].subject_id
       const runnable = created.rows.find((row) => row.subject_id !== held)!
       const { part } = await existingPart(fixture, batchId, '29')
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), false)
-      })
+      const before = await queue(fixture)
+      assert.strictEqual(before.next[0], created.rows[0].id)
       // Written directly: no hook requests a search, so only the queue scan sees the new target.
       await fixture.db.pool.query('UPDATE capture_lot SET part_subject_id=$2 WHERE id=$1', [
         held,
         part.id,
       ])
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, runnable.id), true)
-      })
+      const after = await queue(fixture)
+      assert.strictEqual(after.next[0], runnable.id)
+      assert.isBelow(after.waiting, before.waiting)
     })
 
     test('a stage sealed under an earlier outcome, as when New Part could not queue, keeps no queue place', async (t) => {
       const batch = await formedBatch(t)
       const { fixture } = batch
-      const current = await fixture.http('/agent-settings')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: (current.value as { revision: string }).revision,
-          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-          session_concurrency: 1,
-        }),
-      )
       const crystal = await batch.lot('16 mhz crystal')
       const led = await batch.lot('led 0603 red')
       // The crystal's Images is sealed under an outcome revision Match no longer has in force.
@@ -225,12 +208,7 @@ describe('session slots to spare', () => {
         `UPDATE agent_session SET queued_since=now() + interval '1 hour' WHERE attempt_id=$1`,
         [crystalResearch.attempt_id],
       )
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(
-          await claimSessionSlot(client, fixture.config, runnable.rows[0].id),
-          true,
-        )
-      })
+      assert.strictEqual((await queue(fixture)).next[0], runnable.rows[0].id)
     })
   })
 
@@ -252,27 +230,19 @@ describe('session slots to spare', () => {
 
     test('a resumed lead session starts ahead of older queued per-lot sessions', async (t) => {
       const { fixture, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
-      const current = await fixture.http('/agent-settings')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: (current.value as { revision: string }).revision,
-          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
-          session_concurrency: 1,
-        }),
-      )
-      await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
       const [first] = await successors((await lot('led 0603 red')).id)
-      // Nothing holds a slot, so only queue order decides.
-      const held = await fixture.db.pool.query(
-        'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
-      )
-      assert.strictEqual(held.rowCount, 0)
-      await transaction(fixture.runner.pool, async (client) => {
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, first.attempt_id), false)
-        assert.strictEqual(await claimSessionSlot(client, fixture.config, leadAttempt), true)
+      await submitSessionInbox(fixture.api.pool, {
+        binding: fixture.config,
+        lineageId: leadJob,
+        actorId: fixture.config.actorId,
+        idempotencyKey: 'another-look',
+        kind: 'chat',
+        payload: { text: 'Look again.' },
       })
+      await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
+      const { next } = await queue(fixture)
+      assert.strictEqual(next[0], leadAttempt)
+      assert.include(next, first.attempt_id)
     })
   })
 })

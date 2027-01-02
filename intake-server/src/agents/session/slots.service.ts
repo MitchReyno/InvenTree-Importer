@@ -1,7 +1,6 @@
 import { recordCredentialTurn } from '../agent-readiness.repository.ts'
 import type { CredentialKind } from '../credentials/credential-holds.repository.ts'
 import { clock } from '#/time/clock.ts'
-import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { transaction } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -15,6 +14,8 @@ import {
   jobCurrentAttemptForShare,
 } from '#/processing/reads.service.ts'
 import { selectSessionLimit } from '#/agents/settings.repository.ts'
+import { startRules } from './start-rules.ts'
+import { selectSessionsAwaitingSlot, type QueuedEntry } from './session-starts.repository.ts'
 import {
   insertSlots,
   lockActorSlots,
@@ -22,8 +23,6 @@ import {
   lockTurnSlot,
   selectAttemptSlot,
   selectClaimedSlotCount,
-  selectQueuedAhead,
-  selectQueuedSession,
   updateSlotClaimed,
   updateSlotReleased,
   updateSlotTurn,
@@ -61,22 +60,25 @@ async function unclaimedSlots(
  * How many more sessions could take a slot now if they were queued now: the unclaimed slots less
  * the queued sessions already waiting for one. A read that takes no lock, so the lot claim can
  * leave lots unsealed while a session sealed for them could not start; `claimSessionSlot` still
- * decides each start.
+ * decides each start. Sessions the worker set `aside` aren't waiting for a slot.
  */
-export async function sessionSlotsToSpare(client: PoolClient, config: ProcessingConfig) {
+export async function sessionSlotsToSpare(
+  client: PoolClient,
+  config: ProcessingConfig,
+  aside: readonly QueuedEntry[] = [],
+) {
   const free = await unclaimedSlots(client, config)
   if (free <= 0) {
     return 0
   }
-  // An attempt that doesn't exist yet queues behind every session waiting now.
-  const waiting = await queuedAhead(client, config, randomUUID())
-  return Math.max(0, free - waiting.length)
+  const [{ waiting }] = await selectSessionsAwaitingSlot(client, startRules(config, aside))
+  return Math.max(0, free - waiting)
 }
 
 /**
  * Claims a slot for a queued session, or returns false to keep it queued. Claims for one actor
- * are serialized, the limit is read on each claim, and queued sessions start oldest first,
- * Examine lead sessions before per-lot ones. Lowering the limit only stops new claims. `vmCapacity`
+ * are serialized and the limit is read on each claim. The caller's order decides who asks first
+ * (`sessionStarts`). Lowering the limit only stops new claims. `vmCapacity`
  * reads the turns the agent VM holds, which lower the limit for VM sessions; it is read once the
  * claims are serialized, so a claim never uses an older value.
  */
@@ -102,35 +104,12 @@ export async function claimSessionSlot(
   if (free <= 0) {
     return false
   }
-  if ((await queuedAhead(client, config, attemptId)).length >= free) {
-    return false
-  }
   const slots = await lockFreeSlot(client, config.actorId)
   if (!slots.length) {
     return false
   }
   await updateSlotClaimed(client, attemptId, clock.wallNow(), config.actorId, slots[0].slotIndex)
   return true
-}
-
-/**
- * The queued sessions without a slot that a claim of `attemptId` lets go first: those before it
- * in `claimOrder` that could take a slot now.
- */
-// TODO(#753): other profiles' queued work still holds a place ahead.
-export async function queuedAhead(client: PoolClient, config: ProcessingConfig, attemptId: string) {
-  const mine = await selectQueuedSession(client, attemptId)
-  const lot = mine[0] === undefined || mine[0].subjectId !== null
-  const ahead = await selectQueuedAhead(
-    client,
-    config.actorId,
-    config.targetId,
-    config.targetContextId,
-    lot,
-    mine[0]?.queuedAt ?? null,
-    attemptId,
-  )
-  return ahead.map((row) => row.attemptId)
 }
 
 /** Only settlement or a confirmed reap frees a slot, and its turn's record goes with it. */

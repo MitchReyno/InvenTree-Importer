@@ -1466,7 +1466,7 @@ The API refused startup (`web_startup_refused`, caused by `permission denied for
 
 ### Open items
 
-- \#753 (Medium, in merged code): without the fence, the wake scan reads its 50 oldest queued sessions and both it and the slot order count other profiles' work. Found in rounds 4 and 5; `TODO(#753)` at `wakeCandidates` and `queuedAhead`.
+- \#753 (Medium, in merged code): without the fence, the wake scan reads its 50 oldest queued sessions and both it and the slot order count other profiles' work. Found in rounds 4 and 5; marked with a TODO at `wakeCandidates` and `queuedAhead`.
 - \#754 (Low, Testing): round 7's three drain-test gaps.
 - **For task 11 or 18:** a mixed launch (a `/4` API beside a `/3` worker, or a drain API started while a switched worker is past its check) can create `/3` work after admission. `pnpm dev` starts both children with one profile, so a normal launch can't reach it.
 

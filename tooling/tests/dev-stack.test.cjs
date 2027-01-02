@@ -366,7 +366,6 @@ test('the agent worker launches with its databases and protected origins, never 
   assert.equal(tailnet.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/4')
   assert.equal(tailnet.INTAKE_AGENT_STATE_ROOT, '/state/root/agents')
   assert.equal(tailnet.INTAKE_AGENT_DATABASE_URL, state.processingUrl)
-  assert.equal(tailnet.INTAKE_AGENT_SCHEDULER_DATABASE_URL, state.schedulerUrl)
   assert.equal(tailnet.INTAKE_AGENT_WRITER_DATABASE_URL, 'postgres://127.0.0.1/writer')
   assert.equal(tailnet.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
 })

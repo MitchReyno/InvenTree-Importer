@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { ReloadContext } from '#/context'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id, partA, ref } from '#/test/records-stage'
 import { renderGaining, template, unanswered } from '#/test/inventree-picks'
@@ -51,14 +52,16 @@ function edit(value = 'Carbon') {
   const report = vi.fn()
 
   const editor = (next: string) => (
-    <ParameterEditor
-      batch={holding([{ ...composition, value: next }])}
-      partId={partA}
-      parameter={{ ...composition, value: next }}
-      save={save}
-      disabled={false}
-      report={report}
-    />
+    <ReloadContext.Provider value={async () => true}>
+      <ParameterEditor
+        batch={holding([{ ...composition, value: next }])}
+        partId={partA}
+        parameter={{ ...composition, value: next }}
+        save={save}
+        disabled={false}
+        report={report}
+      />
+    </ReloadContext.Provider>
   )
 
   const view = render(editor(value))
@@ -91,6 +94,19 @@ test('a parameter is removed as it was read', async () => {
   const { save } = edit()
   await userEvent.click(button('Remove Composition'))
   expect(save.mock.calls).toEqual([[change('201', { op: 'remove_parameter', base: composition })]])
+})
+
+test('a refused removal says nothing more once a later save is accepted', async () => {
+  const { save } = edit()
+  save.mockResolvedValueOnce(false)
+
+  const retry = () => screen.queryByRole('button', { name: /^Load current values/ })
+
+  await userEvent.click(button('Remove Composition'))
+  expect(retry()).toBeVisible()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Composition' }), ' film')
+  await userEvent.click(button('Save Composition'))
+  expect(retry()).toBeNull()
 })
 
 test('a value saved elsewhere must be kept or taken first', async () => {

@@ -51,8 +51,8 @@ describe('shared-vm-greeting-cancel', () => {
       })
       const [warmUp, sibling, held] = world.sessions
       world.own(() => setGreetingHold(false))
-      // The bridge reports a capacity of one until a guest greets with its memory, which would hold
-      // the second turn in its claim; a finished warm-up turn primes it, as in the capacity mode.
+      // The bridge reports a capacity of one until a guest greets with its memory, which would leave
+      // the second session queued; a finished warm-up turn primes it, as in the capacity mode.
       assert.equal(
         await before(world.run(warmUp), deadline(FINISH_MS), 'the warm-up turn'),
         'finished',

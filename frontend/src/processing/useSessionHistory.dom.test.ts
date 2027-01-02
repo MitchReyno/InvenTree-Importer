@@ -5,6 +5,8 @@ import { deferred } from '#/test/deferred'
 import { serverState } from '#/test/server-state'
 import { chat, H, history } from '#/test/session-history'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
+import type { SessionHistoryEntryDto } from '@invimport/contracts'
 import type { ProcessingClient } from './types'
 import { readNewestHistory, useNewestHistory, useSessionPageHistory } from './useSessionHistory'
 
@@ -46,56 +48,155 @@ describe('a session’s history', () => {
     )
   })
 
-  it('keeps the pages a session page has loaded as newer ones arrive', async () => {
-    const older = deferred<Awaited<ReturnType<Read>>>()
-    const read = vi
-      .fn<Read>()
-      .mockResolvedValueOnce(history([two], { before: 'cursor' }))
-      .mockReturnValueOnce(older.promise)
-      .mockResolvedValueOnce(history([three, two], { before: 'cursor' }))
-    const { result } = renderHook(() => useSessionPageHistory(read, H.batch, H.job, H.attempt), {
-      wrapper: serverState(cache),
+  describe('on the session page', () => {
+    /** The session's rows, newest first, two to a page, as the history route pages them. */
+    let rows: SessionHistoryEntryDto[]
+    let down: boolean
+    const read = vi.fn<Read>()
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      rows = [three, two, one]
+      down = false
+      read.mockReset().mockImplementation(async (_batch, _job, before) => {
+        if (down) {
+          throw new Error('offline')
+        }
+        const from = before ? rows.findIndex(({ id }) => id === names.get(before)) + 1 : 0
+        const entries = rows.slice(from, from + 2)
+        const last = entries.at(-1)
+        const bottom = last ? `c${last.id.replace(/\W/g, '')}` : before
+        if (last && bottom) {
+          names.set(bottom, last.id)
+        }
+
+        return history(entries, {
+          ...(from + 2 < rows.length ? { before: bottom } : {}),
+          ...(bottom ? { bottom_cursor: bottom } : {}),
+          page_full: entries.length === 2,
+        })
+      })
+    })
+    afterEach(() => void vi.useRealTimers())
+    const names = new Map<string, string>()
+
+    function page() {
+      const view = renderHook(() => useSessionPageHistory(read, H.batch, H.job, H.attempt), {
+        wrapper: serverState(cache),
+      })
+
+      const texts = () => view.result.current.history?.entries.map(({ summary }) => summary)
+
+      return { ...view, texts, now: () => view.result.current }
+    }
+
+    const summaries = (entries: SessionHistoryEntryDto[]) => entries.map(({ summary }) => summary)
+
+    const hint = () =>
+      act(async () => {
+        freshReads(cache).noteHint()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+    it('loads older entries in one read from the newest, naming the session', async () => {
+      const { texts, now } = page()
+      await waitFor(() => expect(texts()).toEqual(summaries([three, two])))
+      expect(now().olderRead).toBeUndefined()
+
+      await act(() => now().loadOlder())
+      expect(texts()).toEqual(summaries(rows))
+      expect(now().older).toBe('idle')
+      expect(now().olderRead?.standing).toBe('current')
+      expect(read.mock.calls.every(([, , , attempt]) => attempt === H.attempt)).toBe(true)
     })
 
-    const ids = () => result.current.query.data?.entries.map(({ id }) => id)
+    it('reads loaded entries again after a change, at most every 10 s', async () => {
+      const { texts, now } = page()
+      await waitFor(() => expect(texts()).toBeDefined())
+      await act(() => now().loadOlder())
+      read.mockClear()
 
-    await waitFor(() => expect(ids()).toEqual([two.id]))
-
-    let loading: Promise<void> | undefined
-    act(() => {
-      loading = result.current.loadOlder()
+      rows = [three, two, chat(1, 10, 'One, now corrected')]
+      await hint()
+      expect(now().olderRead?.standing).toBe('updating')
+      // More changes meanwhile neither start it sooner nor put it off.
+      for (let second = 1; second < 10; second += 1) {
+        await wait(1_000)
+        await hint()
+      }
+      expect(read).not.toHaveBeenCalled()
+      await wait(1_100)
+      expect(texts()).toEqual(summaries(rows))
+      expect(now().olderRead?.standing).toBe('current')
     })
-    expect(result.current.older).toBe('loading')
-    await act(() => result.current.loadOlder())
-    expect(read).toHaveBeenCalledTimes(2)
-    expect(read).toHaveBeenLastCalledWith(H.batch, H.job, 'cursor', H.attempt)
-    older.resolve(history([one]))
-    await act(async () => loading)
-    expect([ids(), result.current.older]).toEqual([[two.id, one.id], 'idle'])
 
-    await act(async () => void (await result.current.query.refetch()))
-    await waitFor(() => expect(ids()).toEqual([three.id, two.id, one.id]))
-    // The last page has been read, so there is nothing older to ask for.
-    await act(() => result.current.loadOlder())
-    expect(read).toHaveBeenCalledTimes(3)
-  })
-
-  it('says when an older page could not be read, and tries it again', async () => {
-    const read = vi
-      .fn<Read>()
-      .mockResolvedValueOnce(history([two], { before: 'cursor' }))
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(history([one]))
-    const { result } = renderHook(() => useSessionPageHistory(read, H.batch, H.job), {
-      wrapper: serverState(cache),
+    it('reads again an entry a new one pushed off the newest page', async () => {
+      const { texts, now } = page()
+      await waitFor(() => expect(texts()).toBeDefined())
+      rows = [chat(4, 40, 'Four'), three, chat(2, 20, 'Two, now corrected'), one]
+      await act(async () => void (await now().query.refetch()))
+      await waitFor(() => expect(texts()).toEqual(summaries(rows)))
+      expect(now().olderRead?.standing).toBe('current')
     })
-    await waitFor(() => expect(result.current.query.data).toBeDefined())
-    await act(() => result.current.loadOlder())
-    expect(result.current.older).toBe('failed')
-    await act(() => result.current.loadOlder())
 
-    expect(result.current.older).toBe('idle')
-    expect(read).toHaveBeenLastCalledWith(H.batch, H.job, 'cursor')
-    expect(result.current.query.data?.entries).toHaveLength(2)
+    it('says older entries couldn’t be loaded, or that there are none, and tries again', async () => {
+      const { texts, now } = page()
+      await waitFor(() => expect(texts()).toBeDefined())
+      down = true
+      await act(() => now().loadOlder())
+      expect(now().older).toBe('failed')
+      expect(texts()).toEqual(summaries([three, two]))
+
+      down = false
+      await act(() => now().loadOlder())
+      expect([now().older, texts()]).toEqual(['idle', summaries(rows)])
+      // The last page isn't full, so there is nowhere further to look.
+      expect(now().history?.below).toBeUndefined()
+    })
+
+    it('looks below a full last page, and says when nothing is there', async () => {
+      rows = [three, two]
+      const { texts, now } = page()
+      await waitFor(() => expect(texts()).toBeDefined())
+      expect(now().history).toMatchObject({ below: expect.any(String) })
+      expect(now().history?.before).toBeUndefined()
+      await act(() => now().loadOlder())
+      expect(now().older).toBe('none')
+
+      rows = [three, two, one]
+      await act(() => now().loadOlder())
+      expect([now().older, texts()]).toEqual(['idle', summaries(rows)])
+    })
+
+    it('finishes loading older entries though a live update cancels the read', async () => {
+      const { texts, now } = page()
+      await waitFor(() => expect(texts()).toBeDefined())
+      const held = deferred<Awaited<ReturnType<Read>>>()
+      read.mockReturnValueOnce(held.promise)
+      let loading: Promise<void> | undefined
+      act(() => {
+        loading = now().loadOlder()
+      })
+      expect(now().older).toBe('loading')
+      await hint()
+      await act(async () => loading)
+      expect([now().older, texts()]).toEqual(['idle', summaries(rows)])
+    })
+
+    it('keeps loaded entries when a reread fails, says so, and reads them again when asked', async () => {
+      const { texts, now } = page()
+      await waitFor(() => expect(texts()).toBeDefined())
+      await act(() => now().loadOlder())
+      down = true
+      await hint()
+      await wait(10_500)
+      expect(now().olderRead?.standing).toBe('unavailable')
+      expect(texts()).toEqual(summaries(rows))
+
+      down = false
+      await act(async () => now().olderRead?.checkNow())
+      await waitFor(() => expect(now().olderRead?.standing).toBe('current'))
+    })
   })
 })

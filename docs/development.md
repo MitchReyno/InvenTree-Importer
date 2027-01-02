@@ -342,7 +342,7 @@ It sends real provider requests on your subscription, so run it only with explic
 
 ## Verification
 
-`pnpm test:tooling` covers the launcher, including source-byte filtering and owned-child shutdown. The functional tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic DBOS Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown.
+`pnpm test:tooling` covers the launcher, including source-byte filtering and owned-child shutdown. The functional tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown.
 For local checks, select [individual database or functional test files](../intake-server/TESTING.md) and respect the shared service allocation. Stop the full-stack app first. CI runs the full tiers.
 
 ## Connection status and Capture uploads

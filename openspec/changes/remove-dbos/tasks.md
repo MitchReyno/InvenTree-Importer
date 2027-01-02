@@ -49,19 +49,19 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Risks and decisions: design's long claims.
 
-- [ ] 1.1 RED: #753's cases, a worker with more than 50 older sessions it can't run, and another profile's session ahead.
+- [x] 1.1 RED: #753's cases, a worker with more than 50 older sessions it can't run, and another profile's session ahead.
 
-- [ ] 1.2 Claim in the pass and drive beside it, with the scan's rules, the minute's wait, and the slot claim no longer asking who is ahead.
+- [x] 1.2 Claim in the pass and drive beside it, with the scan's rules, the minute's wait, and the slot claim no longer asking who is ahead.
 
-- [ ] 1.3 Show `worker_version_conflict` for a first turn of another handler version.
+- [x] 1.3 Show `worker_version_conflict` for a first turn of another handler version.
 
-- [ ] 1.4 The sequence test, with events between two claims of a pass, and mutations that prove it.
+- [x] 1.4 The sequence test, with events between two claims of a pass, and mutations that prove it.
 
-- [ ] 1.5 Remove the worker's DBOS launch, scheduler pools and dispatcher, and rework raw output's connection budget.
+- [x] 1.5 Remove the worker's DBOS launch, scheduler pools and dispatcher, and rework raw output's connection budget.
 
-- [ ] 1.6 Port the scheduler tests and the slot tests that assert who is ahead, listing where each rule went, and prove a killed worker's queued and running sessions with real processes.
+- [x] 1.6 Port the scheduler tests and the slot tests that assert who is ahead, listing where each rule went, and prove a killed worker's queued and running sessions with real processes.
 
-- [ ] 1.7 Update the worker, agents, processing and diagnostics guides.
+- [x] 1.7 Update the worker, agents, processing and diagnostics guides.
 
 ## 2. Apply runs from its own rows
 

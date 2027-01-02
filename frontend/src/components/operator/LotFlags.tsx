@@ -18,6 +18,8 @@ const GONE = new Set<string | null>(['flag_closed', 'flag_not_found', 'lot_retir
 type Props = {
   batch: CaptureSnapshotDto
   lotId: string
+  /** Nothing can be settled here, whatever the flags read says. */
+  closed?: boolean
   report: (dirty: boolean) => void
   /** Takes the operator to the lot's problems, once; `onFocused` is told when that is done. */
   focusProblem?: boolean
@@ -25,7 +27,14 @@ type Props = {
 }
 
 /** The problems and suggestions agents flagged on a lot, problems first. */
-export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused }: Props) {
+export function LotFlags({
+  batch,
+  lotId,
+  closed = false,
+  report,
+  focusProblem = false,
+  onFocused,
+}: Props) {
   const { processing } = useApiClients()
   const confirm = useConfirmation()
   const queryClient = useQueryClient()
@@ -42,7 +51,10 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
   // Why settling a flag was refused, said here once the flag's own line has gone.
   const [refusal, setRefusal] = useState<{ flagId: string; message: string } | null>(null)
 
-  const open = (read.data?.flags ?? []).filter(
+  // The server settles nothing on a retired lot, which the batch can say before this read does.
+  const retired = batch.lots.some((lot) => lot.id === lotId && lot.retired)
+  const over = closed || retired
+  const open = (over ? [] : (read.data?.flags ?? [])).filter(
     (flag) => flag.lot_id === lotId && !settled.has(flag.id),
   )
   const openIds = new Set(open.map((flag) => flag.id))
@@ -50,7 +62,7 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
   const problems = shown.filter((flag) => flag.kind === 'problem')
   const suggestions = shown.filter((flag) => flag.kind === 'suggestion')
   // Said even when nothing was flagged before, so a lot is never taken as clear by mistake.
-  const unread = read.phase === 'failed'
+  const unread = !over && read.phase === 'failed'
 
   useLinkFocus(region, {
     active: focusProblem,
@@ -107,6 +119,7 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
         flag={flag}
         name={flags.length > 1 ? `${word} ${index + 1} of ${flags.length}` : word}
         open={openIds.has(flag.id)}
+        closed={over}
         canSettle={!batch.archived && processing?.resolveFlag !== undefined}
         // The command carries no revision, so it waits for a read made after the last update.
         waitReason={read.settledAfterHint ? undefined : (read.reason ?? 'Updating…')}
@@ -150,7 +163,13 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
       )}
       {lines(problems, 'Problem')}
       {lines(suggestions, 'Suggestion')}
-      {!shown.length && !unread && <Small>Nothing else is flagged on this lot.</Small>}
+      {!shown.length && !unread && (
+        <Small>
+          {over
+            ? 'This lot’s flags can’t be settled here any more.'
+            : 'Nothing else is flagged on this lot.'}
+        </Small>
+      )}
     </Region>
   )
 }

@@ -12,7 +12,7 @@ import { useLastShown } from '#/records/useLastShown'
 import { color, radius, space, type } from '#/theme/generated/tokens'
 import { StandingText } from './ChangeHead'
 import { ParameterFillEditor } from './ParameterFillEditor'
-import { focusAfter, useFocusOnLeaving } from './focus-after'
+import { focusAfter, useFocusOnLeaving } from '#/navigation/focus-after'
 import type { Save } from './draft'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]

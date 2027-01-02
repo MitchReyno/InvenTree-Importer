@@ -57,7 +57,6 @@ describe('shared-vm', () => {
               INTAKE_VM_PAIR: process.env.INTAKE_VM_PAIR,
               INTAKE_VM_PORT: process.env.INTAKE_VM_PORT,
               INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
-              INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
               INTAKE_AGENT_WRITER_DATABASE_URL: fixture.writer.url,
               INTAKE_AGENT_STATE_ROOT: stateRoot,
               INTAKE_AGENT_PROTECTED_ORIGINS: 'https://inventory.example.com',

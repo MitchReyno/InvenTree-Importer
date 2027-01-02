@@ -81,11 +81,7 @@ export async function research(fixture: Fixture, lotId: string) {
 
 /** Requeues idle sessions with pending input, as the worker's wake sweep does. */
 export async function wake(fixture: Fixture) {
-  const scheduler = {
-    getWorkflow: async () => ({ status: 'SUCCESS' }),
-    enqueue: async () => undefined,
-  }
-  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
+  await wakePendingSessions(fixture.runner.pool, fixture.config)
 }
 
 export async function readGroupPage(fixture: Fixture, token: string) {

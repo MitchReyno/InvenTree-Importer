@@ -17,8 +17,8 @@ import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { partName } from '#/records/model'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
-import { observationOf, supplier, template } from '#/test/inventree-picks'
-import { chooses, id, partA, partB, readBatch as readable } from '#/test/records-stage'
+import { maker, observationOf, template } from '#/test/inventree-picks'
+import { chooses, emptied, id, partA, partB, readBatch as shared, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
 import type { Save } from './draft'
@@ -33,11 +33,14 @@ import type { Save } from './draft'
  * 2. Nothing can be saved, kept or taken while a pick is being read.
  * 3. With nothing chosen or left out, nothing is asked.
  * 4. The page is told of unsaved changes exactly while there is an edit or a read, so a record that
- *    Records drops stays open for one, even when it goes with the click.
+ *    Records drops stays open for one, even when it goes with the click. So does its form when
+ *    only an agent's value still uses the record, with the Parts that can be left out of it, and
+ *    nothing in it can then be saved.
  */
 
 const HARNESS = 'frontend/bulk-edits'
 const STEPS = 24
+const DISCARD = 'Discard this change'
 
 const generator = (seed: number) => {
   let state = seed >>> 0
@@ -49,21 +52,34 @@ const generator = (seed: number) => {
   }
 }
 
-const COMPANY: RecordRefDto = { kind: 'company', role: 'supplier', pk: '12' }
+const COMPANY: RecordRefDto = { kind: 'company', role: 'manufacturer', pk: '12' }
 const TEMPLATE: RecordRefDto = { kind: 'parameter_template', pk: '201' }
 
 const forms = {
   company: {
     target: COMPANY,
-    label: 'Use another supplier',
-    found: [supplier('700', 'Mouser'), supplier('701', 'Farnell')],
+    model: 'company' as const,
+    label: 'Use another manufacturer',
+    found: [maker('700', 'Kemet'), maker('701', 'Murata')],
   },
   template: {
     target: TEMPLATE,
+    model: 'parameter_template' as const,
     label: 'Use another template',
     found: [template('700', 'Tolerance'), template('701', 'Material')],
   },
 }
+
+const specOf = (partId: string) => {
+  const { choice } = shared.parts.find((part) => part.id === partId)!
+  return choice.mode === 'create' ? choice.spec : undefined!
+}
+
+/** With one maker for both new Parts. */
+const readable = chooses(shared, partB, {
+  mode: 'create',
+  spec: { ...specOf(partB), manufacturer: { company: ref(909, 'company'), mpn: 'CC-100' } },
+})
 
 const mapping = readable.observations.find((item) => item.model === 'category_parameter')!
 
@@ -91,8 +107,8 @@ const given = readBatch.parts
 function toggled(batch: CaptureSnapshotDto, partId: string) {
   const mine = given.find((part) => part.id === partId)!
   const now = batch.parts.find((part) => part.id === partId)!
-  const choice = now.choice.mode === 'create' ? { mode: 'unset' as const } : mine.choice
-  return chooses(batch, partId, choice)
+  const uses = now.choice.mode === 'create' && now.choice.spec.manufacturer !== null
+  return uses ? emptied(batch, partId) : chooses(batch, partId, mine.choice)
 }
 
 /** Plain lookups, because `ByRole` checks visibility and would dominate this test's time. */
@@ -143,6 +159,12 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   let saved = 0
   let kept = 0
   const first = recordIn(server, form.target)!
+  /** Once no Part has it chosen, Records lists it with nothing to change for an agent's value. */
+  const agentUses = random() < 0.5
+  const { pk } = form.target as { pk: string }
+  const unchosen: BatchRecordDto | undefined = agentUses
+    ? { ...first, target: null, mapped: { model: form.model, pk } }
+    : undefined
 
   const save: Save = async (change) => {
     saved += 1
@@ -292,7 +314,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   }
 
   const showRecords = () =>
-    showRecord({ record: recordIn(server, form.target), revision: server.revision })
+    showRecord({ record: recordIn(server, form.target) ?? unchosen, revision: server.revision })
 
   const steps: Record<string, { when: () => boolean; do: () => Promise<void> | void }> = {
     pick: {
@@ -384,6 +406,13 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
         return act(async () => void fireEvent.click(button('Take the new value')!))
       },
     },
+    discard: {
+      when: () => button(DISCARD) !== null,
+      do: async () => {
+        await act(async () => void fireEvent.click(button(DISCARD)!))
+        expect(isOpen(), 'the form stayed once discarded').toBe(false)
+      },
+    },
     save: {
       when: () => ready('Save'),
       do: async () => {
@@ -406,14 +435,17 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       if (!isOpen()) {
         leftOut.clear()
       }
+      if (begun() && form.model === 'parameter_template') {
+        expect(boxes(), 'the Parts that can be left out went').not.toEqual([])
+      }
       expect(unseen, 'changed without being shown').toEqual([])
       expect(reported).toHaveBeenLastCalledWith(begun())
       if (!edited()) {
         expect(question(), 'asked with nothing begun').toBeNull()
       }
-      if (reading()) {
+      if (reading() || button(DISCARD)) {
         for (const closed of ['Save', 'Keep mine', 'Take the new value']) {
-          expect(ready(closed), `${closed} during a read`).toBe(false)
+          expect(ready(closed), `${closed} during a read, or with nothing to change`).toBe(false)
         }
       }
     }
@@ -438,7 +470,7 @@ test.each(Object.entries(forms))(
       saves += saved
     }
     if (fullCorpus()) {
-      expect(taken.size).toBe(name === 'template' ? 11 : 9)
+      expect(taken.size).toBe(name === 'template' ? 12 : 10)
       expect(saves).toBeGreaterThan(0)
     }
     executed.report()

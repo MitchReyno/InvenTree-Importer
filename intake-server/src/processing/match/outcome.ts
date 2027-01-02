@@ -303,6 +303,23 @@ function choiceStands(standing: MatchStanding) {
 }
 
 /**
+ * How a kept choice's Images works once its Part's detail was read: on its stock alone, or on the
+ * Part's picture too when it has none. Undefined when nothing changes.
+ */
+export function chosenImages(
+  { outcome: kept }: MatchStanding,
+  image: MatchResult['chosenPartImage'],
+): MatchOutcomeDto['images'] | undefined {
+  if (!kept?.chosen || !image || image.pk !== kept.targetPartPk) {
+    return undefined
+  }
+  const { images } = kept.outcome
+  return images.mode === 'stock' && images.part_image !== image.present
+    ? undefined
+    : { stage: 'images', mode: 'stock', part_image: !image.present }
+}
+
+/**
  * The rule a settled search follows. A hit on the lot's own approved contribution or a candidate
  * asks the operator, unless the decision or the open question already covers exactly the same;
  * no candidates is a clear verdict, unless it would drop an existing-Part target, or the

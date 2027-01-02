@@ -17,7 +17,6 @@ import {
   type StageProposalDto,
 } from '@invimport/contracts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
-import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import {
   lotSessionWork,
   memberRunnable,
@@ -29,7 +28,7 @@ import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { edit, matchOf, snapshotOf } from '#test/support/batch-routes.ts'
-import { jobRevision, recordingScheduler } from '#test/support/continuation.ts'
+import { jobRevision, sweptStarts } from '#test/support/continuation.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
 import { problem, sessionIssues, shownFlags } from '#test/support/lot-flags.ts'
 import { catalogue } from '#test/support/field-figures.ts'
@@ -986,7 +985,6 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
   }
 
   async function wake() {
-    const { enqueued, scheduler } = recordingScheduler()
     const before = await groups()
     const unread = new Map(
       (
@@ -1005,7 +1003,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
         )
       ).rows.map((row) => [row.attempt_id, row.others]),
     )
-    await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    const starts = await sweptStarts(fixture)
     const queued = (await groups()).filter(
       (group) =>
         group.state === 'queued' &&
@@ -1024,7 +1022,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       assert.isTrue(unread.get(group.attemptId), `a hold alone woke ${group.attemptId}`)
       assert.isTrue(runnable, `a session with no lot to work on was woken: ${group.attemptId}`)
     }
-    assert.strictEqual(new Set(enqueued).size, enqueued.length, 'a session was queued twice')
+    assert.strictEqual(new Set(starts).size, starts.length, 'a session was read twice')
     return queued.length ? 'woke some' : 'woke none'
   }
 

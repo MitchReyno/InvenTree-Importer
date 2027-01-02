@@ -20,8 +20,7 @@ import { dispatchVersion, nextObserver } from '#/agents/credentials/credential-h
 import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { join } from 'node:path'
-import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
-import { Pool, type PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import {
   DEFAULT_POOL_CONNECTIONS,
   database,
@@ -32,22 +31,18 @@ import {
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
-import { dispatchProcessingCommands } from '#/processing/delivery.service.ts'
-import { requireHandlerVersion } from '#/workers/delivery.service.ts'
-import { processingApplication } from '#/processing/queue.ts'
-import {
-  sessionCommandQueue,
-  sessionHandlerVersion,
-  hostAgentProfile,
-  vmAgentProfile,
-} from '#/processing/sessions/session-policy.ts'
+import { hostAgentProfile, vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import {
   applyPendingIdentityWork,
   identityWorkRuns,
 } from '#/processing/match/identity-work.service.ts'
-import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import {
+  claimLotGroups,
+  lotClaimRuns,
+  WORKER_CLAIM_PACING,
+} from '#/processing/lot-claim.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import {
   recheckSettledCapacity,
@@ -62,17 +57,14 @@ import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts
 import { drivingTurns } from './driving-turns.ts'
 import {
   interruptRunningSessions,
-  runSessionTurn,
   syntheticSessionDriver,
   type SessionRunnerDeps,
 } from './session-runner.service.ts'
-import {
-  executeSessionCommand,
-  SESSION_RESUME_WORKFLOW,
-  wakePendingSessions,
-} from './session-execution.service.ts'
+import { wakePendingSessions } from './session-execution.service.ts'
+import { sessionStarts, workerStartSteps } from './session-starts.service.ts'
+import { sessionSlotsToSpare } from './slots.service.ts'
 import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
-import { localDatabaseUrl, schedulerReachable } from './database-urls.ts'
+import { localDatabaseUrl } from './database-urls.ts'
 import { readSessionWorkerConfig } from './worker-config.ts'
 import { runWorkerPasses, type PassStep } from './worker-passes.ts'
 import { runStartedWorker, sessionStopCode } from './worker-stop.ts'
@@ -101,27 +93,11 @@ const MODEL_CATALOG_CHANNEL = 'bench_model_catalog'
 
 /**
  * How long a stopping worker waits for its turns to settle, so a confirmed reap releases its slot.
- * Inside the development launcher's 45 s stop grace, with room for the scheduler's own shutdown.
+ * Inside the development launcher's 45 s stop grace.
  */
 const SHUTDOWN_TURN_SETTLE_MS = 30_000
 /** Time an unconfirmed turn gets to record its pending reap once proof waits end. */
 const UNCONFIRMED_SETTLE_MS = 2_000
-
-/** The attempt a delivered command names, or none when the payload is not a command yet. */
-function commandAttemptId(payload: unknown) {
-  if (!payload || typeof payload !== 'object' || !('attempt_id' in payload)) {
-    return ''
-  }
-  const attemptId = payload.attempt_id
-  return typeof attemptId === 'string' ? attemptId : ''
-}
-
-/** Refuses a turn once shutdown has begun, so none starts after shutdown's wait. */
-async function stoppingCheck(signal: AbortSignal) {
-  if (signal.aborted) {
-    throw new Error('agent_worker_stopping')
-  }
-}
 
 /** A worker without the VM bridge has no provider status to read. */
 async function statusNotConfigured(): Promise<BridgeProviderStatuses> {
@@ -139,8 +115,9 @@ async function commandNotConfigured(command: CredentialCommand): Promise<WorkerC
 /** Explicit supervised process for the session profiles. The web process never launches it. */
 async function main(started: () => void) {
   rawOutputEvents.enable()
-  const { config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl } =
-    readSessionWorkerConfig(process.env)
+  const { config, channelSecret, vmBridge, host, agentDatabaseUrl } = readSessionWorkerConfig(
+    process.env,
+  )
   // With retention on, every pool the worker uses is opened in full at startup and kept, so raw
   // output's one connection, opened last, can't take a connection any of them needs later.
   const keepOpen = RAW_OUTPUT_RETENTION
@@ -154,17 +131,8 @@ async function main(started: () => void) {
         { keepOpen },
       )
     : undefined
-  // With retention on, DBOS's system database connections are in pools the worker owns, so it can
-  // open them in full; otherwise DBOS keeps its own, as before.
-  const schedulerPools = keepOpen
-    ? {
-        system: schedulerPool(schedulerUrl, SCHEDULER_SYSTEM_CONNECTIONS),
-        client: schedulerPool(schedulerUrl, SCHEDULER_CLIENT_CONNECTIONS),
-      }
-    : undefined
   let rawOutputConnection: RawOutputConnection | undefined
   let owner: PoolClient | undefined
-  let scheduler: DBOSClient | undefined
   const evidenceImage = evidenceImageMode(process.env.INTAKE_VM_EVIDENCE_IMAGE)
   // The guest treats an unset mode as file. A host session has no guest file, so it
   // keeps inline delivery and the byte budget.
@@ -177,7 +145,6 @@ async function main(started: () => void) {
   let credentialCommands: ReturnType<typeof credentialCommandServer> | undefined
   let cleanup: ReturnType<typeof scheduleCleanup> | undefined
   let catalog: ModelCatalogWorker | undefined
-  let launched = false
   const shutdown = new AbortController()
   const examineSkipped = new Map<string, string>()
   const examineRetrying = new Set<string>()
@@ -272,8 +239,6 @@ async function main(started: () => void) {
             )
         : commandNotConfigured,
     )
-    // The scheduler takes over recovered work, so it must accept a connection first.
-    await schedulerReachable(schedulerUrl)
     // This process now owns the actor, so no other worker can be running these turns.
     await interruptRunningSessions(db.pool, config, lock.fence)
     const store = process.env.INTAKE_BLOB_ROOT
@@ -294,19 +259,13 @@ async function main(started: () => void) {
     // TODO(#537): no process test shows retention off runs no raw output work.
     // With retention off no raw output work runs, so it opens no connection. On, every other
     // connection is opened in full and held first, and raw output opens its one connection only
-    // if the role, database and server still have room for it. Both happen before DBOS launches,
+    // if the role, database and server still have room for it. Both happen before any session starts,
     // while nothing else uses the pools, so what the check counts is what the worker holds.
     // Each pool with its budget and the idle timeout it goes back to if raw output stays off.
     const budgetedPools: BudgetedPool[] = RAW_OUTPUT_RETENTION
       ? [
           [db.pool, DEFAULT_POOL_CONNECTIONS, ORDINARY_IDLE_MS],
           ...(writer ? [[writer.pool, DEFAULT_POOL_CONNECTIONS, ORDINARY_IDLE_MS] as const] : []),
-          ...(schedulerPools
-            ? ([
-                [schedulerPools.system, SCHEDULER_SYSTEM_CONNECTIONS, SCHEDULER_IDLE_MS],
-                [schedulerPools.client, SCHEDULER_CLIENT_CONNECTIONS, SCHEDULER_IDLE_MS],
-              ] as const)
-            : []),
         ]
       : []
     const poolsHeld = RAW_OUTPUT_RETENTION && (await prewarmPools(budgetedPools))
@@ -330,8 +289,7 @@ async function main(started: () => void) {
       await rawOutputConnection.close()
     }
     // Raw output stayed off, or lost its connection during the check: the pools go back to
-    // ordinary use, holding only what they need, as they would with retention off, so nothing
-    // the worker kept open crowds out DBOS.
+    // ordinary use, holding only what they need, as they would with retention off.
     if (RAW_OUTPUT_RETENTION && !rawOutputConnection?.available) {
       await relaxPools(budgetedPools)
     }
@@ -402,70 +360,8 @@ async function main(started: () => void) {
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,
-      // `rawOutputWriter` is set after DBOS's launch, once raw output's connection opens.
+      rawOutputWriter,
     }
-    DBOS.setConfig({
-      name: processingApplication,
-      applicationVersion: sessionHandlerVersion,
-      systemDatabaseUrl: schedulerUrl,
-      executorID: `sessions-${config.actorId}`,
-      ...(schedulerPools
-        ? { systemDatabasePool: schedulerPools.system }
-        : { systemDatabasePoolSize: SCHEDULER_SYSTEM_CONNECTIONS }),
-      runAdminServer: false,
-      logLevel: 'error',
-    })
-    DBOS.registerWorkflow(
-      async (payload: unknown) => {
-        requireHandlerVersion(DBOS.applicationVersion, sessionHandlerVersion)
-        if (!DBOS.workflowID || shutdown.signal.aborted) {
-          throw new Error('agent_worker_stopping')
-        }
-        return DBOS.runStep(
-          // Checked again inside the step: shutdown may have started while the step was set up.
-          () =>
-            turns.track(
-              commandAttemptId(payload),
-              stoppingCheck(shutdown.signal).then(() =>
-                executeSessionCommand(deps, DBOS.workflowID!, payload, shutdown.signal),
-              ),
-            ),
-          { name: 'sessionTurn', retriesAllowed: false },
-        )
-      },
-      { name: 'intakeCommand' },
-    )
-    DBOS.registerWorkflow(
-      async (attemptId: unknown) => {
-        requireHandlerVersion(DBOS.applicationVersion, sessionHandlerVersion)
-        if (typeof attemptId !== 'string' || shutdown.signal.aborted) {
-          throw new Error('agent_worker_stopping')
-        }
-        return DBOS.runStep(
-          () =>
-            turns.track(
-              attemptId,
-              stoppingCheck(shutdown.signal).then(() =>
-                runSessionTurn(deps, attemptId, shutdown.signal),
-              ),
-            ),
-          {
-            name: 'sessionResumeTurn',
-            retriesAllowed: false,
-          },
-        )
-      },
-      { name: SESSION_RESUME_WORKFLOW },
-    )
-    await DBOS.launch()
-    launched = true
-    await DBOS.registerQueue(sessionCommandQueue, { workerConcurrency: 8, globalConcurrency: 8 })
-    scheduler = await DBOSClient.create({
-      systemDatabaseUrl: schedulerUrl,
-      ...(schedulerPools
-        ? { systemDatabasePool: schedulerPools.client }
-        : { systemDatabasePoolSize: SCHEDULER_CLIENT_CONNECTIONS }),
-    })
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.on(signal, () => shutdown.abort())
     }
@@ -475,8 +371,6 @@ async function main(started: () => void) {
     )
     started()
     let recheckNotBefore = 0
-    // Turns are admitted to capture only now: one DBOS recovered during launch keeps no record.
-    deps.rawOutputWriter = rawOutputWriter
     if (rawOutputConnection?.available) {
       rawOutputSweep = startRawOutputSweep(rawOutputConnection, shutdown.signal)
     }
@@ -516,10 +410,16 @@ async function main(started: () => void) {
       failed: 'instruction_relay_retrying',
       recovered: 'instruction_relay_recovered',
     })
+    const starts = sessionStarts(workerStartSteps(deps, shutdown.signal), turns, shutdown.signal)
+    const claimPacing = {
+      ...WORKER_CLAIM_PACING,
+      // A session set aside isn't waiting for a slot, so it holds no lot back.
+      slotsToSpare: (client: PoolClient) => sessionSlotsToSpare(client, config, starts.aside()),
+    }
     const writerSteps: PassStep[] = writer
       ? [
           {
-            // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
+            // Lead jobs and evidence notices first, so this pass wakes and starts them.
             name: 'examine_trigger',
             run: () =>
               triggerExamine(writer.pool, config, {
@@ -536,19 +436,14 @@ async function main(started: () => void) {
           {
             // Unclaimed lots are grouped into sessions here, after Match has had its say.
             name: 'lot_claim',
-            run: () => claimLotGroups(writer.pool, config, claimRuns),
+            run: () => claimLotGroups(writer.pool, config, claimRuns, claimPacing),
           },
         ]
       : []
-    const sessionScheduler = scheduler
     const steps: PassStep[] = [
       ...writerSteps,
       {
-        name: 'dispatch',
-        run: () => dispatchProcessingCommands(db.pool, sessionScheduler, config),
-      },
-      {
-        // A failed relay pass, whatever the failure, must not stop dispatch or wake-ups.
+        // A failed relay pass, whatever the failure, must not stop wake-ups or starts.
         name: 'instruction_relay',
         run: () =>
           deliverMissingInstructions(db.pool, config).then(
@@ -556,7 +451,9 @@ async function main(started: () => void) {
             (error: unknown) => relayRuns.failed({ error }),
           ),
       },
-      { name: 'wake', run: () => wakePendingSessions(db.pool, config, sessionScheduler) },
+      { name: 'wake', run: () => wakePendingSessions(db.pool, config) },
+      // Last, so what this pass queued starts in it.
+      { name: 'start', run: () => starts.pass() },
     ]
 
     const startBesidePass = () => {
@@ -573,7 +470,7 @@ async function main(started: () => void) {
   } finally {
     shutdown.abort()
     // Stopped turns settle before anything they need closes: a VM turn's reap proof needs the
-    // bridge, and its settlement the scheduler and the pool. Past the bound, a slot stays held.
+    // bridge, and its settlement the pool. Past the bound, a slot stays held.
     await turns.settle(SHUTDOWN_TURN_SETTLE_MS)
     // Past the bound no proof counts: an unconfirmed turn settles keeping its slot for the next start.
     bridge?.endProofWaits()
@@ -590,10 +487,6 @@ async function main(started: () => void) {
     await cleanup?.close()
     // Before the bridge closes, so a guest read in flight ends by its abort, not a lost peer.
     await catalog?.close()
-    await scheduler?.destroy()
-    if (launched) {
-      await DBOS.shutdown({ workflowCompletionTimeoutMS: 10000 })
-    }
     bridge?.close()
     await tools?.close()
     owner?.release(true)
@@ -601,8 +494,6 @@ async function main(started: () => void) {
     await rawOutputConnection?.close()
     // Anything still queued for stderr is dropped; a write in flight finishes on its own.
     rawOutputEvents.close()
-    await schedulerPools?.client.end().catch(() => undefined)
-    await schedulerPools?.system.end().catch(() => undefined)
     await db.close()
   }
 }
@@ -610,9 +501,8 @@ async function main(started: () => void) {
 /** A budgeted pool, its connection count, and the idle timeout of its ordinary use. */
 type BudgetedPool = readonly [Pool, number, number]
 
-/** The app pools' idle timeout (`database()`), and the SDK's own for its pools. */
+/** The app pools' idle timeout (`database()`). */
 const ORDINARY_IDLE_MS = 5000
-const SCHEDULER_IDLE_MS = 10_000
 
 /**
  * Returns every budgeted pool to ordinary use, closing its idle clients now. Only at startup,
@@ -622,25 +512,6 @@ async function relaxPools(pools: readonly BudgetedPool[]) {
   for (const [pool, , idleMs] of pools) {
     await relax(pool, idleMs).catch(() => undefined)
   }
-}
-
-/** DBOS's system database pool, and its client's, at the sizes the SDK was given before. */
-const SCHEDULER_SYSTEM_CONNECTIONS = 3
-const SCHEDULER_CLIENT_CONNECTIONS = 1
-
-/** A DBOS system database pool, kept open, with the bounds the SDK's own pool would have had. */
-function schedulerPool(connectionString: string, max: number) {
-  const pool = new Pool({
-    connectionString,
-    max,
-    idleTimeoutMillis: 0,
-    connectionTimeoutMillis: 10_000,
-    idle_in_transaction_session_timeout: 60_000,
-  })
-  pool.on('error', () => {
-    /* DBOS reconnects through the pool; a dropped idle client is only removed. */
-  })
-  return pool
 }
 
 /** Whether each pool still holds all of its budgeted connections, open or checked out. */
