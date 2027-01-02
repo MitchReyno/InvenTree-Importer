@@ -270,6 +270,23 @@ test('a refresh that fails keeps the last copy, and says so', async () => {
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+test('a full page still offers to look below it after a refresh fails', async () => {
+  let down = false
+  const { cache } = show(async (_batch, _job, before) => {
+    if (down && !before) {
+      throw new Error('down')
+    }
+
+    return history([chat], { bottom_cursor: '100', page_full: true })
+  })
+  await loaded()
+  down = true
+  await act(async () => cache.invalidateQueries())
+  await screen.findByText(/could not be refreshed/, {}, { timeout: 5000 })
+
+  expect(screen.getByRole('button', { name: 'Check older history' })).toBeEnabled()
+})
+
 test('the page has its session’s state by Processing before the history lands, and once it can’t be read', async () => {
   show(() => new Promise(() => undefined), { standing: 'updating' })
   expect(screen.getByRole('region', { name: 'Session details' })).toHaveTextContent(

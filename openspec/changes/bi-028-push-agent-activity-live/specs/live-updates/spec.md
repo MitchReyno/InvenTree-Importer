@@ -295,11 +295,11 @@ The server SHALL report the database's history identity in bootstrap, in every `
 - **WHEN** it reconnects and sees the new history identity
 - **THEN** it treats the scope as a restored-history boundary, and a command it had prepared before is refused by the server.
 
-#### Scenario: Queued resend across a restore
+#### Scenario: Unconfirmed settings save across a restore
 
-- **GIVEN** an Agent Settings save waiting to resend after an unknown outcome
+- **GIVEN** an Agent Settings save whose outcome is unknown, which only the operator's Try again sends again
 - **WHEN** a restored-history boundary is detected
-- **THEN** the resend is abandoned, no POST is sent, and the draft is kept for comparison.
+- **THEN** no POST is sent, and the draft is kept until the operator discards it.
 
 ### Requirement: Targeted live reconciliation
 
@@ -387,7 +387,7 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 - **GIVEN** a new query-key family that is not in the client's classification
 - **WHEN** any `ready` or `changed` frame arrives
-- **THEN** that read loses its freshness and command proof, and is refetched automatically only if its fetcher is registered as read-only; either way, the frontend test suite fails naming the family.
+- **THEN** that read loses its freshness and command proof, and is refetched automatically only if its fetcher is registered as read-only; the client's family list is typed, so a server read of a family missing from it doesn't compile.
 
 #### Scenario: Revisionless command and an unrelated hint
 

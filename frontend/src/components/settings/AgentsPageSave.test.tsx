@@ -621,6 +621,23 @@ describe('a save with no answer', () => {
     expect(bar().getByText('Couldn’t save. Nothing was changed.')).toBeVisible()
   })
 
+  test('a save with no answer is never sent again on its own, while the page is open or after', async () => {
+    const { server, unmount } = await renderAgents()
+    moreSessions()
+    server.deliver('lost-before-commit')
+    press('Save changes')
+    await wait()
+    fireEvent(window, new Event('focus'))
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(server.sent()).toHaveLength(1)
+    expect(bar().getByRole('button', { name: 'Try again' })).toBeEnabled()
+
+    // A restored history remounts the page.
+    unmount()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(server.sent()).toHaveLength(1)
+  })
+
   test('pressing Try again twice resends the save once', async () => {
     const { server } = await renderAgents()
     moreSessions()
