@@ -251,6 +251,10 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
 
 - **2027-01-02T21:20+11:00, round 34 (`d40961d45`, a new agent on Claude Opus 5.6), clean.** It read the three files changed since round 33 in full and checked that the rest of the patch was the same. #1827 merged at that commit.
 
+- **2027-01-02, archive ([#1989](https://github.com/MitchReyno/InvenTree-Importer/pull/1989)).** Only the synced requirement, the moved records and one `TODO(#1988)` comment change, so no behaviour does.
+  - **Impact check:** no active change has an operation on the same requirement, the synced text is the delta's own, and no link to the old folder is left.
+  - **Review (`e759ccb03`, a new agent on Claude Opus 5.6), one blocking, Introduced, fixed.** The delivery record left out Coveralls' overall drop of 0.3%. Not blocking: #1874 now lists the lot with no Part that is still offered its stock and photos, and #1988 says how likely its cases are.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.
