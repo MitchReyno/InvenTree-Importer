@@ -20,11 +20,11 @@ An answer is about **one step of one round**. An approved plan never changes, so
 2. The step was certainly never made (`neverMade`), or is an issue or completion of an order that the operator left as it was.
 3. No later round took it up, and none can be prepared with it (`prepared_again`, `may_prepare_again`).
 4. It still asks: the server hasn't worked out that nobody is needed (`needs_nobody`).
-5. The record it goes on is known (`goes_on`).
+5. The record it goes on is known (`goes_on`), or no lot that wants the step can still go into a round. Such a lot needs what the step was to make, so the way on is its next round.
 
-"Nothing to do" can always be given then. "Done in InvenTree" can't when that record was found deleted, or for an order line or issuing an order, which Added never says to do by hand.
+"Nothing to do" can always be given then. "Done in InvenTree" needs a known record that wasn't found deleted. It isn't offered for an order line or issuing an order either, because Added has no advice for doing those two by hand, whatever stopped them.
 
-An answer already given isn't taken away by 4. It shows until one of the next list happens.
+An answer already given isn't taken away by 4. One for a step with no known record doesn't count while 5 fails. It shows until one of the next list happens.
 
 **It counts** until the first of these:
 

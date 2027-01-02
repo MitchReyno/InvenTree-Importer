@@ -21,14 +21,18 @@ const never = () => false
 
 type Given = Partial<{
   state: SupportedState
-  goesOn: Parameters<typeof handFacts>[0]['goesOn']
+  goesOn: Parameters<typeof handFacts>[0]['goesOn'] | null
+  isAwaited: boolean
   way: Parameters<typeof handFacts>[0]['way']
   round: Parameters<typeof handFacts>[1]
   latest: HandRecordRow
   since: (at: Date) => boolean
 }>
-const facts = ({ state = refused(), goesOn = ON, way, round, latest, since = never }: Given = {}) =>
-  handFacts({ state, goesOn, way }, round ?? 'settled_incomplete', latest, since)
+const facts = (given: Given = {}) => {
+  const { state = refused(), goesOn = ON, isAwaited = false, way, latest, since = never } = given
+  const step = { state, goesOn: goesOn ?? undefined, way, isAwaited }
+  return handFacts(step, given.round ?? 'settled_incomplete', latest, since)
+}
 
 const BOTH: HandFacts = { hand_answers: ['done', 'nothing_to_do'] }
 const NOTHING_TO_DO: HandFacts = { hand_answers: ['nothing_to_do'] }
@@ -42,6 +46,15 @@ describe('hand-answers', () => {
     for (const kind of ['create_order_line', 'issue_order'] as const) {
       assert.deepEqual(facts({ state: refused({ kind }) }), NOTHING_TO_DO, kind)
     }
+  })
+
+  test('a step with no known record only needs nothing done, and not while a lot may go in', () => {
+    const step = { state: refused({ kind: 'create_manufacturer' }), goesOn: null }
+    assert.deepEqual(facts(step), NOTHING_TO_DO)
+    assert.deepEqual(facts({ ...step, isAwaited: true }), {})
+    assert.deepEqual(facts({ ...step, isAwaited: true, latest: said('nothing_to_do') }), {})
+    // One whose record is known can be done there whatever its lots do.
+    assert.deepEqual(facts({ isAwaited: true }), BOTH)
   })
 
   test('nothing can be said before the round is over, or once nobody is needed', () => {

@@ -13,12 +13,12 @@ const on = (pk: string) => ({ goes_on: { model: 'part' as const, pk } })
 
 describe('hand-records.service', () => {
   test('each stuck step has its own answer, and one chosen again since has none', async () => {
-    const states = ['one', 'two', 'three', 'sendable'].map((operationKey) =>
+    const stuck = ['one', 'two', 'three', 'four', 'five'].map((operationKey) =>
       supportedState({ operationKey, kind: 'parameter_change', rejected: true }),
     )
     const records = new Map(['one', 'two', 'three'].map((key) => [key, on('144')]))
     const asked: unknown[] = []
-    const rows = ['one', 'two', 'sendable'].map((change_key): HandRecordRow => ({
+    const rows = ['one', 'two'].map((change_key): HandRecordRow => ({
       ...{ change_key, sequence: '1', answer: 'done', created_at: AT },
     }))
     const client = {
@@ -30,17 +30,26 @@ describe('hand-records.service', () => {
 
     const facts = await handRecords(
       client,
-      { runId: 'run', state: 'settled_incomplete', states },
+      { runId: 'run', state: 'settled_incomplete', stuck },
       records,
-      { steps: new Map(), chosenSince: (key, at) => key === 'two' && at === AT },
+      {
+        steps: new Map([
+          ['four', { wanted_by: ['in a round'] }],
+          ['five', { wanted_by: ['in a round', 'in none'] }],
+        ]),
+        chosenSince: (key, at) => key === 'two' && at === AT,
+        isOpen: (lotId) => lotId === 'in none',
+      },
     )
 
-    assert.deepEqual(asked, [['run', ['one', 'two', 'three']]])
+    assert.deepEqual(asked, [['run', ['one', 'two', 'three', 'four', 'five']]])
     const offered: HandFacts = { hand_answers: ['done', 'nothing_to_do'] }
     assert.deepEqual(Object.fromEntries(facts), {
       one: { hand_record: { answer: 'done', answered_at: AT.toISOString() } },
       two: offered,
       three: offered,
+      four: { hand_answers: ['nothing_to_do'] },
+      five: {},
     })
   })
 
@@ -48,8 +57,8 @@ describe('hand-records.service', () => {
     const client = {
       query: () => assert.fail('nothing to read'),
     } as unknown as PoolClient
-    const run = { runId: 'run', state: 'settled_complete' as const, states: [] }
-    const none = { steps: new Map(), chosenSince: () => false }
+    const run = { runId: 'run', state: 'settled_complete' as const, stuck: [] }
+    const none = { steps: new Map(), chosenSince: () => false, isOpen: () => false }
     assert.strictEqual((await handRecords(client, run, new Map(), none)).size, 0)
   })
 })

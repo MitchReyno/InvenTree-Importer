@@ -8,6 +8,7 @@ import { releasedBatch } from '#test/support/released-batch.ts'
 useSystemClock()
 
 const { tolerance } = PART_144
+const ACME = '00000000-0000-4000-8000-00000000ac3e'
 
 /** A round that added its lot, but not its change of a value that InvenTree no longer matched. */
 async function unmadeChange(t: TestContext) {
@@ -85,6 +86,55 @@ describe('record-by-hand.service', () => {
     assert.deepEqual(await say(null), [409, 'hand_record_not_found'])
     assert.deepEqual(await say('done', { effect_key: a }), [409, 'hand_answer_not_offered'])
     assert.deepEqual(await say('done', { expected_run_revision: '1' }), [412, 'revision_conflict'])
+  })
+
+  test('a batch archived since takes an answer, and takes it back', async (t) => {
+    const { accepted, read, say } = await unmadeChange(t)
+    await accepted({ kind: 'batch', archived: true })
+    assert.strictEqual(await say('done'), 200)
+    assert.isNull(roundNeed(await read()))
+    assert.strictEqual(await say(null), 200)
+    assert.strictEqual(roundNeed(await read()), 'not_made')
+  })
+
+  test('a round that couldn’t make a new record stops asking once each step is answered', async (t) => {
+    const batch = await releasedBatch(t)
+    const { accepted, apply, approved, companyPart, fixture, prepared } = batch
+    await accepted({
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: ACME, kind: 'manufacturer', value: { name: 'Acme' } }],
+    })
+    const acme = { draft_id: ACME, kind: 'manufacturer' as const }
+    await accepted(companyPart('manufacturer', { company: acme, number: 'MPN-1' }))
+    const runId = await approved(await prepared())
+    // Someone adds the company first, so InvenTree refuses the round's own.
+    await fixture.fake.seedCatalogue({
+      companies: [{ pk: 5003, name: 'Acme', is_manufacturer: true, is_supplier: false }],
+    })
+    await apply(runId)
+    const read = async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+    const offered = (await read()).supported_effects!.filter((step) => step.hand_answers)
+    assert.deepEqual(
+      offered.map(({ kind, hand_answers: answers }) => [kind, answers]),
+      [
+        ['create_manufacturer', ['nothing_to_do']],
+        ['add_manufacturer_part', ['done', 'nothing_to_do']],
+      ],
+    )
+
+    for (const { operation_key: key } of offered) {
+      const run = await read()
+      assert.strictEqual(roundNeed(run), 'not_made')
+      const { status } = await fixture.http(`/runs/${runId}/hand-record`, {
+        expected_run_revision: run.revision,
+        effect_key: key,
+        answer: 'nothing_to_do',
+      })
+      assert.strictEqual(status, 200)
+    }
+
+    assert.isNull(roundNeed(await read()))
   })
 
   test('the same value chosen again asks again, whatever was said of the last choice', async (t) => {

@@ -10,7 +10,7 @@ import { selectPreparationReads } from './target-reads.repository.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { preparedAgain } from './round-outcomes.service.ts'
 import { asLastFound, roundLooks } from './last-look.service.ts'
-import { stepRecords } from './step-record.service.ts'
+import { stepRecords, stuckSteps } from './step-record.service.ts'
 import { handRecords } from './hand-records.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
@@ -550,7 +550,8 @@ export async function manualRunSnapshot(
   const prepared = await preparedAgain(client, config, round, claims)
   const again = prepared.steps
   const records = stepRecords(preparation.plan, supported, again, prepared.made, looks)
-  const byHand = await handRecords(client, { runId, state, states: supported }, records, prepared)
+  const stuck = stuckSteps(supported, again)
+  const byHand = await handRecords(client, { runId, state, stuck }, records, prepared)
   const supportedEffects = shown.map((item) => {
     const effect = preparation.plan.effects.find(
       (effect) => effect.operationKey === item.operationKey,

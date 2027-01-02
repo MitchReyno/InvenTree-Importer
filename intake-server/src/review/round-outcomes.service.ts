@@ -322,6 +322,8 @@ export interface PreparedAgain {
   made: MadeDrafts
   /** Whether a lot that wants the step confirmed its value or company part since. */
   chosenSince: (operationKey: string, at: Date) => boolean
+  /** Whether a lot, or one it was split or merged into, is in no round and not excluded. */
+  isOpen: (lotId: string) => boolean
 }
 
 /**
@@ -701,7 +703,7 @@ export async function preparedAgain(
     (state) => neverMade(state) || onLineNeverMade(state) || isAnswered(state),
   )
   if (!steps.length) {
-    return { steps: new Map(), made: new Map(), chosenSince: () => false }
+    return { steps: new Map(), made: new Map(), chosenSince: () => false, isOpen: () => true }
   }
   const lots = await readLotsNow(client, claims, run)
   const drafts = await madeDrafts(claims, run, lots)
@@ -827,5 +829,9 @@ export async function preparedAgain(
     made: new Map([...made, ...stockAdded(plan, lots)]),
     chosenSince: (key, at) =>
       (wantingOf.get(key) ?? []).some((item) => saidSince(item, lots.choices, at)),
+    isOpen: (lotId) =>
+      withSuccessors([lotId], lots.successors).some(
+        (id) => !lots.successors.has(id) && !lots.excluded.has(id) && !lots.chainOf(id)?.live,
+      ),
   }
 }

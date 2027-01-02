@@ -346,15 +346,18 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   /** What can be said of a change by hand (`handFacts`, `intake-server/src/review/hand-answers.ts`). */
   const answersFor = (effect: SupportedEffectResultDto): HandAnswerDto[] | undefined => {
     const made = effect.conflict === 'record_kept_as_found'
-    return unknown || made || over(effect) || effect.hand_record
-      ? undefined
-      : ['done', 'nothing_to_do']
+    if (unknown || made || over(effect) || effect.hand_record) {
+      return undefined
+    }
+    return recordOf(effect) ? ['done', 'nothing_to_do'] : ['nothing_to_do']
   }
 
   const effects = supported.map((effect) => {
-    const unmade = effect.rejected || effect.conflict || effect.not_sent_because
-    const on = effect.certainty === 'none' && unmade ? recordOf(effect) : undefined
-    const answers = on && answersFor(effect)
+    const unmade =
+      effect.certainty === 'none' &&
+      (effect.rejected || effect.conflict || effect.not_sent_because)
+    const on = unmade ? recordOf(effect) : undefined
+    const answers = unmade ? answersFor(effect) : undefined
     return {
       ...effect,
       ...(over(effect) ? { needs_nobody: true as const } : {}),

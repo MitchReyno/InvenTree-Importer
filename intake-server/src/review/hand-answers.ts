@@ -7,11 +7,14 @@ import type { Again } from './round-outcomes.service.ts'
 /** What can be said of a step by hand, or what was. Never both. */
 export type HandFacts = Pick<SupportedEffectResultDto, 'hand_answers' | 'hand_record'>
 
-/** A step no round can send, with the record in InvenTree it goes on (`stepRecords`). */
-interface StuckStep {
+/** A step no round can send (`stuckSteps`). */
+export interface StuckStep {
   state: SupportedState
-  goesOn: NonNullable<SupportedEffectResultDto['goes_on']>
+  /** The record in InvenTree it goes on, while that is known (`stepRecords`). */
+  goesOn: SupportedEffectResultDto['goes_on']
   way: Again | undefined
+  /** A lot that wants it can still go into a round, which then needs what this was to make. */
+  isAwaited: boolean
 }
 
 /** Kinds Added never says to do in InvenTree instead. */
@@ -28,7 +31,7 @@ const isOver = (state: ManualRunDto['state']) =>
   state === 'settled_complete' || state === 'settled_incomplete'
 
 function answersFor({ state, goesOn }: StuckStep): HandAnswerDto[] {
-  const canBeDone = !goesOn.deleted && !NEVER_BY_HAND.has(state.kind)
+  const canBeDone = goesOn && !goesOn.deleted && !NEVER_BY_HAND.has(state.kind)
   return canBeDone ? ['done', 'nothing_to_do'] : ['nothing_to_do']
 }
 
@@ -42,7 +45,7 @@ export function handFacts(
   latest: HandRecordRow | undefined,
   chosenSince: (at: Date) => boolean,
 ): HandFacts {
-  if (!madeNothing(step.state)) {
+  if (!madeNothing(step.state) || (!step.goesOn && step.isAwaited)) {
     return {}
   }
   if (latest?.answer && !chosenSince(latest.created_at)) {

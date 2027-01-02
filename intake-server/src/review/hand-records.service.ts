@@ -8,26 +8,25 @@ import type { PreparedAgain } from './round-outcomes.service.ts'
 /** What was, or can be, said by hand of each step of a round that no round can send. */
 export async function handRecords(
   client: PoolClient,
-  run: { runId: string; state: ManualRunDto['state']; states: readonly SupportedState[] },
+  run: { runId: string; state: ManualRunDto['state']; stuck: readonly SupportedState[] },
   records: ReadonlyMap<string, { goes_on: StepRecordDto }>,
-  { steps, chosenSince }: Pick<PreparedAgain, 'steps' | 'chosenSince'>,
+  { steps, chosenSince, isOpen }: Pick<PreparedAgain, 'steps' | 'chosenSince' | 'isOpen'>,
 ): Promise<Map<string, HandFacts>> {
-  if (!records.size) {
+  if (!run.stuck.length) {
     return new Map()
   }
-  const { rows } = await selectLatestHandRecords(client, run.runId, [...records.keys()])
+  const keys = run.stuck.map((state) => state.operationKey)
+  const { rows } = await selectLatestHandRecords(client, run.runId, keys)
   const latest = new Map(rows.map((row) => [row.change_key, row]))
   return new Map(
-    run.states.flatMap((state) => {
+    run.stuck.map((state) => {
       const { operationKey: key } = state
-      const record = records.get(key)
-      if (!record) {
-        return []
+      const way = steps.get(key)
+      const step = {
+        ...{ state, way, goesOn: records.get(key)?.goes_on },
+        isAwaited: Boolean(way?.wanted_by?.some(isOpen)),
       }
-      const step = { state, goesOn: record.goes_on, way: steps.get(key) }
-      return [
-        [key, handFacts(step, run.state, latest.get(key), (at) => chosenSince(key, at))] as const,
-      ]
+      return [key, handFacts(step, run.state, latest.get(key), (at) => chosenSince(key, at))]
     }),
   )
 }

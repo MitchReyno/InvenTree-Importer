@@ -396,6 +396,9 @@ describe('released-sequence', () => {
       }
       if (offered) {
         assert.ok(isOver(run) && !step.needs_nobody, says)
+        assert.ok(step.goes_on || !offered.includes('done'), says)
+        // A lot's stock goes in with a round, so nobody is asked to answer for it.
+        assert.notStrictEqual(step.kind, 'create_stock', says)
         world.reached.add('answer_offered')
       }
       const counts = Boolean(said?.answer && !sendable && !isOld)
