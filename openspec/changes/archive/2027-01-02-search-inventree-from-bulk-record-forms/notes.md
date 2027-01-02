@@ -36,3 +36,4 @@
   - \#1900: Records can ask to discard an edit that another tab's matching save already made.
   - \#1901: three test fixtures give states the server would not.
 - 2027-01-02T17:00:00+11:00 The archive's second review round found two more of the same kind: a listed Part whose template is a draft isn't reached, and a value equal to what is typed is passed over. Both requirements now state the rule the code follows instead of listing cases.
+- 2027-01-02T11:06:37+11:00 The third round found one scenario still saying "listed" for the Parts a pick replaces. It now says the Parts the pick would replace, in both specs. Check before the next round: searched the added requirements for "listed", "every", "each" and "all", and the uses left hold in the code. Round 4, on `11f9db8ac`, found only that these notes stopped at round 2.
