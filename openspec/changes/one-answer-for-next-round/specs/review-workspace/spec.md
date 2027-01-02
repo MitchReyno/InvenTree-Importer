@@ -1,0 +1,35 @@
+# Capability delta
+
+## ADDED Requirements
+
+### Requirement: Lots says what would stop a lot
+
+Lots SHALL show, for each lot no round has, everything known that would stop preparing it, including a missing image or datasheet choice and what Match still needs. Each SHALL link to where it is settled. Marking a lot reviewed SHALL NOT be refused for a missing image or datasheet choice or for what Match still needs. The lot SHALL then say that it is reviewed and what it still needs.
+
+#### Scenario: Datasheet found but not chosen
+
+- **GIVEN** a new Part whose datasheet Research found, and no file chosen for it
+- **WHEN** the operator opens the lot in Lots
+- **THEN** it says that a datasheet has to be chosen or declined, in the words preparing would use, and links to where that is done.
+
+#### Scenario: Reviewed first
+
+- **GIVEN** that lot, otherwise complete
+- **WHEN** the operator marks it reviewed
+- **THEN** it is marked, says it still needs the datasheet choice, and isn't counted as ready to add.
+
+### Requirement: Lots says which round has a lot
+
+A lot that a round has SHALL say so by the round's number, with a link to it when the operator may open that round. It SHALL NOT be shown as a problem to fix, or tell the operator to inspect anything, unless that round needs them. A lot that waits because another round isn't settled SHALL name that round the same way.
+
+#### Scenario: Approved lot
+
+- **GIVEN** a lot that round 2 added
+- **WHEN** the operator opens it in Lots
+- **THEN** it says it was added in round 2, with a link, and shows no blocking problem.
+
+#### Scenario: Round of another operator
+
+- **GIVEN** a lot in a round that the operator may not open
+- **WHEN** the operator opens the lot
+- **THEN** it says a round has the lot, with no link or run id.
