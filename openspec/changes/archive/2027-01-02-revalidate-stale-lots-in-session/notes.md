@@ -750,14 +750,12 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - The blank lines added between older entries are gone. The 2026-12-30T22:42 entry's "failed in the same run" was wrong: the tooling test failed in CI on the same commit, not in the Deep run.
   - Impact: the put-back reuses the path a changed inbox count takes, for resumed group turns only. A fresh turn names no owed lots, so it still sends and only the lots it works on spend their debt.
 - **2027-01-02T14:36+11:00, PR-E review round 2 (Opus 5.6, `5abd1d8fa`): nothing blocking, three small points, all introduced by this PR and fixed.** The spec named every released lot without an output, where the code names only those still owed a turn. The integration case now checks that the turn is put back by itself. A comment lost a clause that another comment already covers.
+- **2027-01-02T14:43+11:00, PR-Z: specs synced and the change archived.**
+  - Three requirements in the delta predated changes to the main specs, so each took the newer text first: the lot's Capture binding among the pins in "Evidence-based currentness", "each once in a row" in "Lots leave a group only for these causes", and the more exact conditions in "A lot waits until it is matched without its stale amendment".
+  - `keep-match-lots-answerable` also modifies that last requirement. This change went first, since its behaviour is merged and the other still has open tasks. The other's copy now has this change's scenario about finished Research, with its own additions kept.
+  - The overlap check's other warnings name changes that touch the same capabilities but none of the same requirements, so their order doesn't matter.
 
 ## Open items
 
-- The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
-- `drop-stale-amendments` must be archived before this change: PR-C's `processing-match` delta modifies a requirement it adds.
-- The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
-- BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.
-- Task 13.2 has three more points, found while archiving `restart-finished-lots-for-notices` (#1800) and `show-lots-too-large-to-process`:
-  - "Lots leave a group only for these causes" says that a failed session's incomplete lots are requeued one by one. The main spec's "Lots leave a group individually", which it replaces, now adds "each once in a row". Add that before the sync.
-  - Re-copy "Evidence-based currentness" from the main spec even though BI-072's text is there already. #1800 added the lot's Capture binding to the pins of `research/1` and `images/1`, and this change's copy predates it.
-  - The main specs still say in four requirements that an identity change releases a lot, which stopped being true in #1645: "Lots leave a group individually", "Selective rework from answers and edits", "Evidence-based currentness" (the moved region) and "Changed facts leave the identity alone". This change's delta corrects all four, so check each after the sync.
+- The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5). Review marks them and the lead can close them. This is a deliberate limit; a later change that sends the lead a decision notice would own it.
+- \#1921 (pre-existing, found by the live check): a refused citation doesn't say which source was at fault.

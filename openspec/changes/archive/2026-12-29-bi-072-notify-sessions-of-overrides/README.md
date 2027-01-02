@@ -41,7 +41,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 - Needs `bi-070-confidence-and-sources-on-every-value` (a lot's facts recorded apart from its identity) and [`bi-071-decide-fields-from-confidence`](../2026-12-24-bi-071-decide-fields-from-confidence/) (answers that set an accepted value).
 - Its notice delivery is what [`bi-068-join-running-lot-group-sessions`](../../bi-068-join-running-lot-group-sessions/) builds on: a notice that carries new work to a running or finished session and wakes it.
-- [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) builds on it, replacing the interim release on a reading or region change.
+- [`revalidate-stale-lots-in-session`](../2027-01-02-revalidate-stale-lots-in-session/) builds on it, replacing the interim release on a reading or region change.
 - A fuller version of per-value reliance was discussed as a "fact ledger": every fact its own record with value, level, sources, origin session and state, and every later stage recording the fact revisions it read. `bi-070-confidence-and-sources-on-every-value` records Examine's fields with their own levels and sources, as one facts record for each lot; this change adds the reading side.
 
 ## Open decisions
@@ -50,5 +50,5 @@ Mitch decided these four, and four more the plan raised, on 2026-12-21. [notes.m
 
 - Which values get per-value reliance beyond identity and quantity (NS-1: quantity, packaging, date code and condition).
 - Whether a notice wakes a finished session or waits for its next turn (NS-2: it wakes after a quiet period).
-- Which observation edits should still make an identity stale, once reliance is per value (NS-3: reading and region, as an interim owned by [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/)).
+- Which observation edits should still make an identity stale, once reliance is per value (NS-3: reading and region, as an interim owned by [`revalidate-stale-lots-in-session`](../2027-01-02-revalidate-stale-lots-in-session/)).
 - Whether the originating session is told of every override, or only of one that changes the value (NS-4: only one that changes it).

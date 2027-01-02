@@ -240,7 +240,7 @@ A `/7` Research or Images session SHALL work under the identity revision it was 
 
 ### Requirement: Lots leave a group only for these causes
 
-A `/7` lot SHALL leave its Research or Images group only when Match skips its stage, its Capture binding cannot continue, it is cancelled, retired or regrouped, its session fails, or Start fresh (the operator starting the stage again for that lot) moves it. An identity change SHALL NOT release it. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
+A `/7` lot SHALL leave its Research or Images group only when Match skips its stage, its Capture binding cannot continue, it is cancelled, retired or regrouped, its session fails, or Start fresh (the operator starting the stage again for that lot) moves it. An identity change SHALL NOT release it. A failed session's incomplete lots SHALL be requeued one by one, each once in a row, and Start fresh on a lot SHALL move it to a new session.
 
 #### Scenario: Amendment holds one Images lot
 

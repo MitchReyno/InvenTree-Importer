@@ -56,18 +56,18 @@ A lot's identity revision SHALL advance only when what its identity says changes
 
 ### Requirement: A lot waits until it is matched without its stale amendment
 
-From when a merged amendment goes stale until the lot has been matched again without it, the lot's Research and Images SHALL wait, its match question SHALL NOT be answered and validation SHALL refuse it. Research SHALL then be able to amend the identity again.
+From when a merged amendment goes stale until the lot has been matched again without it, the lot's Research and Images SHALL wait, its match question SHALL NOT be answered and validation SHALL refuse it. Where the new match lets Research run, it SHALL then be able to amend the identity again.
 
 #### Scenario: An amendment waiting to be applied
 
-- **GIVEN** a lot whose Research has published a second amendment that isn't applied yet
-- **WHEN** the first goes stale and is dropped
+- **GIVEN** a lot whose amendment gave an MPN that Examine's identity didn't, and a second amendment from its Research that isn't applied yet
+- **WHEN** the first goes stale and is dropped, which changes what the identity says
 - **THEN** the second is superseded, and Research can publish it again on the new identity.
 
 #### Scenario: An amendment waiting while what the identity says stays the same
 
 - **GIVEN** a lot with two merged amendments giving the same identifiers, and a third that isn't applied yet
-- **WHEN** the first goes stale and is dropped
+- **WHEN** the first alone goes stale, and is dropped before the third is reached
 - **THEN** the third is still applied, because the identity it was built on says the same.
 
 #### Scenario: A waiting amendment reached before the drop

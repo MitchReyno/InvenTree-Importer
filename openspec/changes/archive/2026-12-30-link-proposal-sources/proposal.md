@@ -11,7 +11,7 @@ Fixed [#1218](https://github.com/MitchReyno/InvenTree-Importer/issues/1218).
 ## Change identity and linked items
 
 - Canonical change name: `link-proposal-sources`.
-- Related changes: [`bi-072-notify-sessions-of-overrides`](../2026-12-29-bi-072-notify-sessions-of-overrides/proposal.md) added the per-value reliance this change leaves where it is. [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/proposal.md) adds readers of the same links. [`bi-073-read-proposals-per-lot`](../../bi-073-read-proposals-per-lot/README.md) changes how values are read, not what they rest on.
+- Related changes: [`bi-072-notify-sessions-of-overrides`](../2026-12-29-bi-072-notify-sessions-of-overrides/proposal.md) added the per-value reliance this change leaves where it is. [`revalidate-stale-lots-in-session`](../2027-01-02-revalidate-stale-lots-in-session/proposal.md) adds readers of the same links. [`bi-073-read-proposals-per-lot`](../../bi-073-read-proposals-per-lot/README.md) changes how values are read, not what they rest on.
 
 ## Current behavior and evidence
 
