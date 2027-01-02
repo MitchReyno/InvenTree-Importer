@@ -1,6 +1,7 @@
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
+import { usePushedSnapshot } from './live-progress'
 import { examineLead, subjectStatuses, WORK_STEPS } from './source'
 import type { ProcessingClient } from './types'
 import { useRetainedPollInterval, useServerScope } from '#/context'
@@ -30,8 +31,8 @@ const NONE: SessionStatuses = {
 }
 
 /**
- * Session status lines for a batch, from the processing read. A live hint for the batch re-reads
- * it; it polls only at the retained interval, while live updates are unavailable.
+ * Session status lines for a batch, from the processing read and the lines pushed since. A live
+ * hint the pushed lines don't cover re-reads it; it polls only at the retained interval, while live updates are unavailable.
  */
 export function useSessionStatuses(
   processing: ProcessingClient | undefined,
@@ -57,13 +58,13 @@ export function useSessionStatuses(
     keepPrevious: 'unless-failed',
   })
   const query = fresh.query
+  const unusable = fresh.standing === 'unavailable'
+  const snapshot = usePushedSnapshot(query.data, !unusable)
   // Old lines would read as current, so a failed or paused read drops them.
-  if (!enabled || query.isError || query.fetchStatus === 'paused' || !query.data) {
-    return query.isError || query.fetchStatus === 'paused'
-      ? { ...NONE, leadState: 'unavailable' }
-      : NONE
+  if (!enabled || unusable || !snapshot) {
+    return unusable ? { ...NONE, leadState: 'unavailable' } : NONE
   }
-  const statuses = statusesOf(query.data)
+  const statuses = statusesOf(snapshot)
   // Sorting and Finding… claim the lead is working now: shown only from a read after the latest
   // session change, which status-only traffic doesn't count as.
   const leadState: LeadState =

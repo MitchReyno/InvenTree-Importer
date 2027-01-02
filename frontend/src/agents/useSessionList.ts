@@ -5,6 +5,7 @@ import { freshReads } from '#/queries/fresh-reads'
 import { recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
 import { useServerScope } from '#/context'
 import { worstStanding } from '#/queries/standing'
+import { usePushedLines, withPushedLine } from '#/processing/live-progress'
 import { useReadsAfterHint } from '#/queries/useReadAfterHint'
 import {
   mergedRows,
@@ -40,6 +41,7 @@ export function useSessionList(read: SessionListRead, options: Options) {
   }
   const enabled = options.enabled ?? true
   const queryClient = useQueryClient()
+  const lines = usePushedLines()
   // How many pages Load more added after the first; a new filter or batch starts from the newest.
   const listKey = `${options.filter}:${options.batchId ?? ''}`
   const [loaded, setLoaded] = useState({ key: listKey, extra: 0 })
@@ -109,7 +111,9 @@ export function useSessionList(read: SessionListRead, options: Options) {
     list: current ? fresh.query.data : undefined,
     /** Shown until the selected filter's first read lands, so the chips stay in place. */
     previous: fresh.query.data,
-    rows: mergedRows(pages),
+    rows: mergedRows(pages).map((row) =>
+      rowFailed.has(row.job_id) ? row : withPushedLine(row, lines),
+    ),
     /**
      * Rows a page read before the last status hint supplied, with a newer read due: their status
      * lines may be old. A page that can't be read isn't updating, and `standing` says so.

@@ -1,10 +1,11 @@
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import styled from 'styled-components'
 import type { HeaderWorkDto } from '@invimport/contracts'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { observationFresh } from '#/header/observations'
 import { useCachedBatchReads } from '#/header/useCachedBatchReads'
 import { useServerScope } from '#/context'
+import { usePushedLines, withPushedLine } from '#/processing/live-progress'
 import { useReadAfterHint, useReadAfterLoss, useReadNewer } from '#/queries/useReadAfterHint'
 import { serverQueryKey } from '#/queries/scope'
 import { type WorkSummary } from '#/header/workSummary'
@@ -43,7 +44,7 @@ interface Props {
  * leaves out the batch's title and its questions, which the batch header already shows.
  */
 export function ActivityIndicator({
-  data,
+  data: read,
   batchId,
   unavailable,
   now,
@@ -52,6 +53,17 @@ export function ActivityIndicator({
   onOpenChange,
 }: Props) {
   const ids = useId()
+  const lines = usePushedLines()
+  const data = useMemo(
+    () =>
+      read && !unavailable
+        ? {
+            ...read,
+            active_sessions: read.active_sessions.map((row) => withPushedLine(row, lines)),
+          }
+        : read,
+    [read, unavailable, lines],
+  )
   const cached = useCachedBatchReads(batchId)
   const scope = useServerScope()
   const workKey = serverQueryKey(scope, 'header-work', batchId ?? 'all')

@@ -100,6 +100,22 @@ describe('relevance of a frame on batch A', () => {
     expect(relevanceOf(keys[name], frame(batchA, ...topics))).toEqual({ command, display })
   })
 
+  test.each<[keyof typeof keys, LiveTopic[], Expected]>([
+    ['processing', ['status'], [false, false]],
+    ['captureStatus', ['status'], [false, false]],
+    ['sessions', ['status'], [false, false]],
+    ['headerWork', ['status'], [false, false]],
+    // What pushed lines don't show is read again.
+    ['newest', ['status'], [false, true]],
+    ['activity', ['status'], [false, true]],
+    // Any other change in the window still counts.
+    ['captureStatus', ['sessions', 'status'], [true, true]],
+    ['headerWork', ['review', 'status'], [true, true]],
+  ])('%s for %j once its status lines were pushed', (name, topics, [command, display]) => {
+    const signal = { ...frame(batchA, ...topics), statusPushed: true }
+    expect(relevanceOf(keys[name], signal)).toEqual({ command, display })
+  })
+
   test('a frame on another batch leaves batch-scoped reads alone', () => {
     const other = frame(batchB, 'capture', 'media', 'processing', 'sessions', 'status')
     for (const name of [

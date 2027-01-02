@@ -344,6 +344,7 @@ describe('session-worker', () => {
       // A table gone from under the worker is no brief failure.
       await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
       // Its last output can arrive after it has exited.
+      // TODO(#1959): the worker sometimes goes on past this wait.
       await reached(
         'the worker stops',
         () => worker.exitCode !== null && records('session_agent_stopped').length > 0,

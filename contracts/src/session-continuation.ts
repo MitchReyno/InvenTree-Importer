@@ -77,7 +77,8 @@ export const SessionContinuation = object({
    * Present with `message`, `queued` or `none` when the lot is in a lot group whose session
    * doesn't read its messages: Match holds it, or it has left. `via` is a lot still in the session
    * whose message the session takes instead, one whose message wakes a turn where there is one;
-   * null when none can take one (with `message`, the action is then `none`).
+   * null when none can take one (with `message`, the action is then `none`). With `running` it is
+   * present only for a lot that has left.
    */
   lot: Type.Optional(
     object({
