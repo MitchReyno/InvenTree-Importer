@@ -22,7 +22,12 @@
   - Pre-existing, Medium: the tags, note and photo behind a barcode link that another barcode stopped still ask, and take no answer. Filed as [#2009](https://github.com/MitchReyno/InvenTree-Importer/issues/2009), because the rule belongs to the executor and claims read it.
   - Introduced, Low: a new record took an answer while half of a split lot could still go in, because `wanted_by` leaves halves out. Fixed, with a regression.
 - **2027-01-03T00:38+11:00** (PR-A) Impact check before round 4: whether a lot is waited for is now worked out from every lot that wants the step, as `chosenSince` is. `handRecords` is its only reader.
+- **2027-01-03T01:15+11:00** (PR-A, review round 4 by Claude Opus 5.6 on `9bb85ccb9`) Nothing blocking, so that commit was merged unchanged. Two findings:
+  - Introduced, Low: an order left as it was takes "Nothing to do" while its lot can still go into a round that issues it. Left, added to [#1951](https://github.com/MitchReyno/InvenTree-Importer/issues/1951) and to the design's risks.
+  - Introduced, Nitpick: two object spreads that plain properties would say better. Left.
+- **2027-01-03T01:15+11:00** (PR-Z) [#2004](https://github.com/MitchReyno/InvenTree-Importer/pull/2004) merged as `c3c2cd7ec`, with CI's full tiers green on that head.
 
 ## Open items
 
+- Introduced: the case added to [#1951](https://github.com/MitchReyno/InvenTree-Importer/issues/1951), above.
 - Pre-existing: [#2009](https://github.com/MitchReyno/InvenTree-Importer/issues/2009), a round that asks for ever behind a stopped barcode link.

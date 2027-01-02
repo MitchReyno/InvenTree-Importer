@@ -1,0 +1,13 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Improvement
+  priority: Low
+  size: M
+  prerequisites: []
+  decision: Done
+  delivery:
+    mergedImplementation: '#2004'
+    acceptance: >-
+      Unit, PostgreSQL and seeded random-order tests cover each scenario. Four independent reviews,
+      the last with nothing blocking, and the full CI tiers passed on the merged head.

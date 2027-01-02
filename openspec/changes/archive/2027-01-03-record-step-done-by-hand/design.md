@@ -96,6 +96,7 @@ Core flows touched: `apply-run`, whose page after a round changes. Its evidence 
 
 - A stock item's tags, note and photo that wait on a link stopped by another barcode can't be answered, so their round goes on asking, as before ([#2009](https://github.com/MitchReyno/InvenTree-Importer/issues/2009)). The executor doesn't count them as over, and claims read the same rule.
 - In an archived batch, a step that a lot could still take into a round gets no answer. Nothing can be prepared there, but the batch can be brought back and the lot added or excluded.
+- Issuing an order the operator left as it was takes "Nothing to do" although the round's lot can still go into a round that issues it, and the answer goes on counting then ([#1951](https://github.com/MitchReyno/InvenTree-Importer/issues/1951)). The round still asks for that lot's stock. Holding the answer back could leave the round asking for ever.
 - After a split, a half may still send a step on a known record that is offered an answer, because the server doesn't say so yet ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)). If a later round does send it, the answer stops counting.
 - An answer about a file stands if the file is cleared and chosen again (DR-4).
 - A step stopped after it was sent can't be answered and goes on asking, as now. An order left as it was is the exception ([proposal](proposal.md#scope-and-non-goals)).
