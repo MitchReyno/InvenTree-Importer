@@ -427,7 +427,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
 - Prerequisites: Tasks 3 to 7.
 
-- Acceptance: "Agent status line", "Many status lines in one window", "Progress not delivered", "Undelivered status in a mixed window", and "Agent write without a hint" for the history-visible outbox paths (event after the outbox row and every domain lock).
+- Acceptance: "Agent status line", "Many status lines in one window", "Progress not delivered", "Undelivered status in a mixed window", and "Agent write without a hint" for the history-visible outbox paths (an event in the same transaction).
 
 - TDD approach: projection tests for:
 

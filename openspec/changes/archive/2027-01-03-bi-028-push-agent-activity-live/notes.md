@@ -942,6 +942,8 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - Review round 1 of the archive (`88f3121e3`): four blocking and one minor, all in documents and all fixed. Four requirements said more than the code does: only status events name their outbox row, a frame leaves effectful queries alone, only the header shows a pushed line's time, and the header doesn't label a stopped attempt's last line (#2020, Low). Tasks 8 and 9 now say which parts of their text were dropped.
 
+- Review round 2 (`9d87a83bd`, round 1's fixes alone): one blocking, in the same requirement, fixed. Lot forming appends its event before its history row. The order makes no difference to a page, which sees the whole transaction or none of it. The scenario beside it also claimed a test for any new path; only the audited ones have one (#1979).
+
 ## Final open items
 
 - Introduced and open: #1958, #1978 (from #1945), #2018 and #2020.

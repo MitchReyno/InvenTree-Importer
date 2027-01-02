@@ -175,7 +175,8 @@ Domain transactions that change retained batch state SHALL append their stream e
 - Capture edits;
 - manual dispatch, cancellation and run decisions;
 - agent session state changes and slot releases for an in-scope attempt;
-- session status lines, each with an event naming its outbox session and sequence, and other history-visible outbox items, each with an event, appended last in the transaction (outbox items that history excludes, such as photo releases, are exempt);
+- session status lines, each with an event that follows it and names its outbox session and sequence;
+- other history-visible outbox items, each with an event somewhere in the transaction (items that history excludes, such as photo releases, are exempt);
 - pause and resume, per affected batch;
 - inbox items.
 
@@ -195,9 +196,9 @@ Batch snapshots SHALL return their stream cursor from the same repeatable-read v
 
 #### Scenario: Agent write without a hint
 
-- **GIVEN** a code path that writes agent session, slot, history-visible outbox, pause or inbox state for an in-scope batch
+- **GIVEN** an audited code path that writes agent session, slot, history-visible outbox, pause or inbox state for an in-scope batch
 - **WHEN** the server test suite runs
-- **THEN** a test fails unless that path appends a stream event for the batch last in the same transaction, after every domain lock it takes.
+- **THEN** a test fails unless that path appends a stream event for the batch in the same transaction.
 
 #### Scenario: Slot released for a finished session
 
