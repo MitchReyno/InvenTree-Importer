@@ -25,7 +25,7 @@
 | A parameter on its own                   | It was removed, or the Part is no longer a new one           |
 | A parameter in its Part's form           | It was removed                                               |
 | Another company or template              | No Part has it chosen                                        |
-| Stock details                            | The lot was retired                                          |
+| Stock details                            | The lot was retired or excluded                              |
 | Bought as                                | The lot goes on no order, or has only one supplier part left |
 | Starting a new Part                      | A Part was chosen or started                                 |
 | A proposed company                       | Its Part has one in that role, or is no longer a new one     |
@@ -46,9 +46,11 @@ If the subject comes back, the form carries on over the new values and asks abou
 
 Discarding lets go of the form for good. A request it still has running ends later, and what the form reports then is ignored.
 
+Where another thing can take the subject's place in the same record, the form keeps the first one's work from the second. Only a datasheet can: the second is drawn once the first is discarded. Without this, its retry would have been offered under the other address.
+
 ### D3. A record that is gone says it once
 
-Records already shows one notice, and one button, for a record the batch no longer has. Forms in it stay by the same rule without a notice of their own.
+A record the batch no longer has gives its forms nothing to edit, whatever their own conditions say. So those with unsaved work stay and the rest go. Records already shows one notice, and one button, for such a record, so its forms show none of their own. An agent's flag can't be settled from it either, though the server still would for an excluded lot.
 
 ### D4. Removing a parameter drops what was typed for it
 

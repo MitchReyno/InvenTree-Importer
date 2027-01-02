@@ -9,7 +9,9 @@ import type {
 } from '@invimport/contracts'
 import {
   applyRecordChange,
+  DEFAULT_DECISION_SETTINGS,
   effectiveSettingsIntent,
+  projectRecords,
   type CaptureEditDto,
 } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
@@ -946,16 +948,6 @@ describe('an existing Part’s changes', () => {
   })
 
   it('keeps what a lot was bought as, unsaved, when the lot is retired and its record goes', async () => {
-    const lotRecord = {
-      ...partRecord([]),
-      key: `stock_item:${LOT_1}`,
-      type: 'stock_item',
-      label: 'Lot 1',
-      target: null,
-      part_ids: [],
-      lot_ids: [LOT_1],
-    } as BatchRecordDto
-    let now = [lotRecord]
     const dirty = vi.fn()
     const option = { pack_size: '1', placeholder: false, from_other_lot: false }
     // The server refuses a retired lot (`askedForLot`, review/purchase-order/lot-bought-as.service.ts).
@@ -987,25 +979,39 @@ describe('an existing Part’s changes', () => {
       created_at: '2026-12-20T10:00:00.000Z',
     }
 
-    const page = (revision: string, retired: boolean) => (
-      <RecordsStage
-        batch={{
-          ...partBatch,
-          settings_intent,
-          revision,
-          lots: partBatch.lots.map((lot) => (lot.id === LOT_1 ? { ...lot, retired } : lot)),
-        }}
-        client={{ read: async () => ({ ...records, revision, records: now }), boughtAs }}
-        onDirtyChange={dirty}
-        initialType="stock_item"
-        initialRecord={LOT_1}
-      />
-    )
+    const page = (revision: string, retired: boolean) => {
+      const capture = {
+        ...partBatch,
+        settings_intent,
+        revision,
+        lots: partBatch.lots.map((lot) => (lot.id === LOT_1 ? { ...lot, retired } : lot)),
+      }
+
+      const read = async () => ({
+        ...records,
+        revision,
+        records: projectRecords({
+          capture,
+          processing: undefined,
+          lotGroups: null,
+          settings: DEFAULT_DECISION_SETTINGS,
+        }).records,
+      })
+
+      return (
+        <RecordsStage
+          batch={capture}
+          client={{ read, boughtAs }}
+          onDirtyChange={dirty}
+          initialType="stock_item"
+          initialRecord={LOT_1}
+        />
+      )
+    }
 
     const view = render(page('9', false))
     await screen.findByRole('combobox', { name: 'This lot was bought as' })
     await pickOption(userEvent.setup(), 'This lot was bought as', /M-ND/)
-    now = []
     view.rerender(page('10', true))
     await screen.findByText(/isn’t one of this batch’s records any more/)
     expect(screen.getByText(/M-ND/)).toBeVisible()

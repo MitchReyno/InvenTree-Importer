@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import { Fragment, type ReactNode, type RefObject } from 'react'
 import styled from 'styled-components'
 import { useFocusOnLeaving } from '#/navigation/focus-after'
 import { KeptNotice } from './KeptNotice'
@@ -13,6 +13,8 @@ type Parts = {
 type Props<View> = {
   /** What the form is drawn with; null while the batch has nothing for it to edit. */
   view: View | null
+  /** Which thing `view` is of, where another can take its place in the same record. */
+  subject?: string
   /** What changed when `view` is null, as a sentence. */
   why: string
   disabled: boolean
@@ -27,6 +29,7 @@ type Props<View> = {
 /** A form of a record, which stays while it has unsaved work: see `useKeptForm`. */
 export function KeptForm<View extends object>({
   view,
+  subject,
   why,
   disabled,
   report,
@@ -34,7 +37,7 @@ export function KeptForm<View extends object>({
   recordTitle,
   children,
 }: Props<View>) {
-  const { shown, closed, discard, reportFor } = useKeptForm(view, report)
+  const { shown, closed, subject: drawn, discard, reportFor } = useKeptForm(view, report, subject)
   const { ref } = useFocusOnLeaving(recordTitle)
   if (!shown) {
     return null
@@ -42,7 +45,9 @@ export function KeptForm<View extends object>({
   return (
     <Whole ref={ref}>
       {closed && !dropped && <KeptNotice why={why} onDiscard={discard} />}
-      {children(shown, { disabled: disabled || closed, reportFor })}
+      <Fragment key={drawn}>
+        {children(shown, { disabled: disabled || closed, reportFor })}
+      </Fragment>
     </Whole>
   )
 }

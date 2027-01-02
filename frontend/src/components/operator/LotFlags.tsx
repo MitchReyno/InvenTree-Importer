@@ -18,6 +18,8 @@ const GONE = new Set<string | null>(['flag_closed', 'flag_not_found', 'lot_retir
 type Props = {
   batch: CaptureSnapshotDto
   lotId: string
+  /** Nothing can be settled here, whatever the flags read says. */
+  closed?: boolean
   report: (dirty: boolean) => void
   /** Takes the operator to the lot's problems, once; `onFocused` is told when that is done. */
   focusProblem?: boolean
@@ -25,7 +27,14 @@ type Props = {
 }
 
 /** The problems and suggestions agents flagged on a lot, problems first. */
-export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused }: Props) {
+export function LotFlags({
+  batch,
+  lotId,
+  closed = false,
+  report,
+  focusProblem = false,
+  onFocused,
+}: Props) {
   const { processing } = useApiClients()
   const confirm = useConfirmation()
   const queryClient = useQueryClient()
@@ -44,7 +53,7 @@ export function LotFlags({ batch, lotId, report, focusProblem = false, onFocused
 
   // The server settles nothing on a retired lot, which the batch can say before this read does.
   const retired = batch.lots.some((lot) => lot.id === lotId && lot.retired)
-  const open = (retired ? [] : (read.data?.flags ?? [])).filter(
+  const open = (closed || retired ? [] : (read.data?.flags ?? [])).filter(
     (flag) => flag.lot_id === lotId && !settled.has(flag.id),
   )
   const openIds = new Set(open.map((flag) => flag.id))

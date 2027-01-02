@@ -210,7 +210,7 @@ export function FlagLine({
           {failure}
           {!open && !command.pending && (
             <Small role="status">
-              This problem is no longer open, so your reason can’t be sent.
+              This problem can’t be resolved here any more, so your reason can’t be sent.
             </Small>
           )}
           <Actions>

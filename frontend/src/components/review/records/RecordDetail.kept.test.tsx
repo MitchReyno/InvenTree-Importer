@@ -65,6 +65,15 @@ const retired = nextCapture(readBatch, { events: 1, batch: 1 }, (read) => ({
   ],
 }))
 
+const excluded = nextCapture(readBatch, { events: 1, batch: 1 }, (read) => ({
+  ...read,
+  lots: read.lots.map((lot) =>
+    lot.id === LOT
+      ? { ...lot, excluded: { reason: 'Counted twice', at: '2026-12-20T10:00:00.000Z' } }
+      : lot,
+  ),
+}))
+
 type State = { batch: CaptureSnapshotDto; record: BatchRecordDto; dropped?: boolean }
 
 type Form = {
@@ -200,7 +209,13 @@ const forms: Record<string, Form> = {
     before: stock,
     after: { batch: retired, record: stock.record },
     ...type('Packaging', 'Tube'),
-    why: /This lot was retired\./,
+    why: /This lot was retired or excluded\./,
+  },
+  'stock details, of a lot then excluded': {
+    before: stock,
+    after: { batch: excluded, record: stock.record },
+    ...type('Packaging', 'Tube'),
+    why: /This lot was retired or excluded\./,
   },
   'a new Part’s start': {
     before: same(`part:${partC}`),
@@ -418,14 +433,79 @@ it('closes a form whose only work was a read that failed', async () => {
   expect(told).toHaveBeenLastCalledWith(false)
 })
 
-it('says it once for a record the batch no longer has', async () => {
-  const { show } = open({ before: stock })
-  await userEvent.type(screen.getByLabelText('Packaging'), 'Tube')
-  show({ batch: retired, record: stock.record, dropped: true })
-  expect(screen.getByLabelText('Packaging')).toHaveValue('Tube')
-  expect(screen.getByLabelText('Packaging')).toBeDisabled()
-  // Its page's own notice says why, and discards everything in it.
-  expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
+describe.each(Object.entries(forms))('%s, in a record the batch no longer has', (_name, form) => {
+  const dropped = { ...form.before, dropped: true }
+
+  it('stays with its unsaved work, under the record’s own notice', async () => {
+    const { told, show } = open(form)
+    await form.begin(userEvent.setup())
+    show(dropped)
+    expect(form.work()).not.toBeNull()
+    expect(told).toHaveBeenLastCalledWith(true)
+    // The page's own notice says why, and discards everything in the record.
+    expect(notice(form.why)).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
+  })
+
+  it('goes with nothing unsaved', () => {
+    const { show } = open(form)
+    show(dropped)
+    expect(form.control()).toBeNull()
+  })
+})
+
+it('keeps only the forms with unsaved work in a record the batch no longer has', async () => {
+  const { batch, record } = same(`part:${partC}`)
+  const offering = {
+    batch,
+    record: { ...record, datasheet_fetch: { lot_id: LOT, url: 'https://example.com/mcu.pdf' } },
+  }
+  const media = { fetchDatasheet: vi.fn() } as unknown as MediaClient
+  const { show } = open({ before: offering, clients: { media } })
+  await userEvent.type(screen.getByLabelText('New Part name'), 'Film 47R')
+  show({ ...offering, dropped: true })
+  expect(screen.getByLabelText('New Part name')).toHaveValue('Film 47R')
+  expect(screen.queryByRole('region', { name: 'Datasheet file' })).toBeNull()
+})
+
+it('settles no flag in a record the batch no longer has, and keeps the reason', async () => {
+  const user = userEvent.setup()
+  // The server still settles the flags of a lot that is excluded (`processing/flags/lot-flags.service.ts`).
+  const { processing } = flagsClient(readBatch.id, [problemFlag(LOT)])
+  const { show } = open({ before: stock, clients: { processing } })
+  await user.click(await screen.findByRole('button', { name: 'Resolve' }))
+  await user.type(screen.getByLabelText('How did you settle it?'), 'It is 0805')
+  show({ ...stock, dropped: true })
+  expect(screen.getByLabelText('How did you settle it?')).toHaveValue('It is 0805')
+  expect(screen.getByRole('button', { name: 'Resolve problem' })).toBeDisabled()
+})
+
+it('never offers one datasheet’s retry for another', async () => {
+  const user = userEvent.setup()
+  const fetchDatasheet = vi.fn<NonNullable<MediaClient['fetchDatasheet']>>(async () => {
+    throw new IntakeRequestError(503, 'unavailable')
+  })
+  const other = {
+    ...fetching,
+    record: {
+      ...fetching.record,
+      datasheet_fetch: { lot_id: LOT, url: 'https://example.com/other.pdf' },
+    },
+  }
+  const { show } = open({
+    before: fetching,
+    clients: { media: { fetchDatasheet } as unknown as MediaClient },
+  })
+  await user.click(screen.getByRole('button', { name: 'Fetch PDF' }))
+  await screen.findByRole('button', { name: 'Stop trying' })
+  show(without(fetching, 'datasheet_fetch'))
+  show(other)
+  expect(screen.getByRole('link', { name: /mcu\.pdf/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled()
+  await user.click(discard())
+  expect(screen.getByRole('link', { name: /other\.pdf/ })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Fetch PDF' }))
+  expect(fetchDatasheet.mock.lastCall![1]).toMatchObject({ url: 'https://example.com/other.pdf' })
 })
 
 describe('a parameter on its Part', () => {

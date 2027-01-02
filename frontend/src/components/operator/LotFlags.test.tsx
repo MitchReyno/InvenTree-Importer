@@ -263,7 +263,7 @@ describe('LotFlags', () => {
     held.flags = [suggestion]
     await refresh()
     // Withdrawn while a reason was being typed: it says so, and nothing can be sent.
-    expect(await screen.findByText(/no longer open/)).toBeVisible()
+    expect(await screen.findByText(/can’t be resolved here any more/)).toBeVisible()
     expect(screen.getByRole('textbox')).toHaveValue('Half typed')
     expect(save()).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Discard my reason' }))

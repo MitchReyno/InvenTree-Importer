@@ -204,6 +204,9 @@ function ExistingValues({
   )
 }
 
+/** Records lists nothing for a lot that was retired or excluded (contracts/src/records-projection.ts). */
+const isActive = (lot: CaptureSnapshotDto['lots'][number]) => !lot.retired && !lot.excluded
+
 /** Whether the operator still has to choose the record's Part, or start a new one. */
 function choosesPart(batch: CaptureSnapshotDto, record: BatchRecordDto) {
   if (record.decision?.code !== 'part_choice_required') {
@@ -217,7 +220,9 @@ function choosesPart(batch: CaptureSnapshotDto, record: BatchRecordDto) {
   }
   return (
     record.type === 'part' &&
-    batch.lots.some((lot) => record.lot_ids.includes(lot.id) && lot.part_subject_id === null)
+    batch.lots.some(
+      (lot) => record.lot_ids.includes(lot.id) && lot.part_subject_id === null && isActive(lot),
+    )
   )
 }
 
@@ -281,8 +286,8 @@ export function RecordDetail({
     (target?.kind === 'parameter' && 'template_pk' in target && spec !== null && !parameter)
 
   // A record being read for a form can arrive once the form is kept as it was.
-  const withReads = (held: CaptureSnapshotDto) =>
-    held.observations === batch.observations ? held : { ...held, observations: batch.observations }
+  const withReads = (kept: CaptureSnapshotDto) =>
+    kept.observations === batch.observations ? kept : { ...kept, observations: batch.observations }
 
   // The batch and Records are read apart, and either can come first. A form over the batch needs
   // what it edits to be there too, or it would be drawn with nothing to show its work in.
@@ -300,10 +305,13 @@ export function RecordDetail({
     })
   const draft = record.catalogue_draft && draftOf(batch, record.catalogue_draft.draft_id)
 
+  // A record the batch no longer has gives its forms nothing to edit.
+  const editable = <View,>(view: View | null) => (dropped ? null : view)
+
   const keeps = { disabled, dropped, recordTitle: title }
   const stockLot =
     record.type === 'stock_item'
-      ? batch.lots.find((lot) => lot.id === record.lot_ids[0] && !lot.retired)
+      ? batch.lots.find((lot) => lot.id === record.lot_ids[0] && isActive(lot))
       : undefined
   return (
     <Card aria-label={record.label}>
@@ -374,10 +382,14 @@ export function RecordDetail({
       />
       <KeptForm
         {...keeps}
-        view={
+        view={editable(
           record.datasheet_fetch
             ? { offer: record.datasheet_fetch, hasPart: record.part_ids.length > 0 }
-            : null
+            : null,
+        )}
+        subject={
+          record.datasheet_fetch &&
+          JSON.stringify([record.datasheet_fetch.lot_id, record.datasheet_fetch.url])
         }
         why="Records no longer offers this datasheet to fetch."
         report={reportFor(`${record.key}:datasheet`)}
@@ -412,6 +424,7 @@ export function RecordDetail({
         <LotFlags
           batch={batch}
           lotId={record.lot_ids[0]}
+          closed={dropped}
           report={reportFor(`${record.key}:flags`)}
         />
       )}
@@ -450,16 +463,16 @@ export function RecordDetail({
       <KeptOutputs batchId={batch.id} lots={batch.lots} outputs={record.kept_outputs} />
       <KeptForm
         {...keeps}
-        view={
+        view={editable(
           stockLot
             ? {
                 batch,
                 lotId: stockLot.id,
                 unapplied: record.stock_details_unapplied === true,
               }
-            : null
-        }
-        why="This lot was retired."
+            : null,
+        )}
+        why="This lot was retired or excluded."
         report={reportFor(`${record.key}:stock`)}
       >
         {(view, form) => (
@@ -497,7 +510,7 @@ export function RecordDetail({
       )}
       <KeptForm
         {...keeps}
-        view={proposing ? { batch, record, proposed } : null}
+        view={editable(proposing ? { batch, record, proposed } : null)}
         why="This company is no longer proposed."
         report={reportFor(`${record.key}:proposed`)}
       >
@@ -513,7 +526,9 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={shared?.kind === 'company' ? { batch, role: shared.role, pk: shared.pk } : null}
+        view={editable(
+          shared?.kind === 'company' ? { batch, role: shared.role, pk: shared.pk } : null,
+        )}
         why="No Part has this company chosen any more."
         report={reportFor(`${record.key}:company`)}
       >
@@ -529,7 +544,7 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={shared?.kind === 'parameter_template' ? { batch, pk: shared.pk } : null}
+        view={editable(shared?.kind === 'parameter_template' ? { batch, pk: shared.pk } : null)}
         why="No Part has this template chosen any more."
         report={reportFor(`${record.key}:template`)}
       >
@@ -546,11 +561,11 @@ export function RecordDetail({
       {/* TODO(#1503): a Part an earlier round made can still be edited here. */}
       <KeptForm
         {...keeps}
-        view={
+        view={editable(
           target?.kind === 'part' && spec
             ? { batch, partId: target.part_subject_id, spec, record }
-            : null
-        }
+            : null,
+        )}
         why="This Part is no longer a new one to create."
         report={reportFor(`${record.key}:part`)}
       >
@@ -568,11 +583,11 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={
+        view={editable(
           (target?.kind === 'manufacturer_part' || target?.kind === 'supplier_part') && spec
             ? { batch, target, spec }
-            : null
-        }
+            : null,
+        )}
         why="The Part this is for is no longer a new one to create."
         report={reportFor(`${record.key}:sourcing`)}
       >
@@ -589,15 +604,15 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={
+        view={editable(
           draft
             ? {
                 batch,
                 draftId: draft.draft_id,
                 unapplied: record.catalogue_unapplied === true,
               }
-            : null
-        }
+            : null,
+        )}
         why="This record is no longer a draft."
         report={reportFor(`${record.key}:draft`)}
       >
@@ -631,11 +646,11 @@ export function RecordDetail({
       )}
       <KeptForm
         {...keeps}
-        view={
+        view={editable(
           target?.kind === 'parameter' && parameter
             ? { batch, partId: target.part_subject_id, parameter }
-            : null
-        }
+            : null,
+        )}
         why="The Part no longer has this parameter to change."
         report={reportFor(`${record.key}:parameter`)}
       >
@@ -650,7 +665,7 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={choosesPart(batch, record) ? { batch, record } : null}
+        view={editable(choosesPart(batch, record) ? { batch, record } : null)}
         why="A Part has been chosen or started since."
         report={reportFor(`${record.key}:decision`)}
       >

@@ -15,6 +15,12 @@ Work the operator can still save in the record's other forms SHALL NOT be affect
 - **THEN** the form stays with the change, disabled, and says the Part is no longer a new one to create
 - **AND** the page still warns of unsaved changes until the operator discards it
 
+#### Scenario: The record itself goes
+
+- **GIVEN** unsaved work in one form of a record, and another form with none
+- **WHEN** the batch no longer has the record
+- **THEN** the first form stays, and the second goes
+
 #### Scenario: The lot is retired
 
 - **GIVEN** unsaved stock details of a lot
@@ -31,7 +37,7 @@ Work the operator can still save in the record's other forms SHALL NOT be affect
 
 - **GIVEN** a form with nothing typed or chosen
 - **WHEN** what it edits goes
-- **THEN** the form goes too, and the focus, if it was in the form, goes to the record's title
+- **THEN** the form goes too, and the focus, if it was in the form, goes to the record's title, or from an agent's flag to the lot's list of flags
 
 #### Scenario: It can be saved again
 
