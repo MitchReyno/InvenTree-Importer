@@ -18,7 +18,7 @@ import { partName } from '#/records/model'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
 import { observationOf, supplier, template } from '#/test/inventree-picks'
-import { chooses, id, partA, partB, readBatch as readable } from '#/test/records-stage'
+import { chooses, emptied, id, partA, partB, readBatch as readable } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
 import type { Save } from './draft'
@@ -96,8 +96,8 @@ const given = readBatch.parts
 function toggled(batch: CaptureSnapshotDto, partId: string) {
   const mine = given.find((part) => part.id === partId)!
   const now = batch.parts.find((part) => part.id === partId)!
-  const choice = now.choice.mode === 'create' ? { mode: 'unset' as const } : mine.choice
-  return chooses(batch, partId, choice)
+  const uses = now.choice.mode === 'create' && now.choice.spec.supplier !== null
+  return uses ? emptied(batch, partId) : chooses(batch, partId, mine.choice)
 }
 
 /** Plain lookups, because `ByRole` checks visibility and would dominate this test's time. */

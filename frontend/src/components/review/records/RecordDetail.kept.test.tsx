@@ -21,7 +21,7 @@ import { deferred } from '#/test/deferred'
 import { observationOf, supplier } from '#/test/inventree-picks'
 import { flagsClient, problemFlag } from '#/test/lot-flags'
 import { picker, pickOption } from '#/test/picker'
-import { chooses, id, partA, partB, partC, readBatch } from '#/test/records-stage'
+import { chooses, emptied, id, partA, partB, partC, readBatch } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
 import type { Save } from './draft'
@@ -108,9 +108,12 @@ const template = same('parameter_template:201')
 const part = same(`part:${partA}`)
 const stock = same(`stock_item:${LOT}`)
 
-/** Only an agent's accepted value still uses it, so Records lists it with nothing to change. */
+/**
+ * Only a value an agent gave a new Part, which the operator hasn't set, still uses it. Records then
+ * lists it with nothing to change (`acceptedPartSpec`, contracts/src/records-projection.ts).
+ */
 const agentsOnly = ({ record }: State, mapped: NonNullable<BatchRecordDto['mapped']>): State => ({
-  batch: chooses(cleared, partB, { mode: 'unset' }),
+  batch: emptied(emptied(readBatch, partA), partB),
   record: { ...record, target: null, mapped },
 })
 
@@ -468,16 +471,21 @@ it('keeps only the forms with unsaved work in a record the batch no longer has',
   expect(screen.queryByRole('region', { name: 'Datasheet file' })).toBeNull()
 })
 
-it('settles no flag in a record the batch no longer has, and keeps the reason', async () => {
+it('settles no flag for a lot that is excluded, and keeps the reason', async () => {
   const user = userEvent.setup()
   // The server still settles the flags of a lot that is excluded (`processing/flags/lot-flags.service.ts`).
   const { processing } = flagsClient(readBatch.id, [problemFlag(LOT)])
   const { show } = open({ before: stock, clients: { processing } })
   await user.click(await screen.findByRole('button', { name: 'Resolve' }))
   await user.type(screen.getByLabelText('How did you settle it?'), 'It is 0805')
-  show({ ...stock, dropped: true })
-  expect(screen.getByLabelText('How did you settle it?')).toHaveValue('It is 0805')
-  expect(screen.getByRole('button', { name: 'Resolve problem' })).toBeDisabled()
+  for (const state of [
+    { ...stock, batch: excluded },
+    { ...stock, batch: excluded, dropped: true },
+  ]) {
+    show(state)
+    expect(screen.getByLabelText('How did you settle it?')).toHaveValue('It is 0805')
+    expect(screen.getByRole('button', { name: 'Resolve problem' })).toBeDisabled()
+  }
 })
 
 it('never offers one datasheet’s retry for another', async () => {
@@ -504,6 +512,7 @@ it('never offers one datasheet’s retry for another', async () => {
   expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled()
   await user.click(discard())
   expect(screen.getByRole('link', { name: /other\.pdf/ })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()
   await user.click(screen.getByRole('button', { name: 'Fetch PDF' }))
   expect(fetchDatasheet.mock.lastCall![1]).toMatchObject({ url: 'https://example.com/other.pdf' })
 })

@@ -118,6 +118,7 @@ export function LotFlags({
         flag={flag}
         name={flags.length > 1 ? `${word} ${index + 1} of ${flags.length}` : word}
         open={openIds.has(flag.id)}
+        closed={closed}
         canSettle={!batch.archived && processing?.resolveFlag !== undefined}
         // The command carries no revision, so it waits for a read made after the last update.
         waitReason={read.settledAfterHint ? undefined : (read.reason ?? 'Updating…')}

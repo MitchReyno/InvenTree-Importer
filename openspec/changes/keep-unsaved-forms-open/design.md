@@ -50,7 +50,7 @@ Where another thing can take the subject's place in the same record, the form ke
 
 ### D3. A record that is gone says it once
 
-A record the batch no longer has gives its forms nothing to edit, whatever their own conditions say. So those with unsaved work stay and the rest go. Records already shows one notice, and one button, for such a record, so its forms show none of their own. An agent's flag can't be settled from it either, though the server still would for an excluded lot.
+A record the batch no longer has gives its forms nothing to edit, whatever their own conditions say. So those with unsaved work stay and the rest go. Records already shows one notice, and one button, for such a record, so its forms show none of their own. An agent's flag can't be settled from it either, nor one on a retired or excluded lot, though the server still would for an excluded one. That covers sending an unconfirmed one again.
 
 ### D4. Removing a parameter drops what was typed for it
 

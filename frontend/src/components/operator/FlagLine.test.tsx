@@ -15,18 +15,23 @@ function show(props: Partial<ComponentProps<typeof FlagLine>> = {}) {
     onDiscarded: vi.fn(),
     onGoneWithFocus: vi.fn(),
   }
-  render(
+
+  const line = (now: typeof props = {}) => (
     <FlagLine
       flag={problemFlag('lot')}
       name="Problem 2 of 3"
       open
+      closed={false}
       canSettle
       readyNow={() => true}
       {...handlers}
       {...props}
-    />,
+      {...now}
+    />
   )
-  return handlers
+
+  const { rerender } = render(line())
+  return { ...handlers, again: (now: typeof props) => rerender(line(now)) }
 }
 
 describe('FlagLine', () => {
@@ -42,6 +47,18 @@ describe('FlagLine', () => {
     const { send } = show({ flag: suggestionFlag('lot'), readyNow: () => false })
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing again once it is closed, and can still be discarded', async () => {
+    const send = vi.fn().mockRejectedValue(new Error('lost'))
+    const { again, onDiscarded } = show({ flag: suggestionFlag('lot'), send })
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await screen.findByText(/may not have been saved/)
+    again({ open: false, closed: true })
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(onDiscarded).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledOnce()
   })
 
   it('tells its lot of a refusal, but not of an outcome still unknown', async () => {

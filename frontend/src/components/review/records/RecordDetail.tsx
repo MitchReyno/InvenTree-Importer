@@ -424,7 +424,7 @@ export function RecordDetail({
         <LotFlags
           batch={batch}
           lotId={record.lot_ids[0]}
-          closed={dropped}
+          closed={dropped || !stockLot}
           report={reportFor(`${record.key}:flags`)}
         />
       )}

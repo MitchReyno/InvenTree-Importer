@@ -27,3 +27,8 @@
   - Introduced: an unconfirmed datasheet fetch kept through its offer going could be retried under another address that came next. `useKeptForm` now takes what the form is of, and keeps one's work from the next.
   - The stock record's fixture is now projected from its batch. A flag's line gives the focus to the list of flags, as before this change, and the delta says so.
 - 2027-01-02T12:39:07+11:00 Impact check before round 5. Lots that are excluded go from Records as retired ones do, so stock details and starting a Part now treat them alike. Each record key was checked for what can take its subject's place: a company, a template, a parameter and a draft have theirs in the key, and a lot or Part is the key. A proposed company's name can change under its key, which leaves the operator's own pick as it was.
+- 2027-01-02T12:58:21+11:00 Review round 5 (Codex, `3df8c2775`): two blocking, two not. All fixed. Neither loses work.
+  - Pre-existing: flags were the one thing outside the rule of design D2. One on an excluded lot could be settled until Records was read, and an unconfirmed one sent again after that. `FlagLine` now takes the record's closed state.
+  - Introduced, Low: the focus was lost when one datasheet replaced another.
+  - Introduced: the batches in which only an agent's value uses a company or template had no new Part left for it to be on. Both tests now keep the Parts new, without the value.
+- 2027-01-02T12:58:21+11:00 Impact check before round 6. What can send from a record was searched for once more, by `submit`, `retry` and `send(` under the record forms and the flags. Each is behind the page's `disabled`, a form's `closed`, or the flags' own now. A message to an agent's session wasn't counted, since it saves nothing in the batch.

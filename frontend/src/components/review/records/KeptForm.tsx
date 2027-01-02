@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, type RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import styled from 'styled-components'
 import { useFocusOnLeaving } from '#/navigation/focus-after'
 import { KeptNotice } from './KeptNotice'
@@ -43,11 +43,9 @@ export function KeptForm<View extends object>({
     return null
   }
   return (
-    <Whole ref={ref}>
+    <Whole key={drawn} ref={ref}>
       {closed && !dropped && <KeptNotice why={why} onDiscard={discard} />}
-      <Fragment key={drawn}>
-        {children(shown, { disabled: disabled || closed, reportFor })}
-      </Fragment>
+      {children(shown, { disabled: disabled || closed, reportFor })}
     </Whole>
   )
 }
