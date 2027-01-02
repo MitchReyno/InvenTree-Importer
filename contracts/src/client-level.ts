@@ -30,13 +30,14 @@
  * level 28 says when an edit confirms a proposed value, which the server checks is still offered;
  * level 29 sends only the batch settings that changed, and instructions, each with the saved value it
  * replaces, which the server checks is still saved;
- * level 30 reads the quantities a question suggests.
+ * level 30 reads the quantities a question suggests;
+ * level 31 says that a step was done in InvenTree, or needs nothing done.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 30
+export const CLIENT_LEVEL = 31
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

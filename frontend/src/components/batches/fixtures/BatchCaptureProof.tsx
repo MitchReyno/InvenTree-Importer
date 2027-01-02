@@ -354,6 +354,7 @@ const manualClient = {
   recover: unsupported,
   attachRecordFiles: unsupported,
   stopRecordFiles: unsupported,
+  recordByHand: unsupported,
 }
 
 /** As the server words it: issue messages hold 256 characters, so a long reason is shortened. */
