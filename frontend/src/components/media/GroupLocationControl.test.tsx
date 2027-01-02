@@ -5,11 +5,24 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { GroupLocationControl } from './GroupLocationControl'
 
+type FieldProps = {
+  onChange: (value: { mode: 'unset' }) => void
+  onReading: (reading: boolean) => void
+}
+
 vi.mock('#/components/capture/AssignedLocationField', () => ({
-  AssignedLocationField: ({ onChange }: { onChange: (value: { mode: 'unset' }) => void }) => (
-    <button type="button" onClick={() => onChange({ mode: 'unset' })}>
-      Choose location
-    </button>
+  AssignedLocationField: ({ onChange, onReading }: FieldProps) => (
+    <>
+      <button type="button" onClick={() => onChange({ mode: 'unset' })}>
+        Choose location
+      </button>
+      <button type="button" onClick={() => onReading(true)}>
+        Start reading
+      </button>
+      <button type="button" onClick={() => onReading(false)}>
+        End reading
+      </button>
+    </>
   ),
 }))
 
@@ -64,4 +77,21 @@ test('a confirmed group location releases the guard', async () => {
   const { onDirtyChange } = renderControl(vi.fn(async (): Promise<boolean> => true))
   await user.click(screen.getByRole('button', { name: 'Choose location' }))
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test('a location being read is unsaved work, and so is the save its read starts', async () => {
+  const user = userEvent.setup()
+
+  const press = (name: string) => user.click(screen.getByRole('button', { name }))
+
+  const { onDirtyChange } = renderControl(vi.fn(() => new Promise<boolean>(() => {})))
+  await press('Start reading')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  await press('End reading')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+  await press('Start reading')
+  await press('Choose location')
+  await press('End reading')
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })

@@ -1,0 +1,11 @@
+schema: bench-intake
+created: 2027-01-03
+x-planning:
+  type: Fix
+  priority: Low
+  size: M
+  decision: In progress
+  prerequisites: []
+  conditions: None.
+  intent: A lot's Part, location and supplier can be chosen only after their InvenTree IDs are looked up. Search InvenTree by name there too.
+  evidence: "Known issue #1850."

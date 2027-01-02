@@ -7,8 +7,12 @@ import {
 import { heldPk, withoutReplaced, type CatalogueOption } from './catalogue-options'
 import { isCompanyFor, isPartTemplate } from './model'
 
-/** The records, other than categories, that a Part's pickers find in InvenTree. */
-export type RecordKind = 'manufacturer' | 'supplier' | 'parameter_template'
+/** The records, other than categories, that pickers find in InvenTree. */
+export type RecordKind = 'manufacturer' | 'supplier' | 'parameter_template' | 'location' | 'part'
+
+/** What reading one into the batch asks for. */
+export const readModel = (kind: RecordKind) =>
+  kind === 'manufacturer' || kind === 'supplier' ? 'company' : kind
 
 /** One of the batch's own: `value` is an observation's ID, or `draft:<id>`. */
 type Choice = { value: string; label: string }
@@ -32,7 +36,7 @@ export function fittingChoices<C extends Choice>(
   choices: readonly C[],
   value: string,
 ): C[] {
-  const model = kind === 'parameter_template' ? kind : 'company'
+  const model = readModel(kind)
   const latest = new Map(
     batch.observations
       .filter((item) => item.model === model && heldPk(batch, item.id) !== null)
@@ -60,7 +64,7 @@ export function heldRecords(
       value: choice.value,
       known: [
         { name: observation?.label ?? draftName(batch, choice.value) ?? choice.label },
-        ...(now ? [{ name: now.name }] : []),
+        ...(now ? namesOf(now) : []),
       ],
       label: choice.label,
       ...(observation ? { pk: observation.pk } : {}),
@@ -79,23 +83,47 @@ export function unreadRecords(
   const left = new Set([...exclude, ...choices.map(({ value }) => heldPk(batch, value))])
   return records
     .filter(({ pk }) => !left.has(pk))
-    .map((record) => {
-      const units = record.kind === 'parameter_template' && record.units
-      return {
-        value: `inventree:${record.pk}`,
-        known: [{ name: record.name }],
-        label: `${record.name}${units ? ` · ${units}` : ''} (#${record.pk})`,
-        pk: record.pk,
-        disabled: false,
-        record,
-      }
-    })
+    .map((record) => ({
+      value: `inventree:${record.pk}`,
+      known: namesOf(record),
+      label: `${[record.name, ...details(record)].join(' · ')} (#${record.pk})`,
+      pk: record.pk,
+      disabled: false,
+      record,
+    }))
+}
+
+/** InvenTree's names for it: a location's holds its path, and a Part also goes by its IPN. */
+function namesOf(record: CatalogueRecordDto): CatalogueOption['known'] {
+  const { kind, name } = record
+  if (kind === 'location' && record.path) {
+    return [{ name, path: record.path }]
+  }
+  return kind === 'part' && record.ipn ? [{ name }, { name: record.ipn }] : [{ name }]
+}
+
+/** What tells a record from another of its name. */
+function details(record: CatalogueRecordDto): string[] {
+  if (record.kind === 'parameter_template') {
+    return record.units ? [record.units] : []
+  }
+  if (record.kind === 'location') {
+    return record.path && record.path !== record.name ? [record.path] : []
+  }
+  if (record.kind === 'part') {
+    return [...(record.ipn ? [record.ipn] : []), ...(record.active ? [] : ['inactive'])]
+  }
+  return []
 }
 
 /** Why a record just read can't be the answer, or null: the list it came from can be older. */
 export function unfitRecord(kind: RecordKind, observation: CaptureObservationDto) {
   if (kind === 'parameter_template') {
     return isPartTemplate(observation) ? null : 'can’t be used for Parts now'
+  }
+  // TODO(#1537): a location that holds only other locations can't take stock, and is offered.
+  if (kind === 'location' || kind === 'part') {
+    return null
   }
   return isCompanyFor(observation, kind) ? null : `isn’t a ${kind} now`
 }

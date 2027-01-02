@@ -78,6 +78,8 @@ export function GroupLocationControl({
         inline
         disabled={disabled || state !== 'idle'}
         onChange={(location) => void save(location)}
+        // A pick is saved as its read ends, and that save is unsaved work until it is answered.
+        onReading={(reading) => onDirtyChange(reading || draft !== null)}
       />
       {state === 'saving' && <Small role="status">Saving the group location…</Small>}
       {state === 'discarding' && <Small role="status">Reloading saved values…</Small>}

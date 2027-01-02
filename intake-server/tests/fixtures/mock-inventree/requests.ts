@@ -236,7 +236,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
     'part',
     [
       { must: { limit: is('1') } },
-      paged({ ordering: is('name'), search: text }),
+      paged({ ordering: is('name') }, { search: text }),
       { ...paged({ ordering: is('name') }), keyed: { name: PARAMETER_FILTER, value: text } },
     ],
     TRANSPORT,

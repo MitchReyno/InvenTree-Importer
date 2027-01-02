@@ -45,7 +45,9 @@ function show({ batch = empty, catalogue, read, kind = 'manufacturer', ...props 
   function Form({ shown }: { shown: CaptureSnapshotDto }) {
     const [value, setValue] = useState(props.value ?? '')
     const choices =
-      kind === 'parameter_template' ? templateChoices(shown) : companyChoices(shown, kind)
+      kind === 'manufacturer' || kind === 'supplier'
+        ? companyChoices(shown, kind)
+        : templateChoices(shown)
     return (
       <RecordPicker
         batch={shown}

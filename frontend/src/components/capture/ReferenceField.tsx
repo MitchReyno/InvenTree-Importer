@@ -1,9 +1,10 @@
-import { Small, Button } from '#/components/ui'
-import { ChoicePicker, Field, Input, Label } from '#/forms'
 import { useState } from 'react'
-import type { CaptureObservationDto } from '@invimport/contracts'
-import type { Snapshot, Reference } from '#/capture/types'
-import type { CaptureObserve } from '#/capture/types'
+import { Small, Button } from '#/components/ui'
+import { Field, Input, Label } from '#/forms'
+import type { CaptureObserve, Reference, Snapshot } from '#/capture/types'
+import { chosenReference, observedChoices } from '#/capture/observed-reference'
+import { RecordPicker } from './RecordPicker'
+
 type ReferenceFieldProps = {
   title: string
   model: 'part' | 'location'
@@ -13,6 +14,8 @@ type ReferenceFieldProps = {
   /** Set by the enclosing form, whose fieldset doesn't reach the picker. */
   disabled?: boolean
   onChange: (value: Reference) => void
+  /** Told while a pick is being read, when `value` is still the earlier choice. */
+  onReading: (reading: boolean) => void
   observe: CaptureObserve
 }
 
@@ -22,47 +25,37 @@ export function ReferenceField({
   value,
   defaults,
   batch,
-  disabled,
+  disabled = false,
   onChange,
+  onReading,
   observe,
 }: ReferenceFieldProps) {
   const [pk, setPk] = useState('')
-  const observations = batch.observations.filter((o) => o.model === model)
-
-  function choose(o: CaptureObservationDto) {
-    onChange({
-      mode: 'set',
-      value: {
-        observation_id: o.id,
-        target_context_id: o.target_context_id,
-        model,
-        pk: o.pk,
-      },
-    })
-  }
 
   return (
     <Field>
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind={model}
         label={`${title} selection`}
-        noun={model === 'part' ? 'Parts' : 'locations'}
         placeholder={`Choose a ${title.toLowerCase()}…`}
-        choices={[
+        fixed={[
           ...(defaults ? [] : [{ value: 'inherit', label: 'Use batch default' }]),
           { value: 'unset', label: 'Not selected' },
           { value: 'unknown', label: 'Explicitly unknown' },
           { value: 'clear', label: 'Explicitly clear' },
-          ...observations.map((o) => ({ value: o.id, label: `${o.label} (#${o.pk}) · observed` })),
         ]}
+        choices={observedChoices(batch, (item) => item.model === model)}
         value={value.mode === 'set' ? value.value.observation_id : value.mode}
         disabled={disabled}
-        onChange={(choice) => {
-          const o = observations.find((o) => o.id === choice)
-          if (o) {
-            choose(o)
-          } else {
-            onChange({ mode: choice as 'unset' | 'unknown' | 'clear' | 'inherit' })
-          }
+        onReading={onReading}
+        onChange={(choice, read) => {
+          const chosen = chosenReference(batch, model, choice, read)
+          onChange(
+            chosen
+              ? { mode: 'set', value: chosen }
+              : { mode: choice as 'unset' | 'unknown' | 'clear' | 'inherit' },
+          )
         }}
       />
       <Label>
@@ -83,8 +76,8 @@ export function ReferenceField({
         Read {title.toLowerCase()}
       </Button>
       <Small>
-        Read-only lookup on the server-configured target. Inspect the observed name, then select it.
-        A read is not a human selection or approval.
+        Find one in InvenTree by name or ID above, or read it by ID here and then select it. Reading
+        changes nothing in InvenTree, and is not a selection or approval.
       </Small>
     </Field>
   )

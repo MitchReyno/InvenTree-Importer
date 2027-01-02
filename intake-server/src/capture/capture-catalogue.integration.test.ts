@@ -373,7 +373,7 @@ describe('capture-catalogue', () => {
       const hitsBefore = target.hits.length
       const refusedBeforeTraffic: Array<[string, number]> = [
         [`/batches/${randomUUID()}/catalogue/location?q=Drawer`, 404],
-        [`/batches/${batch.id}/catalogue/part?q=Drawer`, 400],
+        [`/batches/${batch.id}/catalogue/stock?q=Drawer`, 400],
         [`/batches/${batch.id}/catalogue/location?q=${'x'.repeat(101)}`, 400],
         [`/batches/${batch.id}/catalogue/location?q=a%0Ab`, 400],
         [`/batches/${batch.id}/catalogue/location`, 400],

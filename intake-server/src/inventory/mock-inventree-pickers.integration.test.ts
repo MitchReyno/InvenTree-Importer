@@ -311,6 +311,33 @@ describe('mock-inventree-pickers', () => {
       await fake.fault('none')
     })
 
+    test('the Part picker searches by name, IPN or typed PK, inactive Parts too', async () => {
+      await fake.seedMatch({
+        parts: [
+          { pk: 131, name: 'BC547', ipn: 'TR-9' },
+          { pk: 132, name: 'BC547B', active: false },
+        ],
+      })
+      assert.deepEqual(await searched('part', 'bc547'), [
+        ['131', 'BC547'],
+        ['132', 'BC547B'],
+      ])
+      assert.deepEqual(await searched('part', 'tr-9'), [['131', 'BC547']])
+      const typed = await reader().search('part', '132')
+      assert.deepEqual(typed.exact_id, {
+        status: 'found',
+        record: {
+          kind: 'part',
+          pk: '132',
+          name: 'BC547B',
+          description: '',
+          ipn: '',
+          active: false,
+        },
+      })
+      assert.strictEqual((await reader().candidates('part')).coverage.total, 2)
+    })
+
     test('a name search lists the company of exactly that name', async () => {
       const made = (caseNamed('supplier_list').response.body as { results: Json[] }).results[0]
       const named = async (name: string) => {

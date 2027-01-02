@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureObservationDto } from '@invimport/contracts'
@@ -11,7 +11,7 @@ import { deferred } from '#/test/deferred'
 import { a, batch } from '#/test/operator-review'
 import { picker, pickOption } from '#/test/picker'
 import { partA, readBatch } from '#/test/records-stage'
-import { withRemapped } from '#/test/inventree-picks'
+import { observationOf, place, renderGaining, supplier, withRemapped } from '#/test/inventree-picks'
 import { fixtureScope, render } from '#/test/render'
 import { CaptureEditor } from './CaptureEditor'
 
@@ -193,6 +193,38 @@ test('a chosen category is unsaved, and Save waits, until it is read', async () 
   expect(onDirty).toHaveBeenLastCalledWith(true)
   slow.resolve(null)
   await vi.waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false))
+})
+
+test.each([
+  ['Location selection', 'Shelf 2 (#51)', place('51', 'Shelf 2'), 'location', 'location'],
+  ['Supplier selection', 'Mouser (#700)', supplier('700', 'Mouser'), 'company', 'context'],
+] as const)('a lot waits for its %s to be read, then saves it alone', async (...given) => {
+  const [name, option, record, model, sent] = given
+  const edit = vi.fn<Props['edit']>(async () => true)
+  const onDirty = vi.fn()
+  const reading = deferred<CaptureObservationDto>()
+  const { user } = renderGaining(
+    (shown) => (
+      <CaptureEditor batch={shown} selected={a} frozen={false} onDirty={onDirty} edit={edit} />
+    ),
+    { batch: batch as Snapshot, inventree: [record], read: () => reading.promise },
+  )
+  await pickOption(user, name, option)
+  expect(onDirty).toHaveBeenLastCalledWith(true)
+  expect(save()).toBeDisabled()
+
+  const observation = observationOf(record, batch as Snapshot)
+  await act(async () => reading.resolve(observation))
+  await user.click(save())
+  const { id: observation_id, target_context_id, pk } = observation
+  const chosen = { mode: 'set', value: { observation_id, target_context_id, model, pk } }
+  expect(edit.mock.calls.map(([change]) => change)).toEqual([
+    {
+      kind: 'lot',
+      id: a,
+      [sent]: sent === 'location' ? chosen : expect.objectContaining({ supplier: chosen }),
+    },
+  ])
 })
 
 test('a save planned again on a newer batch is not sent with a mapping that changed meanwhile', async () => {

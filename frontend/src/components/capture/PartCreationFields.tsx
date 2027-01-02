@@ -1,11 +1,6 @@
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray, useWatch } from 'react-hook-form'
-import {
-  referenceKey,
-  specReferenceLabel,
-  supplierDrafts,
-  type CaptureObservationDto,
-} from '@invimport/contracts'
+import { referenceKey, specReferenceLabel, supplierDrafts } from '@invimport/contracts'
 import type { CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
 import { Small, Button } from '#/components/ui'
@@ -14,6 +9,7 @@ import { CategoryPicker } from './CategoryPicker'
 import { MappingPicker } from './MappingPicker'
 import { MappingReader } from './MappingReader'
 import { RecordPicker } from './RecordPicker'
+import { observedChoices } from '#/capture/observed-reference'
 import { useReadCount } from '#/capture/useReadCount'
 import { chosenRecord, existingPk, linkChoices } from '#/records/catalogue-drafts'
 import { isCompanyFor, isPartTemplate } from '#/records/model'
@@ -30,16 +26,6 @@ interface Props {
   onReading: (reading: boolean) => void
   /** Told as a parameter is added or removed, which the form tells its watchers only later. */
   onParameters: () => void
-}
-
-/** The batch's observed records that `include` accepts, as picker choices. */
-function observed(
-  batch: Snapshot,
-  include: (item: CaptureObservationDto) => boolean,
-): PickerChoice[] {
-  return batch.observations
-    .filter(include)
-    .map((item) => ({ value: item.id, label: `${item.label} (#${item.pk})` }))
 }
 
 /** The batch's catalogue drafts of `kind`, so a Part that uses one keeps it when saved here. */
@@ -115,7 +101,7 @@ export function PartCreationFields({
                   clearable
                   placeholder="Search templates by name or ID"
                   choices={[
-                    ...observed(batch, isPartTemplate),
+                    ...observedChoices(batch, isPartTemplate),
                     ...drafted(batch, 'parameter_template'),
                   ]}
                   value={field.value}
@@ -195,7 +181,7 @@ export function PartCreationFields({
             placeholder="Choose a manufacturer…"
             fixed={[{ value: '', label: 'No manufacturer relationship' }]}
             choices={[
-              ...observed(batch, (item) => isCompanyFor(item, 'manufacturer')),
+              ...observedChoices(batch, (item) => isCompanyFor(item, 'manufacturer')),
               ...drafted(batch, 'manufacturer'),
             ]}
             value={field.value}
@@ -220,7 +206,7 @@ export function PartCreationFields({
             placeholder="Choose a supplier…"
             fixed={[{ value: '', label: 'No supplier relationship' }]}
             choices={[
-              ...observed(batch, (item) => isCompanyFor(item, 'supplier')),
+              ...observedChoices(batch, (item) => isCompanyFor(item, 'supplier')),
               ...supplierDrafts(batch).map(({ draft_id, value }) => ({
                 value: `draft:${draft_id}`,
                 label: `${value.name} (new)`,

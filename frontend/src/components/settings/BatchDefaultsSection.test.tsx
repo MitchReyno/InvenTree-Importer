@@ -39,6 +39,7 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
   category: [],
   manufacturer: [],
   parameter_template: [],
+  part: [],
 }
 
 const saved: BatchDefaultsDto = {

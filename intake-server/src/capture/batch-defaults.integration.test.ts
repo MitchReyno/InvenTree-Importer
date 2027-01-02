@@ -55,6 +55,7 @@ describe('batch-defaults', () => {
     category: new Map(),
     manufacturer: new Map(),
     parameter_template: new Map(),
+    part: new Map(),
     supplier: new Map([
       [
         '7',
@@ -393,7 +394,7 @@ describe('batch-defaults', () => {
       const candidates = await api.http('/catalogue/location/candidates')
       assert.strictEqual(candidates.status, 200)
       assert.strictEqual(candidates.value.candidates.length, 2)
-      assert.strictEqual((await api.http('/catalogue/part/candidates')).status, 400)
+      assert.strictEqual((await api.http('/catalogue/stock/candidates')).status, 400)
     } finally {
       await api.dispose()
     }

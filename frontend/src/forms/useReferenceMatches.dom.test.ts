@@ -73,6 +73,26 @@ test('a word of the path finds a record', async () => {
   expect(found()).toEqual(['2'])
 })
 
+test('a Part InvenTree finds by its part number is offered last, and a number still finds its ID first', async () => {
+  const part = (pk: string, name: string): CatalogueRecordDto => ({
+    kind: 'part',
+    pk,
+    name,
+    description: '',
+    ipn: '',
+    active: true,
+  })
+
+  const byNumber = part('3', 'Fast diode')
+  const { found, ask } = matching(async () => ({
+    results: [byNumber, part('4', '2904 transistor'), category('5', 'Diodes')],
+    exact: part('2904', 'Relay'),
+  }))
+  ask({ input: '2904' })
+  await settle()
+  expect(found()).toEqual(['2904', '4', '3'])
+})
+
 test('a failed search is told apart from one that found nothing', async () => {
   const failing = matching(async () => {
     throw new Error('catalogue_unavailable')

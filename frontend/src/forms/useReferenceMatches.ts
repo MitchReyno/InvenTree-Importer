@@ -19,6 +19,9 @@ export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'det
 const SEARCH_DEBOUNCE_MS = 250
 
 function secondary(record: CatalogueRecordDto) {
+  if (record.kind === 'part') {
+    return [record.ipn, record.description]
+  }
   return 'path' in record ? [record.path, record.description] : [record.description]
 }
 
@@ -145,9 +148,15 @@ export function useReferenceMatches({ input, candidates, status, search, check }
       [...merged.values()].map((record) => ({ ...record, secondary: secondary(record) })),
       query,
     )
+    // InvenTree also finds a Part by what its record here leaves out, such as an MPN or keyword.
+    const shown = new Set(ranked.map(({ record }) => record.pk))
+    const others = (current?.results ?? []).filter(
+      ({ kind, pk }) => kind === 'part' && merged.has(pk) && !shown.has(pk),
+    )
     return [
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
       ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
+      ...others.map((record) => ({ record, tier: 'fuzzy' as const })),
     ]
   }, [candidates, query, current, absent])
 

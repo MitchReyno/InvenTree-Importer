@@ -51,8 +51,8 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
   // The fieldset disables native inputs; the pickers take it as a prop.
   const locked = frozen || formState.isSubmitting
 
-  // Until a chosen category is read, the form still holds the earlier one: it can't be saved, and
-  // the choice is unsaved.
+  // Until a chosen record is read, the form still holds the earlier one: it can't be saved, and
+  // the choice is unsaved. The batch reads one at a time, and this form is off meanwhile.
   const [reading, setReading] = useState(false)
   const adding = selected.startsWith('add_')
   const values = watch()
@@ -126,6 +126,7 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
                   batch={batch}
                   disabled={locked}
                   onChange={field.onChange}
+                  onReading={setReading}
                   observe={observe}
                 />
               )}
@@ -145,6 +146,7 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
                   disabled={locked}
                   observe={observe}
                   onChange={field.onChange}
+                  onReading={setReading}
                 />
               )}
             />
@@ -162,6 +164,7 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
                 batch={batch}
                 disabled={locked}
                 onChange={field.onChange}
+                onReading={setReading}
               />
             )}
           />
@@ -208,6 +211,7 @@ export function CaptureEditor({ batch, selected, frozen, onDirty, edit }: Editor
                 batch={batch}
                 disabled={locked}
                 onChange={field.onChange}
+                onReading={setReading}
                 observe={observe}
               />
             )}

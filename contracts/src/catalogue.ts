@@ -20,6 +20,7 @@ export const CatalogueModel = Type.Union([
   Type.Literal('category'),
   Type.Literal('manufacturer'),
   Type.Literal('parameter_template'),
+  Type.Literal('part'),
 ])
 export const CatalogueQuery = object({
   q: Type.String({
@@ -63,6 +64,15 @@ export const CatalogueParameterTemplate = object({
   /** Empty for a template without units. */
   units: Type.String({ maxLength: 2048 }),
 })
+export const CataloguePart = object({
+  kind: Type.Literal('part'),
+  pk: PositivePk,
+  name: label,
+  description,
+  /** Empty for a Part without one. */
+  ipn: Type.String({ maxLength: 2048 }),
+  active: Type.Boolean(),
+})
 export const CatalogueCategory = object({
   kind: Type.Literal('category'),
   pk: PositivePk,
@@ -80,6 +90,7 @@ export const CatalogueRecord = Type.Union([
   CatalogueCategory,
   CatalogueManufacturer,
   CatalogueParameterTemplate,
+  CataloguePart,
 ])
 
 /** `loaded` records were read out of `total` reported by the target; truncated means partial. */
@@ -133,6 +144,7 @@ export const catalogueSchemas = {
   CatalogueCategory,
   CatalogueManufacturer,
   CatalogueParameterTemplate,
+  CataloguePart,
   CatalogueRecord,
   CatalogueCoverage,
   CatalogueSearch,
