@@ -1,5 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import { testId } from '@invimport/contracts/testing'
+import { requestFiles } from '#/execution/record-files/record-file-requests.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
@@ -44,6 +45,15 @@ describe('still-wanted.service', () => {
       requireStillWanted(round.pool, RUN.runId, { requestId: asked[0] }),
       'once it has ended',
     ).rejects.toThrow('apply_superseded')
+  })
+
+  test('files no runner has taken up are not sent', async () => {
+    const { client, pool } = await recordFilesRound()
+    const requestId = await requestFiles(client, RUN.runId, RUN.actorId, 1n)
+
+    await expect(requireStillWanted(pool, RUN.runId, { requestId })).rejects.toThrow(
+      'apply_superseded',
+    )
   })
 
   test('a child started without a runner is always wanted', async () => {

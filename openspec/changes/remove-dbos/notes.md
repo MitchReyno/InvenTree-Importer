@@ -125,3 +125,5 @@ The full tiers failed on tests only.
 - **Files sent without being taken up.** The support that sends a round's files went straight from asking to sending. The child now refuses a request no runner has taken up, so the support takes it up first, as a pass does.
 - **The writer check's order.** A test expected the writer to be read for a dispatch that doesn't exist. Only a queued dispatch asks now.
 - **The `dbos` schema in a restored backup.** A recovery test expected it. Nothing makes that schema any more.
+
+**Round 4**, the same reviewer on `dd41362cc`, the test fixes and the merge of `main`: nothing blocking. Two gaps the change had left in the tests are closed: an attempt reads a designated writer before it claims, and a child refuses files no runner has taken up.

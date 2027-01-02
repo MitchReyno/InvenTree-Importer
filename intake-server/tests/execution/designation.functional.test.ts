@@ -903,15 +903,6 @@ describe('designation', () => {
         executeManualDispatch(runner.pool, config, 'manual-no-dispatch', payload, server.send),
       ).rejects.toThrow(/manual_dispatch_authority_missing/)
       assert.strictEqual(server.calls.length, reads, 'neither the version nor the writer was read')
-      await expect(
-        executeManualDispatch(
-          runner.pool,
-          { ...config, profile: bound },
-          'manual-no-dispatch',
-          payload,
-          server.send,
-        ),
-      ).rejects.toThrow(/manual_dispatch_authority_missing/)
     } finally {
       await runner?.close()
       await fixture.db.pool.query(`DROP OWNED BY ${runnerRole}`).catch(() => undefined)

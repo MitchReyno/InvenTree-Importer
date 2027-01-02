@@ -4,6 +4,7 @@ import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { cancelRun, type StockSnapshot } from '#/execution/authority.service.ts'
+import type { Designation } from '#/execution/designation.service.ts'
 import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
 import { ownedProfile } from '#test/support/executor-run.ts'
 import { journalCreate, ORIGIN, RUN } from '#test/support/fake-executor.ts'
@@ -20,11 +21,35 @@ import {
 } from './runner.service.ts'
 
 const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
+/** The deployment's designation, whose writer is user 7. */
+const DESIGNATED = {
+  match: /from "deployment_designation" inner join/,
+  reply: () => [
+    Object.values({
+      deploymentId: testId('b', 2),
+      targetId: testId('b', 3),
+      contextId: testId('b', 4),
+      origin: ORIGIN,
+      capability: 'inventree-effects/2',
+      kind: 'local',
+      label: 'Bench',
+      writerUsername: 'writer',
+      writerUserId: '7',
+      apiVersion: 570,
+    } satisfies Designation),
+  ],
+}
 const MISMATCH = 'manual_dispatch_binding_mismatch'
 
 /** A dispatch waiting for the runner, whose applies and source releases are only recorded. */
-function runner(dispatch: Parameters<typeof dispatchRow>[0] = {}, { complete = false } = {}) {
-  const run = fakeManualRun({ dispatches: [dispatchRow(dispatch)] })
+function runner(
+  dispatch: Parameters<typeof dispatchRow>[0] = {},
+  { complete = false, designated = false } = {},
+) {
+  const run = fakeManualRun({
+    dispatches: [dispatchRow(dispatch)],
+    routes: designated ? [DESIGNATED] : [],
+  })
   const { plan, pool, tables } = run
   if (complete) {
     journalCreate(tables, FIRST, { id: testId('9', 1) })
@@ -86,6 +111,33 @@ describe('runner.service', () => {
 
       assert.deepInclude(latest(), { state: 'queued', safe_code: 'writer_identity_unreadable' })
       assert.lengthOf(events(), 1, 'the repeated wait is not published again')
+    })
+
+    test('asks InvenTree for its version, then whose token the designated writer’s is', async () => {
+      const { command, config, latest, pool } = runner({}, { designated: true })
+      const asked: string[] = []
+      const send: typeof fetch = async (input) => {
+        const { pathname } = new URL(input instanceof Request ? input.url : input)
+        asked.push(pathname)
+        return Response.json(
+          pathname === '/api/'
+            ? { server: 'InvenTree', version: '1.7.8', apiVersion: 570 }
+            : { pk: 8, username: 'someone-else' },
+        )
+      }
+
+      await expect(
+        executeManualDispatch(
+          pool,
+          { ...config, profile: { ...config.profile, kind: 'designated-inventree' } },
+          command.workflow_id as string,
+          JSON.parse(String(command.payload_bytes)),
+          send,
+        ),
+      ).rejects.toThrow('writer_identity_changed')
+
+      assert.deepEqual(asked, ['/api/', '/api/user/me/'])
+      assert.deepInclude(latest(), { state: 'queued', safe_code: 'writer_identity_changed' })
     })
 
     test('does not record a database it lost, or a stop it saw', async () => {
