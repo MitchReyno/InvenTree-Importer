@@ -132,11 +132,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change responsive-image-previews`, strict validation, and post-merge checkout cleanup.
 
-- [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 5.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 5.2 Run `pnpm openspec:overlap --change responsive-image-previews`, then sync the delta specs into the main specs.
+- [x] 5.2 Run `pnpm openspec:overlap --change responsive-image-previews`, then sync the delta specs into the main specs.
 
-- [ ] 5.3 Record final open items in `notes.md`, archive the change and repair active links.
+- [x] 5.3 Record final open items in `notes.md`, archive the change and repair active links.
 
 After PR-Z merges, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 

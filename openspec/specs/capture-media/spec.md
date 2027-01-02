@@ -168,13 +168,13 @@ An operator SHALL select, decline or unset an original or derived version as a l
 
 ### Requirement: Media preview renditions
 
-Every ready page of an original or derived version SHALL have aspect-preserving WebP renditions with long edges of at most 320 (`thumb`), 960 (`card`) and 2048 (`view`) pixels, produced by the bounded decoder and committed with the page. A size SHALL be omitted when the page is no larger than it, and the full-resolution preview SHALL stay unchanged. Which sizes exist, and their dimensions, SHALL follow from the page dimensions alone, so API responses need no new fields.
+Every ready page of an original or derived version SHALL have aspect-preserving WebP renditions with long edges of at most 320 (`thumb`), 960 (`card`) and 2048 (`view`) pixels, produced by the bounded decoder and committed with the page. A size SHALL be omitted when the page is no larger than it, and the full-resolution preview SHALL stay unchanged. Which sizes exist, and their dimensions, SHALL follow from the page dimensions alone. Every read that gives a present file's page for display SHALL list the sizes it has, smallest first and ending with the full page, each with its pixel dimensions.
 
 #### Scenario: Photo renditions
 
 - **GIVEN** a retained 4032 × 3024 JPEG photo
 - **WHEN** it is decoded
-- **THEN** its page keeps its 4032 × 3024 full preview and gains `thumb` 320 × 240, `card` 960 × 720 and `view` 2048 × 1536 WebP renditions, and no snapshot or inbox response changes shape.
+- **THEN** its page keeps its 4032 × 3024 full preview and gains `thumb` 320 × 240, `card` 960 × 720 and `view` 2048 × 1536 WebP renditions, and the media snapshot lists those four sizes with their dimensions.
 
 #### Scenario: Small source
 
@@ -211,6 +211,12 @@ Every ready page of an original or derived version SHALL have aspect-preserving 
 - **GIVEN** a 50-megapixel photo decoded with the existing time, memory and output limits
 - **WHEN** its renditions are produced
 - **THEN** the decode completes within those limits. A decode that exceeds the output-byte or pixel limits ends `limit_exceeded`, and one stopped by the time limit or the container's memory bound ends `interrupted`. Either way, no partial previews or renditions are committed.
+
+#### Scenario: Rendition not made yet
+
+- **GIVEN** a page retained before renditions existed, whose backfill has not run
+- **WHEN** the media snapshot is read and one of its listed sizes is requested
+- **THEN** the snapshot lists the sizes the page will have, and the request is answered with the full page.
 
 ### Requirement: Media full-resolution crop source
 
@@ -322,7 +328,7 @@ Ready versions decoded before renditions existed SHALL gain renditions rendered 
 
 ### Requirement: Media previews fit their surface
 
-The frontend SHALL offer each image surface the sizes suited to its display and pixel density, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's settled zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. While a sharper image loads, the viewer SHALL keep showing the one it has, never a blank frame, and if the sharper image fails it SHALL keep showing the one it has. Images SHALL declare their intrinsic size, except one drawn whole or cropped in a fixed box (the batch-list thumbnail, for one, requests `thumb` directly).
+The frontend SHALL offer each image surface the sizes that suit its display and pixel density, from those its read lists or, for an observation crop, those that follow from its region, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's settled zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. While a sharper image loads, the viewer SHALL keep showing the one it has, never a blank frame, and if the sharper image fails it SHALL keep showing the one it has. Images SHALL declare their intrinsic size, except one drawn in a box that is already sized without it: the whole page behind a question picture, a file in a delete confirmation and a deleted file. The last two request `thumb` directly, which is the only size a deleted file keeps.
 
 #### Scenario: Thumbnail surfaces
 
@@ -389,6 +395,18 @@ The frontend SHALL offer each image surface the sizes suited to its display and 
 - **GIVEN** a page that has no renditions yet
 - **WHEN** any surface shows it
 - **THEN** the image still displays, using the full-resolution page.
+
+#### Scenario: Continue card on a high-density screen
+
+- **GIVEN** the most recent batch's first photo is 4032 × 3024, shown 200 px wide and 180 px high on the Continue card at a device pixel ratio of 2
+- **WHEN** the card renders
+- **THEN** it loads the `card` rendition, because covering that box needs 480 pixels of width.
+
+#### Scenario: Question picture
+
+- **GIVEN** a question picture rendered as a 1024 px `view` and a 480 px `thumb`
+- **WHEN** it shows 200 px wide at a device pixel ratio of 2, and then opens in the larger view
+- **THEN** it first loads the `thumb`, and the larger view loads the `view`.
 
 ### Requirement: Media removed evidence
 
@@ -592,3 +610,31 @@ A delete request SHALL carry the removal impact it was confirmed against, as par
 - **GIVEN** a delete dialog whose impact is still current
 - **WHEN** the operator confirms
 - **THEN** the photo is removed as before.
+
+### Requirement: Sized photo views in session history
+
+A session history entry for a photo prepared for the agent SHALL list the sizes its recut image is served at, and the route SHALL serve each of them, from the same cut and at the same shape. Without a size, or with one the image is no larger than, the route SHALL serve the image at the size sent to the agent. Every request SHALL pass the same access and removal checks, whether or not the image was made before.
+
+#### Scenario: Tall photo in history
+
+- **GIVEN** a whole 3024 × 4032 page sent to the agent at 576 × 768
+- **WHEN** its history entry is read and its `thumb` is requested
+- **THEN** the entry lists `thumb` 240 × 320 and `full` 576 × 768, and the route serves a 240 × 320 WebP.
+
+#### Scenario: Same photo viewed again
+
+- **GIVEN** a photo view whose `thumb` was served before
+- **WHEN** it is requested again
+- **THEN** the same bytes are served without cutting or encoding the page again.
+
+#### Scenario: Photo removed since
+
+- **GIVEN** a photo view served before its photo was removed from the batch
+- **WHEN** any size is requested
+- **THEN** it is not found, and the history entry lists no image.
+
+#### Scenario: Unknown size
+
+- **GIVEN** a photo view
+- **WHEN** a size other than `thumb`, `card`, `view` or `full` is requested
+- **THEN** the request is refused as invalid.

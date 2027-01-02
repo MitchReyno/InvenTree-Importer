@@ -34,7 +34,7 @@ A session history entry for a photo prepared for the agent SHALL list the sizes 
 
 ### Requirement: Media preview renditions
 
-Every ready page of an original or derived version SHALL have aspect-preserving WebP renditions with long edges of at most 320 (`thumb`), 960 (`card`) and 2048 (`view`) pixels, produced by the bounded decoder and committed with the page. A size SHALL be omitted when the page is no larger than it, and the full-resolution preview SHALL stay unchanged. Which sizes exist, and their dimensions, SHALL follow from the page dimensions alone. Every read that names a page SHALL list the sizes it has, smallest first and ending with the full page, each with its pixel dimensions.
+Every ready page of an original or derived version SHALL have aspect-preserving WebP renditions with long edges of at most 320 (`thumb`), 960 (`card`) and 2048 (`view`) pixels, produced by the bounded decoder and committed with the page. A size SHALL be omitted when the page is no larger than it, and the full-resolution preview SHALL stay unchanged. Which sizes exist, and their dimensions, SHALL follow from the page dimensions alone. Every read that gives a present file's page for display SHALL list the sizes it has, smallest first and ending with the full page, each with its pixel dimensions.
 
 #### Scenario: Photo renditions
 
@@ -86,7 +86,7 @@ Every ready page of an original or derived version SHALL have aspect-preserving 
 
 ### Requirement: Media previews fit their surface
 
-The frontend SHALL offer each image surface the sizes its read lists that suit its display and pixel density, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's settled zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. While a sharper image loads, the viewer SHALL keep showing the one it has, never a blank frame, and if the sharper image fails it SHALL keep showing the one it has. Images SHALL declare their intrinsic size. A deleted file's image is the exception: only its `thumb` is kept, so it is requested directly.
+The frontend SHALL offer each image surface the sizes that suit its display and pixel density, from those its read lists or, for an observation crop, those that follow from its region, request full resolution only to inspect detail beyond the largest rendition (judged at the viewer's settled zoom rounded up to a 0.5 step) or to open the image on its own, and fall back to the next size up or the full page. While a sharper image loads, the viewer SHALL keep showing the one it has, never a blank frame, and if the sharper image fails it SHALL keep showing the one it has. Images SHALL declare their intrinsic size, except one drawn in a box that is already sized without it: the whole page behind a question picture, a file in a delete confirmation and a deleted file. The last two request `thumb` directly, which is the only size a deleted file keeps.
 
 #### Scenario: Thumbnail surfaces
 
