@@ -18,8 +18,12 @@ None.
 
 - **2027-01-03T17:10+11:00, PR-A, round 5 (GPT-6.2 Sol on 2526bc3ea):** One blocking, pre-existing, fixed. If Capture's refresh failed just after such a question arrived, the card dropped it again. It now lists every question the page knows, whatever its read's standing, and shows that standing. One not blocking: a new question can sit below others for a moment even if it holds approval. Kept, and written into the spec, because its place comes from the Needs you read.
 
-- **2027-01-03T18:00+11:00, PR-A, round 6 (GPT-6.2 Sol on b258c82d9):** No blocking findings. Fixed: Discard, and Save too, removed the button that held the keyboard focus, which now returns to the field. Filed: #2008, pre-existing.
+- **2027-01-03T18:00+11:00, PR-A, round 6 (GPT-6.2 Sol on b258c82d9):** No blocking findings. Fixed: Discard removed the button that held the keyboard focus, which now returns to the field. Filed: #2008, pre-existing.
+
+- **2027-01-03T18:40+11:00, PR-A, round 7 (GPT-6.2 Sol on 9f6ba8fc7):** No blocking findings. Filed: #2010, pre-existing. Saving reloads the batch and remounts the field, so focus is still lost after Save.
 
 ## Open items
 
 - Pre-existing: #2008, a failed attention read drops a Match question from Needs you.
+
+- Pre-existing: #2010, saving batch instructions with the keyboard loses the focus.

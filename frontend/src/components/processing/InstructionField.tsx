@@ -54,6 +54,7 @@ export function InstructionField({
   const [error, setError] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
   // Save and Discard go once the field is clean, so the focus one held returns to the field.
+  // TODO(#2010): a save that reloads the batch remounts this field, which loses the request.
   const returnFocus = useRef(false)
   const loaded = text !== undefined
   const sent = deliveryMessage(delivery)
