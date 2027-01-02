@@ -44,6 +44,7 @@ class DeepSelectionTests(unittest.TestCase):
             "test-kit/src/profile.ts",
             "test-kit/package.json",
             "intake-server/tests/deep-files.json",
+            "tooling/test-placement/deep-unit.cjs",
             ".github/workflows/intake-tests.yml",
         ):
             with self.subTest(path=path):
@@ -1347,14 +1348,53 @@ class WorkflowRouteTests(unittest.TestCase):
             jobs["integration"],
         )
 
-    def test_a_deep_run_runs_no_test_twice(self):
-        """Each test a flag deepens either runs once at the deep profile or leaves its usual job."""
-        flip = "TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}\n"
+    def test_a_deep_run_repeats_only_the_seeded_unit_files(self):
+        """A flag adds those files at the deep profile, or moves a test out of its usual job."""
         suites = workflow_jobs("test.yml")
-        for name in ("frontend-other", "frontend-component", "intake-packages"):
-            self.assertEqual(suites[name].count(flip), 1, name)
         intake = workflow_jobs("intake-tests.yml")
-        self.assertEqual(intake["unit"].count(flip), 1)
+        unit_jobs = {
+            "frontend-other": ("test.yml", suites, {"frontend": "vitest"}),
+            "frontend-component": ("test.yml", suites, {"frontend": "vitest"}),
+            "intake-packages": (
+                "test.yml",
+                suites,
+                {
+                    "contracts": "contracts-unit",
+                    "media-decoder": "media-decoder-unit",
+                    "test-kit": "test-kit-unit",
+                },
+            ),
+            "unit": ("intake-tests.yml", intake, {"intake-server": "intake-unit"}),
+        }
+        for name, (workflow, jobs, reports) in unit_jobs.items():
+            run = "node tooling/test-placement/deep-unit.cjs run" + "".join(
+                f' {package} "$RUNNER_TEMP/test-reports/{report}.json"'
+                for package, report in reports.items()
+            )
+            deep_commands = [
+                run + ' 2>&1 | tee "$RUNNER_TEMP/deep.log"',
+                "node tooling/test-placement/deep-unit.cjs compare"
+                ' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/deep.log"',
+            ]
+            # Every file keeps its usual counts, which are what the timings and coverage come from.
+            self.assertIn("      TEST_PROFILE: ci\n", jobs[name])
+            self.assertEqual(jobs[name].count("TEST_PROFILE:"), 1, name)
+            for deep in (False, True):
+                inputs = {
+                    "frontend": True,
+                    "intake": True,
+                    "draft": False,
+                    "baseline": False,
+                    "deep": deep,
+                    "deep-contracts": False,
+                }
+                commands = [
+                    command
+                    for command in commands_run(workflow, inputs, (name,))
+                    if "deep-unit.cjs" in command
+                ]
+                with self.subTest(job=name, deep=deep):
+                    self.assertEqual(commands, deep_commands if deep else [])
         # The shards keep the ci profile, and leave the Deep jobs' files to them.
         self.assertIn("      TEST_PROFILE: ci\n", intake["integration"])
         self.assertIn(
@@ -1485,8 +1525,9 @@ class WorkflowRouteTests(unittest.TestCase):
                 "github.event_name == 'pull_request' || github.event_name == 'push'",
                 jobs[name],
             )
-        # Ten times the work would read as slow tests.
-        self.assertIn("needs.changes.outputs.deep != 'true'", jobs["test-speed"])
+        # That push was judged too. A pull request's deep run is, by its usual counts.
+        self.assertIn("needs.changes.outputs.new-seeds != 'true'", jobs["test-speed"])
+        self.assertNotIn("needs.changes.outputs.deep ", jobs["test-speed"])
 
     def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
         path = "intake-server/src/agents/child/child.ts"

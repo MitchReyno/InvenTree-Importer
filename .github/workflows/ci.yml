@@ -42,7 +42,7 @@ jobs:
       frontend-static: ${{ steps.paths.outputs.frontend_static }}
       intake-static: ${{ steps.paths.outputs.intake_static }}
       e2e: ${{ steps.paths.outputs.e2e }}
-      # Whether the seeded tests run at ten times their usual counts, and the contracts'
+      # Whether the seeded tests also run at ten times their usual counts, and the contracts'
       # validators are compared over their whole corpus.
       deep: ${{ steps.paths.outputs.deep }}
       deep-contracts: ${{ steps.paths.outputs.deep_contracts }}
@@ -363,14 +363,15 @@ jobs:
 
   # Holds every test job's timings to the budgets, in one report, once those jobs have finished
   # and whatever their results were. It runs no tests. It is not a required check, so a slow run
-  # does not block a merge. A deep run does ten times the work, so its times are not judged.
+  # does not block a merge. A deep run's times come from its usual counts, so a new seeded test is
+  # judged in the pull request that adds it. A nightly or manual run is not judged.
   # See docs/test-runners.md, "Speed budgets".
   test-speed:
     name: Test speed
     needs: [changes, test, intake-tests]
     if: >-
       ${{ !cancelled() && needs.changes.outputs.draft != 'true'
-      && needs.changes.outputs.deep != 'true'
+      && needs.changes.outputs.new-seeds != 'true'
       && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.intake == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

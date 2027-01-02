@@ -68,15 +68,16 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.deep && 40 || 30 }}
+    timeout-minutes: ${{ inputs.deep && 60 || 30 }}
     strategy:
       # Let both shards finish, so each leaves its timings and coverage.
       fail-fast: false
       matrix:
         shard: [1, 2]
-    # Sequence and property tests run the pinned ci counts, or ten times them in a deep run.
+    # Sequence and property tests run the pinned ci counts, which the timings and coverage come
+    # from. A deep run then repeats those tests at ten times them.
     env:
-      TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
+      TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -88,7 +89,7 @@ jobs:
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake unit tests
-        timeout-minutes: ${{ inputs.deep && 30 || 20 }}
+        timeout-minutes: 20
         # With its kind switched on, the run also measures coverage into coverage/, which the
         # Coverage job gathers. An empty directory name measures nothing.
         env:
@@ -98,11 +99,22 @@ jobs:
         # Named, so that a failure before the pipe fails the step.
         shell: bash
         run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit --shard=$SHARD" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The files whose counts depend on the profile, again and untimed: ten times the work would
+      # read as slow tests.
+      - name: Run the seeded intake unit tests at the deep counts
+        if: ${{ inputs.deep }}
+        timeout-minutes: 30
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
+        run: node tooling/test-placement/deep-unit.cjs run intake-server "$RUNNER_TEMP/test-reports/intake-unit.json" 2>&1 | tee "$RUNNER_TEMP/deep.log"
+      - name: Every harness ran at the deep counts
+        if: ${{ inputs.deep }}
+        run: node tooling/test-placement/deep-unit.cjs compare "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/deep.log"
       # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
-        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
