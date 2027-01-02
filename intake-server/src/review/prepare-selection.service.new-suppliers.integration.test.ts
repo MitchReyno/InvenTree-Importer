@@ -146,9 +146,8 @@ describe('a new supplier through review, preparation and apply', () => {
 
     await edit(settingsSave(capture.batch, supplierSettings([rockby])))
     await applied(await prepared())
-    const mouser = { draft_id: randomUUID(), name: 'Mouser' }
     const acme = { draft_id: randomUUID(), name: 'Ac\u200eme' }
-    await edit(settingsSave(capture.batch, supplierSettings([acme, rockby, mouser])))
+    await edit(settingsSave(capture.batch, supplierSettings([acme, rockby])))
     const later = await issues([capture.b.id])
     assert.deepEqual(
       later.map(({ code, lot_id }) => [code, lot_id]),

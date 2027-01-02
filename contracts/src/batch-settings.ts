@@ -91,18 +91,24 @@ export function draftsInUse({ default_location: location, supplier }: BatchSetti
 const draftOf = (drafts: readonly CaptureReferenceDraftDto[], id: string) =>
   drafts.find((draft) => draft.draft_id === id)
 
+/** The settings that can name a new record, which is then part of them. */
+const RECORD_KIND: { readonly [Name in BatchSetting]?: CaptureReferenceDraftDto['kind'] } = {
+  supplier: 'company',
+  default_location: 'location',
+}
+
 /**
- * What a save changes to take the settings from `base` to `next`, or null for nothing. Each record
- * `next` starts using is named even unchanged, so it is saved as the operator saw it, and each one
- * the settings stop using, so that no change to it is dropped unseen.
+ * What a save changes to take the settings from `base` to `next`, or null for nothing. A supplier or
+ * location is named with its new record when either changed, so the server compares both. So is each
+ * record the settings stop using, so that no change to it is dropped unseen.
  */
 export function settingsEdit(
   base: BatchSettingsState,
   next: BatchSettingsState,
 ): Omit<CaptureBatchSettingsChangeDto, 'stock_defaults'> | null {
   const names = Object.keys(base.settings) as BatchSetting[]
-  const changed = names.filter((name) => !sameSaved(base.settings[name], next.settings[name]))
-  const [before, after] = [draftsInUse(base.settings), draftsInUse(next.settings)]
+  const before = draftsInUse(base.settings)
+  const after = draftsInUse(next.settings)
 
   const stays = (id: string) => after.has(id) && draftOf(next.drafts, id) !== undefined
 
@@ -110,12 +116,20 @@ export function settingsEdit(
   const edited = next.drafts.filter(
     ({ draft_id: id, value }) =>
       !dropped.some((draft) => draft.draft_id === id) &&
-      ((after.has(id) && !before.has(id)) ||
-        !sameSaved(draftOf(base.drafts, id)?.value ?? null, value)),
+      !sameSaved(draftOf(base.drafts, id)?.value ?? null, value),
   )
-  if (!changed.length && !edited.length && !dropped.length) {
+  const changed = names.filter(
+    (name) =>
+      !sameSaved(base.settings[name], next.settings[name]) ||
+      [...edited, ...dropped].some(({ kind }) => kind === RECORD_KIND[name]),
+  )
+  if (!changed.length) {
     return null
   }
+  const kinds = changed.map((name) => RECORD_KIND[name])
+  const named = next.drafts.filter(
+    (draft) => edited.includes(draft) || (after.has(draft.draft_id) && kinds.includes(draft.kind)),
+  )
 
   const replaced = (draft: CaptureReferenceDraftDto) => ({
     ...draft,
@@ -128,7 +142,7 @@ export function settingsEdit(
       changed.map((name) => [name, { base: base.settings[name], value: next.settings[name] }]),
     ) as CaptureSettingsEditsDto,
     drafts: [
-      ...edited.map(replaced),
+      ...named.map(replaced),
       ...dropped.map((draft) => ({ ...replaced(draft), value: null })),
     ] as CaptureDraftEditDto[],
   }
@@ -136,7 +150,8 @@ export function settingsEdit(
 
 /**
  * The settings once a save is applied to what is saved now, or the names of those whose value is
- * neither what the save replaces nor what it makes them.
+ * neither what the save replaces nor what it makes them. An edit to a new record the settings
+ * wouldn't use counts as one, because they used it when the edit was made.
  */
 export function settingsAfter(
   saved: BatchSettingsState,
@@ -161,7 +176,9 @@ export function settingsAfter(
   const moved = change.drafts.some(
     (edit) => !mayReplace<unknown>(draftOf(saved.drafts, edit.draft_id)?.value ?? null, edit),
   )
-  if (unnamed || moved) {
+  // A page that names the record alone would otherwise edit one that another client left.
+  const unused = change.drafts.some(({ draft_id: id, value }) => value && !used.has(id))
+  if (unnamed || moved || unused) {
     changed.push(CHANGED_DRAFTS)
   }
   if (changed.length) {

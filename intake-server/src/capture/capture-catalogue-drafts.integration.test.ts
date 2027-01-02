@@ -597,20 +597,21 @@ describe('capture-catalogue-drafts', () => {
     }
   })
 
-  /** A batch settings save holding one supplier company draft. */
+  /** A batch settings save that chooses a new supplier. */
   function supplierDraft(batch: CaptureSnapshotDto, name: string) {
+    const draftId = randomUUID()
     return settingsSave(batch, {
       title: 'Catalogue drafts',
       default_location: { mode: 'unset' },
       intent: {
-        supplier: { absent: false, selection: { mode: 'unset' } },
+        supplier: { absent: false, selection: { mode: 'draft', draft_id: draftId } },
         order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
         shared_tags: { manual: [], auto: true },
       },
       notes: { batch: null, order: null },
       drafts: [
         {
-          draft_id: randomUUID(),
+          draft_id: draftId,
           kind: 'company',
           value: { name, description: '', also_manufacturer: false, logo: null },
         },
