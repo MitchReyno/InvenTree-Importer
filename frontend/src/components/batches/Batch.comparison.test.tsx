@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { batchActions } from '#/test/archive-batch'
 import { a, b, installOperatorReviewTest, otherPart, partId } from '#/test/operator-review'
 import { mountFollowed, splitBatch } from '#/test/followed-batch'
 
@@ -114,7 +115,10 @@ test('a Part choice that others save ahead of every time is kept, and the dialog
     opened + 2,
     opened + 3,
   ])
-  expect(screen.getByRole('button', { name: 'Archive batch', hidden: true })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { ...batchActions, hidden: true }))
+  const archive = { name: 'Archive batch', hidden: true }
+  expect(await screen.findByRole('menuitem', archive)).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(screen.getByRole('button', { ...batchActions, hidden: true }))
   expect(chosen()).toBe('29')
 
   page.client.edit.mockImplementation(send)

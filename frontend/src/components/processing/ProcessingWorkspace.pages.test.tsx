@@ -55,9 +55,7 @@ test('Processing’s recent activity comes from the batch activity read, in the 
   mountView({ ...clientFixture(), batchActivity } as ProcessingClient, 'overview')
 
   const card = await screen.findByRole('region', { name: 'Recent activity' })
-  expect(
-    await within(card).findByText('Research proposed Part details', { exact: false }),
-  ).toBeVisible()
+  expect(await within(card).findByText('Research found', { exact: false })).toBeVisible()
   expect(within(card).getByText('Agent: no public datasheet found')).toBeVisible()
   expect(batchActivity).toHaveBeenCalledWith(batchId)
 })
@@ -92,7 +90,7 @@ test('recent activity whose refresh fails reads again on its own with routine po
     </ServerStateProvider>,
   )
   const card = await screen.findByRole('region', { name: 'Recent activity' })
-  await within(card).findByText('Research proposed Part details', { exact: false })
+  await within(card).findByText('Research found', { exact: false })
 
   // A live hint's refresh fails once; then the socket is quiet.
   batchActivity.mockRejectedValueOnce(new Error('offline'))

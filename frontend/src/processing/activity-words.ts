@@ -1,4 +1,8 @@
-import type { BatchActivityEntryDto, SessionHistoryLinkDto } from '@invimport/contracts'
+import {
+  proposalAction,
+  type BatchActivityEntryDto,
+  type SessionHistoryLinkDto,
+} from '@invimport/contracts'
 
 type Entry = BatchActivityEntryDto['entry']
 type LinkKind = SessionHistoryLinkDto['kind']
@@ -20,16 +24,6 @@ const LOT_VERBS = {
   extended: 'extended',
   suggested: 'suggested changes to',
   unchanged: 'proposed no change to',
-}
-
-type Proposal = Extract<Entry['details'], { kind: 'proposal' }>['proposal']
-
-const PROPOSED: Record<Proposal['schema_version'], string> = {
-  'examine-identity/2': 'proposed an identity',
-  'examine-facts/1': 'checked details',
-  'research-identity/1': 'proposed an identity',
-  'research/1': 'proposed Part details',
-  'images/1': 'proposed images',
 }
 
 const ANSWERED = 'You answered: '
@@ -124,18 +118,20 @@ function answerHeadline(entry: Entry): ActivityHeadline {
 }
 
 /**
- * The app's words for one recorded action, such as "Research proposed an identity for" a lot,
+ * The app's words for one recorded action, such as "Research confirmed BC547B for" a lot,
  * built from what it recorded rather than the agent's status line.
  */
 export function activityHeadline(item: BatchActivityEntryDto, stepLabel: string): ActivityHeadline {
   const { entry } = item
   const details = entry.details
   switch (details.kind) {
-    case 'proposal':
+    case 'proposal': {
+      const { did, what } = proposalAction(details.proposal)
       return {
-        lead: `${stepLabel} ${PROPOSED[details.proposal.schema_version]}`,
-        parts: about('for', linkTo(entry, 'lot', 'lot')),
+        lead: `${stepLabel} ${did}`,
+        parts: [` ${what}`, ...about('for', linkTo(entry, 'lot', 'lot'))],
       }
+    }
     case 'lot': {
       const lot = linkTo(entry, 'lot', 'lot')
       return {

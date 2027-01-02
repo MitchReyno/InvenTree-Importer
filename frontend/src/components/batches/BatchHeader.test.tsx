@@ -1,6 +1,8 @@
+import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { archiveBatch, batchActions } from '#/test/archive-batch'
 import { stubIntersectionObserver, stubPhoneViewport } from '#/test/viewport'
 import { BatchHeader } from './BatchHeader'
 import { CompactStatusContext } from '#/context'
@@ -485,5 +487,45 @@ describe('BatchHeader condensed row focus and scrolling', () => {
     act(() => observer.scroll(true))
     expect(document.activeElement).toHaveTextContent('1 need you')
     expect(screen.queryByRole('region', { name: 'Batch, condensed' })).toBeNull()
+  })
+})
+
+describe('archiving from the header', () => {
+  const shown = (archived: boolean, onArchive = vi.fn(), busy = false) => (
+    <BatchHeader
+      standing="current"
+      batch={batch}
+      archived={archived}
+      route={{ tab: 'capture' }}
+      attention={attention}
+      activeLotCount={8}
+      busy={busy}
+      onArchive={onArchive}
+    />
+  )
+
+  it('keeps Archive in the menu, and Resume in view', async () => {
+    const user = userEvent.setup()
+    const onArchive = vi.fn()
+    const view = render(shown(false, onArchive))
+    expect(screen.queryByText('Archive batch')).toBeNull()
+    await archiveBatch(user)
+    expect(onArchive).toHaveBeenCalledOnce()
+
+    view.rerender(shown(true, onArchive))
+    // The menu that held the focus is gone, so Resume takes it, and gives it back.
+    const resume = screen.getByRole('button', { name: 'Resume archived batch' })
+    expect(resume).toHaveFocus()
+    expect(screen.queryByRole('button', batchActions)).toBeNull()
+    view.rerender(shown(false, onArchive))
+    expect(screen.getByRole('button', batchActions)).toHaveFocus()
+  })
+
+  it('archives nothing while another change is being saved', async () => {
+    const user = userEvent.setup()
+    const onArchive = vi.fn()
+    render(shown(false, onArchive, true))
+    await archiveBatch(user)
+    expect(onArchive).not.toHaveBeenCalled()
   })
 })

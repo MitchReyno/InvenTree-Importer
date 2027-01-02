@@ -1,0 +1,67 @@
+import type { StageProposalDto } from './processing.ts'
+
+type ExamineFacts = Extract<StageProposalDto, { schema_version: 'examine-facts/1' }>
+
+/** What a proposal did, such as "identified" and "HEF4016BP", for a title or a sentence. */
+export type ProposalAction = {
+  did: string
+  what: string
+  /** `what` names the thing itself, so a title reads without its lot. */
+  named?: true
+}
+
+const FACT_NAMES = [
+  ['quantity', 'quantity'],
+  ['packaging', 'packaging'],
+  ['date_code', 'date code'],
+  ['condition', 'condition'],
+  ['nos_signals', 'signs of old stock'],
+] as const satisfies readonly (readonly [keyof ExamineFacts, string])[]
+
+function listed(names: readonly string[]) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`
+}
+
+function factsAction(facts: ExamineFacts): ProposalAction {
+  const given = FACT_NAMES.filter(([key]) => facts[key] !== undefined)
+  const found = given.filter(([key]) => 'value' in facts[key]!)
+  return found.length === 0
+    ? { did: 'couldn’t determine', what: listed(given.map(([, name]) => name)) }
+    : { did: 'recorded', what: listed(found.map(([, name]) => name)) }
+}
+
+/**
+ * What a proposal did, from its structured values. The agent's own summary can run to several
+ * sentences, so it is never used here.
+ */
+export function proposalAction(proposal: StageProposalDto): ProposalAction {
+  switch (proposal.schema_version) {
+    case 'examine-identity/2': {
+      const [likeliest] = proposal.candidates
+      const name = likeliest?.mpn ?? likeliest?.type ?? likeliest?.description
+      if (!name) {
+        return { did: 'recorded', what: 'markings' }
+      }
+      return {
+        did: likeliest?.confidence === 'low' ? 'suggested' : 'identified',
+        what: name,
+        named: true,
+      }
+    }
+    case 'examine-facts/1':
+      return factsAction(proposal)
+    case 'research-identity/1':
+      if (proposal.resolution === 'unresolved') {
+        return { did: 'couldn’t confirm', what: 'the identity' }
+      }
+      return proposal.mpn
+        ? { did: 'confirmed', what: proposal.mpn, named: true }
+        : { did: 'confirmed', what: 'the identity' }
+    case 'research/1':
+      return { did: 'found', what: 'Part details' }
+    case 'images/1': {
+      const count = proposal.images.length
+      return { did: 'chose', what: `${count} ${count === 1 ? 'image' : 'images'}` }
+    }
+  }
+}

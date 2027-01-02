@@ -600,9 +600,9 @@ describe('InstructionField', () => {
   })
 
   it('shows the recent activity it is given in its own card', () => {
-    overview({ activity: <p>Research proposed an identity</p> })
+    overview({ activity: <p>Research confirmed BC547B</p> })
     expect(screen.getByRole('region', { name: 'Recent activity' })).toHaveTextContent(
-      'Research proposed an identity',
+      'Research confirmed BC547B',
     )
   })
 

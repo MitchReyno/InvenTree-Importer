@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import styled from 'styled-components'
 import { batchHref, type BatchRoute, type ProcessingStep } from '#/navigation/batch-route'
 import { stepStatus, tabCount, type TabCountInput, type TabKey } from '#/attention/tab-count'
 import { color, pageWidth, shadow, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import {
+  ActionsMenu,
   BackIcon,
   Button,
   IconButton,
@@ -193,6 +194,20 @@ export function BatchHeader({
   const condensed = useRef<HTMLElement>(null)
   const header = useOutOfView(phone, () => handFocusBack(condensed.current))
   const compactStatus = useCompactStatus()
+  const menu = useRef<HTMLButtonElement>(null)
+  const resume = useRef<HTMLButtonElement>(null)
+  const wasArchived = useRef(archived)
+
+  // Archiving swaps the menu for Resume, and back, so the focus one held moves to the other.
+  useEffect(() => {
+    if (wasArchived.current === archived) {
+      return
+    }
+    wasArchived.current = archived
+    if (document.activeElement === document.body) {
+      ;(archived ? resume : menu).current?.focus()
+    }
+  }, [archived])
 
   // While the fixed row shows, focused content scrolls clear of it.
   useLayoutEffect(() => {
@@ -221,9 +236,17 @@ export function BatchHeader({
           <StandingNote standing={standing} />
           <Meta>{summary(batch, activeLotCount, attention)}</Meta>
           <Spacer />
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onArchive}>
-            {archived ? 'Resume archived batch' : 'Archive batch'}
-          </Button>
+          {archived ? (
+            <Button ref={resume} variant="ghost" size="sm" disabled={busy} onClick={onArchive}>
+              Resume archived batch
+            </Button>
+          ) : (
+            <ActionsMenu
+              label="Batch actions"
+              triggerRef={menu}
+              items={[{ label: 'Archive batch', onSelect: onArchive, disabled: busy }]}
+            />
+          )}
         </TitleLine>
         <TabSlot $level="primary">
           <Tabs label="Batch" items={primaryTabs(batch.id, input)} current={route.tab} />

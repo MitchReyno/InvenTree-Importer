@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivers task 1. Tasks 2 and 3 remain.
+PR-A (#2005) delivered task 1, and PR-B delivers task 2. Task 3 remains.
 
 ## Changes to the plan
 
