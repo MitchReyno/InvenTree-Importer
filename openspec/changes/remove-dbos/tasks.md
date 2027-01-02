@@ -81,7 +81,7 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Risks and decisions: design's child that never stops.
 
-- [ ] 2.1 RED: a permanent refusal before and after the claim, cancelling a refused run from the page, and a second runner during apply.
+- [ ] 2.1 RED: a permanent refusal before and after the claim, cancelling a refused and an interrupted run from the page, a refusal after an older cancellation, and a second runner during apply.
 
 - [ ] 2.2 The runner's lock and its fence, what losing it does, and each child's check of its dispatch or file request.
 

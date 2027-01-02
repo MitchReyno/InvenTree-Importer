@@ -62,7 +62,7 @@ The runner SHALL take queued dispatches one at a time, oldest first, and try a w
 
 ### Requirement: Dispatches that can't run are settled
 
-A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as interrupted with `dispatch_refused` and nothing sent if it was never claimed, and otherwise from the run's journal. An operator SHALL be able to cancel a refused run, which SHALL release its source once its journal is settled and end the run. A refusal of the runner's own configuration SHALL stop the runner and leave a queued dispatch queued.
+A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as interrupted with `dispatch_refused` and nothing sent if it was never claimed, and otherwise from the run's journal. An operator SHALL be able to cancel a refused or interrupted run that has no unknown result, which SHALL release its source once its journal is settled and end the run. A refusal of the runner's own configuration SHALL stop the runner and leave a queued dispatch queued.
 
 #### Scenario: Refused before the claim
 
@@ -75,6 +75,12 @@ A dispatch whose attempt fails for a reason that won't pass SHALL be settled: as
 - **GIVEN** a run whose first dispatch was refused before its claim
 - **WHEN** the operator cancels the run
 - **THEN** its source is released, the run no longer needs checking, and its lots can be approved again.
+
+#### Scenario: Refused again after an earlier cancellation
+
+- **GIVEN** a run that was cancelled and then resumed
+- **WHEN** the resumed dispatch is refused
+- **THEN** the run needs checking and keeps its source until the operator cancels it again.
 
 #### Scenario: Refused after the claim
 

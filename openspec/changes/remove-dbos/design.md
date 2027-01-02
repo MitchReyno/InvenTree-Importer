@@ -89,7 +89,7 @@ The run then reads "Needs checking", and the operator can resume it or cancel it
 Cancelling such a run must be possible and must end it:
 
 - The page offers **Request cancellation** for a run whose dispatch is `interrupted` and which has no unknown result. Today it offers that only for a run that is queued, stopping or running. It already has what it needs to tell.
-- The pass that settles cancelled dispatches also takes a cancelled run whose latest dispatch was refused. Under the run's decision lock, it checks that this is still the latest dispatch, releases the source where the journal is settled, and settles the dispatch as `finished` with `dispatch_cancelled`. The run then reads as stopped, and a resume made meanwhile keeps its source.
+- The pass that settles cancelled dispatches also takes a run whose latest dispatch is `interrupted`, for either reason, and was revoked by a cancellation newer than its selection (`selectionRevoked`). So an older cancellation never ends a later resume. Under the run's decision lock, it checks that this is still the latest dispatch, releases the source where the journal is settled, and settles the dispatch as `finished` with `dispatch_cancelled`. The run then reads as stopped, and a resume made meanwhile keeps its source.
 
 If settling fails too, the loop pauses and tries again.
 
@@ -136,7 +136,7 @@ What each failure leads to:
 ## Verification strategy
 
 - **Sessions:** a seeded sequence test of passes against a real database. It mixes queuing, pausing, cancelling, holding, slot changes, failures, a worker restart and events between two claims of a pass. It checks that no session runs twice at once, slots are never exceeded, order is kept, and every session that may run does within a bounded number of passes. Fixed cases: one slot with a failing session at the head, and the same with a first turn of an older handler.
-- **Apply:** a seeded sequence test of the loop with the same kind of events, including a kill at each point of an attempt, a lock lost without the runner noticing, and a recovery of a partly applied run. It checks that apply is launched at most once for a dispatch, none stays `running` or queued for ever, and the source is released only when nothing can still send.
+- **Apply:** a seeded sequence test of the loop with the same kind of events, including a kill at each point of an attempt, a lock lost without the runner noticing, and a recovery of a partly applied run. Fixed cases: a host claim left by a killed runner, and a run cancelled, resumed and then refused. It checks that apply is launched at most once for a dispatch, none stays `running` or queued for ever, and the source is released only when nothing can still send.
 - **Processes:** the real runner, killed while apply runs and started again; a second runner; a runner whose lock connection is ended during apply; a child held between its fork and its writer lock while another runner inspects; a stop during a wait and during apply. The real worker, killed with queued and running sessions.
 - **Ported:** each rule the DBOS tests prove today is proved on the loops. The PR lists where each went.
 - **Archive:** a round trip on `/2`, and `/1` refused.
