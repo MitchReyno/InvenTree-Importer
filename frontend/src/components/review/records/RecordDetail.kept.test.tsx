@@ -228,7 +228,7 @@ const forms: Record<string, Form> = {
   },
   'a proposed company’s choice': {
     before: proposing,
-    after: { batch: readBatch, record: proposing.record },
+    after: { batch: chooses(unsourced, partA, chosenA), record: proposing.record },
     ...pick('Use another supplier', 'DigiKey (#602)'),
     why: /This company is no longer proposed\./,
   },

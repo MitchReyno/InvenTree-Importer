@@ -43,13 +43,19 @@ export function parameterTarget(partId: string, template: Parameter['template'])
 export function ParameterEditor({ batch, partId, parameter, save, disabled, report }: Props) {
   const draft = useFieldDraft(parameter.value, report, { normalize: trimmed })
   const { value, changed } = draft
-  const { send, problem, busy: saveBusy, retry } = useRecordSave(batch, save)
-  // A removed parameter takes what was typed for it.
-  const removal = useRecordSave(batch, save, draft.reset)
-  const busy = saveBusy || removal.busy
+  const { send, problem, busy, retry } = useRecordSave(batch, save)
   const { saving } = useRecordSaving()
   const name = templateLabel(batch, parameter)
   const target = parameterTarget(partId, parameter.template)
+
+  async function remove() {
+    const operation = { op: 'remove_parameter' as const, base: parameter }
+    // A removed parameter takes what was typed for it.
+    if (await send({ kind: 'record', target, operation })) {
+      draft.reset()
+    }
+  }
+
   return (
     <>
       <Label>
@@ -74,8 +80,8 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
         label={`Save ${name}`}
         disabled={disabled || !draft.dirty || changed || !value.trim()}
         busy={busy}
-        problem={problem || removal.problem}
-        retry={retry ?? removal.retry}
+        problem={problem}
+        retry={retry}
         onSave={() =>
           void draft.save((next, base) =>
             send({
@@ -96,13 +102,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
           size="sm"
           variant="ghost"
           disabled={disabled || busy || saving}
-          onClick={() =>
-            void removal.send({
-              kind: 'record',
-              target,
-              operation: { op: 'remove_parameter', base: parameter },
-            })
-          }
+          onClick={() => void remove()}
         >
           Remove {name}
         </Button>

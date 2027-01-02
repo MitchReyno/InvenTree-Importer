@@ -748,11 +748,12 @@ const RecordButton = styled.button`
     border-radius: ${radius.btn};
   }
 `
-/** An empty state sits in a muted card, never as bare text beside the columns. */
 /** Only tells where the focus is when the record goes, so it is laid out as part of the page. */
 const Shown = styled.div`
   display: contents;
 `
+
+/** An empty state sits in a muted card, never as bare text beside the columns. */
 const Empty = styled.p`
   margin: 0;
   padding: ${space[7]} ${space[8]};

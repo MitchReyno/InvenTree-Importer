@@ -97,7 +97,8 @@ export function DatasheetFetch({ batchId, offer, hasPart, disabled, closed, repo
         )}
       </Address>
       <Small role="status">
-        {datasheetAdvice({ kind: 'address', fetch: offer }, { hasPart, readOn: 'record' })}{' '}
+        {!closed &&
+          datasheetAdvice({ kind: 'address', fetch: offer }, { hasPart, readOn: 'record' })}{' '}
         {copy && (
           <Link href={batchHref(batchId, { tab: 'capture', photoId: copy.evidence_id })}>
             Open the copy

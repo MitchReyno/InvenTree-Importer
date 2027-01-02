@@ -55,3 +55,7 @@
 - 2027-01-02T14:13:26+11:00 Review round 10 (Codex, `3dbd60686`): nothing blocking, three Low. All fixed. Two tests retired a lot without the lots a split leaves, and one question was answered at its old revision. The design also said one supplier part left closes the choice, which depends on whose it is.
 - 2027-01-02T14:13:26+11:00 From here the reviewers are fresh Claude Opus 5.6 agents, as the owner asked.
 - 2027-01-02T14:13:26+11:00 Timed at the normal PR count, scaled by an unchanged file: the slowest changed test file is at 62% of its budget, and `RecordDetail.kept` at 45%.
+- 2027-01-02T14:30:11+11:00 Review round 11 (Claude Opus 5.6, `d2ba31bf0`): nothing blocking, five Low, all introduced and all fixed.
+  - A parameter's Save and Remove each kept their own refusal, so an old one could outlast a later save. They share one again.
+  - A datasheet that can't be fetched any more still had the advice to fetch it.
+  - The frontend architecture guide named only the older hook. A comment had lost its component, and a fixture went back a revision.
