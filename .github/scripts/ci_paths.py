@@ -36,6 +36,8 @@ DEEP_INPUTS = {
     ".github/workflows/intake-tests.yml",
     ".github/workflows/test.yml",
     "intake-server/tests/deep-files.json",
+    # This one picks the unit and component files a deep run repeats.
+    "tooling/test-placement/deep-unit.cjs",
 }
 # What the contracts' whole validation comparison can break on. `src/index.ts` is left out: most of
 # its changes register a schema, which the sampled comparison covers.
@@ -47,7 +49,8 @@ DEEP_CONTRACT_INPUTS = {
     "contracts/src/validation-equivalence.deep.test.ts",
     "contracts/tests/support/schema-corpus.ts",
 }
-# Events that test again a commit a push already tested, for its deep runs.
+# Events that test again a commit a push already tested, for its deep runs. Only these search new
+# random cases, so a pull request or push gets the same result each time it runs.
 RECHECK_EVENTS = ("schedule", "workflow_dispatch")
 # A comment-only .ts, .tsx, .js, .mjs or .cjs change keeps lint, typecheck and formatting, and skips tests.
 STATIC_INSTEAD_OF_TESTS = {
@@ -147,6 +150,10 @@ def select_deep(
         ),
         "deep_contracts": any(path in DEEP_CONTRACT_INPUTS for path in code),
     }
+
+
+def select_new_seeds(event_name: str) -> dict[str, bool]:
+    return {"new_seeds": event_name in RECHECK_EVENTS}
 
 
 def static_checks(checks: set[str]) -> set[str]:
@@ -445,6 +452,7 @@ def main() -> None:
         selected = select_checks(paths, comment_only) | select_deep(
             event_name, paths, comment_only
         )
+    selected |= select_new_seeds(event_name)
     output = "".join(
         f"{name}={str(value).lower()}\n" for name, value in selected.items()
     )

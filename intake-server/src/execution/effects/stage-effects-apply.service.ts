@@ -35,7 +35,6 @@ import {
 } from './effects-journal.service.ts'
 import type { EffectOperation, EffectsPlan } from './effects-plan.ts'
 import { performListRead, performSupportedRequest } from './effects-request.service.ts'
-import { FIFTH_EFFECTS_VERSION } from './effects-version.ts'
 import { existingPartChangeKey, type ParameterChange } from './existing-part-changes.ts'
 import {
   parameterChangeFinding,
@@ -80,7 +79,7 @@ function stageEffect(plan: EffectsPlan, step: StageStep): StageEffect {
       return { kind: 'part_image', binding }
     }
   } else if (step.kind === 'parameter_change') {
-    const change = plan.existingPartChanges?.find(
+    const change = plan.existingPartChanges.find(
       (item) => existingPartChangeKey(item) === step.operationKey,
     )
     if (change?.kind === 'parameter_change') {
@@ -243,7 +242,7 @@ async function rereadPrecondition(
       : { state: 'unavailable' }
   }
   const written = writtenValue(effect)
-  if (written && context.plan.version === FIFTH_EFFECTS_VERSION) {
+  if (written) {
     const refused = await valueNotTaken(
       context,
       transport,

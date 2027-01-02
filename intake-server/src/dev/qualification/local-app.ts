@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ConnectionStatusDto } from '@invimport/contracts'
-import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
 import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { LOCAL_STATE_FILE, readLocalWriter } from '../local-inventree.ts'
@@ -42,9 +41,6 @@ export async function requireLocalApp(root: string): Promise<LocalApp> {
   )
   if (profile.origin !== LOCAL_DESIGNATED_ORIGIN) {
     throw new Error('qualification_refused_not_the_local_stack')
-  }
-  if (profile.effectsCapability !== DESIGNATED_FIFTH_EFFECTS_CAPABILITY) {
-    throw new Error('qualification_refused_not_on_the_fifth_effects_version')
   }
   const running = await runningApp(root)
   const apply = running?.children?.find((child) => child.name === 'apply')

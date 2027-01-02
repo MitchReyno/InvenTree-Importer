@@ -22,9 +22,10 @@ import {
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import type { TemplateValues } from '#/inventory/parameter-values.ts'
+import type { ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
 import { CaptureFailed, fail } from './model.ts'
-import type { CatalogueReader } from './catalogue.ts'
+import { isCatalogueModel, type CatalogueReader } from './catalogue.ts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import { answerRefusals } from '#/api/errors.ts'
 
@@ -35,17 +36,25 @@ export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
   /** A category's place in InvenTree's tree, and whether it holds only subcategories. */
   path?: string
   structural?: boolean
-  partIdentity?: { category_id: string; tags?: string[] }
+  partIdentity?: ObservedPartIdentity
   /** What a parameter template restricts its values to, when InvenTree said. */
   templateValues?: TemplateValues
 }>
 
 const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
-  const model = (request.params as { model: string }).model
-  if (model !== 'location' && model !== 'supplier' && model !== 'category') {
+  const { model } = request.params as { model: string }
+  if (!isCatalogueModel(model)) {
     fail('invalid_catalogue_model', 400)
   }
   return model
+}
+
+/** Refusals of an edit made on what the batch no longer shows. */
+const REFUSALS: Record<string, string> = {
+  revision_conflict: 'Another client saved first. Your unsaved input has not been applied.',
+  region_changed: 'The region or its photos changed after it was chosen. Nothing was saved.',
+  proposal_changed: 'What is proposed changed after it was shown. Nothing was saved.',
+  proposed_values_unavailable: 'What is proposed can’t be read now. Nothing was saved.',
 }
 
 /** Explicit registration: no connections, discovery, identity provisioning or target writes. */
@@ -89,11 +98,8 @@ export function registerCapture(
     })
     scope.setErrorHandler(
       answerRefusals({
-        message: (code) =>
-          code === 'revision_conflict'
-            ? 'Another client saved first. Your unsaved input has not been applied.'
-            : 'Capture request could not be accepted.',
-        recovery: (code) => (code === 'revision_conflict' ? 'refresh' : 'none'),
+        message: (code) => REFUSALS[code] ?? 'Capture request could not be accepted.',
+        recovery: (code) => (code in REFUSALS ? 'refresh' : 'none'),
         wrap: (cause, request) =>
           new CaptureFailed('capture_failed', { cause, context: routeIdContext(request) }),
       }),

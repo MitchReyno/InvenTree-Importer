@@ -495,27 +495,6 @@ test('an unsent effect names the record it needed, or both when either could hav
     const view = render(
       <EffectOutcome
         effect={fill({ kind, inputs: {}, target_deleted: true })}
-        followsCatalogue
-        busy={false}
-        recover={() => {}}
-      />,
-    )
-    expect(
-      screen.getByText(`Not sent, and never will be: ${needed} was deleted in InvenTree.`),
-    ).toBeVisible()
-    view.unmount()
-  }
-})
-
-test('a round before `/5` doesn’t blame a catalogue record', () => {
-  for (const [kind, needed] of [
-    ['supplier', 'the Part, or the manufacturer part it names,'],
-    ['manufacturer', 'Part 144'],
-    ['parameter', 'Part 144'],
-  ] as const) {
-    const view = render(
-      <EffectOutcome
-        effect={fill({ kind, target_deleted: true })}
         busy={false}
         recover={() => {}}
       />,
@@ -544,12 +523,36 @@ test('a confirmed effect whose Part was found deleted says what it wrote may be 
   expect(screen.queryByText('Historical effect confirmed')).not.toBeInTheDocument()
 })
 
+test('a record moved to a Part found deleted since names that Part, not the one it was made on', () => {
+  render(
+    <EffectOutcome
+      effect={fill({
+        kind: 'manufacturer',
+        certainty: 'confirmed',
+        remote_pks: ['5501'],
+        parent_deleted: true,
+        moved_to_part: '201',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      /^InvenTree confirmed this when it was sent, but what it made was moved to Part 201, which has since been found deleted\./,
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/Part 144/)).not.toBeInTheDocument()
+})
+
 test('an unsent effect whose record was deleted says it never will be sent, with no action', () => {
   const view = render(
     <EffectOutcome effect={fill({ target_deleted: true })} busy={false} recover={() => {}} />,
   )
   expect(
-    screen.getByText('Not sent, and never will be: Part 144 was deleted in InvenTree.'),
+    screen.getByText(
+      'Not sent, and never will be: the Part, or the parameter template it names, was deleted in InvenTree.',
+    ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
   view.unmount()
@@ -758,7 +761,6 @@ const changeRow = (n: number, results: Results, props: object = {}) =>
       part={{ name: 'RES-0144', href: 'https://inventree.example.test/web/part/144/' }}
       busy={false}
       recover={() => {}}
-      followsCatalogue
       {...props}
     />,
   )
@@ -829,7 +831,6 @@ test('a supplier part of no manufacturer part doesn’t blame one', () => {
       effect={{ ...effect, inputs, dependencies: [] }}
       busy={false}
       recover={() => {}}
-      followsCatalogue
     />,
   )
   expect(screen.getByText(/the Part, or the company it names, was deleted/)).toBeVisible()

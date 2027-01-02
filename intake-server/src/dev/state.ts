@@ -2,7 +2,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
-import { OWNED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { OWNED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 import { developmentRuntimeUrl } from './postgres-url.ts'
@@ -270,7 +270,7 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     raw.readKey !== FAKE_READER_TOKEN ||
     // One prepared before stock attachments went through `/api/attachment/` is prepared afresh.
     fields.attachmentCapability !== undefined ||
-    fields.effectsCapability !== OWNED_FIFTH_EFFECTS_CAPABILITY
+    fields.effectsCapability !== OWNED_EFFECTS_CAPABILITY
   ) {
     throw new Error('invalid_dev_profile')
   }

@@ -38,12 +38,16 @@ function world() {
       () => 'done',
       (error: { code?: string }) => error.code,
     )
-  /** The lot is Examine's, searched by this proposal, which is still its identity or is not. */
-  const byExamine = (lot: string, { stable = true } = {}) => {
+  /**
+   * The lot is Examine's, searched by this proposal, which is still its identity or is not. It
+   * reads the MPN the lot's draft has, or another.
+   */
+  const byExamine = (lot: string, { stable = true, mpn = MPN } = {}) => {
     Object.assign(fake.lotRow(lot), { origin: 'agent', agent_session_id: testId('a', 6) })
-    fake.examine(lot, PROPOSAL)
+    const proposal = lot === FIRST ? PROPOSAL : testId('7', 2)
+    fake.examine(lot, proposal, mpn)
     if (stable) {
-      fake.stable.set(lot, PROPOSAL)
+      fake.stable.set(lot, proposal)
     }
   }
   const searches = (lot: string) => fake.find('processing_match_search', { lot_id: lot }).length
@@ -74,6 +78,25 @@ describe('match.service', () => {
       assert.strictEqual(searches(FIRST), 2)
     })
 
+    test('a whole batch is its live lots as the check is applied', async () => {
+      const { byExamine, config, pool, searches } = world()
+      byExamine(SECOND, { stable: false })
+
+      const receipt = await checkMatches(pool, config, BATCH, 'whole', { scope: 'batch' })
+
+      // The second has no identity yet, and the third is as it was.
+      const { lots } = receipt as { lots: { lot_id: string }[] }
+      assert.include(
+        lots.map(({ lot_id }) => lot_id),
+        FIRST,
+      )
+      assert.notInclude(
+        lots.map(({ lot_id }) => lot_id),
+        SECOND,
+      )
+      assert.strictEqual(searches(SECOND), 1)
+    })
+
     test('a draft whose identifiers changed is another identity', async () => {
       const { check, choose, requested } = world()
       choose(DRAFTED, draftOf('RC0603FR-0722KL'))
@@ -100,6 +123,16 @@ describe('match.service', () => {
       assert.deepEqual(requested(FIRST).identity, { kind: 'examine', proposal_id: PROPOSAL })
       assert.strictEqual(await refusal(check([SECOND], 'alone')), 'match_not_searchable')
       assert.strictEqual(searches(SECOND), 1)
+    })
+
+    test('Examine’s lot is searched by its draft when that says otherwise', async () => {
+      const { byExamine, check, requested } = world()
+      byExamine(FIRST, { mpn: 'BC547B' })
+      await check([FIRST])
+      assert.deepInclude(requested(FIRST), {
+        identity: { kind: 'operator', revision: '1' },
+        keys: keysOf(MPN),
+      })
     })
 
     test('an amendment’s question waits for its answer, while it still holds', async () => {
@@ -176,6 +209,22 @@ describe('match.service', () => {
         outcome_revision: '2',
       })
       assert.strictEqual(events(), 1)
+    })
+
+    test('a lot split or merged since is refused, and asked nothing', async () => {
+      const { capture, events, found, question, refusal, reopen } = world()
+      found(FIRST, [partCandidate()])
+      capture.capture_lot_retirement!.push({ batch_id: BATCH, lot_id: FIRST, revision: '2' })
+      capture.capture_lot_lineage!.push({
+        batch_id: BATCH,
+        predecessor_lot_id: FIRST,
+        successor_lot_id: SECOND,
+        kind: 'merge',
+      })
+
+      assert.strictEqual(await refusal(reopen()), 'subject_retired')
+      assert.isUndefined(question())
+      assert.strictEqual(events(), 0)
     })
 
     test('a search that found nothing asks what the lot is', async () => {
@@ -263,6 +312,17 @@ describe('match.service', () => {
       const { snapshot } = await captureInTransaction(client, setup.config, BATCH)
       await matchCaptureHooks(config).afterEdit(client, snapshot, change as never)
     }
+
+    test('a correction leaves alone another lot on its draft that Examine reads the same', async () => {
+      const setup = world()
+      setup.byExamine(FIRST, { mpn: 'BC547B' })
+      setup.byExamine(SECOND)
+      await setup.check([FIRST])
+      const before = setup.searches(SECOND)
+      await edited(setup, { kind: 'add_part', label: 'Unrelated' })
+      assert.strictEqual(setup.requested(FIRST).identity.kind, 'operator')
+      assert.strictEqual(setup.searches(SECOND), before)
+    })
 
     test('a draft’s new identifiers search its lots, and other edits do not', async () => {
       const setup = world()

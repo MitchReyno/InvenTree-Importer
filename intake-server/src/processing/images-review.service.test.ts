@@ -61,6 +61,7 @@ function published(id: string, value: object = {}) {
   return {
     id,
     job_id: JOB,
+    attempt_id: testId('a', 1),
     value_bytes: bytes,
     value_digest: digest,
     created_at: new Date('2026-01-01T00:00:00.000Z'),
@@ -99,7 +100,7 @@ async function review({
     // `selectScopedBatchRow`
     { match: 'SELECT 1 FROM public.capture_batch', reply: () => (scoped ? [{}] : []) },
     // `selectImagesProposals` and `selectBatchProposalImages`
-    { match: 'SELECT p.id, j.id AS job_id, p.value_bytes', reply: () => proposals },
+    { match: 'SELECT p.id, j.id AS job_id, p.attempt_id, p.value_bytes', reply: () => proposals },
     { match: 'SELECT i.proposal_id, i.image_index', reply: () => held },
     // `selectProposalCurrentnessFacts`: the older output was superseded
     {
@@ -135,7 +136,12 @@ describe('images-review.service', () => {
       ],
     )
     const [newest] = result.proposals
-    assert.deepInclude(newest, { job_id: JOB, lot_id: LOT, created_at: '2026-01-01T00:00:00.000Z' })
+    assert.deepInclude(newest, {
+      job_id: JOB,
+      attempt_id: testId('a', 1),
+      lot_id: LOT,
+      created_at: '2026-01-01T00:00:00.000Z',
+    })
     assert.deepEqual(
       newest!.crops.map(({ index, role, flags }) => [index, role, flags]),
       [

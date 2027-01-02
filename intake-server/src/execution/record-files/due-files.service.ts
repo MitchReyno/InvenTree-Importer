@@ -64,7 +64,7 @@ async function orderArchive(
   states: StatesByKey | null,
   files: readonly JournalledFile[],
 ): Promise<OrderArchive | null> {
-  const listed = plan.recordFiles?.archiveDigest
+  const listed = plan.recordFiles.archiveDigest
   const own = files.find(({ purpose }) => purpose === 'archive')
   const orderPk = own?.recordPk ?? (states && writtenOrder(plan, states))
   if (!listed || !orderPk || own?.state.over) {

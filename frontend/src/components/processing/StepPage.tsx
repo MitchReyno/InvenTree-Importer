@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, WorkStep } from '#/processing/source'
 import type { StepSummary } from '#/processing/lot-steps'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, space, type } from '#/theme/generated/tokens'
 import {
   linkTouchArea,
@@ -10,6 +11,7 @@ import {
   groundBehindOnField,
   PageStack,
   HelpButton,
+  StandingNote,
   StatePill,
   type WorkState,
 } from '#/components/ui'
@@ -24,12 +26,16 @@ type Props = {
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
   sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  /** How the session list's read stands, before it has given any rows too. */
+  sessionsStanding?: Standing
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
   sessionStatusStale?: ReadonlySet<string>
   /** This step's own count and state, as its section below reads them. */
   summary: StepSummary
+  /** How the page's states stand, its job cards' included. */
+  standing: Standing
   /** The lot the address asks to focus, with its state at this step. */
   focus?: { label: string; state: WorkState; hasOutput: boolean }
   onOpenSession: OpenSession
@@ -52,9 +58,11 @@ export function StepPage({
   step,
   source,
   summary,
+  standing,
   focus,
   onOpenSession,
   sessionList,
+  sessionsStanding = 'current',
   sessionRecovery,
   sessionStatusStale,
   help,
@@ -71,6 +79,7 @@ export function StepPage({
   const sessions = ofStep(sessionList?.rows ?? source.sessions)
   const anySessions = sessions.length > 0 || ofStep(source.sessions).length > 0
   const label = progress?.label ?? step
+  const said = summary.absent && standing !== 'current' ? '' : summary.text
 
   return (
     <Page>
@@ -79,15 +88,19 @@ export function StepPage({
         <Title>{label}</Title>
         {help && <HelpButton label={`About ${label}`} explanation={help} />}
         {modelWarning}
-        <FieldNote>
-          {[summary.text, sessionCount(sessions.length)].filter(Boolean).join(' · ')}
-        </FieldNote>
+        {/* The session rows and their count are the list's own, and their pauses Processing's. */}
+        <StandingNote standing={worstStanding([standing, sessionsStanding])} />
+        <FieldNote>{[said, sessionCount(sessions.length)].filter(Boolean).join(' · ')}</FieldNote>
         <CaptureLink href={batchHref(batchId, { tab: 'capture' })}>Evidence in Capture</CaptureLink>
       </Head>
       {focus && !focus.hasOutput && (
         <Focus aria-label={focus.label} data-focused-lot>
           <b>{focus.label}</b>
-          <span>No {label} output for this lot yet</span>
+          {standing === 'current' ? (
+            <span>No {label} output for this lot yet</span>
+          ) : (
+            <StandingNote standing={standing} />
+          )}
           <StatePill state={focus.state} />
         </Focus>
       )}

@@ -86,12 +86,10 @@ interface Options {
   /** Subjects whose Part attachment is declined. */
   declined?: string[]
   confirmed?: Record<string, ConfirmedParameter[]>
-  placesDatasheets?: boolean
   /** The Parts the plan creates or an earlier run did, which `newParts` lots go on. */
   parts?: Partial<PartBinding>[]
   /** What each lot changes of its Part, by lot. */
   changes?: Record<string, LotPartChanges>
-  changesExistingParts?: boolean
   proposals?: unknown[]
   madeBefore?: MadeByLot
 }
@@ -105,8 +103,6 @@ async function plan(
     declined,
     confirmed = {},
     changes = {},
-    changesExistingParts = false,
-    placesDatasheets,
     parts = [],
     proposals = [],
     madeBefore,
@@ -145,9 +141,7 @@ async function plan(
     {
       confirmedFills: async (_client, _batch, lotIds) =>
         new Map(Object.entries(confirmed).filter(([lot]) => lotIds.includes(lot))),
-      changesExistingParts,
       ...(madeBefore ? { madeBefore: () => madeBefore } : {}),
-      placesDatasheets,
     },
   )
   const issues = scope.issues
@@ -159,6 +153,12 @@ async function plan(
 const missing = (template: string, row: string | null = null) => ({
   parameters: { state: 'known' as const, missing: [{ template, row }] },
 })
+/** A lot whose Part lacks the value, which its parameter and template were read to take. */
+const fillable = (template: string, target: Partial<Target> = {}, row: string | null = null) =>
+  ({
+    ...facts({ ...target, ...missing(template, row) }),
+    changes: { parameters: [{ template, state: 'expected' }], companies: [] },
+  }) as StageFacts
 
 describe('stage-plan.service', () => {
   test('a preparation with no decided lots adds nothing', async () => {
@@ -271,7 +271,6 @@ describe('stage-plan.service', () => {
     const { manufacturerDatasheets } = await plan([created], {
       media: inputs,
       parts: [newPart],
-      placesDatasheets: true,
     })
     const ids = stageEvidenceIds({ ...EMPTY_STAGE_SCOPE, manufacturerDatasheets })
     assert.deepEqual([...ids], [pages.versionId, pdf.versionId])
@@ -284,16 +283,14 @@ describe('stage-plan.service', () => {
     spec: { manufacturer: { mpn: 'MPN-1' } },
   } as unknown as PartBinding
 
-  test('a new Part whose datasheet is only an address asks for the file, where /5 attaches it', async () => {
+  test('a new Part whose datasheet is only an address asks for the file', async () => {
     const proposals = [
       { schema_version: 'research/1', datasheet: { url: 'https://a.example/d.pdf' } },
     ]
     const codes = async (options: Options) =>
-      (await plan([created], { proposals, parts: [newPart], placesDatasheets: true, ...options }))
-        .codes
+      (await plan([created], { proposals, parts: [newPart], ...options })).codes
     assert.deepEqual(await codes({}), [['datasheet_file_required', LOTS[0]]])
     assert.isEmpty(await codes({ files: [pdf] }))
-    assert.isEmpty(await codes({ placesDatasheets: false }))
     assert.isEmpty(await codes({ proposals: [] }))
     const prior = { runId: testId('f', 1), intentId: testId('f', 2), pk: '155' }
     assert.isEmpty(await codes({ parts: [{ ...newPart, prior }] }))
@@ -310,7 +307,7 @@ describe('stage-plan.service', () => {
       { ...material(pdf), effects } as unknown as ManualMaterial,
       [newPart],
       new Map(),
-      { placesDatasheets: true },
+      {},
     )
     assert.lengthOf(scope.manufacturerDatasheets, 1)
     assert.deepEqual(scope.versions, [pdf])
@@ -336,7 +333,7 @@ describe('stage-plan.service', () => {
     const fill = facts({ datasheet: 'absent' })
     const lots: [StageFacts, Options][] = [
       [fill, { proposals }],
-      [created, { proposals, parts: [newPart], placesDatasheets: true }],
+      [created, { proposals, parts: [newPart] }],
     ]
     for (const [lot, options] of lots) {
       const answered = await plan([lot], { ...options, declined: [PARTS[0]!] })
@@ -358,7 +355,6 @@ describe('stage-plan.service', () => {
     const { issues } = await plan([created], {
       proposals: [{ schema_version: 'research/1', datasheet }],
       parts: [newPart],
-      placesDatasheets: true,
     })
     const [asked] = issues.filter(({ code }) => code === 'datasheet_file_required')
     assert.match(asked!.message, /^Research found the datasheet in this batch’s files\. Choose it/)
@@ -366,7 +362,7 @@ describe('stage-plan.service', () => {
   })
 
   test('a confirmed parameter creates a missing row or fills an empty one', async () => {
-    const lots = [facts(missing('5')), facts({ pk: '8', ...missing('5', '70') })]
+    const lots = [fillable('5'), fillable('5', { pk: '8' }, '70')]
     const confirmed = {
       [LOTS[0]!]: [{ template: '5', value: '10k' }],
       [LOTS[1]!]: [{ template: '5', value: '22k' }],
@@ -391,7 +387,14 @@ describe('stage-plan.service', () => {
       missing: ['5', '6'].map((template) => ({ template, row: null })),
     }
     const values = (value: string) => ['5', '6'].map((template) => ({ template, value }))
-    const lots = [facts({ parameters }), facts({ parameters })]
+    const lot = {
+      ...facts({ parameters }),
+      changes: {
+        parameters: ['5', '6'].map((template) => ({ template, state: 'expected' as const })),
+        companies: [],
+      },
+    } as StageFacts
+    const lots = [lot, lot]
     const same = await plan(lots, {
       confirmed: { [LOTS[0]!]: values('1'), [LOTS[1]!]: values('1') },
     })
@@ -465,7 +468,7 @@ describe('stage-plan.service', () => {
       parameters: [{ template_pk: '11', value: '1%', expected: { row_pk: '5501', data: '5%' } }],
       companies: [],
     } satisfies LotPartChanges
-    const made = { changes: { [LOTS[0]!]: change }, changesExistingParts: true }
+    const made = { changes: { [LOTS[0]!]: change } }
     const read = (state: ParameterState) =>
       ({
         ...facts(),
@@ -494,20 +497,15 @@ describe('stage-plan.service', () => {
       assert.lengthOf(unread.codes, 1)
     })
 
-    test('a fill needs what its write needs too, where the deployment reads it', async () => {
+    test('a fill needs what its write needs too', async () => {
       const confirmed = { [LOTS[0]!]: [{ template: '11', value: '1%' }] }
       const locked = { ...read('locked'), target: facts(missing('11')).target } as StageFacts
-      const fifth = await plan([locked], { confirmed, changesExistingParts: true })
-      assert.deepEqual(fifth.codes, [['part_locked', LOTS[0]]])
-      assert.isEmpty((await plan([locked], { confirmed })).codes)
+      const { codes } = await plan([locked], { confirmed })
+      assert.deepEqual(codes, [['part_locked', LOTS[0]]])
     })
 
-    test('are named, not planned, where the deployment or the batch can’t make them', async () => {
+    test('are named, not planned, for a lot not decided to add to a Part', async () => {
       const code = 'existing_part_change_unavailable'
-      const earlier = await plan([read('expected')], { ...made, changesExistingParts: false })
-      assert.isEmpty(earlier.existingPartChanges)
-      assert.deepEqual(earlier.codes, [[code, LOTS[0]]])
-
       const unmatched = await stageScope(
         fakePool([]).pool as unknown as PoolClient,
         {} as ManualConfig,
@@ -515,7 +513,7 @@ describe('stage-plan.service', () => {
         { ...material(), partChanges: new Map(Object.entries(made.changes)) } as ManualMaterial,
         [],
         new Map(),
-        { changesExistingParts: true },
+        {},
       )
       assert.deepEqual(
         unmatched.issues.map((issue) => [issue.code, issue.lot_id]),

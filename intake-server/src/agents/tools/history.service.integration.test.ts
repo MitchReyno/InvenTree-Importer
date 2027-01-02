@@ -663,6 +663,7 @@ describe('session-history', () => {
       const chat = await fixture.http(`/batches/${batchId}/processing/${session.job}/inbox`, {
         idempotency_key: randomUUID(),
         text: 'Check the Microchip PB datasheet first',
+        attempt_id: session.attempt,
       })
       assert.strictEqual(chat.status, 200)
       const source = { kind: 'operator', actor_id: fixture.identity.actor } as const
@@ -1420,6 +1421,7 @@ describe('session-history', () => {
         await fixture.http(`/batches/${capture.batch.id}/processing/${session.job}/inbox`, {
           idempotency_key: randomUUID(),
           text: `Message ${round}`,
+          attempt_id: session.attempt,
         })
       }
       const statements = async () => {

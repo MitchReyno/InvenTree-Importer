@@ -13,6 +13,7 @@ import {
   examineIdentity,
   processingJob,
   processingSnapshot,
+  testId,
 } from './testing/index.ts'
 
 const PROVISIONAL: AgentDecisionSettingsDto = {
@@ -26,7 +27,11 @@ const material = (prompt: string, free_text = true) => ({ prompt, free_text })
 /** The lot's questions after Examine publishes `facts` and `identity`, as an agent lot records them. */
 function asked(
   settings: AgentDecisionSettingsDto,
-  { facts, identity }: { facts?: ExamineFactsV1Dto; identity?: ExamineIdentityV2Dto },
+  {
+    facts,
+    identity,
+    makers = [],
+  }: { facts?: ExamineFactsV1Dto; identity?: ExamineIdentityV2Dto; makers?: string[] },
 ) {
   const quantity = facts?.quantity
   // Publishing records a determined quantity as the agent lot's estimate (`recordLotEstimate`).
@@ -34,6 +39,15 @@ function asked(
   const capture = captureSnapshot({
     revision: '2',
     lots: [captureLot({ origin: 'agent', revision: '2', ...estimate })],
+    observations: makers.map((label, index) => ({
+      id: testId('9', index + 1),
+      target_context_id: TEST_IDS.targetContext,
+      model: 'company',
+      pk: String(61 + index),
+      label,
+      mapping: { kind: 'company', manufacturer: true, supplier: false },
+      observed_at: '2026-12-01T00:00:00.000Z',
+    })),
   })
   const proposals = [identity, facts].flatMap((value, index) =>
     value
@@ -274,6 +288,154 @@ describe('fieldQuestions', () => {
       { value: 'STMicroelectronics' },
     ])
     assert.isDefined(questions.find((question) => question.field === 'mpn'))
+  })
+
+  describe('a manufacturer Capture would refuse as a new one', () => {
+    const fits = `${'N'.repeat(97)} Ω😀`
+    const long = `${fits}s`
+    const candidate = (manufacturer: string, mpn = 'LM317T', confidence = 'low' as const) => ({
+      mpn,
+      manufacturer,
+      confidence,
+      sources: [photo],
+    })
+    const questions = { mpn: material('Which MPN?'), manufacturer: material('Who made it?') }
+    const shown = (...given: Parameters<typeof asked>) => {
+      const all = asked(...given).map((item) => item.question)
+      const of = (field: string) => all.find((question) => question.field === field)!
+      return { mpn: of('mpn'), maker: of('manufacturer') }
+    }
+
+    test('is named as read and not offered, as another candidate', () => {
+      const candidates = [candidate('Kingbright'), candidate('Lite-On'), candidate(long, 'LM317')]
+      const { mpn, maker } = shown(PROVISIONAL, {
+        identity: examineIdentity({ candidates, questions }),
+      })
+      assert.deepEqual(maker.identity!.options, [{ value: 'Kingbright' }, { value: 'Lite-On' }])
+      assert.lengthOf(maker.read_as!, 1)
+      assert.match(maker.read_as![0], /^N+…$/)
+      // Choosing its MPN would fill the same name in.
+      assert.deepEqual(mpn.identity!.options, [
+        { value: 'LM317T', manufacturer: 'Kingbright' },
+        { value: 'LM317' },
+      ])
+      assert.isUndefined(mpn.read_as, 'the manufacturer question names it')
+    })
+
+    test('is neither kept, assumed nor filled in, as the value shown', () => {
+      const candidates = [candidate(long), candidate('Kingbright'), candidate('Lite-On')]
+      const { maker } = shown(PROVISIONAL, { identity: examineIdentity({ candidates, questions }) })
+      assert.deepEqual(maker.identity, {
+        options: [{ value: 'Kingbright' }, { value: 'Lite-On' }],
+        mpn: 'LM317T',
+      })
+      assert.strictEqual(maker.step.assumption, 'Left blank until answered')
+      assert.lengthOf(maker.read_as!, 1)
+    })
+
+    test('is named on the MPN question when its own isn’t asked', () => {
+      const identity = examineIdentity({
+        candidates: [candidate('Lite-On'), candidate('Kingbright', 'LM317')],
+        maker: { name: long, method: 'text', confidence: 'high', sources: [photo] },
+        questions: { mpn: questions.mpn },
+      })
+      const { mpn, maker } = shown(PROVISIONAL, { identity })
+      assert.isUndefined(maker)
+      assert.notProperty(mpn.identity, 'manufacturer')
+      assert.notProperty(mpn.identity!.options[0], 'manufacturer')
+      assert.lengthOf(mpn.read_as!, 1)
+      assert.match(mpn.read_as![0], /^manufacturer N+…$/)
+    })
+
+    test('is named however many were read, on either question', () => {
+      const name = (index: number) => `${index} ${long}`
+      const given = {
+        candidates: Array.from({ length: 8 }, (_, index) => candidate(name(index), 'LM317T')),
+        maker: {
+          name: name(8),
+          method: 'text' as const,
+          confidence: 'low' as const,
+          sources: [photo],
+        },
+      }
+      const numbers = (texts: string[]) => texts.map((text) => text.match(/\d(?= N)/)?.[0]).sort()
+      const all = Array.from({ length: 9 }, (_, index) => String(index))
+
+      const { maker } = shown(PROVISIONAL, { identity: examineIdentity({ ...given, questions }) })
+      assert.deepEqual(numbers(maker.read_as!), all)
+
+      const { mpn } = shown(PROVISIONAL, {
+        identity: examineIdentity({
+          ...given,
+          maker: { ...given.maker, confidence: 'high' },
+          questions: { mpn: questions.mpn },
+        }),
+      })
+      assert.include(mpn.read_as!, 'LM317T')
+      assert.deepEqual(numbers(mpn.read_as!.filter((text) => text !== 'LM317T')), all)
+    })
+
+    test('is offered at the limit, and however it is written when it names a catalogue company', () => {
+      const split = 'Lite\u0007On'
+      for (const [name, makers] of [
+        [fits, []],
+        [long, [long.toUpperCase()]],
+        [split, [split]],
+      ] as const) {
+        const { maker } = shown(PROVISIONAL, {
+          identity: examineIdentity({
+            candidates: [candidate(name), candidate('Kingbright')],
+            questions,
+          }),
+          makers: [...makers],
+        })
+        assert.deepEqual(maker.identity!.options, [{ value: name }, { value: 'Kingbright' }])
+        assert.strictEqual(maker.identity!.manufacturer, name)
+        assert.isUndefined(maker.read_as)
+      }
+    })
+
+    test('is named as read, and leaves a shorter name for the same company on offer', () => {
+      const full = `Kingbright ${long}`
+      const orders = [
+        [full, 'Kingbright', 'Lite-On'],
+        ['Lite-On', full, 'Kingbright'],
+        ['Kingbright', full, 'Lite-On'],
+      ]
+      for (const names of orders) {
+        const { maker } = shown(PROVISIONAL, {
+          identity: examineIdentity({
+            candidates: names.map((name) => candidate(name)),
+            questions,
+          }),
+        })
+        assert.sameMembers(
+          maker.identity!.options.map((option) => option.value),
+          ['Kingbright', 'Lite-On'],
+          names.join(),
+        )
+        assert.lengthOf(maker.read_as ?? [], 1, names.join())
+        assert.match(maker.read_as![0], /^Kingbright N+…$/)
+      }
+    })
+
+    test('is named on the MPN question beside an MPN read with its shorter name', () => {
+      const { mpn } = shown(PROVISIONAL, {
+        identity: examineIdentity({
+          candidates: [
+            candidate('Kingbright'),
+            candidate(`Kingbright ${long}`, 'LM317'),
+            candidate(`Kingbright ${long} again`, 'LM318'),
+          ],
+          maker: { name: 'Kingbright', method: 'text', confidence: 'high', sources: [photo] },
+          questions: { mpn: questions.mpn },
+        }),
+      })
+      assert.deepEqual(mpn.identity!.options.slice(1), [{ value: 'LM317' }, { value: 'LM318' }])
+      // Two such names that are the same once cut are given once.
+      assert.lengthOf(mpn.read_as!, 1)
+      assert.match(mpn.read_as![0], /^manufacturer Kingbright N+…$/)
+    })
   })
 
   test('packaging read over two lines is asked, and named as read rather than offered', () => {

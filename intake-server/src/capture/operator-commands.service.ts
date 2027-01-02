@@ -14,6 +14,7 @@ import {
   activeObservationIds,
   markLotEdited,
   moveObservationsByOperator,
+  requireEachPlaced,
 } from './evidence-observations.service.ts'
 import { carriedStock } from './stock-details.service.ts'
 import { insertDisposition, insertInstruction } from './instructions.repository.ts'
@@ -57,7 +58,10 @@ function lot(scope: OperatorCommandScope, lotId: string) {
   return scope.snapshot.lots.find((value) => value.id === lotId)!
 }
 
-export async function applyBulkEdit(scope: OperatorCommandScope, input: BulkEditDto) {
+export async function applyBulkEdit(
+  scope: OperatorCommandScope,
+  input: Pick<BulkEditDto, 'lot_ids' | 'change'>,
+) {
   requireActiveLots(scope, input.lot_ids)
   for (const lotId of input.lot_ids) {
     await scope.setSelection(lotId, 'quantity', input.change.quantity)
@@ -109,6 +113,8 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
   requireActiveLots(scope, [change.lot_id])
   const original = lot(scope, change.lot_id)
   const created: OperatorImpactDto['created_lots'] = []
+  const placed = change.children.flatMap((child) => child.observation_ids ?? [])
+  await requireEachPlaced(client, scope.batchId, change.lot_id, placed)
   for (const child of change.children) {
     const childId = await scope.addLot(child.label, original.part_subject_id)
     await scope.setSelection(childId, 'quantity', { mode: 'set', value: child.quantity })
@@ -231,7 +237,7 @@ async function moveLots(scope: OperatorCommandScope, change: MoveLots) {
 export async function applyRestructure(
   client: PoolClient,
   scope: OperatorCommandScope,
-  input: RestructureDto,
+  input: Pick<RestructureDto, 'change'>,
 ): Promise<StructuralOutcome> {
   switch (input.change.kind) {
     case 'split_lot':

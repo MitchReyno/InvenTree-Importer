@@ -42,10 +42,12 @@ jobs:
       frontend-static: ${{ steps.paths.outputs.frontend_static }}
       intake-static: ${{ steps.paths.outputs.intake_static }}
       e2e: ${{ steps.paths.outputs.e2e }}
-      # Whether the seeded tests run at ten times their usual counts, and the contracts'
+      # Whether the seeded tests also run at ten times their usual counts, and the contracts'
       # validators are compared over their whole corpus.
       deep: ${{ steps.paths.outputs.deep }}
       deep-contracts: ${{ steps.paths.outputs.deep_contracts }}
+      # Whether the seeded tests search new random cases, in place of the same ones each time.
+      new-seeds: ${{ steps.paths.outputs.new_seeds }}
       coverage-kinds: ${{ steps.kinds.outputs.coverage-kinds }}
       coverage-kinds-unknown: ${{ steps.kinds.outputs.coverage-kinds-unknown }}
       draft: ${{ steps.draft.outputs.draft }}
@@ -100,6 +102,7 @@ jobs:
       e2e: ${{ needs.changes.outputs.e2e == 'true' }}
       deep: ${{ needs.changes.outputs.deep == 'true' }}
       deep-contracts: ${{ needs.changes.outputs.deep-contracts == 'true' }}
+      new-seeds: ${{ needs.changes.outputs.new-seeds == 'true' }}
       draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
@@ -116,6 +119,7 @@ jobs:
     with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       deep: ${{ needs.changes.outputs.deep == 'true' }}
+      new-seeds: ${{ needs.changes.outputs.new-seeds == 'true' }}
       draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
@@ -359,14 +363,15 @@ jobs:
 
   # Holds every test job's timings to the budgets, in one report, once those jobs have finished
   # and whatever their results were. It runs no tests. It is not a required check, so a slow run
-  # does not block a merge. A deep run does ten times the work, so its times are not judged.
+  # does not block a merge. A deep run's times come from its usual counts, so a new seeded test is
+  # judged in the pull request that adds it. A nightly or manual run is not judged.
   # See docs/test-runners.md, "Speed budgets".
   test-speed:
     name: Test speed
     needs: [changes, test, intake-tests]
     if: >-
       ${{ !cancelled() && needs.changes.outputs.draft != 'true'
-      && needs.changes.outputs.deep != 'true'
+      && needs.changes.outputs.new-seeds != 'true'
       && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.intake == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

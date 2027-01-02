@@ -7,10 +7,12 @@ import { assert, describe, test } from 'vitest'
 import { runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import {
+  stillOffered,
   valueOutcome,
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type FieldQuestionDto,
+  type RecordConfirmChangeDto,
 } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { catalogue } from '#test/support/field-figures.ts'
@@ -84,6 +86,8 @@ const event = fc.oneof(
   },
   { arbitrary: fc.record({ kind: fc.constant('quantity' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('confirm' as const), lot: fc.nat(1) }), weight: 2 },
+  // One shown earlier, whatever has been published since.
+  { arbitrary: fc.constant({ kind: 'confirm_late' as const }), weight: 2 },
   {
     arbitrary: fc.record({ kind: fc.constant('confirm_all' as const), lot: fc.nat(1) }),
     weight: 1,
@@ -270,6 +274,14 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
       change,
       ...extra,
     })
+  /** Changes Records offered so far, to send again once they may no longer be. */
+  const offers: RecordConfirmChangeDto[] = []
+  const offeredStill = (sent: { value: unknown }) =>
+    assert.notStrictEqual(
+      (sent.value as { code?: string }).code,
+      'proposal_changed',
+      'a change just read was refused as no longer offered',
+    )
   const questionsFor = async (lotId: string) => {
     const { questions } = await shown(batch)
     const mine = questions.filter((question) => question.lot_id === lotId)
@@ -475,9 +487,27 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
           trace.push('  nothing to confirm')
           break
         }
-        const sent = await edit(value.confirm)
+        offers.push(value.confirm)
+        const sent = await edit(value.confirm, { confirms_proposed: true })
         trace.push(`  ${value.field} ${sent.status}`)
+        offeredStill(sent)
         saw(`confirm ${value.field} ${sent.status}`)
+        break
+      }
+      case 'confirm_late': {
+        const now = await shown(batch)
+        offers.push(...now.records.flatMap(({ confirm_all: all }) => all ?? []))
+        const change = offers.find((item) => !stillOffered(now, item)) ?? offers[0]
+        if (!change) {
+          trace.push('  nothing offered yet')
+          break
+        }
+        const current = stillOffered(now, change)
+        const sent = await edit(change, { confirms_proposed: true })
+        const refused = (sent.value as { code?: string }).code === 'proposal_changed'
+        trace.push(`  ${current ? 'current' : 'old'} ${sent.status}`)
+        assert.strictEqual(refused, !current, 'an old offer applied, or a current one was refused')
+        saw(`confirm_late ${current ? 'current' : 'old'} ${sent.status}`)
         break
       }
       case 'confirm_all': {
@@ -489,7 +519,9 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
           trace.push('  no Confirm all')
           break
         }
-        const sent = await edit(record.confirm_all)
+        offers.push(record.confirm_all)
+        const sent = await edit(record.confirm_all, { confirms_proposed: true })
+        offeredStill(sent)
         trace.push(`  ${record.key} ${sent.status}`)
         saw(`confirm_all ${sent.status}`)
         if (sent.status === 200) {
@@ -661,6 +693,7 @@ describe('field-outcomes-sequence', () => {
         ['identity low', 'identity undetermined'],
         ['answer current 200'],
         ['settings'],
+        ['confirm_late old 409'],
       ]) {
         assert.isTrue(
           [...seen.keys()].some((key) => kinds.some((kind) => key.startsWith(kind))),

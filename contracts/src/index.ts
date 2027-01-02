@@ -77,6 +77,7 @@ export * from './capture-manufacturers.ts'
 export * from './category-check.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
+export * from './records-offered.ts'
 export * from './datasheet-advice.ts'
 export { stockFactConfirm, type StockFact } from './records-stock.ts'
 export {
@@ -310,6 +311,8 @@ export function contractAjv({ allErrors = false } = {}) {
     coerceTypes: false,
     useDefaults: false,
     removeAdditional: false,
+    // Shortening the generated code takes over half of a compile, and the code runs no faster for it.
+    code: { optimize: false },
   })
   instance.addFormat('int64', validInt64)
   return instance

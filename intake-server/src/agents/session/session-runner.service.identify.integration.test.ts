@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { runSessionTurn } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
 import { settleMatch } from '#test/support/lot-pipeline.ts'
@@ -35,12 +36,16 @@ describe('running a lot in identify mode', () => {
           [session.attemptId],
         )
       ).rows[0].state
-    // While the amendment waits, the operator writes to the session.
-    const chat = await fixture.http(`/batches/${batchId}/processing/${session.jobId}/inbox`, {
-      idempotency_key: randomUUID(),
-      text: 'Is it the W variant?',
+    // While the amendment waits, a message is pending on the lot.
+    await submitSessionInbox(fixture.api.pool, {
+      binding: fixture.config,
+      batchId,
+      lineageId: session.jobId,
+      actorId: fixture.config.actorId,
+      idempotencyKey: `chat:${randomUUID()}`,
+      kind: 'chat',
+      payload: { text: 'Is it the W variant?' },
     })
-    assert.strictEqual(chat.status < 300, true, JSON.stringify(chat.value))
     await wake(fixture)
     // The chat alone doesn't run a turn: the lot waits for Match.
     assert.strictEqual(await sessionState(), parked)

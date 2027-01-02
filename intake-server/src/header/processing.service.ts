@@ -2,6 +2,7 @@ import { sessionsResumeUnavailable } from '#/agents/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
   MAX_HEADER_BATCH_STEPS,
+  type CaptureSnapshotDto,
   type HeaderWorkDto,
   type ProcessingActivityDto,
 } from '@invimport/contracts'
@@ -27,9 +28,10 @@ type BatchSteps = HeaderWorkDto['batch_steps']
  * A batch's jobs with no attempt: those waiting for a group claim, with the open questions their
  * earlier sessions left, and those whose wait ended without one, which have none open.
  */
-async function unattachedSummary(client: PoolClient, batchId: string) {
+async function unattachedSummary(client: PoolClient, capture: CaptureSnapshotDto) {
+  const batchId = capture.id
   const waiting = await unclaimedJobs(client, batchId)
-  const ended = (await endedJobs(client, batchId)).map((job) => ({
+  const ended = (await endedJobs(client, capture)).map((job) => ({
     subject_id: job.subjectId,
     stage: job.stage,
     state: job.state,
@@ -126,7 +128,7 @@ export async function processingHeaderWork(
     // A job with no attempt can't be listed, but counts in its step: as queued while it waits, as the
     // attention read counts it, and as failed when its wait ended so.
     const counted = activeSubjectJobs(
-      [...current.jobs, ...(await unattachedSummary(client, id))],
+      [...current.jobs, ...(await unattachedSummary(client, capture))],
       retiredLotIds(capture),
     )
     const live = liveLotIds(capture)
@@ -152,7 +154,7 @@ export async function processingHeaderWork(
     : undefined
   if (batchId && openJobs) {
     for (const job of openJobs) {
-      const active = activity.jobs.find((candidate) => candidate.attempt_id === job.attempt_id)
+      const active = activity.jobs.find((candidate) => candidate.job_id === job.id)
       work.push({
         kind: 'processing',
         id: job.id,
@@ -172,8 +174,7 @@ export async function processingHeaderWork(
     }
   }
   const remaining = activity.jobs.filter(
-    (job) =>
-      !work.some((entry) => entry.kind === 'processing' && entry.attempt_id === job.attempt_id),
+    (job) => !work.some((entry) => entry.kind === 'processing' && entry.id === job.job_id),
   )
   const stages = remaining.length
     ? await jobStages(

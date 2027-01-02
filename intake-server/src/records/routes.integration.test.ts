@@ -57,27 +57,21 @@ describe('records routes', () => {
     }
   })
 
-  test('confirmed changes show on the Part they are for, ready only under /5', async (t) => {
-    for (const [version, state] of [
-      ['fifth', 'ready'],
-      ['fourth', 'confirmed_unavailable'],
-    ] as const) {
-      const batch = await existingPartBatch(t, { version })
-      const { accepted, valueChange, companyPart, company } = batch
-      await accepted(valueChange(PART_144.tolerance, '1%'))
-      if (version === 'fifth') {
-        const mouser = await company(PART_144.supplier)
-        await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
-      }
-      const { part_changes: changes, fills, ...record } = await partRecord(batch)
-      assert.strictEqual(record.part_changes_unapplied, version === 'fourth' ? true : undefined)
-      assert.isTrue(changes!.every((change) => change.state === state))
-      assert.strictEqual(changes![0]!.confirmed?.expected.data, '5%')
-      assert.isUndefined(fills, 'a change is never a fill')
-      if (version === 'fifth') {
-        assert.include(changes![1]!.detail, 'SKU-1 from Mouser')
-      }
-    }
+  test('confirmed changes show on the Part they are for, ready', async (t) => {
+    const batch = await existingPartBatch(t)
+    const { accepted, valueChange, companyPart, company } = batch
+    await accepted(valueChange(PART_144.tolerance, '1%'))
+    const mouser = await company(PART_144.supplier)
+    await accepted(companyPart('supplier', { company: mouser, number: 'SKU-1' }))
+    const { part_changes: changes, fills, ...record } = await partRecord(batch)
+    assert.isUndefined(record.part_changes_unapplied)
+    assert.deepEqual(
+      changes!.map((change) => change.state),
+      ['ready', 'ready'],
+    )
+    assert.strictEqual(changes![0]!.confirmed?.expected.data, '5%')
+    assert.include(changes![1]!.detail, 'SKU-1 from Mouser')
+    assert.isUndefined(fills, 'a change is never a fill')
   })
 
   describe('reading records and existing values', () => {

@@ -8,7 +8,7 @@ import { keyHash } from './stock-scan.ts'
 
 useSystemClock()
 
-const { plan, keys } = newRecordsPlan({ version: 4, makes: 'stock' })
+const { plan, keys } = newRecordsPlan({ makes: 'stock' })
 const [LINE] = plan.operations
 const KEY = LINE!.barcode
 const ITEM = '7101'

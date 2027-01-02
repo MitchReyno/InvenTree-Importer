@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id, partA, ref } from '#/test/records-stage'
+import { renderGaining, template, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { NewParameter, ParameterEditor, parameterTarget } from './ParameterEditor'
@@ -138,7 +139,7 @@ function add(shown = holding([composition])) {
 async function fill(value: string) {
   const user = userEvent.setup()
   await pickOption(user, 'Add a parameter', 'Resistor type')
-  await pickOption(user, 'Mapping in this category', /Resistor type/)
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
   await user.type(screen.getByRole('textbox', { name: 'Value' }), value)
 }
 
@@ -161,7 +162,7 @@ test('one needs a mapping and a value', async () => {
   await pickOption(userEvent.setup(), 'Add a parameter', 'Resistor type')
   await userEvent.type(screen.getByRole('textbox', { name: 'Value' }), 'Film')
   expect(button('Add parameter')).toBeDisabled()
-  await pickOption(userEvent.setup(), 'Mapping in this category', /Resistor type/)
+  await pickOption(userEvent.setup(), 'Mapping in this category', 'Category 81 / template 202')
   expect(button('Add parameter')).toBeEnabled()
   await userEvent.clear(screen.getByRole('textbox', { name: 'Value' }))
   expect(button('Add parameter')).toBeDisabled()
@@ -188,4 +189,64 @@ test('and one added elsewhere just the same leaves nothing to save', async () =>
   update(holding([composition, kind]))
   expect(report).toHaveBeenLastCalledWith(false)
   expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
+})
+
+test('a template found in InvenTree can be chosen, unless the Part already uses it', async () => {
+  const { user, observe } = renderGaining(
+    (next) => (
+      <NewParameter
+        batch={next}
+        partId={partA}
+        spec={specIn(next)}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: holding([composition]),
+      inventree: [template('201', 'Composition'), template('401', 'Tolerance', '%')],
+    },
+  )
+  await user.click(picker('Add a parameter'))
+  await screen.findByRole('option', { name: 'Tolerance · % (#401)' })
+  expect(screen.queryByRole('option', { name: /^Composition/ })).toBeNull()
+  await user.keyboard('{Escape}')
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  expect(observe).toHaveBeenCalledExactlyOnceWith(
+    'parameter_template',
+    '401',
+    undefined,
+    expect.any(Function),
+  )
+  expect(picker('Mapping in this category')).toBeVisible()
+})
+
+test('the mapping and the newer value wait while another template is being read', async () => {
+  const { user, change: update } = renderGaining(
+    (next) => (
+      <NewParameter
+        batch={next}
+        partId={partA}
+        spec={specIn(next)}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: holding([composition]),
+      inventree: [template('401', 'Tolerance', '%')],
+      read: unanswered,
+    },
+  )
+  await pickOption(user, 'Add a parameter', 'Resistor type')
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
+  await user.type(screen.getByRole('textbox', { name: 'Value' }), 'Film')
+  update(() => holding([composition, { ...kind, value: 'Wirewound' }]))
+  expect(button('Take the new value')).toBeEnabled()
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  expect(button('Take the new value')).toBeDisabled()
+  expect(button('Keep mine')).toBeDisabled()
+  expect(picker('Mapping in this category')).toBeDisabled()
 })

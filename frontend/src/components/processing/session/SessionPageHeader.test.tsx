@@ -7,6 +7,7 @@ import type {
 } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { attemptHeader, history } from '#/test/session-history'
+import { shownSession } from '#/processing/shown-session'
 import { SessionPageHeader } from './SessionPageHeader'
 
 // Written out by hand: an interrupted session continues on a message, so it never reads Failed,
@@ -25,7 +26,14 @@ it.each([
     const session = history([], {
       attempts: [attemptHeader({ state, session_state: sessionState })],
     }).session
-    render(<SessionPageHeader title="Research · ATmega328P" session={session} />)
+    render(
+      <SessionPageHeader
+        title="Research · ATmega328P"
+        session={session}
+        shown={shownSession(session, 'current', { job: undefined, standing: 'current' })}
+        standing="current"
+      />,
+    )
 
     expect(
       screen.getByRole('heading', { name: 'Research · ATmega328P' }).parentElement,
@@ -41,7 +49,14 @@ it.each<[string, SessionContinuationDto, string]>([
   const session = history([], {
     attempts: [attemptHeader({ state: 'interrupted', session_state: 'interrupted', continuation })],
   }).session
-  render(<SessionPageHeader title="Research · ATmega328P" session={session} />)
+  render(
+    <SessionPageHeader
+      title="Research · ATmega328P"
+      session={session}
+      shown={shownSession(session, 'current', { job: undefined, standing: 'current' })}
+      standing="current"
+    />,
+  )
   const title = screen.getByRole('heading', { name: 'Research · ATmega328P' }).parentElement
   expect(title).toHaveTextContent(word)
   expect(title).not.toHaveTextContent('Interrupted')

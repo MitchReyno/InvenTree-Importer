@@ -26,6 +26,10 @@ Implementation started on 2027-01-01.
 
 - **2027-01-01T19:05+11:00, PR-A:** A full screenshot check can't finish: the `header-disclosure` fixture page throws on `main` too. Filed as #1782. The other 13 pages are compared, in groups with `--only`.
 - **2027-01-01T19:05+11:00, PR-A:** The `changes` pages can differ by up to 28 pixels between captures of one commit on a busy machine. A difference there counts only when captures of the base never show it.
+- **2027-01-02T13:47+11:00, PR-A, `main` at `046a3c003` taken in:** BI-028 and other changes had edited all three files. The plan still holds, with three differences.
+  - Start fresh now also waits for the read a decision came from and for the agent settings it used (`freshEligibility`), so `StartFreshContext` carries both. The archive flag and the retired lots come from the newest read.
+  - Batch keeps three stores by batch ID, not four: the sharper-photo requests moved to the shared pending sends.
+  - Adopting a restored history now also forgets the keys of messages a receipt lookup didn't find (`forgetNotFound`), inside the run `useBootstrapLifecycle` takes.
 
 ## Decisions made during implementation
 

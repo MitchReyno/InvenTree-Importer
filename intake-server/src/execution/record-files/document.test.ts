@@ -139,7 +139,6 @@ describe('document', () => {
 
   test('stock says its details, tags, notes and place, and the location made for it', () => {
     const planned = newRecordsPlan({
-      version: 5,
       details: { batch: '9402', notes: 'Bent lead' },
       stockTags: ['NOS'],
     })
@@ -167,7 +166,6 @@ describe('document', () => {
     const prior = { runId: id(951), intentId: id(952), pk: '611' }
     const file = { ...prior, operationKey: id(953), artifactKey: id(954) }
     const planned = newRecordsPlan({
-      version: 5,
       earlier: { part: { ...prior, pk: '612' }, location: prior, company: null, file },
     })
     const [line] = planned.plan.operations
@@ -282,7 +280,6 @@ describe('document', () => {
     )
     const prior = { runId: id(951), intentId: id(952), pk: '611' }
     const stock = newRecordsPlan({
-      version: 5,
       details: { notes: 'n'.repeat(5000) },
       earlier: {
         part: { ...prior, pk: '612' },
@@ -336,7 +333,7 @@ describe('document', () => {
 
   test('long text is cut and named, and no file passes the size limit', () => {
     const notes = 'n'.repeat(5000)
-    const planned = newRecordsPlan({ version: 5, makes: 'stock', details: { notes } })
+    const planned = newRecordsPlan({ makes: 'stock', details: { notes } })
     const { newNote, newStock } = planned.keys
     const { doc } = fileOf(documentInput(planned.plan), newStock)
     const noted = doc.changes.find((change) => change.step === newNote)!

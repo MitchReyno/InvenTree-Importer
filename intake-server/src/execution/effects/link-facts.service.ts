@@ -6,7 +6,7 @@ import type { LinkFacts } from './link-recovery.ts'
 import { itemBarcodeHash, itemReadSpecification, keyHash } from './stock-scan.ts'
 
 /**
- * Each `/4` link's recovery facts, read from its journal in `sequence` order (design D4, "Link
+ * Each link's recovery facts, read from its journal in `sequence` order (design D4, "Link
  * recovery"). A link intent counts as sent unless its result proved it never left.
  */
 export async function linkFactsFor(client: Pool | PoolClient, runId: string, plan: EffectsPlan) {

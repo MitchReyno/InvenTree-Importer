@@ -7,7 +7,6 @@ import type { NewRecords } from '#test/support/new-records-plan.ts'
 
 const NOTES = 'Quantity is approximate.\n\nLeads < 5 mm & bent'
 const NOTED: NewRecords = {
-  version: 5,
   makes: 'stock',
   stockTags: ['NOS'],
   details: { batch: '9402', notes: NOTES },
@@ -54,7 +53,7 @@ describe('effects-apply.service notes', () => {
     })
 
     test('a line without notes sends none', async () => {
-      const { apply, inventory } = await newRecordsRun({ version: 5, makes: 'stock' })
+      const { apply, inventory } = await newRecordsRun({ makes: 'stock' })
       await apply()
       assert.notInclude(inventory.writes().map(written), 'stock_note')
     })

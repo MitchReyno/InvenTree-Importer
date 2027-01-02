@@ -1,4 +1,4 @@
-import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
+import { initializeRecordTables, insertRecord } from './mock-inventree/record-tables.ts'
 import {
   commitDeferredLinks,
   addItem,
@@ -9,14 +9,12 @@ import {
   setDefaultLocation,
   takeFromItem,
   initializeInventreeFake,
-  inventreeFakeRequest,
-  detailReadFault,
   deleteOwnRecord,
-  changeOwnRecord,
+  editAttachment,
   ownRecordExists,
   type OwnRecordModel,
-} from './inventree-1.5.0-fake.ts'
-import { deleteCatalogueRecord } from './inventree-1.5.0-catalogue-delete.ts'
+} from './mock-inventree/stock-and-files.ts'
+import { deleteCatalogueRecord } from './mock-inventree/catalogue-delete.ts'
 import {
   categoryPath,
   renameCatalogueRecord,
@@ -24,20 +22,22 @@ import {
   setCompanyRoles,
   type CatalogueModel,
   type CatalogueRecords,
-} from './inventree-1.5.0-catalogue-fake.ts'
-import { answerFifth, inTurn } from './inventree-1.5.0-fifth-fake.ts'
-import { editParameter } from './inventree-1.5.0-parameters.ts'
-import { initializeFifthFake, lockPart, setPurchaseable } from './inventree-1.5.0-records.ts'
-import { FIRST_PKS, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+} from './mock-inventree/catalogue.ts'
+import { answerRequest, inTurn } from './mock-inventree/requests.ts'
+import { editParameter } from './mock-inventree/parameters.ts'
+import { lockPart, setPurchaseable } from './mock-inventree/records.ts'
+import { FIRST_PKS, reply, type FakeBehaviour } from './mock-inventree/shared.ts'
 import {
   commitDeferredTags,
   dropDeferredTags,
   holdTag,
+  initializeTags,
   itemTags,
   tagItem,
-} from './inventree-1.5.0-stock-details.ts'
-import { deleteNote, editNote, storedNotes } from './inventree-1.7.8-notes.ts'
-import { receiveByHand, type HandReceipt } from './inventree-1.7.8-receive.ts'
+} from './mock-inventree/stock-details.ts'
+import { deleteNote, editNote, initializeNotes, storedNotes } from './mock-inventree/notes.ts'
+import { initializeOrders } from './mock-inventree/order-links.ts'
+import { receiveByHand, type HandReceipt } from './mock-inventree/receive.ts'
 import {
   addToOrders,
   changeOrder,
@@ -51,15 +51,14 @@ import {
   storedOrders,
   type FakeOrderSetting,
   type OrderAction,
-} from './inventree-1.7.8-orders.ts'
+} from './mock-inventree/orders.ts'
 import {
   FakeBadRequest,
   fullPart,
   unpurchaseablePart,
   listsMatch,
   matchList,
-  UNDEFINED_TABLE,
-} from './inventory-match-lists.ts'
+} from './mock-inventree/match-lists.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
@@ -69,120 +68,42 @@ import { transaction } from '#/db/database.ts'
  */
 export async function inventoryFake(
   pool: Pool,
-  port = 0,
-  names = false,
-  effects = false,
-  initialize = true,
-  /**
-   * `inventree-1.5.0` answers as the recorded server for `/4`, and `inventree-1.5.0-fifth` for
-   * `/5` as well; both need `effects`.
-   */
-  behaviour: FakeBehaviour = 'owned-fake',
+  {
+    port = 0,
+    behaviour = 'owned-fake',
+    initialize = true,
+  }: {
+    port?: number
+    behaviour?: FakeBehaviour
+    /** Whether to create the tables, which a restarted fake already has. */
+    initialize?: boolean
+  } = {},
 ) {
-  const inventree = behaviour !== 'owned-fake'
-  const fifth = behaviour === 'inventree-1.5.0-fifth'
-  if (inventree && !effects) {
-    throw new Error('inventree_fake_needs_effects')
-  }
+  const inventree = behaviour === 'inventree-1.7.8'
   if (initialize) {
     await pool.query(`CREATE TABLE IF NOT EXISTS fake_request (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,method text NOT NULL,path text NOT NULL,body bytea NOT NULL);
-      CREATE TABLE IF NOT EXISTS fake_stock (pk bigint GENERATED ALWAYS AS IDENTITY (START WITH ${FIRST_PKS.stock}) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),part text NOT NULL,location text,quantity text NOT NULL,barcode text NOT NULL);
       CREATE TABLE IF NOT EXISTS fake_control (id integer PRIMARY KEY CHECK (id=1),fault text NOT NULL);
       INSERT INTO fake_control VALUES (1,'none') ON CONFLICT DO NOTHING;`)
-    await initializeMatchFake(pool)
-    if (effects) {
-      await initializeEffectsFake(pool)
-    }
+    await initializeRecordTables(pool)
     if (inventree) {
       await initializeInventreeFake(pool)
-    }
-    if (fifth) {
-      await initializeFifthFake(pool)
+      await initializeTags(pool)
+      await initializeNotes(pool)
+      await initializeOrders(pool)
     }
   }
-  /** Under `/5`, a test's change takes its turn among the requests. */
-  const change = <T>(work: () => Promise<T>) => (fifth ? inTurn(pool, work) : work())
+  /** As InvenTree, a test's change takes its turn among the requests. */
+  const change = <T>(work: () => Promise<T>) => (inventree ? inTurn(pool, work) : work())
   const handle = (request: IncomingMessage, response: ServerResponse) => {
     void (async () => {
       const chunks: Buffer[] = []
       for await (const chunk of request) chunks.push(Buffer.from(chunk))
       const bytes = Buffer.concat(chunks)
-      if (fifth) {
-        await inTurn(pool, () => answerFifth(pool, request, response, bytes))
-        return
+      if (inventree) {
+        await inTurn(pool, () => answerRequest(pool, request, response, bytes))
+      } else {
+        await answerRead(pool, request, response, bytes)
       }
-      const { row, fault } = await transaction(pool, async (client) => {
-        const row = (
-          await client.query(
-            'INSERT INTO fake_request(method,path,body) VALUES ($1,$2,$3) RETURNING id',
-            [request.method, request.url, bytes],
-          )
-        ).rows[0]
-        const fault = (await client.query('SELECT fault FROM fake_control WHERE id=1')).rows[0]
-          .fault
-        return { row, fault }
-      })
-      if (detailReadFault(request, response, fault)) {
-        return
-      }
-      const answered =
-        inventree && (await inventreeFakeRequest(pool, request, response, bytes, fault, row.id))
-      if (answered) {
-        return
-      }
-      if (request.method === 'GET' && (await matchFakeRequest(pool, request, response, fault))) {
-        return
-      }
-      if (
-        effects &&
-        (await effectsFakeRequest(pool, request, response, bytes, fault, row.id, behaviour))
-      ) {
-        return
-      }
-      response.setHeader('content-type', 'application/json')
-      if (request.method === 'GET') {
-        if (fault === 'read_unavailable') {
-          response.writeHead(503).end('{}')
-          return
-        }
-        if (fault === 'hold_reads') {
-          while (
-            (await pool.query('SELECT fault FROM fake_control WHERE id=1')).rows[0].fault ===
-              'hold_reads' &&
-            !response.destroyed
-          ) {
-            await new Promise((resolve) => setTimeout(resolve, 25))
-          }
-        }
-        if (request.url === '/api/') {
-          response.end(JSON.stringify({ server: 'InvenTree', version: '0.17.10', apiVersion: 300 }))
-          return
-        }
-        if (request.url === '/api/part/?limit=1') {
-          response.end(
-            JSON.stringify({
-              count: 1,
-              next: null,
-              previous: null,
-              results: [{ pk: 29, name: 'Existing Part 29' }],
-            }),
-          )
-          return
-        }
-        const url = new URL(request.url!, 'http://inventory-fake.invalid')
-        const match = /^\/api\/(part|stock\/location)\/([1-9][0-9]*)\/$/.exec(url.pathname)
-        if (!match) {
-          response.writeHead(404).end('{}')
-          return
-        }
-        const name = match[1] === 'part' ? `Existing Part ${match[2]}` : `Location ${match[2]}`
-        // Existing fake Parts carry no tags; the optional field appears only with ?tags=true.
-        const tags =
-          match[1] === 'part' && url.searchParams.get('tags') === 'true' ? { tags: [] } : {}
-        response.end(JSON.stringify({ pk: match[2], ...(names ? { name } : {}), ...tags }))
-        return
-      }
-      response.writeHead(404).end('{}')
     })().catch(() => {
       if (!response.destroyed) response.writeHead(500).end('{}')
     })
@@ -204,10 +125,6 @@ export async function inventoryFake(
       }
     },
     async fault(value: string) {
-      if (fifth && value.startsWith('hold_')) {
-        // A held request would keep the requests behind it waiting for their turn.
-        throw new Error('fake_unmodelled_hold')
-      }
       await change(() => pool.query('UPDATE fake_control SET fault=$1 WHERE id=1', [value]))
     },
     async records() {
@@ -219,20 +136,15 @@ export async function inventoryFake(
     },
     /** Inserts Match records with explicit PKs, in one transaction. */
     async seedMatch(records: MatchFakeRecords) {
-      if (fifth) {
+      if (inventree) {
         checkSeeds(records)
       }
       await change(() => seedMatchFake(pool, records))
     },
-    /** Inserts templates and companies InvenTree already holds, for the `/5` behaviour. */
+    /** Inserts templates and companies InvenTree already holds. */
     async seedCatalogue(records: CatalogueRecords) {
       checkSeeds(records)
       await change(() => transaction(pool, (client) => seedCatalogue(client, records)))
-    },
-    async stocks() {
-      return (
-        await pool.query('SELECT pk,part,location,quantity,barcode FROM fake_stock ORDER BY pk')
-      ).rows
     },
     /** Commits the links a `link_deferred` fault held back; returns how many were stored. */
     async commitDeferredLinks() {
@@ -258,12 +170,12 @@ export async function inventoryFake(
     async itemTags(pk: string) {
       return change(() => itemTags(pool, pk))
     },
-    /** The notes the `/5` behaviour holds, read without a request. */
+    /** The notes InvenTree holds, read without a request. */
     async notes(model: 'stockitem' | 'purchaseorder' = 'stockitem') {
       return change(() => storedNotes(pool, model))
     },
 
-    /** The purchase orders the `/5` behaviour holds, with their lines, read without a request. */
+    /** The purchase orders InvenTree holds, with their lines, read without a request. */
     async orders() {
       return change(() => storedOrders(pool))
     },
@@ -328,7 +240,7 @@ export async function inventoryFake(
       await change(() => deleteNote(pool, pk))
     },
 
-    /** Has another record hold a tag, whose spelling the `/5` behaviour then keeps. */
+    /** Has another record hold a tag, whose spelling InvenTree then keeps. */
     async holdTag(name: string) {
       await change(() => holdTag(pool, name))
     },
@@ -344,7 +256,7 @@ export async function inventoryFake(
     async deleteItem(pk: string) {
       await change(() => deleteItem(pool, pk))
     },
-    /** Gives a Part a default location, for the InvenTree 1.5.0 behaviours. */
+    /** Gives a Part a default location. */
     async setDefaultLocation(part: string, location: string) {
       await change(() => setDefaultLocation(pool, part, location))
     },
@@ -355,24 +267,24 @@ export async function inventoryFake(
     /** Deletes one record a run made, leaving the Part or stock item it is on. */
     async deleteOwnRecord(model: OwnRecordModel, pk: string) {
       await change(() =>
-        fifth && model === 'company'
+        model === 'company'
           ? deleteCatalogueRecord(pool, model, pk)
           : deleteOwnRecord(pool, model, pk),
       )
     },
-    /** Deletes a category, template, category link or company, for the `/5` behaviour. */
+    /** Deletes a category, template, category link or company. */
     async deleteCatalogue(model: CatalogueModel, pk: string) {
       await change(() => deleteCatalogueRecord(pool, model, pk))
     },
-    /** Renames a category, template or company, for the `/5` behaviour. */
+    /** Renames a category, template or company. */
     async renameCatalogue(model: 'category' | 'template' | 'company', pk: string, name: string) {
       await change(() => renameCatalogueRecord(pool, model, pk, name))
     },
-    /** Changes a seeded company's roles, for the `/5` behaviour. */
+    /** Changes a company's roles. */
     async setCompanyRoles(pk: string, roles: { manufacturer: boolean; supplier: boolean }) {
       await change(() => setCompanyRoles(pool, pk, roles))
     },
-    /** Locks or unlocks a Part, for the `/5` behaviour. */
+    /** Locks or unlocks a Part. */
     async lockPart(pk: string, locked = true) {
       await change(() => lockPart(pool, pk, locked))
     },
@@ -382,8 +294,7 @@ export async function inventoryFake(
     },
     /** Edits an attachment's comment or a parameter's value. */
     async changeOwnRecord(model: 'attachment' | 'parameter', pk: string) {
-      const parameter = fifth && model === 'parameter'
-      await change(() => (parameter ? editParameter(pool, pk) : changeOwnRecord(pool, model, pk)))
+      await change(() => (model === 'parameter' ? editParameter : editAttachment)(pool, pk))
     },
     async ownRecordExists(model: OwnRecordModel, pk: string) {
       return ownRecordExists(pool, model, pk)
@@ -392,10 +303,11 @@ export async function inventoryFake(
     async keyItem(pk: string, data: string) {
       await change(() => keyItem(pool, pk, data))
     },
-    /** Stock items under the InvenTree 1.5.0 behaviour, with the key hash each carries. */
+    /** The stock items a request or someone in InvenTree made, not the seeds, with the key hash each carries. */
     async items() {
       const result = await pool.query(
-        'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock ORDER BY pk',
+        'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE pk >= $1 ORDER BY pk',
+        [FIRST_PKS.stock],
       )
       return result.rows as {
         pk: string
@@ -481,7 +393,7 @@ const SEED_LIMITS: Record<keyof MatchFakeRecords | keyof CatalogueRecords, numbe
   templates: FIRST_PKS.catalogue,
   // No create makes one.
   selectionEntries: Infinity,
-  companies: FIRST_PKS.record,
+  companies: FIRST_PKS.catalogue,
 }
 
 function checkSeeds(records: MatchFakeRecords | CatalogueRecords) {
@@ -496,153 +408,39 @@ function checkSeeds(records: MatchFakeRecords | CatalogueRecords) {
   }
 }
 
-async function initializeMatchFake(pool: Pool) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS fake_match_part (
-      pk bigint PRIMARY KEY,
-      name text NOT NULL,
-      ipn text,
-      description text NOT NULL DEFAULT '',
-      category bigint,
-      image text,
-      active boolean NOT NULL DEFAULT true,
-      variant_of bigint
-    );
-    ALTER TABLE fake_match_part ADD COLUMN IF NOT EXISTS link text;
-    CREATE TABLE IF NOT EXISTS fake_unpurchaseable_part (pk bigint PRIMARY KEY);
-    CREATE TABLE IF NOT EXISTS fake_match_manufacturer_part (
-      pk bigint PRIMARY KEY,
-      part bigint NOT NULL,
-      mpn text,
-      manufacturer bigint NOT NULL,
-      manufacturer_name text NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS fake_match_supplier_part (
-      pk bigint PRIMARY KEY,
-      part bigint NOT NULL,
-      sku text NOT NULL,
-      supplier bigint NOT NULL,
-      supplier_name text NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS fake_match_stock (
-      pk bigint PRIMARY KEY,
-      part bigint NOT NULL,
-      batch text,
-      quantity text NOT NULL,
-      tags text[] NOT NULL DEFAULT '{}',
-      location bigint
-    );
-    CREATE TABLE IF NOT EXISTS fake_match_parameter (
-      pk bigint PRIMARY KEY,
-      model_type text NOT NULL,
-      model_id bigint NOT NULL,
-      template bigint NOT NULL,
-      data text NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS fake_match_attachment (
-      pk bigint PRIMARY KEY,
-      model_type text NOT NULL,
-      model_id bigint NOT NULL,
-      attachment text,
-      link text,
-      comment text,
-      upload_date timestamptz NOT NULL DEFAULT now()
-    );
-    CREATE TABLE IF NOT EXISTS fake_match_category (
-      pk bigint PRIMARY KEY,
-      name text NOT NULL,
-      parent bigint
-    );
-    CREATE TABLE IF NOT EXISTS fake_match_category_parameter (
-      pk bigint PRIMARY KEY,
-      category bigint NOT NULL,
-      template bigint NOT NULL,
-      default_value text
-    );`)
-}
-
 async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
   await transaction(pool, async (client) => {
-    for (const part of records.parts ?? []) {
-      await client.query(
-        `INSERT INTO fake_match_part
-           (pk, name, ipn, description, category, image, active, variant_of, link)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [
-          part.pk,
-          part.name,
-          part.ipn ?? null,
-          part.description ?? '',
-          part.category ?? null,
-          part.image ?? null,
-          part.active ?? true,
-          part.variant_of ?? null,
-          part.link ?? null,
-        ],
-      )
+    for (const { ipn, ...row } of records.parts ?? []) {
+      await insertRecord(client, 'fake_part', { ...row, ipn: ipn ?? '' })
     }
     for (const row of records.manufacturerParts ?? []) {
-      await client.query(
-        `INSERT INTO fake_match_manufacturer_part (pk, part, mpn, manufacturer, manufacturer_name)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.pk, row.part, row.mpn, row.manufacturer, row.manufacturer_name],
-      )
+      await insertRecord(client, 'fake_manufacturer_part', row)
     }
     for (const row of records.supplierParts ?? []) {
-      await client.query(
-        `INSERT INTO fake_match_supplier_part (pk, part, sku, supplier, supplier_name)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.pk, row.part, row.sku, row.supplier, row.supplier_name],
-      )
+      await insertRecord(client, 'fake_supplier_part', row)
     }
-    for (const row of records.stock ?? []) {
-      await client.query(
-        `INSERT INTO fake_match_stock (pk, part, batch, quantity, tags, location)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [row.pk, row.part, row.batch ?? null, row.quantity, row.tags ?? [], row.location ?? null],
-      )
+    for (const { batch, ...row } of records.stock ?? []) {
+      // InvenTree can hold an item with no creation date, which a seed doesn't say.
+      const details = batch ? { batch } : {}
+      await insertRecord(client, 'fake_stock', { ...row, details, created: null })
     }
-    for (const row of records.parameters ?? []) {
-      await client.query(
-        `INSERT INTO fake_match_parameter (pk, model_type, model_id, template, data)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.pk, row.model_type, row.model_id, row.template, row.data],
-      )
+    for (const { model_type: model, ...row } of records.parameters ?? []) {
+      const modelType = model === 'part.part' ? 'part' : model
+      await insertRecord(client, 'fake_parameter', { ...row, model_type: modelType })
     }
-    for (const row of records.attachments ?? []) {
-      await client.query(
-        `INSERT INTO fake_match_attachment
-           (pk, model_type, model_id, attachment, link, comment, upload_date)
-         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::timestamptz, now()))`,
-        [
-          row.pk,
-          row.model_type,
-          row.model_id,
-          row.attachment ?? null,
-          row.link ?? null,
-          row.comment ?? '',
-          row.upload_date ?? null,
-        ],
-      )
+    for (const { comment, ...row } of records.attachments ?? []) {
+      await insertRecord(client, 'fake_attachment', { ...row, comment: comment ?? '' })
     }
     for (const row of records.categories ?? []) {
-      await client.query('INSERT INTO fake_match_category (pk, name, parent) VALUES ($1, $2, $3)', [
-        row.pk,
-        row.name,
-        row.parent ?? null,
-      ])
+      await insertRecord(client, 'fake_category', row)
     }
-    for (const row of records.categoryParameters ?? []) {
-      await client.query(
-        `INSERT INTO fake_match_category_parameter (pk, category, template, default_value)
-         VALUES ($1, $2, $3, $4)`,
-        [row.pk, row.category, row.template, row.default_value ?? ''],
-      )
+    for (const { default_value: value, ...row } of records.categoryParameters ?? []) {
+      await insertRecord(client, 'fake_category_parameter', { ...row, default_value: value ?? '' })
     }
   })
 }
 
-/** Refuses a company part list of a Part that isn't purchaseable, as `choiceRefusal` does for `/5`. */
+/** Refuses a company part list of a Part that isn't purchaseable, as `choiceRefusal` does. */
 async function requirePartChoice(pool: Pool, url: URL) {
   const part = url.searchParams.get('part')
   if (url.pathname.startsWith('/api/company/part/') && part && /^[1-9][0-9]*$/.test(part)) {
@@ -652,24 +450,18 @@ async function requirePartChoice(pool: Pool, url: URL) {
   }
 }
 
-/** A seeded single record, or null so the existing routes keep answering unseeded ones. */
+/** A seeded single record, or null for any other. */
 async function matchRecord(pool: Pool, url: string) {
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(url)
   const category = /^\/api\/part\/category\/([1-9][0-9]*)\/$/.exec(url)
   if (!part && !category) {
     return null
   }
-  const table = part ? 'fake_match_part' : 'fake_match_category'
-  let row: Record<string, unknown> | undefined
-  try {
-    row = (await pool.query(`SELECT * FROM ${table} WHERE pk = $1`, [(part ?? category)![1]]))
-      .rows[0]
-  } catch (error) {
-    if ((error as { code?: string }).code !== UNDEFINED_TABLE) {
-      throw error
-    }
-    return null
-  }
+  const table = part ? 'fake_part' : 'fake_category'
+  const { rows } = await pool.query(`SELECT * FROM ${table} WHERE pk = $1`, [
+    (part ?? category)![1],
+  ])
+  const row = rows[0] as Record<string, unknown> | undefined
   if (!row) {
     return null
   }
@@ -690,44 +482,76 @@ async function matchRecord(pool: Pool, url: string) {
 }
 
 /**
- * Match's list reads and seeded single records. The `?limit=1` probe and every other route keep
- * their existing answers.
+ * What `owned-fake` answers: Match's list reads, seeded single records, and the few reads a
+ * connection test and an unseeded Part or location get. It answers no write.
  */
-async function matchFakeRequest(
+async function answerRead(
   pool: Pool,
   request: IncomingMessage,
   response: ServerResponse,
-  fault: string,
-): Promise<boolean> {
-  if (request.url === '/api/part/?limit=1') {
-    return false
+  bytes: Buffer,
+) {
+  const logged = await pool.query<{ fault: string }>(
+    `INSERT INTO fake_request (method, path, body) VALUES ($1, $2, $3)
+     RETURNING (SELECT fault FROM fake_control WHERE id = 1) AS fault`,
+    [request.method, request.url, bytes],
+  )
+  const fault = logged.rows[0]!.fault
+  const url = new URL(request.url!, 'http://inventory-fake.invalid')
+  if (request.method !== 'GET') {
+    reply(response, 404, {})
+    return
   }
-  const url = new URL(request.url ?? '/', 'http://inventory-fake.invalid')
   if (fault === 'part_not_found' && /^\/api\/part\/[1-9][0-9]*\/$/.test(url.pathname)) {
-    response.writeHead(404, { 'content-type': 'application/json' }).end('{}')
-    return true
+    reply(response, 404, {})
+    return
   }
-  const listed = listsMatch(url.pathname)
   let body: unknown
   try {
-    await requirePartChoice(pool, url)
-    body = listed
-      ? await matchList(pool, url.pathname, url.searchParams, fault)
-      : await matchRecord(pool, request.url ?? '/')
+    body = (await matchRead(pool, url, fault)) ?? existingRead(url)
   } catch (error) {
     if (!(error instanceof FakeBadRequest)) {
       throw error
     }
-    response.writeHead(400, { 'content-type': 'application/json' }).end('{}')
-    return true
-  }
-  if (body === null) {
-    return false
+    reply(response, 400, {})
+    return
   }
   if (fault === 'read_unavailable') {
-    response.writeHead(503, { 'content-type': 'application/json' }).end('{}')
-    return true
+    reply(response, 503, {})
+    return
   }
-  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
-  return true
+  reply(response, body === null ? 404 : 200, body ?? {})
+}
+
+/** A Match list or a seeded record, or null for any other read. */
+async function matchRead(pool: Pool, url: URL, fault: string) {
+  const path = url.pathname + url.search
+  if (path === CONNECTION_PROBE) {
+    return null
+  }
+  await requirePartChoice(pool, url)
+  return listsMatch(url.pathname)
+    ? matchList(pool, url.pathname, url.searchParams, fault)
+    : matchRecord(pool, path)
+}
+
+/** The Part list a connection test reads. */
+const CONNECTION_PROBE = '/api/part/?limit=1'
+
+/** The reads answered without a seed: the version, the connection test's Part, and any PK. */
+function existingRead({ pathname, search, searchParams }: URL) {
+  if (pathname === '/api/') {
+    return { server: 'InvenTree', version: '0.17.10', apiVersion: 300 }
+  }
+  if (pathname + search === CONNECTION_PROBE) {
+    const results = [{ pk: 29, name: 'Existing Part 29' }]
+    return { count: 1, next: null, previous: null, results }
+  }
+  const match = /^\/api\/(part|stock\/location)\/([1-9][0-9]*)\/$/.exec(pathname)
+  if (!match) {
+    return null
+  }
+  // A Part's tags are in its reply only when asked for.
+  const tags = match[1] === 'part' && searchParams.get('tags') === 'true' ? { tags: [] } : {}
+  return { pk: match[2], ...tags }
 }

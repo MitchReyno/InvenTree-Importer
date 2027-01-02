@@ -1,5 +1,6 @@
 import type { InboxWorkflowDto } from '@invimport/contracts'
 import type { CaptureList } from '@invimport/contracts/api'
+import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Pill } from '#/components/ui'
@@ -10,13 +11,20 @@ import { Pill } from '#/components/ui'
  */
 export type InboxBatch = CaptureList['batches'][number] & { workflow?: InboxWorkflowDto | null }
 
-/** Rounds that stopped short; their lots are approved but not known to be in InvenTree. */
-const RECOVERY = new Set(['recovery_required', 'settled_incomplete'])
+type Round = NonNullable<InboxWorkflowDto['latest_round']>
+
+/** What a round that stopped needs. One nobody has queued yet is said after the batch's questions. */
+const STOPPED: Partial<Record<NonNullable<Round['round_need']>, ReactNode>> = {
+  recover: <Pill status="failed">Needs recovery</Pill>,
+  check: <Pill status="failed">Needs recovery</Pill>,
+  not_made: <Pill status="warning">Some changes weren’t made</Pill>,
+}
 const SETTLED = new Set(['settled_complete', 'settled_incomplete'])
 
-/** Every lot approved and the last round confirmed complete; approval alone is not completion. */
+/** Every lot approved, and the last round complete with nothing found missing since. */
 function addedComplete(workflow: InboxWorkflowDto) {
-  return workflow.approved >= workflow.lots && workflow.latest_round?.state === 'settled_complete'
+  const { approved, lots, latest_round: round } = workflow
+  return approved >= lots && round?.state === 'settled_complete' && !round.round_need
 }
 
 /** A batch's one-word state, from its saved workflow counts and its latest import round. */
@@ -33,17 +41,21 @@ export function BatchState({ workflow }: Pick<InboxBatch, 'workflow'>) {
     return <Pill status="processing">Processing</Pill>
   }
   const round = workflow.latest_round
+  const stopped = round?.round_need && STOPPED[round.round_need]
   const added = workflow.lots > 0 && workflow.approved >= workflow.lots
   // A question may be left when its lot is approved, so it never hides how the round went.
-  const outranked = added || (round && RECOVERY.has(round.state))
+  const outranked = added || stopped
   if (workflow.open_questions > 0 && !outranked) {
     return <Pill status="needs-answer">{workflow.open_questions} need you</Pill>
   }
   if (workflow.lots === 0) {
     return <Pill status="draft">Draft</Pill>
   }
-  if (round && RECOVERY.has(round.state)) {
-    return <Pill status="failed">Needs recovery</Pill>
+  if (stopped) {
+    return stopped
+  }
+  if (round?.round_need === 'queue') {
+    return <Pill status="needs-answer">Waiting to be queued</Pill>
   }
   if (round && !SETTLED.has(round.state)) {
     return <Pill status="processing">Working in InvenTree</Pill>

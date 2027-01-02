@@ -5,13 +5,13 @@ import { encodeRecordBasis, type RecordBasis } from '#/execution/record-files/ba
 import type { EncodedEvidenceArchive } from '#/execution/record-files/evidence-archive.ts'
 import { endRequest, requestFiles } from '#/execution/record-files/record-file-requests.service.ts'
 import { latestFiles, runFiles } from '#/execution/record-files/record-files.service.ts'
-import type { FourthEffects } from './fourth-effects.ts'
+import type { Effects } from './effects-fixture.ts'
 import { sendFilesInProcess } from './in-process-apply.ts'
 import { recordBasis } from './record-files.ts'
 
-/** Reserves a `/5` round that names its basis, and sends its files as the runner has them sent. */
+/** Reserves a round that names its basis, and sends its files as the runner has them sent. */
 export async function reserveWithFiles(
-  f: FourthEffects,
+  f: Effects,
   fields: Partial<StageEffectsPlanInput> = {},
   known: Partial<RecordBasis> = {},
   archive?: EncodedEvidenceArchive,

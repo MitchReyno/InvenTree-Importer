@@ -778,12 +778,12 @@ const attention: BatchAttentionDto = {
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [],
   items_truncated: false,
 }
 
-test('bars stop moving after a live hint until both the work and attention reads since then land', async () => {
+test('after a live hint the bars stop and the popover says it is updating until both the work and attention reads since then land', async () => {
   const user = userEvent.setup()
   const api = client()
   vi.mocked(api.work).mockResolvedValue(processingWork())
@@ -814,9 +814,14 @@ test('bars stop moving after a live hint until both the work and attention reads
   const moving = () => document.querySelectorAll('[data-animated="true"]').length
 
   await waitFor(() => expect(moving()).toBeGreaterThan(0))
+  const pill = screen.getByRole('button', { name: 'Workflow activity' })
+  const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+  expect(panel).not.toHaveTextContent('Updating…')
+  expect(pill).not.toHaveAccessibleDescription(/^Updating…/)
 
   act(() => freshReads(cache).noteHint())
   expect(moving()).toBe(0)
+  expect(panel).toHaveTextContent('Updating…')
 
   // The work read lands first; the attention counts still predate the hint.
   await act(async () => {
@@ -827,9 +832,13 @@ test('bars stop moving after a live hint until both the work and attention reads
   })
   await waitFor(() => expect(attentionReads).toBe(2))
   expect(moving()).toBe(0)
+  expect(panel).toHaveTextContent('Updating…')
+  expect(pill).toHaveAccessibleDescription(/^Updating…/)
 
   await act(async () => releaseAttention(attention))
   await waitFor(() => expect(moving()).toBeGreaterThan(0))
+  expect(panel).not.toHaveTextContent('Updating…')
+  expect(pill).not.toHaveAccessibleDescription(/^Updating…/)
 })
 
 test('counts from a newer header read win over older attention counts, so a finished stage stops moving', async () => {

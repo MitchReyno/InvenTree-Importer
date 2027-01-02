@@ -156,6 +156,7 @@ describe('stepSummary', () => {
     expect(stepSummary('images', lotSteps([], lots), [])).toEqual({
       text: 'No work yet',
       state: 'not_started',
+      absent: true,
     })
   })
 })

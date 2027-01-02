@@ -307,6 +307,15 @@ describe('recent activity', () => {
     )
   })
 
+  it.each([{ updating: true }, { failed: true }])(
+    'doesn’t say there is no activity from a read that isn’t current: %o',
+    (read) => {
+      render(<RecentActivity batchId={H.batch} entries={[]} {...read} />)
+      expect(screen.queryByText('No agent activity yet.')).toBeNull()
+      expect(screen.getByRole('status')).toBeVisible()
+    },
+  )
+
   it('says when there is no activity yet, while it loads, and when it can’t be read', () => {
     const { rerender } = render(<RecentActivity batchId={H.batch} entries={[]} />)
     expect(screen.getByText('No agent activity yet.')).toBeVisible()

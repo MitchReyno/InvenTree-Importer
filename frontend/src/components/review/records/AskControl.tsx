@@ -1,74 +1,126 @@
 import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
-import { confirmPending, editPending, pendingMessage, sendKey } from '#/processing/pending-messages'
+import { QueuedRequest, UnconfirmedRequest } from '#/components/processing/UnconfirmedRequest'
+import { sameRecipient, sameSource, type RecordAsk } from '#/processing/agent-requests'
+import {
+  confirmPending,
+  editPending,
+  usePendingMessage,
+  usePendingQueued,
+  useShowsRequest,
+} from '#/processing/pending-messages'
+import { useAgentRequest } from '#/processing/useAgentRequest'
 import { space } from '#/theme/generated/tokens'
 import { Button, Small } from '#/components/ui'
 import { TextArea } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import { useAsyncAction } from '#/lifecycle/useAsyncAction'
 import { useAskReason } from '#/context'
-
-// TODO(#1439): a send refused for access was never queued.
-const NOT_CONFIRMED =
-  'Not confirmed, and it may already be queued. Sending again cannot queue it twice.'
 
 /**
  * Asks the step that proposed a field, through its session's inbox. "Asked" stays until the
  * field's value changes; the reply itself is in the session drawer in Processing. An unsent
- * message and its key are kept (by `storeKey`) when the record closes, and count as unsaved work.
+ * message is kept (by `storeKey`) when the record closes, and counts as unsaved work; one whose send
+ * went unconfirmed stays recoverable even once no session would take a new one.
  */
 export function AskControl({
   step,
   value,
   prefill,
   storeKey,
-  send,
+  ask,
   report,
 }: {
   step: string
   value: string | null
   prefill: string
   storeKey: string
-  send: (text: string, key: string) => Promise<void>
+  ask: RecordAsk
   report?: (dirty: boolean) => void
 }) {
-  const kept = pendingMessage(storeKey).text
-  const [open, setOpen] = useState(Boolean(kept))
-  const [text, setText] = useState(kept || prefill)
+  const kept = usePendingMessage(storeKey)
+  const [opened, setOpened] = useState(false)
+  const open = opened || Boolean(kept)
+  // The operator cleared the box, so the suggested words stay out of it.
+  const [emptied, setEmptied] = useState(false)
+  const text = kept || (emptied ? '' : prefill)
   const [asked, setAsked] = useState(false)
-  const { busy, error, run } = useAsyncAction()
+  const request = useAgentRequest(storeKey, ask.send)
+  useShowsRequest(storeKey)
+  const { busy, unconfirmed, problem } = request
   // Asking waits quietly while the read naming the session is still landing.
-  const unavailableReason = useAskReason()
-  // The field value the ask was about; a different value means the answer may have arrived.
-  const [askedValue, setAskedValue] = useState(value)
-  const focus = useRef<'asked' | 'ask' | 'message' | null>(null)
+  const waitReason = useAskReason()
+  const unavailableReason =
+    waitReason ?? (ask.recipient ? undefined : `${step} takes no messages about this now.`)
+  // A failure keeps the message on screen after the session it names has ended.
+  const visible = Boolean(ask.recipient || request.held || problem)
+  // Everything a message sent now would be about. "Asked" holds only while all of it is the same.
+  // The Capture revision is left out: an unrelated edit doesn't change the question.
+  const subject = JSON.stringify([step, value, ask.source.recordKey, ask.recipient])
+  const [askedAbout, setAskedAbout] = useState<string | null>(null)
+  const stillAbout = askedAbout === subject
+  const focus = useRef<'ask' | 'message' | null>(null)
   const messageRef = useRef<HTMLTextAreaElement>(null)
   const askedRef = useRef<HTMLElement>(null)
   const askRef = useRef<HTMLSpanElement>(null)
 
-  if (asked && value !== askedValue) {
+  // One that arrived about something else, or was sent by an earlier mount, is told by its words.
+  const queued = usePendingQueued(storeKey)
+  if (queued && !asked && stillAbout) {
+    setAsked(true)
+  }
+  useEffect(() => {
+    if (queued && asked) {
+      confirmPending(storeKey)
+      askedRef.current?.focus()
+    }
+  }, [queued, asked, storeKey])
+
+  if (asked && !stillAbout) {
     setAsked(false)
   }
-  useReportDirty(open, report)
+  // A sent message isn't an unsaved edit: the page lists it wherever its control goes.
+  const dirty = open && visible && !request.held
+  // A read can also hide the message, with no event to report from.
+  useEffect(() => {
+    report?.(dirty)
+  }, [dirty, report])
+  useReportDirty(dirty, report)
 
   function changeOpen(next: boolean) {
-    setOpen(next)
+    setOpened(next)
+    setEmptied(false)
     report?.(next)
   }
 
-  async function ask(key: string) {
-    await send(text.trim(), key)
-    confirmPending(storeKey)
-    setAskedValue(value)
-    focus.current = 'asked'
-    setAsked(true)
+  async function handleSend() {
+    if (unavailableReason || !ask.recipient || !ask.readyNow()) {
+      return
+    }
+    setAskedAbout(subject)
+    if (await request.submit(ask.recipient, text.trim(), ask.source)) {
+      setOpened(false)
+    }
+  }
+
+  async function handleRetry() {
+    const current =
+      !unavailableReason &&
+      ask.readyNow() &&
+      sameRecipient(request.held!, ask.recipient) &&
+      sameSource(request.held!, ask.source)
+    if (await request.retry(!current)) {
+      setOpened(false)
+    }
+  }
+
+  function close() {
+    request.discard()
+    focus.current = 'ask'
     changeOpen(false)
   }
 
   useEffect(() => {
-    if (focus.current === 'asked') {
-      askedRef.current?.focus()
-    } else if (focus.current === 'message') {
+    if (focus.current === 'message') {
       messageRef.current?.focus()
     } else if (focus.current === 'ask') {
       askRef.current?.querySelector('button')?.focus()
@@ -83,9 +135,14 @@ export function AskControl({
       </Small>
     )
   }
+  const arrived = queued && <QueuedRequest text={queued} onDismiss={request.discard} />
+  if (!visible) {
+    return arrived || null
+  }
   if (!open) {
     return (
       <span ref={askRef}>
+        {arrived}
         <Button
           size="sm"
           variant="ghost"
@@ -103,12 +160,7 @@ export function AskControl({
     <Form
       onSubmit={(event) => {
         event.preventDefault()
-        if (unavailableReason) {
-          return
-        }
-        // Made before the run, so a failure to make a key is not reported as a possibly queued send.
-        const key = sendKey(storeKey, text)
-        void run(() => ask(key), NOT_CONFIRMED)
+        void handleSend()
       }}
     >
       <TextArea
@@ -117,37 +169,39 @@ export function AskControl({
         value={text}
         rows={2}
         maxLength={4096}
-        disabled={busy}
+        disabled={request.held !== null}
         onChange={(event) => {
-          setText(event.target.value)
-          editPending(storeKey, event.target.value)
+          const next = event.target.value
+          setOpened(true)
+          setEmptied(next === '')
+          // With no session to send to, the problem keeps the message while it is edited.
+          editPending(storeKey, next, ask.recipient ? undefined : problem)
         }}
       />
-      <Row>
-        <Button
-          type="submit"
-          size="sm"
-          disabled={busy || !text.trim()}
-          reasonDisplay="quiet"
-          disabledReason={unavailableReason}
-        >
-          Send to {step}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => {
-            editPending(storeKey, '')
-            setText(prefill)
-            focus.current = 'ask'
-            changeOpen(false)
-          }}
-        >
-          Cancel
-        </Button>
-        {error && <Small role="alert">{error}</Small>}
-      </Row>
+      {unconfirmed ? (
+        <UnconfirmedRequest
+          text={text}
+          problem={problem}
+          onRetry={() => void handleRetry()}
+          onDiscard={close}
+        />
+      ) : (
+        <Row>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={busy || !text.trim()}
+            reasonDisplay="quiet"
+            disabledReason={unavailableReason}
+          >
+            Send to {step}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          {problem && <Small role="alert">{problem}</Small>}
+        </Row>
+      )}
     </Form>
   )
 }

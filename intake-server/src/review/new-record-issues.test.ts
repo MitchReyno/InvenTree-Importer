@@ -93,6 +93,31 @@ describe('new-record-issues', () => {
       assert.lengthOf(said({ name: '<b>', description: '<i>' }), 2)
     })
 
+    test('is named by its field where it is longer than InvenTree takes', () => {
+      const { manufacturer } = DRAFTED_SPEC
+      const supplier = { draft_id: id(701), kind: 'company' as const }
+      // An astral character counts once, as InvenTree's database counts it.
+      const longest = `${'M'.repeat(99)}𝄞`
+      const named = (text: string): [Partial<CapturePartSpecDto>, string][] => [
+        [{ name: text }, 'name'],
+        [{ manufacturer: { ...manufacturer!, mpn: text } }, 'MPN'],
+        [{ supplier: { company: supplier, sku: text } }, 'SKU'],
+      ]
+      for (const [spec, field] of named(longest)) {
+        assert.isEmpty(said(spec), field)
+      }
+      for (const [spec, field] of named(`${longest}M`)) {
+        assert.deepEqual(said(spec), [
+          `This lot’s new Part: its ${field} has 101 characters, and InvenTree takes at most 100. Shorten it.`,
+        ])
+      }
+      // A value or description has a longer limit, which Capture keeps.
+      const value = 'V'.repeat(256)
+      assert.isEmpty(said({ description: 'D'.repeat(250), parameters: [{ ...EXISTING!, value }] }))
+      const [material, parts] = newPart({ partPrior: PRIOR, spec: { name: `${longest}M` } })
+      assert.isEmpty(partTextIssues(material, parts, snapshot))
+    })
+
     test('may not be empty once cleaned', () => {
       assert.include(said({ name: '' })[0], 'its name holds only characters InvenTree removes')
     })

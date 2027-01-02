@@ -1,4 +1,5 @@
 import { assert, describe, expect, test } from 'vitest'
+import type { EffectsCapability } from '#/execution/effects/effects-capability.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 
@@ -14,7 +15,7 @@ const PATHS = {
 } as const
 const KINDS = Object.keys(PATHS) as (keyof typeof PATHS)[]
 
-function transportWith(effectsCapability: 'owned-fake-effects/4' | 'owned-fake-effects/5') {
+function transportWith(effectsCapability?: EffectsCapability) {
   const sent: string[] = []
   const transport = inventoryTransport(
     {
@@ -46,16 +47,18 @@ describe('transport', () => {
     )
   })
 
-  test('no capability before `/5` admits one', async () => {
-    const { transport, sent } = transportWith('owned-fake-effects/4')
-    for (const kind of KINDS) {
-      await expect(transport.sendSupported(BINDING, kind, '{}')).rejects.toThrow(
-        'effects_capability_refused',
-      )
-      await expect(transport.readSupported(BINDING, kind, '12')).rejects.toThrow(
-        'effects_read_refused',
-      )
+  test('one is refused without the capability its profile’s kind holds', async () => {
+    for (const capability of [undefined, 'inventree-effects/2'] as const) {
+      const { transport, sent } = transportWith(capability)
+      for (const kind of KINDS) {
+        await expect(transport.sendSupported(BINDING, kind, '{}')).rejects.toThrow(
+          'effects_capability_refused',
+        )
+        await expect(transport.readSupported(BINDING, kind, '12')).rejects.toThrow(
+          'effects_read_refused',
+        )
+      }
+      assert.isEmpty(sent)
     }
-    assert.isEmpty(sent)
   })
 })

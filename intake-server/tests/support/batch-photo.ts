@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Batch } from './lot-pipeline.ts'
 
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from './media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 
 /** The batch's one photo, as a recipe names it. */
@@ -30,7 +30,7 @@ export async function removeBatchPhoto(batch: Batch) {
     'SELECT revision::text FROM media_batch WHERE batch_id=$1',
     [batchId],
   )
-  await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+  await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
     expected_revision: media.rows[0].revision,
     change: { kind: 'remove', evidence_ids: [(await batchPhoto(batch)).evidence_id] },
   })

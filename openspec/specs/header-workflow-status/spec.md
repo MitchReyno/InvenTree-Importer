@@ -92,49 +92,49 @@ The workflow control SHALL provide text equivalent to visual step segments, expa
 
 On desktop the workflow details SHALL be wide enough for one row per Processing stage of a batch, and on a phone a full-width sheet. Each row SHALL link to that stage's step page and show its state, a count where the stage has one (lots ready of the batch's lots; Examine shows lots formed and open questions), and a short status line: the newest status line from that stage's current, uncancelled attempts in the header's bounded active-session list, with its time, or else a plain reason.
 
-A batch whose effective pipeline version is `/7` SHALL show Examine, Research and Images, with no Match or Inventory row: a lot's Match belongs to Examine until the lot's Research has run, then to Research. The owning row SHALL show that lot's open match question as waiting for you, a search that couldn't run as waiting for you, and a search under way as working, and a row whose state comes from Match work SHALL link to Processing › Match and give Match's reason; a row's state, pill, reason and link SHALL come from the same cause. Pausing a batch SHALL NOT hide Match's questions or searches. Research and Images SHALL show lots held for a match choice as queued, not as waiting for you, and lots held for other Match work as queued waiting for Match; a stage that has finished a lot SHALL NOT count as held for it. Examine SHALL count a lot as ready only once its Match has settled. A batch with an earlier pipeline SHALL keep its Inventory row, and one popover MAY show both kinds of batch.
+A batch SHALL show Examine, Research and Images, with no Match or Inventory row: a lot's Match belongs to Examine until the lot's Research has run, then to Research. The owning row SHALL show that lot's open match question as waiting for you, a search that couldn't run as waiting for you, and a search under way as working, and a row whose state comes from Match work SHALL link to Processing › Match and give Match's reason; a row's state, pill, reason and link SHALL come from the same cause. Pausing a batch SHALL NOT hide Match's questions or searches. Research and Images SHALL show lots held for a match choice as queued, not as waiting for you, and lots held for other Match work as queued waiting for Match; a stage that has finished a lot SHALL NOT count as held for it. Examine SHALL count a lot as ready only once its Match has settled.
 
 #### Scenario: Stage rows for a working batch
 
-- **GIVEN** Examine waiting on two questions, Research running on 7 of 12 lots, Images on 9 of 12 and Inventory queued
+- **GIVEN** Examine waiting on two questions, Research running on 7 of 12 lots and Images on 9 of 12
 - **WHEN** the operator opens the workflow details
-- **THEN** four rows read "Examine · 12 lots formed · 2 questions · Waiting for you", "Research · 7 of 12 lots · 2 working", "Images · 9 of 12 lots · 1 working" and "Inventory · 0 of 12 lots · Queued", each with its status line, and choosing a row opens that step's page.
+- **THEN** three rows read "Examine · 12 lots formed · 2 questions · Waiting for you", "Research · 7 of 12 lots · 2 working" and "Images · 9 of 12 lots · 1 working", each with its status line, no Inventory row shows, and choosing a row opens that step's page.
 
 #### Scenario: Match within Examine
 
-- **GIVEN** a `/7` batch of 12 lots whose Examine lead is ready, with 2 lots waiting on a match question, 3 being searched and 7 settled, none of them researched yet
+- **GIVEN** a batch of 12 lots whose Examine lead is ready, with 2 lots waiting on a match question, 3 being searched and 7 settled, none of them researched yet
 - **WHEN** the operator opens the workflow details
 - **THEN** three rows show, Examine, Research and Images; Examine reads Waiting for you, "2 lots need you to choose a match", filled to 7 of 12; Research and Images say Queued with "2 lots held for a match choice"; and no Match or Inventory row shows.
 
 #### Scenario: Match during Research
 
-- **GIVEN** a `/7` batch whose lot's Research has run and whose amendment started a new search
+- **GIVEN** a batch whose lot's Research has run and whose amendment started a new search
 - **WHEN** the workflow details render
 - **THEN** the search shows on Research's row as working, "Searching InvenTree for 1 lot", and not on Examine's.
 
 #### Scenario: Search couldn't run
 
-- **GIVEN** a `/7` batch whose search for a lot couldn't reach InvenTree before the lot's Research ran
+- **GIVEN** a batch whose search for a lot couldn't reach InvenTree before the lot's Research ran
 - **WHEN** the workflow details render
 - **THEN** Examine reads Waiting for you, says InvenTree couldn't be searched for 1 lot, and links to Processing › Match, where Check again is.
 
 #### Scenario: Research requeued after it ran
 
-- **GIVEN** a `/7` batch whose lot's Research ran, failed with its group and was queued again
+- **GIVEN** a batch whose lot's Research ran, failed with its group and was queued again
 - **WHEN** a Check again for the lot can't reach InvenTree
 - **THEN** Research's row, not Examine's, reads Waiting for you for the lot
 
 #### Scenario: Paused batch with a match question
 
-- **GIVEN** a paused `/7` batch with one lot waiting on a match question
+- **GIVEN** a paused batch with one lot waiting on a match question
 - **WHEN** the workflow details render
 - **THEN** Examine reads Waiting for you and links to Processing › Match, and the batch's pause notice still shows
 
 #### Scenario: Stage with no listed session
 
-- **GIVEN** Inventory has no session in the header's active-session list and waits on Research and Images
+- **GIVEN** Research has no session in the header's active-session list and its lots are held for a match choice
 - **WHEN** its row renders
-- **THEN** its status line reads a plain reason such as "Starts when Research and Images finish a lot", not an older agent line.
+- **THEN** its status line reads a plain reason such as "2 lots held for a match choice", not an older agent line.
 
 #### Scenario: Cancelled attempt still holding a slot
 
@@ -204,11 +204,11 @@ Inside a batch, the masthead's workflow summary SHALL name that batch's step tha
 
 ### Requirement: An idle summary needs proof
 
-Inside a batch, the summary SHALL say the batch name with "no agents working" only when nothing in it is working, waiting or failed, the active-session read is fresh and complete, its aggregate lane flag is clear and no session holds a lane.
+Inside a batch, the summary SHALL say the batch name with "no agents working" only when nothing in it is working, waiting or failed, the active-session read is fresh and complete, and no session in the batch's target context holds a slot. A session of another target context never counts, whether it holds or releases its slot.
 
 #### Scenario: Nothing running
 
-- **GIVEN** the open batch with no step working, waiting or failed, a fresh and complete work read and active-session read, the aggregate lane flag clear and no session holding a lane
+- **GIVEN** the open batch with no step working, waiting or failed, a fresh and complete work read and active-session read, and no session in its target context holding a slot
 - **WHEN** the masthead summary renders
 - **THEN** it reads the batch name with "no agents working", not "Retained work · ready" or "all done".
 
@@ -232,15 +232,15 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 
 #### Scenario: A cancelled session still holding a lane
 
-- **GIVEN** no step working, waiting or failed, but a cancelled session still occupying a lane
+- **GIVEN** no step working, waiting or failed, but a cancelled session still holding its slot until its worker is reaped
 - **WHEN** the masthead summary renders
 - **THEN** it shows the session as working, not "no agents working".
 
 #### Scenario: A lane held by an unlisted session
 
-- **GIVEN** no step working, waiting or failed, no listed session holding a lane, and the read's aggregate lane flag set because the holder belongs to another target
+- **GIVEN** no step in the open batch working, waiting or failed, no listed session holding a slot, and a session of another target holding its slot
 - **WHEN** the masthead summary renders
-- **THEN** it doesn't say "no agents working", and shows that a lane is in use.
+- **THEN** it reads the batch name with "no agents working", because another target's slot is not this batch's work.
 
 ### Requirement: The chip shows one subject
 
@@ -252,9 +252,27 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 
 #### Scenario: Two imports in one batch
 
-- **GIVEN** an open batch with no unfinished Processing, one import run settled incomplete and a second running
+- **GIVEN** an open batch with no unfinished Processing, one import run that needs recovery and a second running
 - **WHEN** the masthead chip renders
-- **THEN** it reads "Import failed · 1" over the first run's steps with no spinner, and counts the second as 1 more job.
+- **THEN** it reads "Import working" over the second run's steps, says "Import failed · 1" beside it, and counts the first as 1 more job.
+
+#### Scenario: An import that left changes out
+
+- **GIVEN** an open batch whose one import run is over, can recover nothing, and left out a change the operator can still do something about
+- **WHEN** the masthead chip renders
+- **THEN** it reads "Some import changes weren’t made", and never that the import failed, also while a check of another of its changes is queued.
+
+#### Scenario: A finished import that needs checking again
+
+- **GIVEN** an import run that completed, and a later check that couldn't find a file it added
+- **WHEN** the masthead chip renders on any page about other work
+- **THEN** the run is in its "+N" count and the workflow details list it as waiting for the operator, also while another check of the run is queued or under way.
+
+#### Scenario: A queued recovery that is all an import has left
+
+- **GIVEN** an import run that added its stock but not a note, with the note's recovery queued and nothing else to do
+- **WHEN** the masthead chip renders
+- **THEN** it reads as queued, and none of the run's steps waits for the operator.
 
 #### Scenario: An import beside queued Processing
 
@@ -329,7 +347,7 @@ The workflow details SHALL then say what is missing:
 
 ### Requirement: The Batches page counts every question
 
-The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery, or whose lots are all approved, SHALL say so rather than that it needs an answer.
+The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery or left changes out that the operator can still do something about, or whose lots are all approved, SHALL say so rather than that it needs an answer. A batch whose last round nobody has queued SHALL never say that InvenTree is being worked in. It SHALL say it waits to be queued, unless it has Processing jobs queued or running, or it has an open question and a lot still to approve, which it says first.
 
 #### Scenario: Only a match question
 
@@ -342,6 +360,18 @@ The Batches page's count of questions for a batch, and Continue's, SHALL cover e
 - **GIVEN** a batch whose every lot is approved and whose last round completed, with a field question left open
 - **WHEN** the Batches page is opened
 - **THEN** the batch says "Complete".
+
+#### Scenario: Round never queued
+
+- **GIVEN** a batch with no Processing job queued or running and no question open, whose last round is approved and nobody has queued it
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "Waiting to be queued".
+
+#### Scenario: Nothing left to do about a round
+
+- **GIVEN** a batch whose every lot is approved, and whose last round left out only a record the operator kept as it was found
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "Approved", and not that it needs recovery or is complete.
 
 ### Requirement: The Batches page marks a batch it can't read
 

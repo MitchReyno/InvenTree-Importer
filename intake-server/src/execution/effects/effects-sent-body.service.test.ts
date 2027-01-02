@@ -17,8 +17,8 @@ const DETAILS = { ...SENT, notes: 'R&D' }
 type Sent = { kind: string; body: Record<string, unknown>; partPk?: string }
 
 /** A settled run, and the body one of its creates was journalled with. */
-async function settled(version: 4 | 5 = 4) {
-  const { plan, keys } = newRecordsPlan({ version, details: DETAILS })
+async function settled() {
+  const { plan, keys } = newRecordsPlan({ details: DETAILS })
   const run = await effectsRun(plan)
   await run.apply()
   const steps: EffectStep[] = [...plan.effects, ...plan.operations]
@@ -47,28 +47,26 @@ async function settled(version: 4 | 5 = 4) {
 
 describe('effects-sent-body.service', () => {
   test('each create’s body is read back as it was sent', async () => {
-    for (const version of [4, 5] as const) {
-      const { inventory, keys, sent } = await settled(version)
-      const kinds = {
-        create_location: keys.createLocation,
-        create_company: keys.createCompany,
-        create_part: keys.createPart,
-        parameter: keys.parameter,
-        manufacturer: keys.manufacturer,
-        supplier: keys.supplier,
-        create_stock: keys.newStock,
-      }
-      for (const [kind, key] of Object.entries(kinds)) {
-        const [, , bytes] = inventory.calls.find(
-          ([method, named]) => method === 'sendSupported' && named === kind,
-        )!
-        // The wire gives a condition its number; the journal keeps each value as text.
-        const { status, ...body } = JSON.parse(bytes as string)
-        const text = status === undefined ? body : { ...body, status: String(status) }
-        assert.deepEqual<unknown>(await sent(key), text, kind)
-      }
-      assert.deepEqual(await sent(keys.file), { model_id: '8101' })
+    const { inventory, keys, sent } = await settled()
+    const kinds = {
+      create_location: keys.createLocation,
+      create_company: keys.createCompany,
+      create_part: keys.createPart,
+      parameter: keys.parameter,
+      manufacturer: keys.manufacturer,
+      supplier: keys.supplier,
+      create_stock: keys.newStock,
     }
+    for (const [kind, key] of Object.entries(kinds)) {
+      const [, , bytes] = inventory.calls.find(
+        ([method, named]) => method === 'sendSupported' && named === kind,
+      )!
+      // The wire gives a condition its number; the journal keeps each value as text.
+      const { status, ...body } = JSON.parse(bytes as string)
+      const text = status === undefined ? body : { ...body, status: String(status) }
+      assert.deepEqual<unknown>(await sent(key), text, kind)
+    }
+    assert.deepEqual(await sent(keys.file), { model_id: '8101' })
   })
 
   test('a journalled body that is not the plan’s is refused', async () => {
@@ -101,15 +99,15 @@ describe('effects-sent-body.service', () => {
     }
   })
 
-  test('a `/4` line that sent its key with the create is refused', async () => {
-    const { keys, rewrite, sent } = await settled(4)
+  test('a stock create that sent the line’s key with it is refused', async () => {
+    const { keys, rewrite, sent } = await settled()
     await rewrite(keys.newStock, ({ kind, body }) => ({ kind, body: { ...body, barcode: 'key' } }))
 
     await expect(sent(keys.newStock)).rejects.toThrow('verification_binding_unavailable')
   })
 
-  test('a `/5` line’s details are compared as sealed, with nothing added or left out', async () => {
-    const { keys, rewrite, sent } = await settled(5)
+  test('a line’s details are compared as sealed, with nothing added or left out', async () => {
+    const { keys, rewrite, sent } = await settled()
     assert.deepInclude(await sent(keys.newStock), SENT)
     for (const change of [{ status: '10' }, { batch: 'other' }, { notes: 'added' }, { tags: [] }]) {
       const restore = await rewrite(keys.newStock, ({ kind, body }) => ({
@@ -123,8 +121,8 @@ describe('effects-sent-body.service', () => {
     await expect(sent(keys.newStock)).rejects.toThrow('verification_binding_unavailable')
   })
 
-  test('a `/5` line’s note is compared as the item and HTML it was sent with', async () => {
-    const { keys, rewrite, sent } = await settled(5)
+  test('a line’s note is compared as the item and HTML it was sent with', async () => {
+    const { keys, rewrite, sent } = await settled()
     const note = await sent(keys.newNote)
     assert.strictEqual(note.content, '<p>R&amp;D</p>')
     for (const change of [{ content: 'R&D' }, { model_id: '1' }, { title: 'Other' }]) {

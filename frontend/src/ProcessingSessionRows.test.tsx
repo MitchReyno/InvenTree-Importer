@@ -14,6 +14,7 @@ import {
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import type { QueryClient } from '@tanstack/react-query'
+import { freshReads } from '#/queries/fresh-reads'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey, type ServerScope } from './queries/scope'
 import type { ProcessingClient, ProcessingView } from './processing/types'
@@ -23,7 +24,12 @@ import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history } from '#/test/session-history'
 import { invalidateStartFreshReads } from './processing/start-fresh'
 import { deferred } from '#/test/deferred'
-import { nextProcessing, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import {
+  continuationFor,
+  nextProcessing,
+  EMPTY_CAPTURE,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',
@@ -82,6 +88,13 @@ function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): P
     // A failed attempt cannot be cancelled (`canCancelProcessingAttempt`, `processing/state.service.ts`).
     can_cancel: false,
     session_state: 'failed',
+    chat_eligible: true,
+    // The same facts give the history its continuation (`readContinuations`).
+    continuation: continuationFor({
+      session_state: 'failed',
+      attempt_state: 'failed',
+      current: true,
+    }),
     earlier_sessions: 2,
     start_fresh,
     proposals: [],
@@ -94,6 +107,7 @@ function snapshotWith(job: ProcessingJobDto, captureRevision = '8'): ProcessingS
     batch_id: H.batch,
     capture_revision: captureRevision,
     runner_status: 'native_unverified',
+    archived: false,
     cursor: batch.cursor,
     jobs: [job],
   }
@@ -175,8 +189,8 @@ function mount(
   sessionId?: string,
   sessionPageJobId?: string,
   shown: typeof batch = batch,
+  cache = createServerQueryClient(),
 ) {
-  const cache = createServerQueryClient()
   render(
     <ServerStateProvider scope={scope} client={cache}>
       <ApiClientsProvider value={{ agents }}>
@@ -397,11 +411,27 @@ test('a drawer refusal that lands after the drawer was closed is said on the pag
   expect(await screen.findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
 })
 
-test('the drawer says an archived batch takes no message', async () => {
-  mount(clients(failedJob()), 'research', H.job, undefined, { ...batch, archived: true })
+test.each([
+  ['closes chat once Processing says the batch is archived', false, true],
+  ['opens chat once Processing says it was resumed', true, false],
+])('the drawer %s, though Capture’s read lags', async (_what, capture, processing) => {
+  const api = clients(failedJob())
+  // An archived batch takes no message, so none of its jobs is eligible.
+  const read = snapshotWith({ ...failedJob(), chat_eligible: !processing })
+  // Archiving and resuming are Capture edits, so the read that saw it names a newer revision.
+  const capture_revision = String(BigInt(batch.revision) + 1n)
+  api.processing.read.mockResolvedValue({ ...read, capture_revision, archived: processing })
+  mount(api, 'research', H.job, undefined, { ...batch, archived: capture })
   const drawer = await screen.findByRole('dialog')
-  expect(await within(drawer).findByText('Resume the batch to send messages.')).toBeVisible()
-  expect(within(drawer).getByRole('button', { name: 'Send' })).toBeDisabled()
+  const box = await within(drawer).findByRole('textbox', { name: /^Message/ })
+  fireEvent.change(box, { target: { value: 'Again' } })
+  const send = within(drawer).getByRole('button', { name: 'Send' })
+  await waitFor(() => expect(send.hasAttribute('disabled')).toBe(processing))
+  const reason = within(drawer).queryByText('Resume the batch to send messages.')
+  expect(reason !== null).toBe(processing)
+  // The header still offers what the page's own batch allows, so the banner doesn't name Resume yet.
+  expect(screen.queryByText(/archived elsewhere/) !== null).toBe(processing)
+  expect(screen.queryByText(/read-only while this batch is archived/)).toBeNull()
 })
 
 test('the drawer closes Send while the Processing read has failed', async () => {
@@ -432,6 +462,7 @@ test('a refusal that lands behind another session’s drawer is still said once 
     subject_id: H.lot,
     state: 'failed',
     session_state: 'failed',
+    chat_eligible: true,
   } as const
   const rows = [
     sessionRow({ ...shared, attempt_id: H.attempt, job_id: H.job, failure: refused }),
@@ -634,6 +665,7 @@ test('a stale Cancel is not reported as a refused Start fresh', async () => {
     ...failedJob(),
     state: 'running',
     session_state: 'running',
+    chat_eligible: true,
     can_cancel: true,
   }
   const api = clients(running)
@@ -699,7 +731,12 @@ test('a failed row stays offering Start fresh, unavailable, while the Processing
     session_state: 'failed',
     failure: refused,
   })
-  const running: ProcessingJobDto = { ...failedJob(), state: 'running', session_state: 'running' }
+  const running: ProcessingJobDto = {
+    ...failedJob(),
+    state: 'running',
+    session_state: 'running',
+    chat_eligible: true,
+  }
   const api = clients(running, sessionList({ sessions: [row] }))
   mount(api, 'overview')
 
@@ -711,7 +748,7 @@ test('a failed row stays offering Start fresh, unavailable, while the Processing
   expect(api.processing.replaceSession).not.toHaveBeenCalled()
 })
 
-test('open failure details fall back to where the cause is when the session list stops reading', async () => {
+test('open failure details keep their cause when the session list stops reading, and the card says it did', async () => {
   const row = sessionRow({
     attempt_id: H.attempt,
     batch_id: H.batch,
@@ -732,9 +769,9 @@ test('open failure details fall back to where the cause is when the session list
   await act(async () => {
     await cache.refetchQueries({ queryKey: ['intake'] }).catch(() => {})
   })
-  expect(
-    await within(card).findByText('Failed · its cause shows on the full session page'),
-  ).toBeVisible()
+  expect(await within(card).findByText('Status unavailable')).toBeVisible()
+  expect(within(card).getByRole('region', { name: 'Session failure' })).toBeVisible()
+  expect(within(card).queryByText(/its cause shows on the full session page/)).toBeNull()
   expect(within(card).queryByText('Failed · the cause wasn’t recorded')).not.toBeInTheDocument()
 })
 
@@ -749,6 +786,8 @@ test('an archived batch’s failed row gives the archive as the reason while the
     failure: refused,
   })
   const api = clients(failedJob(), sessionList({ sessions: [row] }))
+  const read = snapshotWith({ ...failedJob(), chat_eligible: false })
+  api.processing.read.mockResolvedValue({ ...read, archived: true })
   const cache = createServerQueryClient()
   render(
     <ServerStateProvider scope={scope} client={cache}>
@@ -810,6 +849,7 @@ test('a retired lot’s reason holds while the Processing read shows a running a
     ...failedJob({ allowed: false, reason: 'session_not_replaceable' }),
     state: 'running',
     session_state: 'running',
+    chat_eligible: true,
   }
   const api = clients(running, sessionList({ sessions: [row] }))
   render(
@@ -852,6 +892,7 @@ function startedFresh(attemptId: string): ProcessingSnapshotDto {
       earlier_sessions: 3,
       state: 'running' as const,
       session_state: 'running' as const,
+      chat_eligible: true,
       can_cancel: true,
       start_fresh: { allowed: false, reason: 'session_not_replaceable' as const },
     })),
@@ -1020,6 +1061,7 @@ test('an open earlier-attempts fold whose refresh fails retries on its own with 
       earlier_sessions: 3,
       state: 'running',
       session_state: 'running',
+      chat_eligible: true,
     })
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     const cache = createServerQueryClient()
@@ -1129,4 +1171,113 @@ test('a closed earlier-attempts fold counts a new attempt from Processing, not c
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('Start fresh waits while what allowed it may have changed, at display and at the press', async () => {
+  const api = clients(failedJob())
+  const cache = mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+
+  const button = () => within(drawer).getByRole('button', { name: 'Start a fresh session' })
+
+  await waitFor(() => expect(button()).not.toHaveAttribute('aria-disabled'))
+
+  const held = deferred<never>()
+  api.processing.read.mockReturnValue(held.promise)
+  act(() => freshReads(cache).noteHint())
+  expect(button()).toHaveAccessibleDescription('Updating…')
+  fireEvent.click(button())
+  expect(api.processing.replaceSession).not.toHaveBeenCalled()
+})
+
+test('a decision made with other settings waits for the page to read them', async () => {
+  const api = clients(failedJob({ allowed: true, settings_revision: '2' }))
+  const settings = deferred<ReturnType<typeof agentSettings>>()
+  api.agents.settings
+    .mockResolvedValueOnce(agentSettings('1', null))
+    .mockReturnValue(settings.promise)
+  mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+  const button = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  // The page's settings are the older side, so they are read again.
+  await waitFor(() => expect(api.agents.settings).toHaveBeenCalledTimes(2))
+  expect(button).toHaveAccessibleDescription('Updating…')
+  await act(async () => settings.resolve(agentSettings('2', null)))
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+})
+
+test('Start fresh is offered from Processing while the history can’t be read', async () => {
+  const api = clients(failedJob())
+  api.processing.history.mockReturnValue(deferred<never>().promise)
+  mount(api, 'research', undefined, H.job)
+  const button = await screen.findByRole('button', { name: 'Start a fresh session' })
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+  fireEvent.click(button)
+  await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledOnce())
+})
+
+test('a press that a live hint beats is not sent', async () => {
+  const api = clients(failedJob())
+  const cache = mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+  const button = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+  api.processing.read.mockReturnValue(deferred<never>().promise)
+  // Both in one batch, so the press runs before the page shows the hint.
+  act(() => {
+    freshReads(cache).noteHint()
+    fireEvent.click(button)
+  })
+  expect(api.processing.replaceSession).not.toHaveBeenCalled()
+})
+
+test('settings another page was already reading let Start fresh run once they land', async () => {
+  const api = clients(failedJob({ allowed: true, settings_revision: '1' }))
+  const cache = createServerQueryClient()
+  const settings = deferred<ReturnType<typeof agentSettings>>()
+  // This page's own read never answers; only the one below does.
+  api.agents.settings.mockReturnValue(deferred<never>().promise)
+  // As the Agents page leaves it: a request still out when this page opens.
+  const key = serverQueryKey(scope, 'agent-settings')
+  void cache.fetchQuery({
+    queryKey: key,
+    queryFn: freshReads(cache).track(key, () => settings.promise),
+  })
+  mount(api, 'research', H.job, undefined, batch, cache)
+  const drawer = await screen.findByRole('dialog')
+  const button = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  expect(button).toHaveAccessibleDescription('Updating…')
+  await act(async () => settings.resolve(agentSettings('1', null)))
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+  fireEvent.click(button)
+  await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledOnce())
+})
+
+test('a row doesn’t give a refusal made with settings that have since changed', async () => {
+  const refusal = {
+    allowed: false,
+    reason: 'agent_settings_required',
+    settings_revision: '1',
+  } as const
+  // The row still shows an earlier attempt than Processing does.
+  const row = sessionRow({
+    attempt_id: S.attempt(9),
+    batch_id: H.batch,
+    job_id: H.job,
+    subject_id: H.lot,
+    state: 'failed',
+    session_state: 'failed',
+  })
+  const api = clients(failedJob(refusal), sessionList({ sessions: [row] }))
+  api.agents.settings.mockResolvedValue(agentSettings('2', null))
+  api.processing.read
+    .mockResolvedValueOnce(snapshotWith(failedJob(refusal)))
+    .mockReturnValue(deferred<never>().promise)
+  mount(api, 'overview')
+  const card = await screen.findByRole('region', { name: 'Agent sessions' })
+  const recovery = await within(card).findByRole('group', { name: /^Recover/ })
+  const button = within(recovery).getByRole('button', { name: 'Start fresh' })
+  // Processing is read again for the newer settings; until then no reason stands.
+  await waitFor(() => expect(api.processing.read).toHaveBeenCalledTimes(2))
+  expect(button).toHaveAccessibleDescription('Updating…')
 })

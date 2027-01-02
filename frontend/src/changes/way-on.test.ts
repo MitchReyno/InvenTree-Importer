@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SupportedEffectResultDto } from '@invimport/contracts'
+import type { StepRecordDto, SupportedEffectResultDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import {
   BARCODE_KEY,
@@ -7,7 +7,6 @@ import {
   NOT_MADE,
   PARAMETER_KEY,
   PART_KEY,
-  RULED_OUT,
   catalogueRun,
   categoryDeleted,
   kept,
@@ -18,9 +17,11 @@ import { partRun } from '#/components/changes/fixtures/existing-part-round'
 import { goneEnding, neverSentLead, openLots, sentAgain, wayOn, wayOnNow } from './way-on'
 
 type Results = Parameters<typeof catalogueRun>[0]
-type Later = Pick<SupportedEffectResultDto, 'may_prepare_again' | 'prepared_again'>
+type Later = Partial<SupportedEffectResultDto>
+type StepKind = SupportedEffectResultDto['kind']
 
 const again: Later = { may_prepare_again: true }
+const PART_501: StepRecordDto = { model: 'part', pk: '501' }
 const taken: Later = { ...again, prepared_again: { round_number: '3', run_id: null } }
 
 function wayFor(key: string, results: Results, later: Later = {}, roundOver = true) {
@@ -80,29 +81,22 @@ describe('the one way on for a step a round never made', () => {
     }
   })
 
-  it('is InvenTree for a value whose lots are done, once its round is over', () => {
+  it('is its record in InvenTree once no round can send it, and its own round is over', () => {
     const refused = { ...madeBefore(PARAMETER_KEY), [PARAMETER_KEY]: refusal('data') }
-    expect(wayFor(PARAMETER_KEY, refused)?.text).toBe('Add it to the Part in InvenTree instead.')
+    expect(wayFor(PARAMETER_KEY, refused, { goes_on: PART_501 })).toEqual({
+      text: 'Add it to the Part in InvenTree instead.',
+      on: PART_501,
+    })
     // The round may still free the lot.
-    expect(wayFor(PARAMETER_KEY, refused, {}, false)).toBeNull()
+    expect(wayFor(PARAMETER_KEY, refused, { goes_on: PART_501 }, false)).toBeNull()
   })
 
-  it('is nothing where InvenTree has no record to put it on, or it is a record of its own', () => {
-    const partRefused = { ...madeBefore(PART_KEY), [PART_KEY]: refusal('name') }
-    expect(wayFor(PARAMETER_KEY, partRefused)).toBeNull()
-    expect(wayFor(PART_KEY, partRefused)).toBeNull()
-    expect(wayFor(BARCODE_KEY, { ...madeBefore(LOT), [LOT]: RULED_OUT })).toBeNull()
-  })
-
-  it('is InvenTree for a stock item’s notes, while it has the item', () => {
-    const [step] = catalogueRun({}).supported_effects!
-    const refused = { ...step!, kind: 'stock_note' as const, rejected: true as const }
-    const note = { ...refused, may_prepare_again: undefined, prepared_again: undefined }
-    expect(wayOn({ ...note, stock_item: '7101' }, [], true)?.text).toBe(
-      'Add it to the stock item in InvenTree instead.',
-    )
-    expect(wayOn(note, [], true)).toBeNull()
-    expect(wayOn({ ...note, stock_item: '7101', target_deleted: true }, [], true)).toBeNull()
+  it('is nothing where what ruled it out is said already, or nobody is needed', () => {
+    const refused = { ...madeBefore(PARAMETER_KEY), [PARAMETER_KEY]: refusal('data') }
+    const on = { goes_on: PART_501 }
+    expect(wayFor(PARAMETER_KEY, refused, { ...on, needs_nobody: true })).toBeNull()
+    expect(wayFor(PARAMETER_KEY, refused, { ...on, target_deleted: true })).toBeNull()
+    expect(wayFor(PARAMETER_KEY, refused, { ...on, conflict: 'part_missing' })).toBeNull()
   })
 
   it('is nothing for a step that was made, kept, or can still be sent', () => {
@@ -136,21 +130,92 @@ describe('what was for a purchase order', () => {
     const needs = { ...line, deleted_need: made.operation_key }
     expect(wayOn(needs, [gone, needs], true)).toMatchObject(anew)
   })
+})
 
-  it('can be done there by hand, once InvenTree has the order', () => {
-    const note = { ...stopped, kind: 'order_note' as const, rejected: true as const }
-    expect(wayOn(note, [made, note], true)).toEqual({
-      text: 'Add it to the purchase order in InvenTree instead.',
-    })
-    const complete = {
-      ...stopped,
-      kind: 'complete_order' as const,
-      conflict: 'order_left_as_is' as const,
+const ITEM: StepRecordDto = { model: 'stockitem', pk: '7101' }
+const MAKER_PART: StepRecordDto = { model: 'manufacturerpart', pk: '8101' }
+const ORDER: StepRecordDto = { model: 'purchaseorder', pk: '12' }
+
+const ON_PART = 'Add it to the Part in InvenTree instead.'
+const TO_ITEM = 'Add it to the stock item in InvenTree instead.'
+const ON_ITEM = 'Set it on the stock item in InvenTree instead.'
+
+/** The record each kind of step goes on, and what is said to do there; null for no advice. */
+const KINDS: Record<StepKind, [StepRecordDto, string] | null> = {
+  parameter: [PART_501, ON_PART],
+  parameter_fill: [PART_501, ON_PART],
+  parameter_change: [PART_501, 'Change it on the Part in InvenTree instead.'],
+  manufacturer: [PART_501, ON_PART],
+  supplier: [PART_501, ON_PART],
+  add_manufacturer_part: [PART_501, ON_PART],
+  add_supplier_part: [PART_501, ON_PART],
+  part_attachment: [PART_501, ON_PART],
+  part_image: [PART_501, ON_PART],
+  datasheet_fill: [PART_501, ON_PART],
+  manufacturer_datasheet: [MAKER_PART, 'Add it to the manufacturer part in InvenTree instead.'],
+  link_stock_barcode: [ITEM, ON_ITEM],
+  stock_tags: [ITEM, ON_ITEM],
+  stock_note: [ITEM, TO_ITEM],
+  stock_attachment: [ITEM, TO_ITEM],
+  order_note: [ORDER, 'Add it to the purchase order in InvenTree instead.'],
+  complete_order: [ORDER, 'Complete the order in InvenTree instead.'],
+  // Each goes with its lots, which a round sends.
+  create_order_line: null,
+  issue_order: null,
+  create_stock: null,
+  create_part: null,
+  create_location: null,
+  create_company: null,
+  create_manufacturer: null,
+  create_category: null,
+  create_template: null,
+  create_category_link: null,
+  create_order: null,
+}
+
+describe('a step no round can send, by its kind', () => {
+  const refused = {
+    ...catalogueRun({}).supported_effects![0]!,
+    ...refusal(),
+    dependencies: [],
+    may_prepare_again: undefined,
+  }
+  const kinds = Object.entries(KINDS) as [StepKind, [StepRecordDto, string] | null][]
+
+  it.each(kinds)('%s is done on its record while that is there', (kind, expected) => {
+    const step = { ...refused, kind }
+    // The server hasn't got the record's number.
+    expect(wayOn(step, [], true)).toBeNull()
+    if (!expected) {
+      expect(wayOn({ ...step, goes_on: ORDER }, [], true)).toBeNull()
+      return
     }
-    expect(wayOn(complete, [complete], true)).toEqual({
-      text: 'Complete the order in InvenTree instead.',
-    })
-    expect(wayOn(note, [{ ...made, certainty: 'none' }, note], true)).toBeNull()
+    const [on, text] = expected
+    expect(wayOn({ ...step, goes_on: on }, [], true)).toEqual({ text, on })
+
+    const gone = { ...on, deleted: true as const }
+    const way = wayOn({ ...step, goes_on: gone }, [], true)
+    expect(way?.on).toEqual(gone)
+    expect(way?.text).toMatch(
+      new RegExp(`#${on.pk} was deleted in InvenTree, so it can’t be done there either\\.$`),
+    )
+  })
+
+  it('leaves an order as it is, to be completed there', () => {
+    const left = { ...refused, rejected: undefined, conflict: 'order_left_as_is' as const }
+    const way = wayOn({ ...left, kind: 'complete_order', goes_on: ORDER }, [], true)
+    expect(way?.text).toBe('Complete the order in InvenTree instead.')
+  })
+
+  it('says the same once its batch is archived', () => {
+    const step = { ...refused, kind: 'stock_note' as const, goes_on: ITEM }
+    const run = { operations: [], supported_effects: [step] }
+    const batch = { archived: true, lots: [] }
+    expect(wayOnNow(step, run, batch, new Set(), true)).toEqual({ text: TO_ITEM, on: ITEM })
+    const gone = { ...step, goes_on: { ...ITEM, deleted: true as const } }
+    expect(wayOnNow(gone, run, batch, new Set(), true)?.text).toBe(
+      'Stock item #7101 was deleted in InvenTree, so it can’t be done there either.',
+    )
   })
 })
 

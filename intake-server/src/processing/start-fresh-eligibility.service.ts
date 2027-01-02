@@ -145,8 +145,12 @@ function mediaOf(job: CurrentJob, inputs: BatchInputs): MediaInputScopeResult | 
     : { kind: 'blocked', code: availability.blockedCode }
 }
 
-function refused(reason: StartFreshRefusal): StartFreshEligibilityDto {
-  return { allowed: false, reason }
+/** A refusal, with the settings revision it used; most are decided before settings are read. */
+function refused(
+  reason: StartFreshRefusal,
+  settingsRevision: string | null = null,
+): StartFreshEligibilityDto {
+  return { allowed: false, reason, settings_revision: settingsRevision }
 }
 
 /**
@@ -319,6 +323,7 @@ async function jobEligibility(
     }
   }
   const settings = await readSettings()
+  const settingsRevision = settings?.revision ?? null
   try {
     // Only sealing tells whether the input fits. `readTransaction` asks for the facts the jobs'
     // briefs share once.
@@ -350,9 +355,9 @@ async function jobEligibility(
     }
   } catch (error) {
     if (error instanceof ProcessingError && REFUSALS.has(error.code)) {
-      return refused(error.code as StartFreshRefusal)
+      return refused(error.code as StartFreshRefusal, settingsRevision)
     }
     throw error
   }
-  return { allowed: true }
+  return { allowed: true, settings_revision: settingsRevision }
 }

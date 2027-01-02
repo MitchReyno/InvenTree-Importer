@@ -42,6 +42,7 @@ import { hostAgentProfile, vmAgentProfile } from './sessions/session-policy.ts'
 import { batchVersionBlobs } from '#/media/reads.service.ts'
 import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
+import { jobsTakingMessages } from '#/agents/tools/inbox.service.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import { canCancelProcessingAttempt } from './state.service.ts'
 import { readStageHolds } from './field-questions.service.ts'
@@ -352,7 +353,11 @@ function waitingBlocker(
 ) {
   const own = job.subjectId === null ? undefined : media.get(job.subjectId)
   if (!own?.available) {
-    return own?.partAttachment ? ('unsupported_processing_input' as const) : undefined
+    if (own?.partAttachment) {
+      return 'unsupported_processing_input' as const
+    }
+    // The claim fails it for this, but only once a session has a free slot.
+    return own?.blockedCode === 'media_input_capacity' ? own.blockedCode : undefined
   }
   return waitingInputBlocker(capture, job.subjectId!, {
     manifest: own.inputs.bytes.toString('utf8'),
@@ -379,7 +384,7 @@ export async function processingSnapshot(
   const retainedJobs = await selectedJobs(client, capture.id)
   const waiting = await unclaimedJobs(client, capture.id)
   const retired = retiredLotIds(capture)
-  const ended = (await endedJobs(client, capture.id)).filter((job) => !retired.has(job.subjectId))
+  const ended = (await endedJobs(client, capture)).filter((job) => !retired.has(job.subjectId))
   const unattached = [...waiting, ...ended]
   const media = await readProcessingMediaScopes(
     client,
@@ -405,6 +410,7 @@ export async function processingSnapshot(
   const sessionJobIds = retainedJobs
     .filter((job) => sessionStates.get(job.attemptId))
     .map((job) => job.id)
+  const chatEligible = await jobsTakingMessages(client, sessionJobIds, capture.archived)
   // Start fresh and the continuations ask the same of the same lots.
   const holds = readStageHolds(client)
   const eligibility = startFresh
@@ -514,7 +520,13 @@ export async function processingSnapshot(
       ),
       ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
       ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
-      ...(sessionState ? { session_state: sessionState } : {}),
+      ...(sessionState
+        ? {
+            session_state: sessionState,
+            // The job as stored: one whose media is unavailable reads superseded but takes chat.
+            chat_eligible: chatEligible.has(job.id) && job.attemptId === job.currentAttemptId,
+          }
+        : {}),
       ...(continuation ? { continuation } : {}),
       ...(latestStatus ? { latest_status: latestStatus } : {}),
       ...(sessionState ? { earlier_sessions: earlier.get(job.id) ?? 0 } : {}),
@@ -554,13 +566,18 @@ export async function processingSnapshot(
     })
   }
   for (const job of ended) {
-    jobs.push(await detached(job, capture.archived ? 'superseded' : job.state))
+    jobs.push({
+      ...(await detached(job, job.state)),
+      // Only the claim fails a waiting lot, for inputs over what one session takes.
+      ...(job.state === 'failed' ? { blocked_code: 'media_input_capacity' as const } : {}),
+    })
   }
   const configured = Buffer.byteLength(config.channelSecret) >= MIN_CHANNEL_SECRET_BYTES
   const snapshot: ProcessingSnapshotDto = {
     runner_status: configuredRunnerStatus(configured, config),
     batch_id: capture.id,
     capture_revision: capture.revision,
+    archived: capture.archived,
     jobs,
     cursor: capture.cursor,
     ...((await pausedAmong(client, [capture.id])).size ? { paused: true as const } : {}),
@@ -740,7 +757,8 @@ export async function processingSummary(
       ...(interruptedSessions.get(job.attemptId)
         ? { session_state: interruptedSessions.get(job.attemptId)! }
         : {}),
-      open_questions: openCountByJob.get(job.id) ?? 0,
+      // The counts are by attempt, and a group's other lots may still be current.
+      open_questions: state === 'superseded' ? 0 : (openCountByJob.get(job.id) ?? 0),
     })),
   }
 }

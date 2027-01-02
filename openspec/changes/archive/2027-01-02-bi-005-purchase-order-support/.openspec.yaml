@@ -1,0 +1,22 @@
+schema: bench-intake
+created: 2026-11-04
+x-planning:
+  type: Feature
+  priority: Unassessed
+  size: L
+  decision: Done
+  prerequisites:
+    - bi-043-import-parity-with-cli
+    - bi-085-write-to-inventree-1-7
+  evidence: Mitch agreed to the plan on 2026-12-29.
+  delivery:
+    mergedImplementation: "#1721"
+    acceptance: A batch makes a purchase order, adds to it over later rounds and
+      completes it. All 173 checks of the qualification passed on the local
+      InvenTree 1.7.8 on 2027-01-01.
+  intent: Enable purchase-order creation from retained batch supplier and order
+    context through explicit review, approval and supervised execution. Assess
+    order numbering, dates, line mapping, duplicate prevention and
+    uncertain-result recovery before enabling the currently disabled controls.
+  id: BI-005
+  previousName: purchase-order-support

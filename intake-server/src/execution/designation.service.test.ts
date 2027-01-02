@@ -20,12 +20,12 @@ const designation: Designation = {
   targetId: testId('b', 3),
   contextId: testId('b', 4),
   origin: 'http://127.0.0.1:4320',
-  capability: 'inventree-effects/1',
+  capability: 'inventree-effects/2',
   kind: 'local',
   label: 'Bench',
   writerUsername: 'writer',
   writerUserId: '7',
-  apiVersion: 530,
+  apiVersion: 570,
 }
 const profile: TargetProfile = {
   kind: 'designated-inventree',
@@ -34,7 +34,7 @@ const profile: TargetProfile = {
   origin: designation.origin,
   protectedOrigins: [],
   credential: TOKEN,
-  effectsCapability: 'inventree-effects/1',
+  effectsCapability: 'inventree-effects/2',
 }
 
 const pool = (held: Designation | null = designation) =>
@@ -63,7 +63,7 @@ describe('designation.service', () => {
       { origin: 'https://inventree.example' },
       { targetId: testId('b', 9) },
       { contextId: testId('b', 9) },
-      { effectsCapability: 'owned-fake-effects/4' as const },
+      { effectsCapability: 'owned-fake-effects/5' as const },
     ]) {
       await expect(
         bindDesignatedProfile(pool(), DEPLOYMENT, { ...profile, ...change }),
@@ -83,7 +83,7 @@ describe('designation.service', () => {
   })
 
   describe('the check before a dispatch', () => {
-    const ROOT = { server: 'InvenTree', version: '1.5.0', apiVersion: 530 }
+    const ROOT = { server: 'InvenTree', version: '1.7.8', apiVersion: 570 }
     const WRITER = { pk: 7, username: 'writer' }
 
     interface Answer {
@@ -131,7 +131,7 @@ describe('designation.service', () => {
     })
 
     test('a server upgraded to an unsupported version is refused before the writer is read', async () => {
-      assert.deepEqual(await refused({ root: { ...ROOT, version: '1.7.8', apiVersion: 570 } }), {
+      assert.deepEqual(await refused({ root: { ...ROOT, version: '1.8.0', apiVersion: 590 } }), {
         reason: 'server_version_unsupported',
         sent: VERSION_ONLY,
       })

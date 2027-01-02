@@ -72,6 +72,7 @@ const processing: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: '8',
   runner_status: 'fixture_only',
+  archived: false,
   cursor: batch.cursor,
   jobs: [],
 }
@@ -635,7 +636,7 @@ describe('Processing › Match', () => {
     await waitFor(() =>
       expect(client.checkMatches).toHaveBeenCalledWith(
         batchId,
-        { lot_ids: [resistor, capacitor, crystal, reel, tube, unsearched] },
+        { scope: 'batch' },
         expect.any(String),
       ),
     )

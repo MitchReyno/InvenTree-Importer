@@ -5,8 +5,8 @@ import {
   type inventoryTransport,
 } from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
-import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
-import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { parseAttachmentMultipart } from '#test/fixtures/mock-inventree/multipart.ts'
+import { INVALID_CHOICE } from '#test/fixtures/mock-inventree/shared.ts'
 import { fakeOrders } from './fake-orders.ts'
 import { caseNamed, recordingsOf } from './inventree-recordings.ts'
 
@@ -89,7 +89,7 @@ const CREATED_FIELDS: Record<string, Fields> = {
   create_manufacturer: { email: '', image: null },
 }
 
-/** The catalogue the plans' Parts name, as `effectsFakeRequest` answers for it. */
+/** The catalogue the plans' Parts name, as `unseededCatalogue` names it. */
 const CATALOGUE: Record<string, (pk: string) => Fields> = {
   get_category: (pk) => ({ pk, name: 'Resistors', structural: false }),
   get_parameter_template: (pk) => ({
@@ -140,7 +140,7 @@ export function fakeInventory(instead: Instead = () => undefined) {
     if (deletedParts.has(pk)) {
       return null
     }
-    const existing = { pk, name: `Existing Part ${pk}`, category: '81' }
+    const existing = { pk, name: `Existing Part ${pk}`, category: '81', locked: false }
     return records.get(`create_part:${pk}`) ?? (Number(pk) < FIRST.create_part ? existing : null)
   }
 
@@ -177,7 +177,7 @@ export function fakeInventory(instead: Instead = () => undefined) {
       const made = creates.flatMap((create) => records.get(`${create}:${pk}`) ?? [])
       return found(made[0] ?? CATALOGUE[kind]!(pk))
     },
-    // As `/4`'s and `/5`'s own fake lists it (`newestStock`), which has the source of each rule.
+    // As the owned fake lists it (`newestStock`), which has the source of each rule.
     listNewestStock: ({ part, createdAfter, offset }: StockListed) => {
       if (!partRow(part)) {
         return { status: 400, body: { part: [INVALID_CHOICE] } }
@@ -356,7 +356,7 @@ export function fakeInventory(instead: Instead = () => undefined) {
     refuse: (kind: string, reply: Reply | 'drop') => refusals.set(kind, reply),
     /** Gives a Part a default location. */
     setDefaultLocation: (part: string, location: string) => defaultLocations.set(part, location),
-    /** Deletes a Part and its stock (`deletePart`, tests/fixtures/inventree-1.5.0-fake.ts). */
+    /** Deletes a Part and its stock (`deletePart`, tests/fixtures/mock-inventree/stock-and-files.ts). */
     deletePart: (part: string) => {
       deletedParts.add(part)
       for (const [key, row] of records) {

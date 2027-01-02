@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { transaction } from '#/db/database.ts'
 
@@ -28,7 +28,7 @@ async function removePhoto({ fixture, batchId }: Batch, evidenceId: string) {
     'SELECT revision::text FROM media_batch WHERE batch_id=$1',
     [batchId],
   )
-  await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+  await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
     expected_revision: media.rows[0].revision,
     change: { kind: 'remove', evidence_ids: [evidenceId] },
   })

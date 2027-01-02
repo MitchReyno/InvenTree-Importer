@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import type { BatchMatchDto, SealedMatchDto, SessionRevisionV2Dto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from './examine-trigger.service.ts'
@@ -150,7 +150,7 @@ describe('what an edit makes stale', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, observation.evidence_version_id],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -397,7 +397,7 @@ describe('what an edit makes stale', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, reelVersion],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -472,8 +472,7 @@ describe('what an edit makes stale', () => {
       (published.issues ?? []).map((issue) => issue.path),
       ['/proposal/relies_on/sources/2'],
     )
-    // A correction and a first assignment in one save still reach the lead.
-    const crystal = await batch.lot('16 mhz crystal')
+    // A correction reaches the lead while the observation is still in no lot.
     await edit(fixture, batchId, {
       kind: 'observation',
       observation_id: String(loose.id),
@@ -481,7 +480,6 @@ describe('what an edit makes stale', () => {
       page: sample.page,
       region: sample.region,
       readings: { markings: ['LED 0603 red, loose'] },
-      lot_id: crystal.id,
     })
     const told = (await revisions(fixture, batch.leadJob)).flatMap((item) => item.changes ?? [])
     assert.ok(
@@ -524,15 +522,12 @@ describe('what an edit makes stale', () => {
       }),
     )
     assert.strictEqual(counted.ok, true, JSON.stringify(counted))
-    const bulk = async (preview: boolean) => {
-      const current = await snapshotOf(fixture, batchId)
-      // This fixture's API role has no Review grants; the database owner stands in for it.
-      await operatorReviewService(fixture.db.pool, fixture.config).bulkEdit(batchId, randomUUID(), {
-        expected_revision: current.revision,
-        preview,
-        lot_ids: [crystal.id],
-        change: { quantity: { mode: 'set', value: '12' } },
-      })
+    // This fixture's API role has no Review grants; the database owner stands in for it.
+    const review = operatorReviewService(fixture.db.pool, fixture.config)
+    const command = {
+      expected_revision: (await snapshotOf(fixture, batchId)).revision,
+      lot_ids: [crystal.id],
+      change: { quantity: { mode: 'set' as const, value: '12' } },
     }
     const staleOf = async () =>
       (
@@ -541,12 +536,12 @@ describe('what an edit makes stale', () => {
           [counted.id],
         )
       ).rows[0]?.reason
-    await bulk(true)
+    const { impact } = await review.bulkEdit(batchId, randomUUID(), { ...command, preview: true })
     const quantityNow = async () =>
       (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === crystal.id)!.quantity
     assert.notDeepEqual(await quantityNow(), { mode: 'set', value: '12' })
     // The operator's quantity takes precedence over the lead's facts and leaves them current.
-    await bulk(false)
+    await review.bulkEdit(batchId, randomUUID(), { ...command, preview: false, previewed: impact })
     assert.deepInclude(await quantityNow(), { mode: 'set', value: '12' })
     assert.strictEqual(await staleOf(), undefined)
     // It hears only that its own quantity was replaced.

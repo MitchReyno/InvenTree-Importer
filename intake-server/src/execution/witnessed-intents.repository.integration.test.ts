@@ -4,13 +4,13 @@ import { assert, describe, expect, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { sha256 } from '#/digest.ts'
 import { ExternalGate, reconcileWitnesses } from '#/execution/ownership.service.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 
 useSystemClock()
 
 describe('witnessed-intents.repository', () => {
   /** A settled round with one provenance file uploaded: its intent, and the witness left for it. */
-  async function uploaded(f: Awaited<ReturnType<typeof fifthEffectsFixture>>) {
+  async function uploaded(f: Awaited<ReturnType<typeof effectsFixture>>) {
     const { runId, plan } = await f.reserve()
     assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
     const { pool } = f.fixture.db
@@ -45,7 +45,7 @@ describe('witnessed-intents.repository', () => {
   }
 
   test('a provenance file’s witness lets the next round write, and an unknown one stops it', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { intentId, witness } = await uploaded(f)
     await witness(intentId)

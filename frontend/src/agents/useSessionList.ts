@@ -4,14 +4,15 @@ import type { AgentSessionFilter, AgentSessionListDto } from '@invimport/contrac
 import { freshReads } from '#/queries/fresh-reads'
 import { recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
 import { useServerScope } from '#/context'
+import { worstStanding } from '#/queries/standing'
 import { useReadsAfterHint } from '#/queries/useReadAfterHint'
 import {
-  localDayBounds,
   mergedRows,
   rowsFromStalePages,
   sessionListKey,
   type SessionListRead,
 } from './session-list'
+import { useLocalDay } from './useLocalDay'
 
 type Options = {
   filter: AgentSessionFilter
@@ -30,7 +31,7 @@ type Options = {
  */
 export function useSessionList(read: SessionListRead, options: Options) {
   const scope = useServerScope()
-  const day = localDayBounds(new Date())
+  const day = useLocalDay()
   const base = {
     filter: options.filter,
     ...day,
@@ -78,8 +79,19 @@ export function useSessionList(read: SessionListRead, options: Options) {
     })),
   })
   const laterCurrent = useReadsAfterHint(laterKeys, 'shown')
+  const laterNonStatus = useReadsAfterHint(laterKeys, 'nonStatus')
+  const registry = freshReads(queryClient)
+  const laterHealthy = later.map(
+    (page, index) =>
+      !page.isError &&
+      page.fetchStatus !== 'paused' &&
+      !registry.unavailableSinceRead(laterKeys[index]),
+  )
   const current = !fresh.query.isPlaceholderData
   const pages = current ? [fresh.query.data, ...later.map((page) => page.data)] : []
+  const rowStale = rowsFromStalePages(pages, [fresh.nonStatusCurrent, ...laterNonStatus])
+  const healthy = [fresh.phase !== 'failed', ...laterHealthy]
+  const rowFailed = rowsFromStalePages(pages, healthy)
   const last = later.at(-1)
   const lastPage = cursors.length ? last?.data : fresh.query.data
   const next = current && cursors.length === extra ? (lastPage?.next_before ?? null) : null
@@ -98,8 +110,24 @@ export function useSessionList(read: SessionListRead, options: Options) {
     /** Shown until the selected filter's first read lands, so the chips stay in place. */
     previous: fresh.query.data,
     rows: mergedRows(pages),
-    /** Rows a page read before the last status hint supplied: their status lines may be old. */
-    statusStale: rowsFromStalePages(pages, [fresh.displayCurrent, ...laterCurrent]),
+    /**
+     * Rows a page read before the last status hint supplied, with a newer read due: their status
+     * lines may be old. A page that can't be read isn't updating, and `standing` says so.
+     */
+    statusStale: rowsFromStalePages(
+      pages,
+      [fresh.displayCurrent, ...laterCurrent].map((shown, page) => shown || !healthy[page]),
+    ),
+    /** Rows from a page a session change has made old: what they say beyond status may be too. */
+    rowStale,
+    /** Rows from a page whose own last read failed, paused or ran out of time. */
+    rowFailed,
+    /** How the counts, totals and every loaded row stand together. */
+    standing: worstStanding([
+      fresh.standing,
+      rowFailed.size ? 'unavailable' : 'current',
+      rowStale.size ? 'updating' : 'current',
+    ]),
     canLoadMore: next !== null,
     loadingMore: last?.isPending === true && !last.isError,
     // A failed re-read of any added page counts: its rows stay but may be out of date.

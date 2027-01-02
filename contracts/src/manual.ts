@@ -133,9 +133,7 @@ export const ManualPartAttachment = Type.Union([
   object({ ...partAttachmentFields, part_id: Type.Null(), part_operation_key: Id }),
 ])
 const capability = Type.Union([
-  Type.Literal('owned-fake-effects/4'),
   Type.Literal('owned-fake-effects/5'),
-  Type.Literal('inventree-effects/1'),
   Type.Literal('inventree-effects/2'),
 ])
 const recordFileModel = Type.Union([

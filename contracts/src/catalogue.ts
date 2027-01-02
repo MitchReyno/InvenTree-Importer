@@ -18,6 +18,8 @@ export const CatalogueModel = Type.Union([
   Type.Literal('location'),
   Type.Literal('supplier'),
   Type.Literal('category'),
+  Type.Literal('manufacturer'),
+  Type.Literal('parameter_template'),
 ])
 export const CatalogueQuery = object({
   q: Type.String({
@@ -45,6 +47,22 @@ export const CatalogueSupplier = object({
   description,
   manufacturer: Type.Boolean(),
 })
+export const CatalogueManufacturer = object({
+  kind: Type.Literal('manufacturer'),
+  pk: PositivePk,
+  name: label,
+  description,
+  supplier: Type.Boolean(),
+})
+/** A template a Part's parameter can use: enabled, and for Parts or every model. */
+export const CatalogueParameterTemplate = object({
+  kind: Type.Literal('parameter_template'),
+  pk: PositivePk,
+  name: label,
+  description,
+  /** Empty for a template without units. */
+  units: Type.String({ maxLength: 2048 }),
+})
 export const CatalogueCategory = object({
   kind: Type.Literal('category'),
   pk: PositivePk,
@@ -56,7 +74,13 @@ export const CatalogueCategory = object({
   /** Holds only subcategories, so InvenTree refuses a Part in it. */
   structural: Type.Boolean(),
 })
-export const CatalogueRecord = Type.Union([CatalogueLocation, CatalogueSupplier, CatalogueCategory])
+export const CatalogueRecord = Type.Union([
+  CatalogueLocation,
+  CatalogueSupplier,
+  CatalogueCategory,
+  CatalogueManufacturer,
+  CatalogueParameterTemplate,
+])
 
 /** `loaded` records were read out of `total` reported by the target; truncated means partial. */
 export const CatalogueCoverage = object({
@@ -92,6 +116,8 @@ export const catalogueSchemas = {
   CatalogueLocation,
   CatalogueSupplier,
   CatalogueCategory,
+  CatalogueManufacturer,
+  CatalogueParameterTemplate,
   CatalogueRecord,
   CatalogueCoverage,
   CatalogueSearch,

@@ -7,6 +7,7 @@ import {
   BUILT_IN_MODEL_CATALOG,
   validate,
   type AgentModelCatalogDto,
+  type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
@@ -448,6 +449,143 @@ test('a step page drops the pill while the list is from an earlier sign-in, and 
   read.mockResolvedValue(modelCatalog())
   await act(() => vi.advanceTimersByTimeAsync(1_100))
   expect(await screen.findByRole('link', { name: /Not offered: Opus 4\.6/ })).toBeVisible()
+})
+
+test.each([
+  ['overview', 'Needs you'],
+  ['research', 'Research'],
+] as const)(
+  'the %s says its states are old once Processing can’t be read',
+  async (view, heading) => {
+    const client = clientFixture()
+    const { queryClient } = mountView(client, view)
+    await screen.findByRole('heading', { name: heading })
+    expect(screen.queryByText('Status unavailable')).toBeNull()
+
+    vi.mocked(client.read).mockRejectedValue(new Error('down'))
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: serverQueryKey(scope, 'processing', batchId),
+      })
+    })
+    const said = await screen.findAllByText('Status unavailable', {}, { timeout: 5000 })
+    expect(said[0]).toBeVisible()
+  },
+)
+
+test('a lot read since a draft was opened is on the page, which is updating until Processing agrees', async () => {
+  const client = clientFixture()
+  const { queryClient } = mountView(client, 'overview')
+  await screen.findByRole('region', { name: 'Lots' })
+  const revision = String(BigInt(batch.revision) + 1n)
+  act(() => {
+    queryClient.setQueryData(serverQueryKey(scope, 'capture', batchId), {
+      ...batch,
+      revision,
+      lots: [...batch.lots, { ...batch.lots[0], id: attemptId, label: 'Packet added since' }],
+    })
+  })
+  const lots = within(screen.getByRole('region', { name: 'Lots' }))
+  await waitFor(() => expect(lots.getAllByText('Packet added since').length).toBeGreaterThan(0))
+  const progress = within(screen.getByRole('region', { name: 'Progress' }))
+  expect(progress.getByText('Updating…')).toBeVisible()
+
+  vi.mocked(client.read).mockResolvedValue({ ...snapshot, capture_revision: revision })
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
+  })
+  await waitFor(() => expect(progress.queryByText('Updating…')).toBeNull())
+})
+
+test('a photo removed elsewhere, which raises no revision, makes Examine say its readings are older', async () => {
+  const observed: CaptureSnapshotDto = {
+    ...batch,
+    evidence_observations: [
+      {
+        id: attemptId,
+        evidence_version_id: jobId,
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          source_width: 768,
+          source_height: 512,
+        },
+        readings: { markings: ['1N4148'] },
+        visible_count: null,
+        status: 'active',
+        supersedes_observation_id: null,
+        origin: 'agent',
+        agent_session_id: null,
+        operator_edited: false,
+        revision: '1',
+        lot_id: null,
+        suggested_lot_ids: [],
+      },
+    ],
+  }
+  validate('CaptureSnapshot', observed)
+  const queryClient = createServerQueryClient()
+  render(
+    <ServerStateProvider scope={scope} client={queryClient}>
+      <ProcessingWorkspace
+        batch={observed}
+        client={clientFixture()}
+        view="examine"
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  await screen.findByRole('region', { name: 'Lots formed' })
+  const older = /changed since these readings and lots were read/
+  expect(screen.queryByText(older)).toBeNull()
+
+  act(() => {
+    queryClient.setQueryData(serverQueryKey(scope, 'capture', batchId), {
+      ...observed,
+      evidence_observations: [],
+      cursor: { ...batch.cursor, sequence: String(BigInt(batch.cursor.sequence) + 1n) },
+    })
+  })
+  expect(await screen.findByText(older)).toBeVisible()
+})
+
+test('a lot split elsewhere leaves the step totals while a draft keeps the page’s own batch', async () => {
+  const [lot] = batch.lots
+  const [job] = snapshot.jobs
+  const client = clientFixture()
+  const revision = String(BigInt(batch.revision) + 1n)
+  const research = { ...job, stage: 'research' as const, subject_id: lot.id }
+  vi.mocked(client.read).mockResolvedValue({ ...snapshot, jobs: [research] })
+  const { queryClient } = mountView(client, 'overview')
+  const steps = within(await screen.findByRole('list', { name: 'Steps' }))
+  await waitFor(() => expect(steps.getByText(/^Research · \d of 1$/)).toBeVisible())
+
+  // The retired lot's attempted job stays in Processing as history.
+  vi.mocked(client.read).mockResolvedValue({
+    ...snapshot,
+    capture_revision: revision,
+    jobs: [research],
+  })
+  await act(async () => {
+    queryClient.setQueryData(serverQueryKey(scope, 'capture', batchId), {
+      ...batch,
+      revision,
+      lots: [
+        { ...lot, retired: true },
+        { ...lot, id: attemptId, label: 'First half' },
+      ],
+    })
+    await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
+  })
+  await waitFor(() => expect(steps.queryByText(/of 1$/)).toBeNull())
+  const progress = within(screen.getByRole('region', { name: 'Progress' }))
+  expect(progress.queryByText('Updating…')).toBeNull()
 })
 
 test('Examine marks a lot with a field question', async () => {

@@ -129,7 +129,7 @@ The launcher SHALL accept an instance name matching `^[a-z0-9][a-z0-9-]*$`, an a
 
 ### Requirement: Launcher brings up the VM, tunnels and relays
 
-When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), and start four relays on `INTAKE_VM_PORT`, one per provider route: Claude subscription (`INTAKE_VM_CLAUDE_SUBSCRIPTION=1`), Codex subscription (`INTAKE_VM_CODEX_SUBSCRIPTION=1`), Claude API key and Codex API key (`INTAKE_VM_API_KEY_PROVIDER=claude` or `codex`). Each relay SHALL carry only its own route's flag and SHALL run with built-in tools (`INTAKE_VM_BUILTIN_TOOLS=1`). It SHALL NOT forward ports 14315 or 14317, and SHALL NOT open an SSH tunnel for credential management. The development UI SHALL NOT proxy `/personal-runner/claude` or `/personal-runner/codex`.
+When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), and start four relays on `INTAKE_VM_PORT`, one per provider route: Claude subscription (`INTAKE_VM_CLAUDE_SUBSCRIPTION=1`), Codex subscription (`INTAKE_VM_CODEX_SUBSCRIPTION=1`), Claude API key and Codex API key (`INTAKE_VM_API_KEY_PROVIDER=claude` or `codex`). Each relay SHALL carry only its own route's flag, and every lane it offers SHALL run its turns in the tool worker. It SHALL NOT forward ports 14315 or 14317, and SHALL NOT open an SSH tunnel for credential management. The development UI SHALL NOT proxy `/personal-runner/claude` or `/personal-runner/codex`.
 
 #### Scenario: Stopped VM
 
@@ -141,7 +141,7 @@ When it manages the VM, the launcher SHALL, before the agent worker starts, boot
 
 - **GIVEN** real agents in the VM with VM management on, under any setting
 - **WHEN** the launcher starts the relays
-- **THEN** each of the four relays runs with its own route's flag (a subscription flag or `INTAKE_VM_API_KEY_PROVIDER`, never both) and the built-in tools flag, and none runs without tools
+- **THEN** each of the four relays runs with its own route's flag (a subscription flag or `INTAKE_VM_API_KEY_PROVIDER`, never both), and every lane each offers is a `tools` lane
 
 #### Scenario: Credential paths are not proxied
 
@@ -568,6 +568,28 @@ With `--write`, `pnpm dev:wipe-batches`, `pnpm dev:inventree:reset` and `pnpm de
 - **GIVEN** an app paused for a command, whose run booted the VM
 - **WHEN** the developer presses Ctrl-C in `pnpm dev`
 - **THEN** the VM is stopped and the app does not start again
+
+### Requirement: A batch wipe leaves the app able to write
+
+`pnpm dev:wipe-batches --write` SHALL set aside the witness files of an app that writes to the local InvenTree or the built-in mock, after the batches are removed, and MUST NOT delete one. For any other app that has witness files it SHALL refuse before anything is removed and say what the developer can do. Without `--write` it SHALL say which of these would happen.
+
+#### Scenario: Wiped after writing to the local InvenTree
+
+- **GIVEN** an app that has written to the local InvenTree
+- **WHEN** the developer runs `pnpm dev:wipe-batches --write`, then approves a new lot
+- **THEN** the lot is written, and the earlier witness files are kept in a separate folder
+
+#### Scenario: Stopped after the batches are removed
+
+- **GIVEN** a wipe that stopped before every witness file was set aside
+- **WHEN** the app next tries to write
+- **THEN** it refuses, until the developer runs the wipe again
+
+#### Scenario: Another InvenTree was written to
+
+- **GIVEN** an app that has written to an InvenTree other than the local one or the mock
+- **WHEN** the developer runs `pnpm dev:wipe-batches --write`
+- **THEN** it refuses, and the batches and witness files are unchanged
 
 ### Requirement: Local sign-in needs one setting
 

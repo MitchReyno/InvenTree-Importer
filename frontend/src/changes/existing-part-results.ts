@@ -95,7 +95,7 @@ export function changedPart(effect: Effect, batch: CaptureSnapshotDto) {
     return undefined
   }
   const read = batch.observations.findLast((item) => item.model === 'part' && item.pk === pk)
-  return { pk, name: read?.label ?? `Part ${pk}` }
+  return { name: read?.label ?? `Part ${pk}`, path: `web/part/${pk}/` }
 }
 
 /** Whether an effect puts a file on a manufacturer part, which only `/5` plans do. */

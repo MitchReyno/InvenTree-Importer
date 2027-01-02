@@ -446,7 +446,7 @@ describe('runner.service', () => {
   })
 
   test('a chosen link resend or settle waits for the writer, then is claimed', async () => {
-    const fixture = await manualFixture({ media: true, fourth: true })
+    const fixture = await manualFixture({ media: true })
     try {
       for (const choice of LINK_CHOICES) {
         const dispatch = await linkDispatch(fixture, choice)
@@ -484,7 +484,7 @@ describe('runner.service', () => {
   })
 
   test('a cancelled link resend or settle is settled unsent, and the run offers it again', async () => {
-    const fixture = await manualFixture({ media: true, fourth: true })
+    const fixture = await manualFixture({ media: true })
     try {
       for (const choice of LINK_CHOICES) {
         const dispatch = await linkDispatch(fixture, choice)
@@ -507,7 +507,7 @@ describe('runner.service', () => {
   })
 
   test('a link settle the run no longer offers is settled, not left queued', async () => {
-    const fixture = await manualFixture({ media: true, fourth: true })
+    const fixture = await manualFixture({ media: true })
     try {
       const cases = [
         { fault: '', state: 'settled_incomplete', offered: null, held: 0 },
@@ -599,7 +599,7 @@ describe('runner.service', () => {
   })
 
   test('a dispatch whose settlement lost the database is retried, then only inspected', async () => {
-    const fixture = await manualFixture({ media: true, fourth: true })
+    const fixture = await manualFixture({ media: true })
     try {
       const dispatch = await startedDispatch(fixture)
       // Another writer's host claim refuses the launch, so this apply ends with no child started.

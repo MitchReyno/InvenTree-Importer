@@ -24,6 +24,7 @@ from ci_paths import (
     comment_only_paths,
     select_checks,
     select_deep,
+    select_new_seeds,
 )
 import comment_changes
 from comment_changes import is_comment_only_change
@@ -43,6 +44,7 @@ class DeepSelectionTests(unittest.TestCase):
             "test-kit/src/profile.ts",
             "test-kit/package.json",
             "intake-server/tests/deep-files.json",
+            "tooling/test-placement/deep-unit.cjs",
             ".github/workflows/intake-tests.yml",
         ):
             with self.subTest(path=path):
@@ -115,8 +117,28 @@ class DeepSelectionTests(unittest.TestCase):
                 lines = output.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(
                     [line.removesuffix("=true") for line in lines],
-                    [*CHECKS, "deep", "deep_contracts"],
+                    [*CHECKS, "deep", "deep_contracts", "new_seeds"],
                 )
+
+    def test_only_a_nightly_or_manual_run_searches_new_cases(self):
+        for event_name in ("pull_request", "push", *RECHECK_EVENTS):
+            new = event_name in ("schedule", "workflow_dispatch")
+            self.assertEqual(select_new_seeds(event_name), {"new_seeds": new})
+        setting = "\nenv:\n  SEQUENCE_NEW_SEEDS: ${{ inputs.new-seeds && '1' || '' }}\n"
+        for caller, name in (
+            ("test", "test.yml"),
+            ("intake-tests", "intake-tests.yml"),
+        ):
+            for new in (False, True):
+                selected = {
+                    **select_checks(None),
+                    **select_deep("push", None),
+                    "new_seeds": new,
+                }
+                self.assertEqual(workflow_inputs(caller, selected)["new-seeds"], new)
+            text = (WORKFLOWS / name).read_text(encoding="utf-8")
+            self.assertEqual(text.count(setting), 1, name)
+            self.assertFalse(boolean_defaults(name)["new-seeds"], name)
 
 
 class SelectionTests(unittest.TestCase):
@@ -1093,6 +1115,7 @@ def ci_commands(paths, comment_only=(), event_name="push") -> list[str]:
     selected = select_checks(paths, frozenset(comment_only)) | select_deep(
         event_name, paths, frozenset(comment_only)
     )
+    selected |= select_new_seeds(event_name)
     commands = []
     if caller_runs("test"):
         commands += commands_run("test.yml", workflow_inputs("test", selected))
@@ -1263,11 +1286,10 @@ class WorkflowRouteTests(unittest.TestCase):
         # ci.yml leaves `baseline` out, so the declared default is what an ordinary run gets.
         self.assertEqual(
             boolean_defaults("intake-tests.yml"),
-            {"baseline": False, "deep": False, "draft": False},
+            {"baseline": False, "deep": False, "new-seeds": False, "draft": False},
         )
-        self.assertNotIn(
-            "baseline", workflow_inputs("intake-tests", {"intake": True, "deep": False})
-        )
+        selected = {"intake": True, "deep": False, "new_seeds": False}
+        self.assertNotIn("baseline", workflow_inputs("intake-tests", selected))
         # Each kind is required by name, so no job stands in for several.
         suites = workflow_jobs("test.yml")
         self.assertNotIn("intake", suites)
@@ -1326,14 +1348,53 @@ class WorkflowRouteTests(unittest.TestCase):
             jobs["integration"],
         )
 
-    def test_a_deep_run_runs_no_test_twice(self):
-        """Each test a flag deepens either runs once at the deep profile or leaves its usual job."""
-        flip = "TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}\n"
+    def test_a_deep_run_repeats_only_the_seeded_unit_files(self):
+        """A flag adds those files at the deep profile, or moves a test out of its usual job."""
         suites = workflow_jobs("test.yml")
-        for name in ("frontend-other", "frontend-component", "intake-packages"):
-            self.assertEqual(suites[name].count(flip), 1, name)
         intake = workflow_jobs("intake-tests.yml")
-        self.assertEqual(intake["unit"].count(flip), 1)
+        unit_jobs = {
+            "frontend-other": ("test.yml", suites, {"frontend": "vitest"}),
+            "frontend-component": ("test.yml", suites, {"frontend": "vitest"}),
+            "intake-packages": (
+                "test.yml",
+                suites,
+                {
+                    "contracts": "contracts-unit",
+                    "media-decoder": "media-decoder-unit",
+                    "test-kit": "test-kit-unit",
+                },
+            ),
+            "unit": ("intake-tests.yml", intake, {"intake-server": "intake-unit"}),
+        }
+        for name, (workflow, jobs, reports) in unit_jobs.items():
+            run = "node tooling/test-placement/deep-unit.cjs run" + "".join(
+                f' {package} "$RUNNER_TEMP/test-reports/{report}.json"'
+                for package, report in reports.items()
+            )
+            deep_commands = [
+                run + ' 2>&1 | tee "$RUNNER_TEMP/deep.log"',
+                "node tooling/test-placement/deep-unit.cjs compare"
+                ' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/deep.log"',
+            ]
+            # Every file keeps its usual counts, which are what the timings and coverage come from.
+            self.assertIn("      TEST_PROFILE: ci\n", jobs[name])
+            self.assertEqual(jobs[name].count("TEST_PROFILE:"), 1, name)
+            for deep in (False, True):
+                inputs = {
+                    "frontend": True,
+                    "intake": True,
+                    "draft": False,
+                    "baseline": False,
+                    "deep": deep,
+                    "deep-contracts": False,
+                }
+                commands = [
+                    command
+                    for command in commands_run(workflow, inputs, (name,))
+                    if "deep-unit.cjs" in command
+                ]
+                with self.subTest(job=name, deep=deep):
+                    self.assertEqual(commands, deep_commands if deep else [])
         # The shards keep the ci profile, and leave the Deep jobs' files to them.
         self.assertIn("      TEST_PROFILE: ci\n", intake["integration"])
         self.assertIn(
@@ -1464,8 +1525,9 @@ class WorkflowRouteTests(unittest.TestCase):
                 "github.event_name == 'pull_request' || github.event_name == 'push'",
                 jobs[name],
             )
-        # Ten times the work would read as slow tests.
-        self.assertIn("needs.changes.outputs.deep != 'true'", jobs["test-speed"])
+        # That push was judged too. A pull request's deep run is, by its usual counts.
+        self.assertIn("needs.changes.outputs.new-seeds != 'true'", jobs["test-speed"])
+        self.assertNotIn("needs.changes.outputs.deep ", jobs["test-speed"])
 
     def test_comment_only_intake_runs_typecheck_lint_audits_and_formatting(self):
         path = "intake-server/src/agents/child/child.ts"
@@ -1892,6 +1954,7 @@ class GitComparisonTests(unittest.TestCase):
                 "e2e=true",
                 "deep=false",
                 "deep_contracts=false",
+                "new_seeds=false",
             ],
         )
 

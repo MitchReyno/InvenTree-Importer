@@ -5,15 +5,16 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import {
   validate,
   type BatchAttentionDto,
+  type CaptureObservationDto,
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import {
-  batchRecords,
   captureLot,
   captureNote,
   captureSnapshot,
+  batchRecords,
   nextCapture,
 } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -27,7 +28,11 @@ import { createServerQueryClient } from '#/queries/client'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
+import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { deferred } from '#/test/deferred'
+import { observationOf, supplier } from '#/test/inventree-picks'
+import { pickOption, pickerText } from '#/test/picker'
+import { open, readBatch } from '#/test/records-stage'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
@@ -107,6 +112,7 @@ const processing: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: '8',
   runner_status: 'fixture_only',
+  archived: false,
   cursor,
   jobs: [
     {
@@ -399,9 +405,9 @@ test('an automatic retry that works while a draft is unsaved clears the notice a
   await waitFor(() =>
     expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument(),
   )
-  // Read but not adopted: the draft stays at the revision it was made on.
+  // Read but not adopted, which would remount the form; only the header names the newest read.
   expect(screen.getByLabelText('Quantity')).toHaveValue('4')
-  expect(screen.getByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Packet questions, answered' })).toBeInTheDocument()
   expect(cache.getQueryData(serverQueryKey(fixtureScope, 'capture', batchId))).toEqual(answered)
 })
 
@@ -599,7 +605,7 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
         },
       },
       review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-      changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+      changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
       items: [],
       items_truncated: false,
     }
@@ -791,4 +797,101 @@ test('choosing a record without access says why, not that the inventory is unava
   await user.click(await screen.findByRole('option', { name: /Drawer/ }))
   expect(await screen.findByText(/Your session has ended/)).toBeVisible()
   expect(screen.queryByText(/Inventory read unavailable/)).toBeNull()
+})
+
+test('a read that fails after another choice was made says nothing', async () => {
+  const user = userEvent.setup()
+  const slow = deferred<never>()
+  const observe = vi.fn(() => slow.promise)
+  const drawer = {
+    kind: 'location',
+    pk: '41',
+    name: 'Drawer 4',
+    description: '',
+    path: 'Drawer 4',
+    parent_pk: null,
+    structural: false,
+  }
+  const found = {
+    model: 'location',
+    target_context_id: fixtureScope.targetContextId,
+    coverage: { loaded: 1, total: 1, truncated: false },
+  }
+  const catalogue = {
+    candidates: vi.fn(async () => ({ ...found, candidates: [drawer] })),
+    search: vi.fn(async (_id: string, _model: string, query: string) => ({
+      ...found,
+      query,
+      results: [drawer],
+      exact_id: { status: 'not_requested' },
+    })),
+  } as unknown as CatalogueClient
+  render(
+    <Batch
+      id={batchId}
+      client={
+        { read: async () => saved, observe, edit: () => new Promise(() => {}) } as unknown as Client
+      }
+      manual={{} as ManualClient}
+      route={`${batchId}/capture`}
+      onDirtyChange={vi.fn()}
+    />,
+    { cache, clients: { processing: processingClient(), catalogue } },
+  )
+  await user.type(await screen.findByRole('combobox', { name: 'Default location' }), 'Draw')
+  await user.click(await screen.findByRole('option', { name: /Drawer/ }))
+  await waitFor(() => expect(observe).toHaveBeenCalledOnce())
+  await user.type(screen.getByRole('combobox', { name: 'Default location' }), 'Shelf')
+  await user.click(await screen.findByRole('option', { name: /New location/ }))
+  await act(async () => slow.reject(new IntakeRequestError(503, 'inventory_unavailable')))
+  expect(screen.queryByText(/Inventory read unavailable/)).toBeNull()
+})
+
+test('a reload that began before a record was read keeps the choice of it', async () => {
+  const user = userEvent.setup()
+  const mouser = supplier('700', 'Mouser')
+  const before = readBatch
+  const reload = deferred<CaptureSnapshotDto>()
+  const reads = [async () => before, () => reload.promise]
+  const slow = deferred<CaptureObservationDto>()
+  // Newer than the batch shown, so Records offers the reload.
+  const after = nextCapture(before, { events: 1, batch: 1 })
+  const recordReads = [async () => batchRecords(before)]
+  render(
+    // A poll on a slow run would take the read the reload is given.
+    <RetainedPollIntervalContext.Provider value={false}>
+      <Batch
+        id={before.id}
+        client={
+          { read: vi.fn(() => reads.shift()!()), observe: () => slow.promise } as unknown as Client
+        }
+        manual={{} as ManualClient}
+        route={`${before.id}/review/records`}
+        onDirtyChange={vi.fn()}
+      />
+    </RetainedPollIntervalContext.Provider>,
+    {
+      cache,
+      clients: {
+        processing: processingClient(),
+        records: {
+          read: async () => (recordReads.shift() ?? (async () => batchRecords(after)))(),
+        } as unknown as RecordsClient,
+        catalogue: recordCatalogue([mouser], before),
+      },
+    },
+  )
+  await open(user, /^Parts/, 'Carbon film resistor')
+  await pickOption(user, 'Supplier', 'Mouser (#700)')
+  act(() => {
+    void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'records', before.id) })
+  })
+  await user.click(await screen.findByRole('button', { name: 'Load current values' }))
+  await act(async () => slow.resolve(observationOf(mouser, before)))
+  expect(pickerText('Supplier')).toBe('Mouser (#700)')
+  await act(async () => reload.resolve(after))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Load current values' })).toBeNull(),
+  )
+  expect(pickerText('Supplier')).toBe('Mouser (#700)')
 })

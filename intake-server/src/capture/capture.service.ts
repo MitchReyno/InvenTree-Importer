@@ -1389,6 +1389,22 @@ export interface OperatorCommandScope {
 const MAX_CAPTURE_SUBJECTS = 100
 
 /** Lock a batch for a T08 operator command with the same revision and archive rules as edits. */
+/**
+ * The ID of the `place`th lot or Part a command makes at a revision, in UUID form. Lots are read in ID
+ * order, and a Part takes values from its first, so a preview and its apply must make the same ones.
+ */
+function madeSubjectId(batchId: string, revision: string, place: number) {
+  const hex = sha256(JSON.stringify([batchId, revision, place])).toString('hex')
+  const variant = ((parseInt(hex[16], 16) & 3) | 8).toString(16)
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    `${variant}${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-')
+}
+
 export async function lockCaptureForOperatorCommand(
   client: PoolClient,
   config: CaptureBinding,
@@ -1406,13 +1422,15 @@ export async function lockCaptureForOperatorCommand(
   const retiredResult = await selectRetiredLotIds(client, batchId)
   const nextRevision = (BigInt(retained.revision) + 1n).toString()
   let subjectCount = subjects.length
+  let made = 0
   const initial = await snapshot(client, config, batchId, retained)
 
   async function addSubject(kind: 'lot' | 'part', label: string) {
     if (subjectCount >= MAX_CAPTURE_SUBJECTS) {
       fail('capture_capacity', 409)
     }
-    const id = randomUUID()
+    made += 1
+    const id = madeSubjectId(batchId, nextRevision, made)
     await insertSubject(client, { batchId, id, kind, label })
     subjectCount += 1
     return id
@@ -1779,8 +1797,17 @@ export interface CaptureHooks {
     capture: CaptureSnapshotDto,
     fieldBasis: FieldBasisDto,
   ): Promise<void>
-  /** Left out until a purchase order can be asked for, which refuses a save that asks for one. */
-  orderSettings?: OrderSettingsHook
+  /**
+   * Records' check of an edit that confirms a proposed value, under the capture lock: refuses it as
+   * `proposal_changed` unless the record still offers it.
+   */
+  checkProposed?(
+    client: PoolClient,
+    capture: CaptureSnapshotDto,
+    change: CaptureEditDto['change'],
+  ): Promise<void>
+  /** Review's check that a save may change the batch's purchase order as it asks. */
+  orderSettings: OrderSettingsHook
 }
 
 /**
@@ -1904,6 +1931,12 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
         checkNamedCompany(locked.snapshot, 'manufacturer', name, editedManufacturer(input.change))
       }
     }
+    if (input.confirms_proposed) {
+      if (!hooks?.checkProposed) {
+        fail('proposed_values_unavailable', 409)
+      }
+      await hooks.checkProposed(c, locked.snapshot, input.change)
+    }
     if (input.change.kind === 'confirm_company_part' && input.change.choice) {
       const { role, choice, company_name: name } = input.change
       if (name !== undefined) {
@@ -2008,13 +2041,11 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     async edit(id: string, key: string, input: CaptureEditDto) {
       const { change } = input
       const settings = change.kind === 'batch_settings' ? change : null
-      const left = settings && ((await hooks?.orderSettings?.before(id, settings.intent)) ?? null)
+      const left = settings && ((await hooks?.orderSettings.before(id, settings.intent)) ?? null)
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
-        if (settings && hooks?.orderSettings) {
-          await hooks.orderSettings.allow(c, locked.snapshot, settings, left)
-        } else if (settings?.intent.purchase_order) {
-          fail('purchase_order_unavailable', 409)
+        if (settings) {
+          await hooks?.orderSettings.allow(c, locked.snapshot, settings, left)
         }
         // A manufacturer drafted ahead of the answer carries its basis but answers nothing yet.
         const answers = input.field_basis && editedManufacturer(change)

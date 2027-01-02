@@ -10,6 +10,7 @@ import {
   type PdfExtractRecipeDto,
 } from '@invimport/contracts/media'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { Pool, PoolClient } from 'pg'
 import {
   validate,
@@ -36,7 +37,7 @@ import {
 } from './groups.repository.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { advanceMediaRevision, lockMediaBatch } from './batches.service.ts'
-import { mediaSnapshot, operatorMediaSnapshot } from './read.service.ts'
+import { mediaRemovalImpact, mediaSnapshot, operatorMediaSnapshot } from './read.service.ts'
 import { requirePresentEvidence, requirePresentVersion } from './removal/removal.service.ts'
 import { removeEvidence, restoreEvidence } from './removal/removal-edit.service.ts'
 import { DECODER_BUILD } from './media.service.ts'
@@ -245,6 +246,24 @@ async function selectAttachment(
   })
 }
 
+/** A Capture edit can change what a delete does without moving the media revision. */
+async function requireConfirmedImpact(
+  client: PoolClient,
+  binding: CaptureBinding,
+  batchId: string,
+  change: Extract<Change, { kind: 'remove' }>,
+) {
+  const { evidence_ids: _, ...impact } = await mediaRemovalImpact(
+    client,
+    binding,
+    batchId,
+    change.evidence_ids,
+  )
+  if (!isDeepStrictEqual(impact, change.confirmed_impact)) {
+    fail('impact_changed', 409)
+  }
+}
+
 function mediaEventKind(change: Change): EventKind {
   if (change.kind === 'remove') {
     return 'media_removed'
@@ -359,6 +378,7 @@ export async function editMedia(
             await moveEvidence(client, binding, batchId, revision, change)
             break
           case 'remove':
+            await requireConfirmedImpact(client, binding, batchId, change)
             await removeEvidence(client, binding, activeLotIds(capture.snapshot), {
               batchId,
               revision,

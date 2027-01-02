@@ -16,6 +16,10 @@ const batch = {
   lots,
   parts: [],
   observations: [],
+  notes: [],
+  context: [],
+  stock: { lots: [] },
+  evidence_observations: [],
 } as unknown as CaptureSnapshotDto
 const impact: OperatorImpactDto = {
   invalidated_review_subject_ids: [],
@@ -36,9 +40,9 @@ function renderPanel(bulkEdit: OperatorReviewClient['bulkEdit']) {
     <BulkEditPanel
       batch={batch}
       selectedIds={['lot-a', 'lot-b']}
-      activeLotIds={['lot-a', 'lot-b']}
       client={client}
       disabled={false}
+      read={async () => batch}
       reload={reload}
       onDirtyChange={onDirtyChange}
     />,
@@ -66,6 +70,7 @@ test('a previewed bulk edit applies to the selected lots and releases the guard'
     'batch-1',
     expect.objectContaining({
       preview: false,
+      previewed: impact,
       lot_ids: ['lot-a', 'lot-b'],
       change: { quantity: { mode: 'unknown' } },
     }),

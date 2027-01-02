@@ -87,7 +87,7 @@ const attention: BatchAttentionDto = {
   revision: '3',
   processing: { questions: 0, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 2, records: 2 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [
     {
       key: 'decision:r1',
@@ -131,8 +131,10 @@ function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> =
       onOpenSession={vi.fn()}
       activity={[]}
       attention={attention}
+      attentionStanding="current"
       lots={lots}
       matchQuestions={0}
+      standing="current"
       {...overrides}
     />,
   )
@@ -220,7 +222,7 @@ describe('ProcessingOverview', () => {
   })
 
   it('says Needs you is partial when the attention read failed, keeping the agent questions', () => {
-    const { unmount } = overview({ attention: undefined, attentionUnavailable: true })
+    const { unmount } = overview({ attention: undefined, attentionStanding: 'unavailable' })
     const needs = screen.getByRole('region', { name: 'Needs you' })
     expect(needs).toHaveTextContent('Review and Changes items are not listed')
     expect(
@@ -231,7 +233,7 @@ describe('ProcessingOverview', () => {
 
     overview({
       attention: undefined,
-      attentionUnavailable: true,
+      attentionStanding: 'unavailable',
       source: { ...source, questions: [] },
     })
     const empty = screen.getByRole('region', { name: 'Needs you' })
@@ -611,10 +613,33 @@ describe('InstructionField', () => {
     await waitFor(() => expect(pause).toHaveBeenCalledWith(true))
     unmount()
 
-    overview({ source: withSession, pause: { paused: true, change: pause } })
+    const held = overview({ source: withSession, pause: { paused: true, change: pause } })
     const paused = screen.getByRole('region', { name: 'Agent sessions' })
     expect(paused).toHaveTextContent('Paused: no session starts new work until you resume.')
     expect(within(paused).getByRole('button', { name: 'Resume' })).toBeVisible()
+    held.unmount()
+
+    // Another tab may have resumed it since a read that can't be made again.
+    overview({
+      source: withSession,
+      pause: { paused: true, change: pause },
+      standing: 'unavailable',
+    })
+    expect(screen.getByRole('region', { name: 'Agent sessions' })).not.toHaveTextContent(
+      'no session starts new work',
+    )
+  })
+
+  it('shows the sessions card with no rows only to say that they can’t be read', () => {
+    const none = { ...source, sessions: [] }
+    const { unmount } = overview({ source: none })
+    expect(screen.queryByRole('region', { name: 'Agent sessions' })).toBeNull()
+    unmount()
+
+    overview({ source: none, sessionsStanding: 'unavailable' })
+    expect(screen.getByRole('region', { name: 'Agent sessions' })).toHaveTextContent(
+      'Status unavailable',
+    )
   })
 
   it('calls only running work running', () => {
@@ -676,4 +701,13 @@ describe('InstructionField', () => {
     expect(container.querySelector('[data-state="working"]')).not.toBeNull()
     expect(container.querySelectorAll('[data-animated="true"]')).toHaveLength(0)
   })
+})
+
+it.each([
+  ['current', 'No agents working'],
+  ['updating', 'Progress'],
+  ['unavailable', 'Progress'],
+] as const)('with no agent at work, a %s read’s headline is “%s”', (standing, headline) => {
+  overview({ standing, source: { ...source, sessions: [], steps: [step('examine', 'Examine')] } })
+  expect(screen.getByRole('heading', { name: headline })).toBeVisible()
 })

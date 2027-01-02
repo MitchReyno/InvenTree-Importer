@@ -1057,7 +1057,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: "location" | "supplier" | "category";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
             };
             cookie?: never;
         };
@@ -1069,7 +1069,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: "location" | "supplier" | "category";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
                 };
                 cookie?: never;
             };
@@ -1109,7 +1109,7 @@ export interface paths {
             header?: never;
             path: {
                 id: string;
-                model: "location" | "supplier" | "category";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
             };
             cookie?: never;
         };
@@ -1119,7 +1119,7 @@ export interface paths {
                 header?: never;
                 path: {
                     id: string;
-                    model: "location" | "supplier" | "category";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
                 };
                 cookie?: never;
             };
@@ -1158,7 +1158,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: "location" | "supplier" | "category";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
             };
             cookie?: never;
         };
@@ -1169,7 +1169,7 @@ export interface paths {
                 };
                 header?: never;
                 path: {
-                    model: "location" | "supplier" | "category";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
                 };
                 cookie?: never;
             };
@@ -1208,7 +1208,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                model: "location" | "supplier" | "category";
+                model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
             };
             cookie?: never;
         };
@@ -1217,7 +1217,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    model: "location" | "supplier" | "category";
+                    model: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
                 };
                 cookie?: never;
             };
@@ -3880,7 +3880,11 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    receipt_only?: "true";
+                    record_key?: string;
+                    capture_revision?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -8270,6 +8274,7 @@ export interface components {
                 round_number: string;
                 state: string;
                 confirmed_stock: number;
+                round_need?: "queue" | "recover" | "check" | "not_made";
             };
             thumbnail: null | {
                 preview_id: string;
@@ -8527,6 +8532,8 @@ export interface components {
                 basis: string;
                 manufacturer_name: string | null;
             };
+            /** @constant */
+            confirms_proposed?: true;
             change: {
                 /** @constant */
                 kind: "batch";
@@ -8707,7 +8714,6 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "observation";
-                observation_id?: string;
                 evidence_version_id: string;
                 page?: number;
                 region: components["schemas"]["EvidenceRegion"];
@@ -8721,20 +8727,64 @@ export interface components {
                 lot_id?: string | null;
             } | {
                 /** @constant */
+                kind: "observation";
+                observation_id: string;
+                evidence_version_id: string;
+                page?: number;
+                region: components["schemas"]["EvidenceRegion"];
+                readings?: {
+                    markings: string[];
+                    text?: string;
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                };
+                visible_count?: number | null;
+            } | {
+                /** @constant */
                 kind: "observation_same_item";
                 observation_id: string;
                 same_as: string | null;
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+                same_as_shown: {
+                    lot_id: string | null;
+                    group: string[];
+                } | null;
             } | {
                 /** @constant */
                 kind: "observation_move";
                 observation_id: string;
                 lot_id: string | null;
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+            } | {
+                /** @constant */
+                kind: "observation_suggestion";
+                observation_id: string;
+                lot_id: string;
+                /** @constant */
+                decision: "accept";
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+            } | {
+                /** @constant */
+                kind: "observation_suggestion";
+                observation_id: string;
+                /** @constant */
+                decision: "accept";
             } | {
                 /** @constant */
                 kind: "observation_suggestion";
                 observation_id: string;
                 lot_id?: string;
-                decision: "accept" | "dismiss";
+                /** @constant */
+                decision: "dismiss";
             };
         };
         CaptureObserve: {
@@ -9911,7 +9961,7 @@ export interface components {
             found: components["schemas"]["BoughtAs"] | null;
             chosen: components["schemas"]["BoughtAs"] | null;
         };
-        CatalogueModel: "location" | "supplier" | "category";
+        CatalogueModel: "location" | "supplier" | "category" | "manufacturer" | "parameter_template";
         CatalogueQuery: {
             q: string;
         };
@@ -9946,7 +9996,25 @@ export interface components {
             parent_pk: string | null;
             structural: boolean;
         };
-        CatalogueRecord: components["schemas"]["CatalogueLocation"] | components["schemas"]["CatalogueSupplier"] | components["schemas"]["CatalogueCategory"];
+        CatalogueManufacturer: {
+            /** @constant */
+            kind: "manufacturer";
+            /** Format: int64 */
+            pk: string;
+            name: string;
+            description: string;
+            supplier: boolean;
+        };
+        CatalogueParameterTemplate: {
+            /** @constant */
+            kind: "parameter_template";
+            /** Format: int64 */
+            pk: string;
+            name: string;
+            description: string;
+            units: string;
+        };
+        CatalogueRecord: components["schemas"]["CatalogueLocation"] | components["schemas"]["CatalogueSupplier"] | components["schemas"]["CatalogueCategory"] | components["schemas"]["CatalogueManufacturer"] | components["schemas"]["CatalogueParameterTemplate"];
         CatalogueCoverage: {
             loaded: number;
             total: number;
@@ -10034,6 +10102,7 @@ export interface components {
                 /** @constant */
                 stage: "inventory";
                 state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
+                round_need?: "queue" | "recover" | "check" | "not_made";
                 steps: {
                     name: "approval" | "dispatch" | "inventory";
                     state: "confirmed" | "not_requested" | "queued" | "running" | "finished" | "interrupted" | "none" | "unknown" | "mixed";
@@ -10187,6 +10256,7 @@ export interface components {
                 ready: number;
                 failed: number;
                 uncertain: number;
+                to_queue: number;
                 runs: number;
             };
             items: components["schemas"]["AttentionItem"][];
@@ -10317,6 +10387,13 @@ export interface components {
             };
             check: null | components["schemas"]["EffectRecordCheck"];
         };
+        StepRecord: {
+            model: "part" | "stockitem" | "manufacturerpart" | "purchaseorder";
+            /** Format: int64 */
+            pk: string;
+            /** @constant */
+            deleted?: true;
+        };
         SupportedEffectResult: {
             operation_key: string;
             part_subject_id: string;
@@ -10353,9 +10430,14 @@ export interface components {
             /** @constant */
             parent_deleted?: true;
             /** Format: int64 */
+            moved_to_part?: string;
+            /** Format: int64 */
             stock_item?: string;
             /** @constant */
             may_prepare_again?: true;
+            /** @constant */
+            needs_nobody?: true;
+            goes_on?: components["schemas"]["StepRecord"];
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;
@@ -10452,7 +10534,7 @@ export interface components {
             review_fingerprint: string;
             /** Format: int64 */
             target_revision: string;
-            capability: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
+            capability: "owned-fake-effects/5" | "inventree-effects/2";
             attachments?: components["schemas"]["ManualAttachment"][];
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
             evidence?: components["schemas"]["ManualMediaEvidence"][];
@@ -10616,7 +10698,7 @@ export interface components {
             /** Format: int64 */
             round_number: string;
             approved_at: string;
-            capability: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
+            capability: "owned-fake-effects/5" | "inventree-effects/2";
             state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
@@ -10680,7 +10762,7 @@ export interface components {
             /** Format: int64 */
             revision: string;
             supported: boolean;
-            capability: ("owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2") | null;
+            capability: ("owned-fake-effects/5" | "inventree-effects/2") | null;
             lots: {
                 lot_id: string;
                 reviewed: boolean;
@@ -10768,7 +10850,7 @@ export interface components {
         PreparationTree: {
             preparation_id: string;
             plan_version: string;
-            nodes: components["schemas"]["PreparationNode"][] | null;
+            nodes: components["schemas"]["PreparationNode"][];
             complete: boolean;
         };
         ProcessingStageV2: "examine" | "research" | "images";
@@ -12902,7 +12984,7 @@ export interface components {
             cursor: components["schemas"]["LiveCursor"];
             /** @constant */
             paused?: true;
-            archived?: boolean;
+            archived: boolean;
         };
         ProcessingReceipt: {
             batch_id: string;
@@ -13129,7 +13211,19 @@ export interface components {
         BulkEdit: {
             /** Format: int64 */
             expected_revision: string;
-            preview: boolean;
+            /** @constant */
+            preview: true;
+            lot_ids: string[];
+            change: {
+                quantity?: components["schemas"]["CaptureQuantity"];
+                location?: components["schemas"]["CaptureLocation"];
+            };
+        } | {
+            /** Format: int64 */
+            expected_revision: string;
+            /** @constant */
+            preview: false;
+            previewed: components["schemas"]["OperatorImpact"];
             lot_ids: string[];
             change: {
                 quantity?: components["schemas"]["CaptureQuantity"];
@@ -13160,7 +13254,49 @@ export interface components {
         Restructure: {
             /** Format: int64 */
             expected_revision: string;
-            preview: boolean;
+            /** @constant */
+            preview: true;
+            change: {
+                /** @constant */
+                kind: "split_lot";
+                lot_id: string;
+                children: {
+                    label: string;
+                    quantity: string;
+                    observation_ids?: string[];
+                }[];
+            } | {
+                /** @constant */
+                kind: "merge_lots";
+                lot_ids: string[];
+                label: string;
+                quantity: string;
+                part_subject_id: string | null;
+                /** @constant */
+                confirm_same_physical_contribution: true;
+            } | {
+                /** @constant */
+                kind: "move_lots";
+                lot_ids: string[];
+                destination: {
+                    /** @constant */
+                    kind: "existing";
+                    part_subject_id: string;
+                } | {
+                    /** @constant */
+                    kind: "new";
+                    label: string;
+                } | {
+                    /** @constant */
+                    kind: "none";
+                };
+            };
+        } | {
+            /** Format: int64 */
+            expected_revision: string;
+            /** @constant */
+            preview: false;
+            previewed: components["schemas"]["OperatorImpact"];
             change: {
                 /** @constant */
                 kind: "split_lot";
@@ -13439,6 +13575,15 @@ export interface components {
                 /** @constant */
                 kind: "remove";
                 evidence_ids: string[];
+                confirmed_impact: {
+                    lot_ids: string[];
+                    sole_evidence_lot_ids: string[];
+                    selected_attachment_of: {
+                        subject_id: string;
+                        destination: "lot_attachment" | "part_attachment";
+                    }[];
+                    cleared_image_lot_ids: string[];
+                };
             } | {
                 /** @constant */
                 kind: "restore";
@@ -13537,6 +13682,7 @@ export interface components {
                 subject_id: string;
                 destination: "lot_attachment" | "part_attachment";
             }[];
+            cleared_image_lot_ids: string[];
         };
         LiveCursor: {
             stream_id: string;
@@ -16571,6 +16717,13 @@ export interface components {
             /** Format: int64 */
             seq: string;
         };
+        SessionInboxQuery: {
+            /** @constant */
+            receipt_only?: "true";
+            record_key?: string;
+            /** Format: int64 */
+            capture_revision?: string;
+        };
         SessionFailure: {
             id: string;
             category: "authentication" | "configuration" | "tool_policy" | "validation" | "evidence" | "provider_network" | "timeout" | "interrupted" | "resources" | "internal";
@@ -19499,6 +19652,9 @@ export interface components {
         };
         MatchCheck: {
             lot_ids: string[];
+        } | {
+            /** @constant */
+            scope: "batch";
         };
         MatchReopen: Record<string, never>;
         MatchCheckReceipt: {
@@ -19546,7 +19702,7 @@ export interface components {
         ProcessingImagesProposal: {
             proposal_id: string;
             job_id: string;
-            attempt_id?: string;
+            attempt_id: string;
             lot_id: string;
             summary: string;
             created_at: string;
@@ -19686,6 +19842,8 @@ export type CatalogueQuery = components['schemas']['CatalogueQuery']
 export type CatalogueLocation = components['schemas']['CatalogueLocation']
 export type CatalogueSupplier = components['schemas']['CatalogueSupplier']
 export type CatalogueCategory = components['schemas']['CatalogueCategory']
+export type CatalogueManufacturer = components['schemas']['CatalogueManufacturer']
+export type CatalogueParameterTemplate = components['schemas']['CatalogueParameterTemplate']
 export type CatalogueRecord = components['schemas']['CatalogueRecord']
 export type CatalogueCoverage = components['schemas']['CatalogueCoverage']
 export type CatalogueSearch = components['schemas']['CatalogueSearch']
@@ -19707,6 +19865,7 @@ export type PartOutput = components['schemas']['PartOutput']
 export type MatchingStock = components['schemas']['MatchingStock']
 export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
 export type EffectAnswers = components['schemas']['EffectAnswers']
+export type StepRecord = components['schemas']['StepRecord']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
 export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
@@ -19882,6 +20041,7 @@ export type SessionPhotoView = components['schemas']['SessionPhotoView']
 export type SessionInboxItem = components['schemas']['SessionInboxItem']
 export type SessionInboxSubmission = components['schemas']['SessionInboxSubmission']
 export type SessionInboxReceipt = components['schemas']['SessionInboxReceipt']
+export type SessionInboxQuery = components['schemas']['SessionInboxQuery']
 export type SessionFailure = components['schemas']['SessionFailure']
 export type SessionFailureSummary = components['schemas']['SessionFailureSummary']
 export type SessionFailureCause = components['schemas']['SessionFailureCause']

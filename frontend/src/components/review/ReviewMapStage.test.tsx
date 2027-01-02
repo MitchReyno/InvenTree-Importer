@@ -62,7 +62,16 @@ describe('ReviewMapStage', () => {
     const chat = vi.fn(() => new Promise((resolve) => (sent = resolve)))
     const processing = {
       read: vi.fn(async () => ({
-        jobs: [{ id: 'lead', stage: 'examine', subject_id: null, session_state: 'running' }],
+        jobs: [
+          {
+            id: 'lead',
+            attempt_id: 'lead-attempt',
+            stage: 'examine',
+            subject_id: null,
+            session_state: 'running',
+            chat_eligible: true,
+          },
+        ],
       })),
       session: vi.fn(),
       chat,
@@ -75,7 +84,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={batch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -93,7 +107,16 @@ describe('ReviewMapStage', () => {
   it('numbers the evidence and puts Tell Examine inside the Lots column', async () => {
     const processing = {
       read: vi.fn(async () => ({
-        jobs: [{ id: 'lead', stage: 'examine', subject_id: null, session_state: 'running' }],
+        jobs: [
+          {
+            id: 'lead',
+            attempt_id: 'lead-attempt',
+            stage: 'examine',
+            subject_id: null,
+            session_state: 'running',
+            chat_eligible: true,
+          },
+        ],
       })),
       session: vi.fn(),
       chat: vi.fn(),
@@ -106,7 +129,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={batch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -128,7 +156,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={batch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -162,7 +195,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    render(<ReviewMapStage batch={batch} {...props} />, {
+    render(<ReviewMapStage standing="current" batch={batch} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: client },
     })
@@ -197,11 +230,19 @@ describe('ReviewMapStage', () => {
     const saving = deferred<CaptureSnapshotDto>()
     const edit = vi.fn(() => saving.promise)
     const cache = createServerQueryClient()
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      cache,
-      commands: { edit, reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        cache,
+        commands: { edit, reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     const make = await screen.findByRole('button', { name: 'New lot from this: Stray photo' })
     await waitFor(() => expect(make).toBeEnabled())
     fireEvent.click(make)
@@ -237,11 +278,19 @@ describe('ReviewMapStage', () => {
     } as unknown as CaptureSnapshotDto
     const saving = deferred<CaptureSnapshotDto>()
     const cache = createServerQueryClient()
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      cache,
-      commands: { edit: vi.fn(() => saving.promise), reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        cache,
+        commands: { edit: vi.fn(() => saving.promise), reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     const make = await screen.findByRole('button', { name: 'New lot from this: Stray photo' })
     await waitFor(() => expect(make).toBeEnabled())
     fireEvent.click(make)
@@ -263,10 +312,18 @@ describe('ReviewMapStage', () => {
     const user = userEvent.setup()
     const client = media()
     const edit = vi.fn(async () => false as const)
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      commands: { edit, reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        commands: { edit, reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     await user.click(await screen.findByRole('button', { name: 'New lot from this: Stray photo' }))
     await waitFor(() => expect(edit).toHaveBeenCalledOnce())
     expect(client.edit).not.toHaveBeenCalled()
@@ -276,10 +333,18 @@ describe('ReviewMapStage', () => {
     const user = userEvent.setup()
     const client = media()
     const edit = vi.fn(async () => true)
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      commands: { edit, reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        commands: { edit, reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     await user.click(await screen.findByRole('button', { name: 'New lot from this: Stray photo' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The lot was made, but its file was not linked. Link it from the Map.',
@@ -294,7 +359,7 @@ describe('ReviewMapStage', () => {
       {
         id: 'o1',
         evidence_version_id: 'v1',
-        page: null,
+        page: 1,
         region: {
           kind: 'pixels',
           x: 0,
@@ -304,10 +369,16 @@ describe('ReviewMapStage', () => {
           source_width: 9,
           source_height: 9,
         },
-        readings: { markings: ['1N4148'], text: null },
+        readings: { markings: ['1N4148'] },
         visible_count: null,
         status: 'active',
+        supersedes_observation_id: null,
+        origin: 'agent',
+        agent_session_id: 's1',
+        operator_edited: false,
+        revision: '1',
         lot_id: 'a',
+        suggested_lot_ids: [],
       },
     ],
   } as unknown as CaptureSnapshotDto
@@ -353,7 +424,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={regioned} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={regioned}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -365,6 +441,7 @@ describe('ReviewMapStage', () => {
         kind: 'observation_move',
         observation_id: 'o1',
         lot_id: 'b',
+        shown: { lot_id: 'a', group: ['o1'] },
       },
       undefined,
     )
@@ -381,7 +458,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={moved} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={moved}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -400,17 +482,17 @@ describe('ReviewMapStage', () => {
         {
           ...first,
           id: 'o2',
-          readings: { markings: ['Bag again'], text: null },
+          readings: { markings: ['Bag again'] },
           visible_count: 200,
         },
-        { ...first, id: 'o3', readings: { markings: ['Other'], text: null }, lot_id: 'b' },
+        { ...first, id: 'o3', readings: { markings: ['Other'] }, lot_id: 'b' },
       ],
     } as unknown as CaptureSnapshotDto
     const props = {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    const view = render(<ReviewMapStage batch={twoViews} {...props} />, {
+    const view = render(<ReviewMapStage standing="current" batch={twoViews} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -427,16 +509,21 @@ describe('ReviewMapStage', () => {
       kind: 'observation_same_item',
       observation_id: 'o2',
       same_as: 'o1',
+      shown: { lot_id: 'a', group: ['o2'] },
+      same_as_shown: { lot_id: 'a', group: ['o1'] },
     })
 
     const marked = {
       ...twoViews,
       revision: '5',
       evidence_observations: twoViews.evidence_observations.map((item) =>
-        item.id === 'o2' ? { ...item, same_item_as: 'o1' } : item,
+        // `markSameItem` marks both as edited.
+        item.lot_id === 'a'
+          ? { ...item, operator_edited: true, ...(item.id === 'o2' ? { same_item_as: 'o1' } : {}) }
+          : item,
       ),
     } as CaptureSnapshotDto
-    view.rerender(<ReviewMapStage batch={marked} {...props} />)
+    view.rerender(<ReviewMapStage standing="current" batch={marked} {...props} />)
     expect(screen.getByRole('listitem', { name: 'Packet A' })).toHaveTextContent(
       '200 counted · 1 seen twice',
     )
@@ -448,12 +535,15 @@ describe('ReviewMapStage', () => {
       kind: 'observation_same_item',
       observation_id: 'o2',
       same_as: null,
+      shown: { lot_id: 'a', group: ['o1', 'o2'] },
+      same_as_shown: null,
     })
   })
 
   /**
    * `regioned` with these regions in place of its own, as a later read of the batch. `changedAt` is
    * the batch revision that last moved a region, marked it, or marked another the same as it.
+   * `markSameItem` in evidence-observations.service.ts marks both regions of a pair as edited.
    */
   const read = (
     revision: string,
@@ -468,8 +558,10 @@ describe('ReviewMapStage', () => {
         ...first,
         id,
         revision: changedAt,
-        readings: { markings: [name], text: null },
+        readings: { markings: [name] },
         lot_id: lotId,
+        operator_edited:
+          changedAt !== '1' || Boolean(sameAs) || regions.some((other) => other.sameAs === id),
         ...(sameAs ? { same_item_as: sameAs } : {}),
       })),
     } as unknown as CaptureSnapshotDto
@@ -477,12 +569,19 @@ describe('ReviewMapStage', () => {
 
   function showMap(shown: CaptureSnapshotDto, edit: (...args: never[]) => Promise<unknown>) {
     const props = { retiredLotIds: new Set<string>(), onDirtyChange: vi.fn() }
-    const view = render(<ReviewMapStage batch={shown} {...props} />, {
+    const view = render(<ReviewMapStage standing="current" batch={shown} {...props} />, {
       commands: { edit: edit as never, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
     return (next: CaptureSnapshotDto, retired: string[] = []) =>
-      view.rerender(<ReviewMapStage batch={next} {...props} retiredLotIds={new Set(retired)} />)
+      view.rerender(
+        <ReviewMapStage
+          standing="current"
+          batch={next}
+          {...props}
+          retiredLotIds={new Set(retired)}
+        />,
+      )
   }
 
   it('drops a chosen lot once another client moves the region, and says so', async () => {
@@ -569,6 +668,216 @@ describe('ReviewMapStage', () => {
     // A later move by someone else is not about the choice that was saved.
     show(read('10', [{ id: 'o1', name: 'Bag', lot: 'c', changedAt: '10' }]))
     expect(screen.queryByText(/changed after you chose/)).toBeNull()
+  })
+
+  const [bag, again] = [
+    { id: 'o1', name: 'Bag', lot: 'a' },
+    { id: 'o2', name: 'Again', lot: 'a' },
+  ]
+  const grouped = [bag, { ...again, sameAs: 'o1' }]
+
+  it.each([
+    {
+      does: 'move',
+      before: [bag],
+      press: async (user: ReturnType<typeof userEvent.setup>) => {
+        await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+        await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+      },
+      after: [{ ...bag, lot: 'b' }],
+      says: 'could not be moved',
+    },
+    {
+      does: 'same-item mark',
+      before: [bag, again],
+      press: async (user: ReturnType<typeof userEvent.setup>) => {
+        await searchAndPick(user, 'Again is the same item as', 'bag', /Bag/)
+        await user.click(screen.getByRole('button', { name: 'Mark Again as the same item' }))
+      },
+      after: grouped,
+      says: 'could not be marked',
+    },
+    {
+      does: 'removed mark',
+      before: grouped,
+      press: (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Again is not the same item' })),
+      after: [bag, again],
+      says: 'could not be marked',
+    },
+  ])(
+    'stops saying a $does failed once the batch shows it',
+    async ({ before, press, after, says }) => {
+      const user = userEvent.setup()
+      const show = showMap(
+        read('8', before),
+        vi.fn(async () => false),
+      )
+      await screen.findByRole('combobox', { name: 'Move Bag to' })
+      await press(user)
+      expect(await screen.findByRole('alert')).toHaveTextContent(says)
+
+      // A read that doesn't show it leaves the alert.
+      show(read('9', before))
+      expect(screen.getByRole('alert')).toHaveTextContent(says)
+      show(read('10', after))
+      expect(screen.queryByRole('alert')).toBeNull()
+      // Undone by someone later, which is no failure of the operator's command.
+      show(read('11', before))
+      expect(screen.queryByRole('alert')).toBeNull()
+    },
+  )
+
+  it('says nothing of a move that fails after the batch showed it, wherever the region is by then', async () => {
+    const user = userEvent.setup()
+    const reply = deferred<boolean>()
+    const show = showMap(
+      read('8', [bag]),
+      vi.fn(() => reply.promise),
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+    await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+    show(read('9', [{ ...bag, lot: 'b', changedAt: '9' }]))
+    show(read('10', [{ ...bag, lot: 'c', changedAt: '10' }]))
+
+    await act(async () => reply.resolve(false))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps saying a mark was not removed when only the photo it names is deleted', async () => {
+    const user = userEvent.setup()
+    const third = { id: 'o3', name: 'Third', lot: 'a' }
+    const show = showMap(
+      read('8', [...grouped, { ...third, sameAs: 'o1' }]),
+      vi.fn(async () => false),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Again is not the same item' }))
+    await screen.findByRole('alert')
+
+    // The group is now shown under this region, and then it alone is left to show.
+    show(read('8', [again, { ...third, sameAs: 'o2' }]))
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be marked')
+    show(read('8', [again]))
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be marked')
+    show(read('9', [again, third]))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says on both regions of a pair, and to each control that moves or parts one, what it is the same item as', async () => {
+    showMap(
+      read('8', [...grouped, { id: 'o3', name: 'Third', lot: 'a' }]),
+      vi.fn(async () => true),
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    for (const [name, other] of [
+      ['Bag', 'Again'],
+      ['Again', 'Bag'],
+    ]) {
+      for (const control of [
+        picker(`Move ${name} to`),
+        screen.getByRole('button', { name: `New lot from region: ${name}` }),
+      ]) {
+        expect(control).toHaveAccessibleDescription(
+          expect.stringContaining(`same item as ${other}`),
+        )
+      }
+    }
+    expect(
+      screen.getByRole('button', { name: 'Again is not the same item' }),
+    ).toHaveAccessibleDescription(expect.stringContaining('same item as Bag'))
+    expect(picker('Move Third to')).not.toHaveAccessibleDescription(
+      expect.stringContaining('same item as'),
+    )
+  })
+
+  it('tells apart two pairs that read the same', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    showMap(
+      read('8', [
+        { id: 'o1', name: 'Bag', lot: 'a' },
+        { id: 'o2', name: 'Bag', lot: 'a', sameAs: 'o1' },
+        { id: 'o3', name: 'Bag', lot: 'a' },
+        { id: 'o4', name: 'Bag', lot: 'a', sameAs: 'o3' },
+      ]),
+      edit,
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag (1) to' })
+    for (const [name, other] of [
+      ['Bag (1)', 'Bag (2)'],
+      ['Bag (4)', 'Bag (3)'],
+    ]) {
+      expect(picker(`Move ${name} to`)).toHaveAccessibleDescription(
+        expect.stringContaining(`same item as ${other}`),
+      )
+    }
+    await searchAndPick(user, 'Move Bag (4) to', 'packet b', 'Packet B')
+    await user.click(screen.getByRole('button', { name: 'Move Bag (4)' }))
+    expect(edit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        observation_id: 'o4',
+        shown: { lot_id: 'a', group: ['o3', 'o4'] },
+      }),
+      undefined,
+    )
+    // The number only tells regions apart, so a lot made from one doesn't take it.
+    await user.click(screen.getByRole('button', { name: 'New lot from region: Bag (1)' }))
+    expect(edit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'add_lot', label: 'Bag' }))
+  })
+
+  it('says which mark finishing a new lot’s move ends, and waits until all of it is drawn', async () => {
+    const user = userEvent.setup()
+    const pair = [
+      { id: 'o1', name: 'Bag', lot: 'a' },
+      { id: 'o2', name: 'Again', lot: 'a', sameAs: 'o1' },
+    ]
+    const before = read('8', pair)
+
+    const withLot = (next: CaptureSnapshotDto) => ({
+      ...next,
+      lots: [...next.lots, lot('n', 'Bag')],
+    })
+
+    const edit = vi.fn(async (change: { kind: string }) =>
+      change.kind === 'observation_move' ? false : withLot(before),
+    )
+    const show = showMap(before, edit)
+    await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
+    const finish = await screen.findByRole('button', { name: 'Move Bag into lot Bag' })
+    expect(finish).toHaveAccessibleDescription('Same item as Again. Moving it ends that.')
+    expect(finish).toBeEnabled()
+
+    // The other one is on a photo the media read doesn't have yet.
+    const apart = withLot(before)
+    show({
+      ...apart,
+      evidence_observations: apart.evidence_observations.map((item) =>
+        item.id === 'o2' ? { ...item, evidence_version_id: 'v-restored' } : item,
+      ),
+    } as CaptureSnapshotDto)
+    expect(screen.getByRole('button', { name: 'Move Bag into lot Bag' })).toBeDisabled()
+  })
+
+  it('offers no change to a region while one it is the same item as is not drawn', async () => {
+    const edit = vi.fn(async () => true)
+    const show = showMap(read('8', [bag, again]), edit)
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    // Another client restored a photo, and the media read that gives it has not landed.
+    const restored = read('8', [bag, again, { id: 'o3', name: 'Third', lot: 'a', sameAs: 'o1' }])
+    show({
+      ...restored,
+      evidence_observations: restored.evidence_observations.map((item) =>
+        item.id === 'o3' ? { ...item, evidence_version_id: 'restored' } : item,
+      ),
+    })
+
+    expect(picker('Move Bag to')).toBeDisabled()
+    expect(picker('Bag is the same item as')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New lot from region: Bag' })).toBeDisabled()
+    expect(picker('Move Again to')).toBeEnabled()
+    // Bag was the only region it could be marked with.
+    expect(screen.queryByRole('combobox', { name: 'Again is the same item as' })).toBeNull()
   })
 
   it('lets a new lot’s unfinished move be dismissed once that lot is retired', async () => {
@@ -664,7 +973,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    render(<ReviewMapStage batch={regioned} {...props} />, {
+    render(<ReviewMapStage standing="current" batch={regioned} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -681,6 +990,7 @@ describe('ReviewMapStage', () => {
           kind: 'observation_move',
           observation_id: 'o1',
           lot_id: 'n',
+          shown: { lot_id: 'a', group: ['o1'] },
         },
         // The move follows the new lot's save, so it names that save's revision.
         '5',
@@ -698,7 +1008,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    render(<ReviewMapStage batch={regioned} {...props} />, {
+    render(<ReviewMapStage standing="current" batch={regioned} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -711,6 +1021,7 @@ describe('ReviewMapStage', () => {
         kind: 'observation_move',
         observation_id: 'o1',
         lot_id: 'n',
+        shown: { lot_id: 'a', group: ['o1'] },
       },
       undefined,
     )
@@ -728,7 +1039,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={regioned} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={regioned}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -739,21 +1055,26 @@ describe('ReviewMapStage', () => {
     await user.clear(x)
     await user.type(x, '3')
     await user.click(within(stage).getByRole('button', { name: 'Save region' }))
-    expect(edit).toHaveBeenCalledWith({
-      kind: 'observation',
-      observation_id: 'o1',
-      evidence_version_id: 'v1',
-      page: 1,
-      region: {
-        kind: 'pixels',
-        x: 3,
-        y: 0,
-        width: 1,
-        height: 1,
-        source_width: 9,
-        source_height: 9,
+    expect(edit).toHaveBeenCalledWith(
+      {
+        kind: 'observation',
+        observation_id: 'o1',
+        evidence_version_id: 'v1',
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 3,
+          y: 0,
+          width: 1,
+          height: 1,
+          source_width: 9,
+          source_height: 9,
+        },
       },
-    })
+      regioned.revision,
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it('keeps a region draft when its save is not confirmed', async () => {
@@ -766,6 +1087,7 @@ describe('ReviewMapStage', () => {
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
           <ReviewMapStage
+            standing="current"
             batch={regioned}
             retiredLotIds={new Set()}
             onDirtyChange={onDirtyChange}
@@ -796,7 +1118,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange,
     }
-    const view = render(<ReviewMapStage {...props} discarded={0} />, {
+    const view = render(<ReviewMapStage standing="current" {...props} discarded={0} />, {
       commands: { edit: vi.fn(async () => false), reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -806,7 +1128,7 @@ describe('ReviewMapStage', () => {
 
     await user.click(within(stage()).getByRole('button', { name: 'Adjust 1N4148' }))
     expect(within(stage()).getByLabelText('Left')).toBeInTheDocument()
-    view.rerender(<ReviewMapStage {...props} discarded={1} />)
+    view.rerender(<ReviewMapStage standing="current" {...props} discarded={1} />)
     expect(within(stage()).queryByLabelText('Left')).toBeNull()
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   })
@@ -821,7 +1143,7 @@ describe('ReviewMapStage', () => {
           ...regioned.evidence_observations[0],
           id: 'o2',
           page: 2,
-          readings: { markings: ['LM358'], text: null },
+          readings: { markings: ['LM358'] },
         },
       ],
     } as unknown as CaptureSnapshotDto
@@ -833,7 +1155,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={twoPages} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={twoPages}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -851,7 +1178,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={regioned} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={regioned}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -859,20 +1191,25 @@ describe('ReviewMapStage', () => {
     const stage = screen.getByRole('region', { name: 'Regions of Front label' })
     await user.click(within(stage).getByRole('button', { name: 'Add a region' }))
     await user.click(within(stage).getByRole('button', { name: 'Save region' }))
-    expect(edit).toHaveBeenCalledWith({
-      kind: 'observation',
-      evidence_version_id: 'v1',
-      page: 1,
-      region: {
-        kind: 'pixels',
-        x: 225,
-        y: 150,
-        width: 450,
-        height: 300,
-        source_width: 900,
-        source_height: 600,
+    expect(edit).toHaveBeenCalledWith(
+      {
+        kind: 'observation',
+        evidence_version_id: 'v1',
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 225,
+          y: 150,
+          width: 450,
+          height: 300,
+          source_width: 900,
+          source_height: 600,
+        },
       },
-    })
+      regioned.revision,
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it('forgets a new lot that was not saved, so a later lot is never linked by mistake', async () => {
@@ -882,13 +1219,14 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    const view = render(<ReviewMapStage batch={batch} {...props} />, {
+    const view = render(<ReviewMapStage standing="current" batch={batch} {...props} />, {
       commands: { edit: vi.fn(async () => false), reload: vi.fn(async () => undefined) },
       clients: { media: client },
     })
     await user.click(await screen.findByRole('button', { name: 'New lot from this: Stray photo' }))
     view.rerender(
       <ReviewMapStage
+        standing="current"
         batch={
           {
             ...batch,
@@ -916,7 +1254,12 @@ describe('ReviewMapStage', () => {
     const cache = createServerQueryClient()
     render(
       <RetainedPollIntervalContext.Provider value={false}>
-        <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+        <ReviewMapStage
+          standing="current"
+          batch={batch}
+          retiredLotIds={new Set()}
+          onDirtyChange={vi.fn()}
+        />
       </RetainedPollIntervalContext.Provider>,
       {
         cache,
@@ -967,11 +1310,19 @@ describe('ReviewMapStage', () => {
     vi.mocked(client.snapshot).mockReturnValueOnce(read.promise)
     const cache = createServerQueryClient()
     cache.setQueryData(serverQueryKey(fixtureScope, 'media', batch.id), snapshot)
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      cache,
-      clients: { media: client },
-      commands: { edit: vi.fn(async () => true), reload: vi.fn(async () => undefined) },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        cache,
+        clients: { media: client },
+        commands: { edit: vi.fn(async () => true), reload: vi.fn(async () => undefined) },
+      },
+    )
 
     const stray = screen.getByRole('listitem', { name: /Stray photo/ })
     expect(picker('Link Stray photo to a lot', stray)).toBeDisabled()
@@ -1055,7 +1406,12 @@ describe('ReviewMapStage', () => {
       }
       render(
         <RetainedPollIntervalContext.Provider value={15_000}>
-          <ReviewMapStage batch={polledBatch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={polledBatch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </RetainedPollIntervalContext.Provider>,
         {
           clients: { media: client },

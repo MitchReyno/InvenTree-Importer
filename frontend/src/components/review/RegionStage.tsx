@@ -8,17 +8,25 @@ import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/componen
 import { Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { regionLabel } from '#/operator/value-evidence'
+import { activeObservation, useReplan } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
 
 type Evidence = MediaSnapshotDto['evidence'][number]
 type Box = { x: number; y: number; width: number; height: number }
-type Draft = Box & { observationId?: string; sourceWidth: number; sourceHeight: number }
+type Observation = CaptureSnapshotDto['evidence_observations'][number]
+type Draft = Box & {
+  /** The batch's revision as it began. Saving at it finds any change since, however it was read. */
+  revision: string
+  /** The region being adjusted, as it was when that began; none for one being added. */
+  over?: Observation
+  sourceWidth: number
+  sourceHeight: number
+}
 
 type Props = {
-  batchId: string
+  batch: CaptureSnapshotDto
   evidence: Evidence
   label: string
-  observations: NonNullable<CaptureSnapshotDto['evidence_observations']>
   disabled: boolean
   save: CaptureEdit
   /** Reports an unsaved region draft to the navigation guard. */
@@ -44,15 +52,7 @@ const FIELDS: [keyof Box, string][] = [
  * The selected photo with its regions. A region adjusts by dragging it or its corners, or through
  * its numbers; Add a region starts a new one. Saving sends the capture edit `kind: 'observation'`.
  */
-export function RegionStage({
-  batchId,
-  evidence,
-  label,
-  observations,
-  disabled,
-  save,
-  onDirtyChange,
-}: Props) {
+export function RegionStage({ batch, evidence, label, disabled, save, onDirtyChange }: Props) {
   const version = originalVersion(evidence)
   const [pageNumber, setPageNumber] = useState(version?.pages[0].page ?? 1)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -82,6 +82,7 @@ export function RegionStage({
   }, [draft, surfaceWidth])
 
   useReportDirty(draft !== null, onDirtyChange)
+  const replan = useReplan(draft !== null)
 
   function changeDraft(next: Draft | null) {
     setDraft(next)
@@ -94,7 +95,7 @@ export function RegionStage({
   }
   const versionId = version.id
   const shownPage = page.page
-  const regions = observations.filter(
+  const regions = batch.evidence_observations.filter(
     (item) =>
       item.status === 'active' &&
       item.evidence_version_id === version.id &&
@@ -114,13 +115,14 @@ export function RegionStage({
     setSaving(true)
     try {
       // The batch edit resolves false when the save was refused or not confirmed.
-      const saved = await save({
-        kind: 'observation',
-        ...(draft.observationId ? { observation_id: draft.observationId } : {}),
+      const { over } = draft
+      const change = {
+        kind: 'observation' as const,
+        ...(over ? { observation_id: over.id } : {}),
         evidence_version_id: versionId,
         page: shownPage,
         region: {
-          kind: 'pixels',
+          kind: 'pixels' as const,
           x: draft.x,
           y: draft.y,
           width: draft.width,
@@ -128,7 +130,20 @@ export function RegionStage({
           source_width: draft.sourceWidth,
           source_height: draft.sourceHeight,
         },
-      })
+      }
+      const again = replan(
+        over ? { region: over.region } : {},
+        (latest) => {
+          // A region being added replaces nothing.
+          if (!over) {
+            return {}
+          }
+          const now = activeObservation(latest, over.id)
+          return now ? { region: now.region } : null
+        },
+        () => change,
+      )
+      const saved = await save(change, draft.revision, undefined, again)
       if (saved !== false) {
         changeDraft(null)
       }
@@ -169,7 +184,7 @@ export function RegionStage({
       <Band>
         {failedPreview !== page.preview_id && (
           <PhotoBackdrop
-            {...previewImage(batchId, page, 'viewer')}
+            {...previewImage(batch.id, page, 'viewer')}
             alt=""
             aria-hidden="true"
             data-photo-backdrop
@@ -184,14 +199,14 @@ export function RegionStage({
             </Missing>
           ) : (
             <img
-              {...previewImage(batchId, page, 'viewer')}
+              {...previewImage(batch.id, page, 'viewer')}
               alt={`${label}, page ${page.page}`}
               draggable={false}
               onError={() => setFailedPreview(page.preview_id)}
             />
           )}
           {regions.map((item, index) => {
-            if (item.region.kind !== 'pixels' || item.id === draft?.observationId) {
+            if (item.region.kind !== 'pixels' || item.id === draft?.over?.id) {
               return null
             }
             const s = scale(item.region.source_width)
@@ -282,12 +297,13 @@ export function RegionStage({
               key={item.id}
               size="sm"
               disabled={locked || draft !== null}
-              aria-pressed={draft?.observationId === item.id}
+              aria-pressed={draft?.over?.id === item.id}
               aria-label={`Adjust ${nameOf(item, index)}`}
               onClick={() =>
                 item.region.kind === 'pixels' &&
                 changeDraft({
-                  observationId: item.id,
+                  revision: batch.revision,
+                  over: item,
                   x: item.region.x,
                   y: item.region.y,
                   width: item.region.width,
@@ -307,6 +323,7 @@ export function RegionStage({
           disabled={locked || draft !== null}
           onClick={() =>
             changeDraft({
+              revision: batch.revision,
               x: Math.round(page.width / 4),
               y: Math.round(page.height / 4),
               width: Math.round(page.width / 2),

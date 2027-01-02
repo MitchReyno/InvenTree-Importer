@@ -1,8 +1,9 @@
 import { assert, describe, test, type TestContext } from 'vitest'
-import type { CaptureSnapshotDto, ManualRunDto } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureSnapshotDto, ManualRunDto } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 import { BATCHES } from '#test/support/every-kind-batches.ts'
+import { readRun } from '#test/support/manual-dispatch.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { approveOf, importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
@@ -22,13 +23,15 @@ function onMakers(fixture: ManualFixture) {
   return {
     files: async () => {
       const { rows } = await pool.query<{ comment: string }>(
-        "SELECT comment FROM fake_part_attachment WHERE model_type = 'manufacturerpart' ORDER BY pk",
+        "SELECT comment FROM fake_attachment WHERE model_type = 'manufacturerpart' AND bytes IS NOT NULL ORDER BY pk",
       )
       return rows.map(({ comment }) => comment)
     },
     /** Someone deletes them in InvenTree. */
     clear: () =>
-      pool.query("DELETE FROM fake_part_attachment WHERE model_type = 'manufacturerpart'"),
+      pool.query(
+        "DELETE FROM fake_attachment WHERE model_type = 'manufacturerpart' AND bytes IS NOT NULL",
+      ),
     again: async (runId: string) => {
       const { status, value } = await fixture.http(`/runs/${runId}`)
       assert.strictEqual(status, 200, JSON.stringify(value))
@@ -72,20 +75,21 @@ async function makerBatch(t: TestContext) {
 
 /** A lot of a new Part with a manufacturer part and a datasheet, in rounds refused its stock. */
 async function newPartBatch(t: TestContext) {
-  const { fixture, batchId, lotId } = await BATCHES.created(t, 'fifth')
-  const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
+  const { fixture, batchId, lotId } = await BATCHES.created(t)
+  const edit = async (changeOf: (current: CaptureSnapshotDto) => CaptureEditDto['change']) => {
     const current = (await snapshotOf(fixture, batchId)) as CaptureSnapshotDto
-    const held = current.stock.lots.find((lot) => lot.lot_id === lotId)?.price
     const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: current.revision,
-      change: {
-        kind: 'lot',
-        id: lotId,
-        stock: { price: to, base: { price: held ?? { mode: 'inherit' } } },
-      },
+      change: changeOf(current),
     })
     assert.strictEqual(status, 200, JSON.stringify(value))
   }
+  const price = (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) =>
+    edit((current) => {
+      const held = current.stock.lots.find((lot) => lot.lot_id === lotId)?.price
+      const base = { price: held ?? { mode: 'inherit' as const } }
+      return { kind: 'lot', id: lotId, stock: { price: to, base } }
+    })
   await price(REFUSED_PRICE)
   const rounds = importRounds(fixture, {
     prepared: () => prepared(fixture, batchId, [lotId]),
@@ -98,12 +102,14 @@ async function newPartBatch(t: TestContext) {
     batchId,
     lotId,
     price,
+    exclude: (reason: string | null) =>
+      edit(() => ({ kind: 'lot_exclusion', lot_id: lotId, reason })),
     refuseStock: async (runId: string) =>
       rounds.apply(runId, { recoveryIds: [await rounds.recover(runId, lotId, 'resume_effect')] }),
     /** The files on the new Part. */
     uploads: async () => {
       const { rows } = await fixture.db.pool.query<{ comment: string }>(
-        "SELECT comment FROM fake_part_attachment WHERE model_type = 'part' ORDER BY pk",
+        "SELECT comment FROM fake_attachment WHERE model_type = 'part' AND bytes IS NOT NULL ORDER BY pk",
       )
       return rows.map(({ comment }) => comment)
     },
@@ -186,7 +192,7 @@ describe('a manufacturer part’s datasheet after an earlier round', () => {
     await price(TAKEN_PRICE)
     assert.strictEqual(await next(), 0)
 
-    await batch.fixture.db.pool.query('DELETE FROM fake_match_attachment WHERE pk = 6601')
+    await batch.fixture.db.pool.query('DELETE FROM fake_attachment WHERE pk = 6601')
 
     assert.strictEqual((await round()).result.state, 'settled_complete')
     assert.deepEqual(await files(), DATASHEETS)
@@ -220,7 +226,8 @@ describe('a manufacturer part’s datasheet after an earlier round', () => {
   })
   test('a book refused for a new Part goes beside its pages in the next round', async (t) => {
     const batch = await newPartBatch(t)
-    const { approved, apply, batchId, fixture, lotId, price, refuseStock, round, uploads } = batch
+    const { approved, apply, batchId, exclude, fixture, lotId, price } = batch
+    const { refuseStock, round, uploads } = batch
     const book = await seedOriginal(fixture, batchId, 'application/pdf')
     await selectDatasheet(fixture, batchId, lotId, await seedPages(fixture, batchId, book))
     const runId = await approved(await prepared(fixture, batchId, [lotId]))
@@ -235,6 +242,14 @@ describe('a manufacturer part’s datasheet after an earlier round', () => {
     await answerUnknowns(batch, runId)
     await refuseStock(runId)
     assert.deepEqual(await uploads(), ['Datasheet'])
+    // The Part is there without its book, whatever becomes of the lot.
+    await exclude('Counted twice')
+    const { supported_effects: effects } = await readRun(fixture, runId)
+    const [missing] = effects!.filter(({ conflict }) => conflict === 'create_not_made')
+    assert.strictEqual(missing!.kind, 'part_attachment')
+    assert.notProperty(missing, 'needs_nobody')
+    assert.isTrue(effects!.find(({ kind }) => kind === 'create_stock')!.needs_nobody)
+    await exclude(null)
     await price(TAKEN_PRICE)
 
     assert.strictEqual((await round()).result.state, 'settled_complete')

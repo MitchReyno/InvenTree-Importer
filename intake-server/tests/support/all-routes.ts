@@ -24,6 +24,5 @@ export function everyRoute({
     readToken: { secretsDir: undefined, target: {} as never },
     credentials: {} as never,
     background: undefined,
-    orders: false,
   }
 }
