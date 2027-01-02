@@ -57,7 +57,7 @@ export function MappingPicker({
     onReading,
   })
 
-  const outdated = Boolean(value) && !choices.some((choice) => choice.value === value)
+  const outdated = !disabled && Boolean(value) && !choices.some((choice) => choice.value === value)
   const name = `Category ${category} / template ${template}`
   const found = (unread ? (mappings ?? []) : [])
     .filter((mapping) => mapping.template_pk === template)
@@ -79,7 +79,7 @@ export function MappingPicker({
     searched = `InvenTree can’t be read, so only ${mappings ? 'mappings already loaded' : 'this batch’s mappings'} are listed.`
   } else if (unread && mappings && !found.length) {
     searched = 'InvenTree has no mapping for this template in this category.'
-  } else if (found.length && (!value || outdated)) {
+  } else if (found.length && !disabled && (!value || outdated)) {
     searched =
       'InvenTree has a mapping for this template in this category. Choose it from the list.'
   } else if (unread && !mappings && !disabled) {

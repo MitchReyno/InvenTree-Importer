@@ -497,5 +497,6 @@ test('a mapping read again for another template holds the move until it is repla
   expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
   expect(button('Save category')).toBeDisabled()
   await user.click(screen.getByRole('checkbox', { name: 'Drop Composition' }))
+  expect(screen.queryByRole('alert')).toBeNull()
   expect(button('Save category')).toBeEnabled()
 })

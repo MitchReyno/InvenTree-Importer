@@ -26,7 +26,6 @@ import {
   type RecordTypeDto,
   type TemplateReferenceDto,
 } from '@invimport/contracts'
-import { referenceChoice } from '#/capture/editor-model'
 import { batchHref } from '#/navigation/batch-route'
 import { mappingsFor, observed, partTemplates, referenceTo, type Observed } from './model'
 
@@ -46,6 +45,11 @@ export function draftOf(batch: CaptureSnapshotDto, draftId: string) {
 }
 
 const draftValue = (draftId: string) => `draft:${draftId}`
+
+/** A picker value for a spec reference: its observation ID, or `draft:<id>` for a draft. */
+export function referenceChoice(reference: { observation_id: string } | { draft_id: string }) {
+  return 'draft_id' in reference ? draftValue(reference.draft_id) : reference.observation_id
+}
 
 /** The draft's record in Review › Records, or undefined once it is retired. */
 export function draftHref(batch: CaptureSnapshotDto, draftId: string) {

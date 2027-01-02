@@ -26,3 +26,8 @@
   - `NewParameter`, `TemplateEditor`, "Move to category" and Capture's Part form choose one. All four now save only what their picker lists. Capture's did not, which was #1954, so that is fixed here too.
   - `ParameterEditor`, `ParameterMatrix` and the draft planner in `catalogue-drafts.ts` send back a mapping the Part already has, or a drafted one. None of them chooses one.
   - A refused save's retry only loads current values. It doesn't send the earlier choice again.
+- 2027-01-02T18:06:03+11:00 Review round 4 (Claude Opus 5.6, `cf307f385`): nothing blocking, four points, all fixed.
+  - The resend is pre-existing, and the same class again: Capture's Part form plans a refused save again on the newer batch, and didn't check the mapping there. The impact note above was wrong to say that no form sends a choice again. That is true only of the three Records forms.
+  - Introduced: a warning stayed after the parameter was dropped, an error stayed after the mapping fitted again, and a comment had lost its subject.
+  - The coordinator agreed to the check in `partSpecFromValues`. The rule belongs on the server, filed as #1964. Another rare way to send an old mapping goes there and doesn't hold this change.
+- 2027-01-02T18:06:03+11:00 Impact check before round 5. `partSpecFromValues` has one caller, `captureEditorChange`, which a save and its resend both use. Nothing calls it while drawing, so throwing there can't break the form. `referenceChoice` moved to `catalogue-drafts.ts`, and both of its other users follow it.

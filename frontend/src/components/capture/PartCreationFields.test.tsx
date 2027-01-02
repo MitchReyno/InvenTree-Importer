@@ -300,6 +300,11 @@ test('only mappings for the category and template are offered, and one for anoth
   expect(submit).not.toHaveBeenCalled()
   expect(screen.getByText(/^Choose a mapping for this category and template\./)).toBeVisible()
 
+  await pickOption(user, 'Parameter template', /^Composition/)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText(/^Choose a mapping for this category/)).toBeNull()
+
+  await pickOption(user, 'Parameter template', /^Resistor type/)
   await pickOption(user, 'Category parameter mapping', 'Category 81 / template 202')
   expect(screen.queryByRole('alert')).toBeNull()
   change((now) => withRemapped(now, '311', '299'))

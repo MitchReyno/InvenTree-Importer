@@ -44,6 +44,10 @@ In Records the mapping picker is closed only while the template or category abov
 
 Each form looks its choice up in the list its picker shows: `linkChoices`, or `mappingsFor` in the template form, which takes no drafts. Both go by the batch's latest read of a mapping. A choice that isn't in that list stays in the draft, the picker says it no longer fits, and the save waits until the operator chooses again. In "Move to category", dropping the parameter also settles it.
 
+Capture's form sends a Part whole, and a save the server refuses because the batch moved on is planned again on the newer batch. So `partSpecFromValues`, which builds every save of that form, makes the same check on the batch it is given. A Part saved with a mapping that has since changed has to be given another, or lose that parameter, before Capture saves it. Records still changes its other fields one by one.
+
+The server still accepts a mapping by the read that was named, not its latest one. That is a separate issue (#1964).
+
 Rejected: clearing the choice. The operator wouldn't know it had gone.
 
 ## State, authority and failure behavior

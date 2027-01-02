@@ -98,6 +98,9 @@ export function PartCreationFields({
       {parameters.fields.map((parameter, index) => {
         const template = chosenRecord(batch, 'parameter_template', mapped[index]?.templateId ?? '')
         const mappings = category && template ? linkChoices(batch, category, template) : []
+
+        const fits = (value: string) => mappings.some((mapping) => mapping.value === value)
+
         return (
           <Field key={parameter.id}>
             <Controller
@@ -132,8 +135,7 @@ export function PartCreationFields({
               rules={{
                 required: 'Choose a mapping.',
                 validate: (value) =>
-                  mappings.some((mapping) => mapping.value === value) ||
-                  'Choose a mapping for this category and template.',
+                  fits(value) || 'Choose a mapping for this category and template.',
               }}
               render={({ field, fieldState }) => (
                 <MappingPicker
@@ -147,9 +149,10 @@ export function PartCreationFields({
                   choices={mappings.map(({ value, label }) => ({ value, label }))}
                   value={field.value}
                   disabled={disabled}
-                  status={fieldState.error?.message}
+                  // Putting the category or template back makes it fit, without this field being checked.
+                  status={fits(field.value) ? undefined : fieldState.error?.message}
                   required
-                  invalid={Boolean(fieldState.error)}
+                  invalid={Boolean(fieldState.error) && !fits(field.value)}
                   inputRef={field.ref}
                   onChange={(value) => field.onChange(value)}
                   onReading={onPickerReading}

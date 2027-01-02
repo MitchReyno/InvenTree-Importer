@@ -310,8 +310,6 @@ function TextField({
   )
 }
 
-/** Parameters by `referenceKey` of their template: `pk:<pk>` or `draft:<id>`. */
-
 /** The PKs or draft IDs among dropped parameter keys (`pk:<pk>` or `draft:<id>`). */
 function droppedKeys(drop: readonly string[], prefix: 'pk:' | 'draft:') {
   return drop.flatMap((key) => (key.startsWith(prefix) ? [key.slice(prefix.length)] : []))
@@ -321,6 +319,7 @@ type Parameter = CapturePartSpecDto['parameters'][number]
 
 type CategoryDraft = {
   category: string
+  /** Each parameter's mapping, by `referenceKey` of its template. */
   mappings: Record<string, string>
   /** Each dropped parameter as the operator saw it, so a value saved since is not dropped unseen. */
   drop: Record<string, Parameter>
