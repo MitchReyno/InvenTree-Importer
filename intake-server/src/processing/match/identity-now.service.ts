@@ -11,7 +11,13 @@ import { searchKeysOf } from './identity.service.ts'
 import { operatorLot } from './keys.ts'
 import { operatorIdentity, operatorKeysNow } from './operator-identity.service.ts'
 import { withoutStaleAmendments } from './stale-amendments.service.ts'
-import { decodeIdentity, lockMatch, requestSearch, type MatchRow } from './state.service.ts'
+import {
+  decodeIdentity,
+  lockMatch,
+  operatorKeysOf,
+  requestSearch,
+  type MatchRow,
+} from './state.service.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
@@ -36,7 +42,11 @@ async function correctionNow(
   ) {
     return undefined
   }
-  return operatorSearch(client, row, [])
+  // On an existing Part a name is all Match may hold as theirs, and it goes with their choice of it.
+  const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
+  const held =
+    part?.choice.mode === 'set' ? await operatorKeysOf(client, row.lotId, decodeIdentity(row)) : []
+  return operatorSearch(client, row, held)
 }
 
 /**

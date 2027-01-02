@@ -246,6 +246,8 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 4, before round 2, impact and own attempt to break it:** `editSetsPart` is read only by `choiceChanged`, and is true for every lot when one is added. Its other use needs a changed binding, which adding a lot never gives another. `requestSearch` is the only place that carries a chosen Part to a later search. It now asks for the same Part and an identity of the operator's, so one Examine publishes carries none, as before. The store now keeps the outcome as the server stores it, so the real code reads it, and the rule for Images is one function both use. Each new rule was removed in turn and a test failed each time. The sequence passed 4,000 orders three times.
 
+- **2027-01-02, task 4, before round 3, impact and own attempt to break it:** `target_lost` is asked by settlement and Decide again, for lots with and without photos. Wording chosen by whether the lot has photos was tried first and dropped: a question without an amendment is kept under another binding, so it would be wrong once the photos moved. `correctionNow` was the only place that gave no identifiers without asking what Match holds. On a draft it still gives none, as a name there is no identifier. An existing Part's identity with a name alone now has the same content, so nothing is searched in a loop. The new case fails without the fix.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -396,3 +398,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: adding another lot answered an open question of every lot on an existing Part as add stock. The new condition trusted a check that is true for all lots when one is added.
   - Introduced: when InvenTree was away as the photos left, and they came back before Examine published, the chosen Part was never read and Images waited for ever.
   - Introduced, tests only: the store moved photos without the edit's hook and kept one observation-set version, and the sequence didn't check that a kept choice survives its search.
+- **Task 4, round 2 (`c4a07db46`), Claude Opus 5.6, none blocking, two others, both fixed:**
+  - Introduced: the new words of the lost Part's question told the operator of a lot with photos to choose the Part again, which decides nothing there.
+  - Introduced: an operator's choice of a Part was asked about again when a lot they had only named first got photos.
+  - Pre-existing, filed as #1936: a lot with photos and nothing to search with can't be added to an existing Part.

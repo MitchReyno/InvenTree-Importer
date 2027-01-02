@@ -232,7 +232,8 @@ function reasonOf(
     return 'Match had nothing it could search InvenTree with. Research and Images wait for your answer.'
   }
   if (kind === 'target_lost' && !searched) {
-    return "This lot has no identifiers left to search InvenTree with, for example because its photos were moved away. So Match can't tell whether the Part chosen for it is right, or what that Part is missing. To add stock to that Part without filling anything in, take the lot off the Part in Capture and choose the Part again. Research and Images wait for your answer."
+    // Kept while photos leave or come back, so it has to be true of a lot with and without them.
+    return "Match has no identifiers to search InvenTree with for this lot, for example because its photos were moved away. So it can't tell whether the Part chosen for the lot is right, or what that Part is missing. If the lot has no photos, you can still add stock to that Part without filling anything in: take the lot off the Part in Capture and choose the Part again. Research and Images wait for your answer."
   }
   if (kind === 'target_lost') {
     return 'Match searched again and found no candidates, so the add stock decision no longer has its Part. Research and Images wait for your answer.'

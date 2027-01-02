@@ -75,6 +75,7 @@ describe('a lot the operator added that Examine identified and its photos then l
       ...{ batch, fixture, batchId, added, examined, now, settled, open, answered, ask },
       photosLeave: () => moveTo(first.lot.id),
       photosReturn: () => moveTo(added.id),
+      ...{ moveTo, category: refs.category },
       settledWithoutInvenTree: async () => {
         await requestDriftedSearches(fixture.api.pool, fixture.config)
         await settleMatch(fixture, undefined)
@@ -155,7 +156,7 @@ describe('a lot the operator added that Examine identified and its photos then l
       assert.deepEqual(asked.keys, [])
       const question = (await lot.open())!
       assert.strictEqual(question.kind, 'target_lost')
-      assert.include(question.reason, 'no identifiers left to search')
+      assert.include(question.reason, 'no identifiers to search')
 
       const { fixture, batchId, added } = lot
       const { lots } = await snapshotOf(fixture, batchId)
@@ -194,6 +195,36 @@ describe('a lot the operator added that Examine identified and its photos then l
     const back = await lot.settled()
     assert.deepEqual(back.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
     assert.strictEqual(back.outcome?.images.mode, 'stock')
+  })
+
+  test('keeps the operator’s choice when a lot they only named first gets photos', async (t) => {
+    const lot = await examinedOwnLot(t, LEDS)
+    const { fixture, batchId } = lot
+    const named = { kind: 'add_lot', label: 'Named', note: '', part_subject_id: null } as const
+    await edit(fixture, batchId, named)
+    await edit(fixture, batchId, { kind: 'add_part', label: 'Only a name' })
+    const shown = await snapshotOf(fixture, batchId)
+    const { id } = shown.lots.find(({ label }) => label === 'Named')!
+    const draft = shown.parts.find(({ label }) => label === 'Only a name')!
+    const spec = {
+      ...{ name: 'Red LED', category: lot.category, parameters: [] },
+      ...{ manufacturer: null, supplier: null, tags: [] },
+    }
+    await edit(fixture, batchId, { kind: 'part', id: draft.id, choice: { mode: 'create', spec } })
+    await edit(fixture, batchId, { kind: 'lot', id, part_subject_id: draft.id })
+    await lot.settled()
+    const { part } = await existingPart(fixture, batchId, '3104')
+    await edit(fixture, batchId, { kind: 'lot', id, part_subject_id: part.id })
+    await lot.settled()
+    const before = revisionOf(await matchOf(fixture, batchId), id)
+    assert.deepEqual(before.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
+
+    await lot.moveTo(id)
+    await lot.settled()
+    const after = revisionOf(await matchOf(fixture, batchId), id)
+    assert.deepEqual(after.identity, before.identity)
+    assert.deepEqual(after.outcome?.basis, before.outcome?.basis)
+    assert.isUndefined(openQuestion(await matchOf(fixture, batchId), id))
   })
 
   test('takes New Part as the answer about a fill', async (t) => {
