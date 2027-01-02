@@ -36,7 +36,11 @@ A flag's reason already stays when its flag goes, and the server leaves a retire
 
 It keeps the batch it was last drawn with. Drawn over the newer one, most forms would find nothing to show, and some would ask about values that no longer exist. It takes one thing from the newer batch, the records read from InvenTree. Those are only ever added, and a record picked just before the form closed arrives with them.
 
+The batch and Records are read apart, and either can come first. A form drawn over the batch therefore also needs its subject to be in that batch. Records still listing it isn't enough: the form would be drawn with nothing to show its work in, and then kept like that. So a company or template needs a Part that uses it in the batch, and a catalogue draft needs to be there.
+
 If the subject comes back, the form carries on over the new values and asks about any that changed, as it would have.
+
+Discarding lets go of the form for good. A request it still has running ends later, and what the form reports then is ignored.
 
 ### D3. A record that is gone says it once
 

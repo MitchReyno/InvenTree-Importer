@@ -19,6 +19,7 @@ import { CompanyDecision } from './CompanyDecision'
 import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
+import { pickOption } from '#/test/picker'
 import { batch, context, open, partA, records } from '#/test/records-stage'
 import {
   confirmedTolerance,
@@ -938,6 +939,62 @@ describe('an existing Part’s changes', () => {
     expect(screen.getByText(/^Choose a record/)).toBeVisible()
     expect(dirty).toHaveBeenLastCalledWith(false)
     expect(screen.getByRole('region', { name: 'Parts' })).toHaveFocus()
+  })
+
+  it('keeps what a lot was bought as, unsaved, when the lot is retired and its record goes', async () => {
+    const lotRecord = {
+      ...partRecord([]),
+      key: `stock_item:${LOT_1}`,
+      type: 'stock_item',
+      label: 'Lot 1',
+      target: null,
+      part_ids: [],
+      lot_ids: [LOT_1],
+    } as BatchRecordDto
+    let now = [lotRecord]
+    const dirty = vi.fn()
+    const option = { pack_size: '1', placeholder: false, from_other_lot: false }
+    // The server refuses a retired lot (`askedForLot`, review/purchase-order/lot-bought-as.service.ts).
+    const boughtAs = vi.fn(async () => ({
+      state: 'read' as const,
+      supplier_name: 'Mouser',
+      basis: { part: { pk: '144' }, supplier: { pk: '72' }, numbers: ['X-1'] },
+      options: [
+        { ...option, choice: { pk: '1' }, number: 'M-CT' },
+        { ...option, choice: { pk: '2' }, number: 'M-ND' },
+      ],
+      outcome: 'unclear' as const,
+      found: null,
+      chosen: null,
+    }))
+    const settings_intent = { value: { purchase_order: { enabled: true } } }
+
+    const page = (revision: string, retired: boolean) => (
+      <RecordsStage
+        batch={
+          {
+            ...partBatch,
+            settings_intent,
+            revision,
+            lots: partBatch.lots.map((lot) => (lot.id === LOT_1 ? { ...lot, retired } : lot)),
+          } as unknown as CaptureSnapshotDto
+        }
+        client={{ read: async () => ({ ...records, revision, records: now }), boughtAs }}
+        onDirtyChange={dirty}
+        initialType="stock_item"
+        initialRecord={LOT_1}
+      />
+    )
+
+    const view = render(page('9', false))
+    await screen.findByRole('combobox', { name: 'This lot was bought as' })
+    await pickOption(userEvent.setup(), 'This lot was bought as', /M-ND/)
+    now = []
+    view.rerender(page('10', true))
+    await screen.findByText(/isn’t one of this batch’s records any more/)
+    expect(screen.getByText(/M-ND/)).toBeVisible()
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    expect(boughtAs).toHaveBeenCalledOnce()
   })
 
   it('says no unsaved change stays when the record is gone and values are still to load', async () => {

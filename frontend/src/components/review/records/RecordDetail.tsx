@@ -40,7 +40,8 @@ import { CompanyEditor } from './CompanyEditor'
 import { ParameterEditor } from './ParameterEditor'
 import { CatalogueDraftEditor } from './CatalogueDraftEditor'
 import { DraftOffers } from './DraftOffers'
-import { referenceKey } from '@invimport/contracts'
+import { recordScope, referenceKey } from '@invimport/contracts'
+import { draftOf } from '#/records/catalogue-drafts'
 import { PartDecision } from './PartDecision'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
@@ -271,6 +272,15 @@ export function RecordDetail({
   const withReads = (held: CaptureSnapshotDto) =>
     held.observations === batch.observations ? held : { ...held, observations: batch.observations }
 
+  // The batch and Records are read apart, and either can come first. A form over the batch needs
+  // what it edits to be there too, or it would be drawn with nothing to show its work in.
+  const shared =
+    (target?.kind === 'company' || target?.kind === 'parameter_template') &&
+    recordScope(batch, target).partIds.length > 0
+      ? target
+      : undefined
+  const draft = record.catalogue_draft && draftOf(batch, record.catalogue_draft.draft_id)
+
   const keeps = { disabled, dropped, recordTitle: title }
   const stockLot =
     record.type === 'stock_item'
@@ -386,7 +396,7 @@ export function RecordDetail({
           report={reportFor(`${record.key}:flags`)}
         />
       )}
-      {record.type === 'stock_item' && record.lot_ids[0] && readBoughtAs && (
+      {record.type === 'stock_item' && record.lot_ids[0] && (
         <BoughtAs
           batch={batch}
           lotId={record.lot_ids[0]}
@@ -484,7 +494,7 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={target?.kind === 'company' ? { batch, role: target.role, pk: target.pk } : null}
+        view={shared?.kind === 'company' ? { batch, role: shared.role, pk: shared.pk } : null}
         why="No Part has this company chosen any more."
         report={reportFor(`${record.key}:company`)}
       >
@@ -500,7 +510,7 @@ export function RecordDetail({
       </KeptForm>
       <KeptForm
         {...keeps}
-        view={target?.kind === 'parameter_template' ? { batch, pk: target.pk } : null}
+        view={shared?.kind === 'parameter_template' ? { batch, pk: shared.pk } : null}
         why="No Part has this template chosen any more."
         report={reportFor(`${record.key}:template`)}
       >
@@ -561,10 +571,10 @@ export function RecordDetail({
       <KeptForm
         {...keeps}
         view={
-          record.catalogue_draft
+          draft
             ? {
                 batch,
-                draftId: record.catalogue_draft.draft_id,
+                draftId: draft.draft_id,
                 unapplied: record.catalogue_unapplied === true,
               }
             : null

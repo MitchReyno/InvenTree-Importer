@@ -44,18 +44,21 @@ function shown(fields: Partial<Read> = {}) {
 
 function view(read: () => Promise<LotBoughtAsDto>) {
   const report = vi.fn()
+  const title = { current: document.createElement('h2') }
+  const focused = vi.spyOn(title.current, 'focus')
 
   const at = (revision: string, { ordered = true, dropped = false } = {}) => (
     <BoughtAs
       batch={{ ...partBatch, revision }}
       lotId={LOT_1}
-      readBoughtAs={read}
+      // The server reads no lot the batch doesn’t have, so the page doesn’t ask for one.
+      readBoughtAs={dropped ? undefined : read}
       save={vi.fn()}
       disabled={false}
       report={report}
       ordered={ordered}
       dropped={dropped}
-      recordTitle={{ current: null }}
+      recordTitle={title}
     />
   )
 
@@ -63,6 +66,7 @@ function view(read: () => Promise<LotBoughtAsDto>) {
   return {
     container,
     report,
+    focused,
     revise: (now?: Parameters<typeof at>[1]) => rerender(at('2', now)),
   }
 }
@@ -129,7 +133,7 @@ describe('BoughtAs', () => {
     ],
   ])('an unsaved choice stays for a lot that now %s, until discarded', async (_now, then) => {
     const answers: LotBoughtAsDto[] = [shown(), then]
-    const { revise, report } = view(async () => answers.shift()!)
+    const { revise, report, focused } = view(async () => answers.shift()!)
     await choose()
     revise()
     expect(await screen.findByRole('alert')).toHaveTextContent(gone)
@@ -139,6 +143,22 @@ describe('BoughtAs', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Discard this change' }))
     expect(screen.queryByText(/M-ND/)).toBeNull()
     expect(report).toHaveBeenLastCalledWith(false)
+    expect(focused).toHaveBeenCalled()
+  })
+
+  test('the title takes the focus from a picker that goes while the rest stays', async () => {
+    const one = shown({
+      options: shown().options.slice(0, 1),
+      outcome: 'found',
+      found: { pk: '1' },
+    })
+    const answers = [shown(), one]
+    const { revise, focused } = view(async () => answers.shift()!)
+    ;(await screen.findByRole('combobox', { name: 'This lot was bought as' })).focus()
+    revise()
+    expect(await screen.findByText(/^It goes on the order as/)).toBeVisible()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(focused).toHaveBeenCalled()
   })
 
   test('a lot taken off the order is read no more, and keeps an unsaved choice', async () => {
@@ -155,7 +175,7 @@ describe('BoughtAs', () => {
   test('a lot whose record is gone keeps the choice under its record’s own notice', async () => {
     const { revise } = view(async () => shown())
     await choose()
-    revise({ ordered: false, dropped: true })
+    revise({ dropped: true })
     expect(screen.getByText(/M-ND/)).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
   })

@@ -17,6 +17,22 @@ test('a replaced parent callback hears the current dirty state, not a false clea
   expect(second).toHaveBeenLastCalledWith(false)
 })
 
+test('a form let go of has no more say, and the one that replaces it has', () => {
+  const notify = vi.fn()
+  const { result, unmount } = renderHook(() => useDirtySources(notify))
+  const old = result.current.forSource('fetch')
+  act(() => old(true))
+  act(() => result.current.clear())
+  act(() => old(true))
+  expect(result.current.dirty).toBe(false)
+  const next = result.current.forSource('fetch')
+  act(() => next(true))
+  expect(result.current.dirty).toBe(true)
+  unmount()
+  next(true)
+  expect(notify).toHaveBeenLastCalledWith(false)
+})
+
 test('every source can be let go of at once', () => {
   const notify = vi.fn()
   const { result } = renderHook(() => useDirtySources(notify))

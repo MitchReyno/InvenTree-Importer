@@ -23,7 +23,8 @@ type Props = {
   lotId: string
   /** The lot goes on the batch's purchase order in a round still to come. */
   ordered: boolean
-  readBoughtAs: NonNullable<RecordsClient['boughtAs']>
+  /** Absent while it can’t be read. */
+  readBoughtAs?: RecordsClient['boughtAs']
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
@@ -40,7 +41,7 @@ type Props = {
 export function BoughtAs({
   batch,
   lotId,
-  ordered,
+  ordered: goesOnOrder,
   readBoughtAs,
   save,
   disabled,
@@ -48,6 +49,7 @@ export function BoughtAs({
   dropped,
   recordTitle,
 }: Props) {
+  const ordered = goesOnOrder && readBoughtAs !== undefined
   const { boughtAs, closed, failed, ready, fetching, readAgain } = useLotBoughtAs(
     readBoughtAs,
     batch.id,
@@ -56,6 +58,8 @@ export function BoughtAs({
     ordered,
   )
   const { ref } = useFocusOnLeaving(recordTitle)
+  // The section can outlast its form, to say what the lot is bought as.
+  const { ref: formRef } = useFocusOnLeaving(recordTitle)
   // A failed read leaves the last one shown.
   const [last, setLast] = useState<BoughtAsRead>()
   const read = boughtAs?.state === 'read' ? boughtAs : last
@@ -91,21 +95,23 @@ export function BoughtAs({
           </Banner>
         </div>
       )}
-      {form.shown && form.closed && !dropped && (
-        <KeptNotice
-          why="What this lot was bought as can’t be chosen now."
-          onDiscard={form.discard}
-        />
-      )}
       {form.shown && (
-        <BoughtAsEditor
-          {...form.shown}
-          lotId={lotId}
-          ready={ready && !failed}
-          save={save}
-          disabled={disabled || form.closed}
-          report={form.reportFor('choice')}
-        />
+        <Choice ref={formRef}>
+          {form.closed && !dropped && (
+            <KeptNotice
+              why="What this lot was bought as can’t be chosen now."
+              onDiscard={form.discard}
+            />
+          )}
+          <BoughtAsEditor
+            {...form.shown}
+            lotId={lotId}
+            ready={ready && !failed}
+            save={save}
+            disabled={disabled || form.closed}
+            report={form.reportFor('choice')}
+          />
+        </Choice>
       )}
     </Section>
   )
@@ -117,6 +123,11 @@ const Section = styled.section`
   padding: ${space[6]};
   border: 1px solid ${color.line};
   border-radius: ${radius.card};
+`
+
+/** Only tells where the focus is, so the form is laid out as part of its section. */
+const Choice = styled.div`
+  display: contents;
 `
 
 const Heading = styled.h3`

@@ -570,7 +570,7 @@ export function RecordsStage({
                   dirty={drafts.dirty}
                   ask={askFor(selected)}
                   questions={fieldQuestions}
-                  // The server refuses to read a Part the batch no longer uses.
+                  // The server refuses to read a Part or a lot the batch no longer uses.
                   readPart={
                     displayOnly || fromSnapshot || dropped ? undefined : client?.existingPart
                   }

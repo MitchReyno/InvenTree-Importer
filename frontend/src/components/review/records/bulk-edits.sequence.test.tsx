@@ -34,7 +34,8 @@ import type { Save } from './draft'
  * 3. With nothing chosen or left out, nothing is asked.
  * 4. The page is told of unsaved changes exactly while there is an edit or a read, so a record that
  *    Records drops stays open for one, even when it goes with the click. So does its form when
- *    only an agent's value still uses the record, and nothing in it can then be saved.
+ *    only an agent's value still uses the record, with the Parts that can be left out of it, and
+ *    nothing in it can then be saved.
  */
 
 const HARNESS = 'frontend/bulk-edits'
@@ -422,6 +423,9 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       }
       if (!isOpen()) {
         leftOut.clear()
+      }
+      if (begun() && form.model === 'parameter_template') {
+        expect(boxes(), 'the Parts that can be left out went').not.toEqual([])
       }
       expect(unseen, 'changed without being shown').toEqual([])
       expect(reported).toHaveBeenLastCalledWith(begun())

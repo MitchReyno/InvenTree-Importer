@@ -139,15 +139,13 @@ const drafted = nextCapture(readBatch, { events: 1, batch: 1 }, (read) => ({
   ],
 }))
 
-const drafting: State = {
-  batch: drafted,
-  record: {
-    ...part.record,
-    type: 'company',
-    target: null,
-    catalogue_draft: { draft_id: id(951), kind: 'manufacturer' },
-  },
-}
+const drafting = same(`company:manufacturer:draft:${id(951)}`, drafted)
+
+/** The batch leaves a retired draft out (`selectDrafts`, capture/catalogue-drafts.service.ts). */
+const undrafted = nextCapture(drafted, { events: 1, batch: 1 }, (read) => ({
+  ...read,
+  catalogue_drafts: [],
+}))
 
 const forms: Record<string, Form> = {
   'a field of a new Part': {
@@ -203,7 +201,7 @@ const forms: Record<string, Form> = {
   },
   'a catalogue draft': {
     before: drafting,
-    after: without(drafting, 'catalogue_draft'),
+    after: { batch: undrafted, record: drafting.record },
     ...type('Name', ' Electronics'),
     why: /This record is no longer a draft\./,
   },
@@ -264,11 +262,24 @@ const notice = (why: RegExp) =>
 
 const discard = () => screen.getByRole('button', { name: 'Discard this change' })
 
-describe.each(Object.entries(forms))('%s', (_name, form) => {
+/** The batch and Records are read apart, so one can be ahead of the other for a while. */
+const orders: [string, (form: Form) => State][] = [
+  ['the batch', ({ before, after }) => ({ batch: after.batch, record: before.record })],
+  ['Records', ({ before, after }) => ({ batch: before.batch, record: after.record })],
+]
+
+const cases = Object.entries(forms).flatMap(([name, form]) =>
+  orders.map(([first, between]) => ({ name, first, form, between: between(form) })),
+)
+
+describe.each(cases)('$name, with $first read first', ({ form, between }) => {
   it('stays with its unsaved work once it can’t be saved, until that is discarded', async () => {
     const user = userEvent.setup()
     const { told, save, show } = open(form)
     await form.begin(user)
+    expect(form.work()).not.toBeNull()
+    expect(told).toHaveBeenLastCalledWith(true)
+    show(between)
     expect(form.work()).not.toBeNull()
     expect(told).toHaveBeenLastCalledWith(true)
     show(form.after)
@@ -290,11 +301,40 @@ describe.each(Object.entries(forms))('%s', (_name, form) => {
 
   it('goes with nothing unsaved', () => {
     const { show, told } = open(form)
+    show(between)
     show(form.after)
     expect(notice(form.why)).toHaveLength(0)
     expect(told).not.toHaveBeenCalledWith(true)
     expect(screen.queryByRole('button', { name: 'Discard this change' })).toBeNull()
   })
+})
+
+it('keeps a template’s chosen mapping and the Parts left out of it', async () => {
+  const user = userEvent.setup()
+  const { show } = open({ before: template })
+  await pickOption(user, 'Use another template', 'Resistor type')
+  await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 202')
+  await user.click(screen.getByRole('checkbox', { name: 'Exclude Ceramic capacitor' }))
+  const gone = agentsOnly(template, { model: 'parameter_template', pk: '201' })
+  for (const state of [{ batch: gone.batch, record: template.record }, gone]) {
+    show(state)
+    expect(screen.getByText('Category 81 / template 202')).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: 'Exclude Ceramic capacitor' })).toBeChecked()
+  }
+})
+
+it('stays closed when a fetch it was discarded with fails later', async () => {
+  const user = userEvent.setup()
+  const fetched = deferred<never>()
+  const media = { fetchDatasheet: () => fetched.promise } as unknown as MediaClient
+  const { told, show } = open({ before: fetching, clients: { media } })
+  await user.click(screen.getByRole('button', { name: 'Fetch PDF' }))
+  show(without(fetching, 'datasheet_fetch'))
+  await user.click(discard())
+  told.mockClear()
+  await act(async () => fetched.reject(new IntakeRequestError(503, 'unavailable')))
+  expect(screen.queryByRole('region', { name: 'Datasheet file' })).toBeNull()
+  expect(told).not.toHaveBeenCalled()
 })
 
 it('carries on with the work once it can be saved again', async () => {
