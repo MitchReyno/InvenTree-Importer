@@ -27,6 +27,7 @@ import { staleBehind } from './amendment-currentness.service.ts'
 import { contributionReleased, type ContributionScope } from './local-reads.service.ts'
 import { identityPartsCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
+import { selectedPartPk } from './keys.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import type { processingMatchQuestions } from './schema.ts'
 import {
@@ -88,7 +89,7 @@ function plan(question: QuestionRow, choice: Choice): Planned {
     return { choice, question, content, effect: { kind: 'other', text: choice.value.other } }
   }
   const optionId = choice.value.optionId
-  const option = questionOptions(content.kind, content.candidates).find(
+  const option = questionOptions(content.kind, content).find(
     (candidate) => candidate.id === optionId,
   )
   if (!option) {
@@ -204,17 +205,25 @@ function batchEligible(planned: Planned) {
   const [only, ...others] = planned.content.candidates
   return (
     planned.content.kind === 'candidates' &&
+    // With the lot's own Part offered too, the operator has to choose between them.
+    questionOptions('candidates', planned.content)[0]?.id === BATCH_OPTION &&
     others.length === 0 &&
     only?.kind === 'part' &&
     only.verdict === 'exact'
   )
 }
 
-function candidateFor(content: StoredQuestion, partPk: string | undefined) {
-  return content.candidates.find(
+/** The Part an option is for: a candidate, or the one the lot is on in Capture. */
+function candidateFor(
+  content: StoredQuestion,
+  partPk: string | undefined,
+): Pick<MatchPartCandidateDto, 'part' | 'missing'> | undefined {
+  const own = content.capture_part
+  const found = content.candidates.find(
     (candidate): candidate is MatchPartCandidateDto =>
       candidate.kind === 'part' && candidate.part.pk === partPk,
   )
+  return found ?? (own && own.pk === partPk ? { part: own, missing: [] } : undefined)
 }
 
 /** Part subjects and observations a batch answer has made so far, by InvenTree Part. */
@@ -281,6 +290,9 @@ async function bindTarget(
     await scope.retainObservation(observation)
     bound.observations.set(pk, observation)
   }
+  if (selectedPartPk(snapshot, lot, context) === pk) {
+    return false
+  }
   let subject =
     bound.subjects.get(pk) ??
     snapshot.parts.find(
@@ -296,9 +308,6 @@ async function bindTarget(
       value: { observation_id: observation.id, target_context_id: context, model: 'part', pk },
     })
     bound.subjects.set(pk, subject)
-  }
-  if (lot.part_subject_id === subject) {
-    return false
   }
   await scope.setLotPart(lotId, subject)
   await scope.touchSubject(lotId)

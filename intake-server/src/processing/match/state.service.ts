@@ -464,7 +464,11 @@ export async function latestOutcome(client: PoolClient, lotId: string) {
   }
   const value: unknown = strictJson(latest.outcomeBytes.toString('utf8'))
   validate('MatchOutcome', value)
-  return { outcome: value as MatchOutcomeDto, generation: latest.generation }
+  return {
+    outcome: value as MatchOutcomeDto,
+    covered: latest.coveredBytes.toString('utf8'),
+    targetPartPk: latest.targetPartPk,
+  }
 }
 
 /** The lot's Capture binding now, as Match and stage attempts record it. */

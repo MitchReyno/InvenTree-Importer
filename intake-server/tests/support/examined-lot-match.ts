@@ -8,7 +8,9 @@ import {
   coveredOf,
   decisionModes,
   IDENTIFY_MODES,
+  foundFor,
   nextStep,
+  operatorsChoice,
   outcomeRecord,
   questionCoveredOf,
   type MatchResult,
@@ -121,7 +123,7 @@ export function examinedLotMatch(lot: Kept) {
         outcome: outcomeRecord(LOT, outcomeRevision + 1n, basis, modes),
         covered,
         targetPartPk,
-        chosen,
+        chosen: operatorsChoice({ covered, targetPartPk }),
       },
       revision: lot.row().identityRevision,
       keys: digestOf(requestAt(generation)),
@@ -191,6 +193,14 @@ export function examinedLotMatch(lot: Kept) {
       candidates: candidate ? [candidate] : [],
       verdict: candidate ? 'exact' : 'none',
       ...(pk ? { chosenPartImage: { pk, present: has_image } } : {}),
+      // `partOnCapture`: found, or else read by itself.
+      ...(lot.binding().part_pk === lot.partPk
+        ? {
+            capture_part: {
+              ...{ pk: lot.partPk, name: 'RES-0144', has_image, state: 'active' as const },
+            },
+          }
+        : {}),
     })
   }
 
@@ -251,7 +261,8 @@ export function examinedLotMatch(lot: Kept) {
         return
       }
       const { searchGeneration } = lot.row()
-      const result = resultOf(requestAt(searchGeneration), finds)
+      const read = resultOf(requestAt(searchGeneration), finds)
+      const result = foundFor(read, lot.binding().part_pk ?? undefined)
       const stood = standing()
       const step = nextStep(result, stood)
       found = result
@@ -310,7 +321,9 @@ export function examinedLotMatch(lot: Kept) {
         kind: 'relation' as const,
         text: 'Read the marking.',
       }
-      found = { ...resultOf(asked, 'nothing'), searched: 'local_only', notes: [note] }
+      // It reads no Part, so it has none to offer.
+      const read = foundFor(resultOf(asked, 'nothing'), undefined)
+      found = { ...read, searched: 'local_only', notes: [note] }
       lot.change({ settledGeneration: searchGeneration })
       open(kind)
     },
@@ -320,23 +333,25 @@ export function examinedLotMatch(lot: Kept) {
         return
       }
       const basis = outcome()?.outcome.basis
+      found = foundFor(found, lot.binding().part_pk ?? undefined)
       const onPart =
         basis?.kind === 'decision' && ['add_stock', 'fill_gaps'].includes(basis.decision)
-      const lost = onPart ? 'target_lost' : 'unresolved'
+      const lost = onPart || found.capture_part ? 'target_lost' : 'unresolved'
       open(found.candidates.length ? 'candidates' : lost)
     },
     /** Whether the open question takes this decision now. */
     offers: (decision: 'new_part' | 'add_stock' | 'fill_gaps') =>
       asks() &&
-      questionOptions(question!.content.kind, question!.content.candidates).some(
+      questionOptions(question!.content.kind, question!.content).some(
         ({ effect }) => effect.kind === 'decision' && effect.decision === decision,
       ),
     /** `settleAnswer`, once Capture has the lot on the decision's Part. */
     decide: (decision: 'new_part' | 'add_stock' | 'fill_gaps') => {
-      const { candidates } = question!.content
+      const { candidates, capture_part: own } = question!.content
       const covered = coveredOf({ candidates })
-      const [only] = decision === 'new_part' ? [] : candidates
-      const candidate = only?.kind === 'part' ? only : undefined
+      const [only] = candidates
+      const part = only?.kind === 'part' ? only : own && { part: own, missing: [] }
+      const candidate = decision === 'new_part' ? undefined : part
       record(
         { kind: 'decision', decision },
         decisionModes(decision, candidate),

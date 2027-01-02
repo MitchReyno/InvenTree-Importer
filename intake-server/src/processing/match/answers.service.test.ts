@@ -21,12 +21,24 @@ const UNREAD = partCandidate({
   missing: [{ kind: 'datasheet' }],
 })
 
+/** The Part Capture has the lot on, as Match read it. */
+const ON = { pk: PART_PK, name: '10k resistor 0603', has_image: false, state: 'active' as const }
+
 /** Lots whose search found something, each asked what to do about it. */
-async function world(found: Record<string, MatchCandidateDto[]> = { [FIRST]: [FOUND] }) {
+async function world(
+  found: Record<string, MatchCandidateDto[]> = { [FIRST]: [FOUND] },
+  /** Lots the operator put on the existing Part in Capture before they were searched. */
+  onExisting: string[] = [],
+) {
   const fake = fakeMatchBatch()
   const asked = new Map<string, { id: string; generation: string }>()
   for (const [lot, candidates] of Object.entries(found)) {
-    fake.found(lot, candidates)
+    const own = onExisting.includes(lot)
+    if (own) {
+      fake.relink(lot, EXISTING)
+      fake.matchOf(lot).binding = fake.bindingOf(lot)
+    }
+    fake.found(lot, candidates, own ? { capture_part: ON } : {})
     await reopenMatch(fake.pool, fake.config, BATCH, lot, `ask ${lot}`)
     const id = String(fake.matchOf(lot).question_id)
     asked.set(lot, { id, generation: String(fake.matchOf(lot).settled_generation) })
@@ -125,6 +137,22 @@ describe('answers.service', () => {
       const { label, model, pk } = capture.capture_observation!.at(-1)!
       assert.deepEqual([label, model, pk], ['10k resistor 0805', 'part', '145'])
     })
+  })
+
+  test('the Part a lot is on is its operator’s choice, and a batch answer never takes another for it', async () => {
+    const { answers, capture, choose, outcome, partOf, refusal, together } = await world(
+      { [FIRST]: [UNREAD], [SECOND]: [UNREAD] },
+      [FIRST],
+    )
+    assert.strictEqual(await refusal(together([FIRST, SECOND])), 'invalid_match_answer')
+
+    await choose('add_stock_own')
+
+    assert.deepInclude(answers()[0], { decision: 'add_stock', part_pk: PART_PK })
+    assert.strictEqual(outcome(FIRST).target_part_pk, PART_PK)
+    assert.notInclude(String(outcome(FIRST).covered_bytes), `part:${PART_PK}:`)
+    assert.strictEqual(partOf(FIRST), EXISTING)
+    assert.strictEqual(capture.capture_batch![0]!.revision, '2', 'it changes nothing in Capture')
   })
 
   test('one already imported changes nothing in the capture', async () => {

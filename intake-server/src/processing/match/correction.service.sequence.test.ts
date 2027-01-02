@@ -240,6 +240,9 @@ async function run(events: readonly Event[]) {
     if (lot.identity().kind === 'operator') {
       assert.deepEqual(await lot.own(), given, 'a correction is what the operator gives now')
     }
+    if (lot.onExistingPart()) {
+      assert.isTrue(lot.offersItsPart(), 'a question offers the Part the lot is on')
+    }
     assert.isTrue(lot.goesOn(), 'its question takes an answer, or something else moves it on')
     kinds.push(lot.identity().kind)
     assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
@@ -296,6 +299,9 @@ const ORDERS: Record<string, Event[]> = {
   ),
   'none of it theirs, as a fill, once its photos leave': settledOnPart(
     ...[check, fillGaps, leave, newPart, back],
+  ),
+  'none of it theirs, as a fill, then added to the Part it is on': settledOnPart(
+    ...[check, fillGaps, leave, addStock, check, back],
   ),
   'withdrawn when the lot is taken off the draft that first only confirmed Examine': settled(
     ...[draft({ mpn: 'AA-10K' }), examine('CC-33K'), unlink],

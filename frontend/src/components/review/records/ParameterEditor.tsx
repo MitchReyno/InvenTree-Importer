@@ -237,6 +237,7 @@ export function NewParameter({
               value={draft.value}
               maxLength={256}
               disabled={disabled || busy}
+              // TODO(#1968): drops a mapping read since this was drawn.
               onChange={(event) => setDraft({ ...draft, value: event.target.value })}
             />
           </Label>

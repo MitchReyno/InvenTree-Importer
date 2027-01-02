@@ -129,6 +129,18 @@ describe('answerWords', () => {
       'Add stock to IC-1, and fill what’s missing',
     )
     expect(words({ decision: 'add_stock', part_pk: '9' })).toBe('Add stock to the existing Part')
+    const [step] = matchQuestion().steps
+    const options = [
+      { id: 'add_stock_own', label: 'Add stock to RES-0144' },
+      { id: 'new_part', label: 'It’s a new Part' },
+    ]
+    const own = matchQuestion({
+      steps: [{ ...step, answer: { kind: 'choice', options, other: true } }],
+    })
+    const answered_at = '2026-11-24T02:05:00.000Z'
+    expect(answerWords(own, { answered_at, decision: 'add_stock', part_pk: '9' })).toBe(
+      'Add stock to RES-0144',
+    )
     expect(words({ decision: 'new_part' })).toBe('It’s a new Part')
     expect(words({ decision: 'already_imported' })).toBe('Already imported: the lot is left out')
     expect(words({ text: 'Ask me later' })).toBe('Something else: “Ask me later”')
