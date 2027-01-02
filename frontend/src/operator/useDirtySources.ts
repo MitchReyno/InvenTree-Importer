@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
 
 /**
@@ -16,6 +16,14 @@ export function useDirtySources(onDirtyChange?: DirtyReport) {
     reportDirty(onDirtyChange, sources.current.size > 0, namedChanges(sources.current))
   }, [onDirtyChange])
   useEffect(() => () => notify.current?.(false), [])
+  // A form let go of can still have a request running, whose outcome it reports when it ends.
+  const gone = useRef(false)
+  useLayoutEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+    }
+  }, [])
   const report = useCallback(
     (source: string, value: boolean, changes: readonly UnsavedChange[] = []) => {
       const before = sources.current.has(source)
@@ -36,8 +44,14 @@ export function useDirtySources(onDirtyChange?: DirtyReport) {
     (source: string) => {
       let callback = callbacks.get(source)
       if (!callback) {
-        callback = (value, changes) => report(source, value, changes)
-        callbacks.set(source, callback)
+        const own: DirtyReport = (value, changes) => {
+          if (!gone.current && callbacks.get(source) === own) {
+            report(source, value, changes)
+          }
+        }
+
+        callbacks.set(source, own)
+        callback = own
       }
       return callback
     },
@@ -49,13 +63,21 @@ export function useDirtySources(onDirtyChange?: DirtyReport) {
     [],
   )
 
+  /** Lets go of every source, whose later reports are ignored. Their forms must close with it. */
+  const clear = useCallback(() => {
+    sources.current.clear()
+    callbacks.clear()
+    setVersion((version) => version + 1)
+    reportDirty(notify.current, false, [])
+  }, [callbacks])
+
   const hasOtherSources = useCallback(
     (...allowed: string[]) =>
       [...sources.current.keys()].some((source) => !allowed.includes(source)),
     [],
   )
 
-  return { dirty: sources.current.size > 0, isDirty, forSource, hasOtherSources }
+  return { dirty: sources.current.size > 0, isDirty, forSource, hasOtherSources, clear }
 }
 
 function namedChanges(sources: Map<string, readonly UnsavedChange[]>) {

@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import type { MatchOutcomeDto } from '@invimport/contracts'
 import {
   LOT,
   lotCandidate,
@@ -7,6 +8,7 @@ import {
   PROPOSAL,
 } from '#test/support/match-results.ts'
 import {
+  chosenImages,
   checksTarget,
   coveredOf,
   decidedTarget,
@@ -41,6 +43,25 @@ describe('outcome', () => {
       outcome: { outcome, covered: coveredOf(matchResult()), targetPartPk: null },
     }
   }
+
+  test('a kept choice’s Images follows what its Part’s read says of its picture', () => {
+    const waiting = { stage: 'images', mode: 'waiting' } as const
+    const stock = (part_image: boolean) => ({ stage: 'images', mode: 'stock', part_image }) as const
+    const kept = (images: MatchOutcomeDto['images'], chosen = true): MatchStanding => {
+      const standing = decided('add_stock', '[]')
+      const { basis, research } = standing.outcome!.outcome
+      const outcome = outcomeRecord(LOT, 2n, basis, { research, images })
+      return { ...standing, outcome: { ...standing.outcome!, outcome, chosen } }
+    }
+    const read = (present: boolean, pk = '144') => ({ pk, present })
+    assert.deepEqual(chosenImages(kept(waiting), read(true)), stock(false))
+    assert.deepEqual(chosenImages(kept(waiting), read(false)), stock(true))
+    assert.deepEqual(chosenImages(kept(stock(false)), read(false)), stock(true))
+    assert.isUndefined(chosenImages(kept(stock(false)), read(true)), 'nothing changed')
+    assert.isUndefined(chosenImages(kept(waiting), undefined), 'it wasn’t read')
+    assert.isUndefined(chosenImages(kept(waiting), read(true, '145')), 'another Part')
+    assert.isUndefined(chosenImages(kept(waiting, false), read(true)), 'an answer, not a choice')
+  })
 
   test('decisions set the modes: add stock, fill what is missing, new Part and already imported', () => {
     assert.deepEqual(decisionModes('add_stock', partCandidate()), {

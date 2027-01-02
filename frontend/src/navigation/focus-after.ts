@@ -18,11 +18,11 @@ export function focusAfter(pressed: HTMLElement, next: HTMLElement | null) {
 export function useFocusOnLeaving(next: RefObject<HTMLElement | null>) {
   const section = useRef<HTMLElement>(null)
   const ref = useCallback(
-    (node: HTMLElement) => {
+    (node: HTMLElement | null) => {
       section.current = node
       return () => {
         section.current = null
-        if (node.contains(document.activeElement)) {
+        if (node?.contains(document.activeElement)) {
           next.current?.focus()
         }
       }

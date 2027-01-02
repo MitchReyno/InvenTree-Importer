@@ -46,6 +46,7 @@ const OTHERWISE: Record<string, string> = {
   'You confirm it before approving the lot.': 'what an agent is told',
   'Confirm or replace it before approving the lot.': 'a value an agent proposed',
   'Check it and send again.': NOT_A_ROUND,
+  'This may not have been saved, and it can’t be sent again from here.': NOT_A_ROUND,
   'Check your answers and send again.': NOT_A_ROUND,
   'Reload shows what is saved; nothing is sent again.': NOT_A_ROUND,
 }

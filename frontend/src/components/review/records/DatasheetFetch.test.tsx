@@ -30,6 +30,7 @@ function show(
   const report = vi.fn()
   render(
     <DatasheetFetch
+      closed={false}
       batchId={mediaId(1)}
       offer={shown}
       hasPart={hasPart}

@@ -3,12 +3,14 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { LotFlagDto } from '@invimport/contracts'
+import { nextCapture } from '@invimport/contracts/testing'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
 import { flagsClient, problemFlag, refusedFlag, suggestionFlag } from '#/test/lot-flags'
 import { fixtureScope, render } from '#/test/render'
+import { splitLot } from '#/test/split-lot'
 import { LotFlags } from './LotFlags'
 
 const noReport = () => {}
@@ -24,10 +26,21 @@ function show(flags: LotFlagDto[], { archived = false } = {}) {
   const { client, held, processing } = flagsClient(batch.id, flags)
   const report = vi.fn<(dirty: boolean) => void>()
   const cache = createServerQueryClient()
-  const view = render(<LotFlags batch={{ ...batch, archived }} lotId={lotId} report={report} />, {
-    clients: { processing },
-    cache,
-  })
+
+  const at = (shown: typeof batch) => <LotFlags batch={shown} lotId={lotId} report={report} />
+
+  const view = render(at({ ...batch, archived }), { clients: { processing }, cache })
+
+  /** The batch once the lot is split, read before the flags are. */
+  const retire = () =>
+    view.rerender(
+      at(
+        nextCapture(batch, { events: 1, batch: 1 }, (read) => ({
+          ...read,
+          lots: splitLot(read.lots, lotId),
+        })),
+      ),
+    )
 
   // What a live update does to every retained read of the batch's Processing.
   const refresh = () =>
@@ -35,7 +48,7 @@ function show(flags: LotFlagDto[], { archived = false } = {}) {
       cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', batch.id) }),
     )
 
-  return { ...view, client, held, report, cache, refresh }
+  return { ...view, client, held, report, cache, refresh, retire }
 }
 
 const line = (name: RegExp) => screen.findByRole('group', { name })
@@ -222,6 +235,25 @@ describe('LotFlags', () => {
     expect(screen.getByRole('textbox')).toHaveValue('Checked')
   })
 
+  it('settles nothing on a lot retired since the flags were read, and keeps the reason', async () => {
+    const user = userEvent.setup()
+    const { retire } = show([problem, suggestion])
+    await typeReason(user, 'Checked')
+    retire()
+    expect(screen.getByRole('textbox')).toHaveValue('Checked')
+    expect(save()).toBeDisabled()
+    expect(screen.queryByText(suggestion.text)).toBeNull()
+  })
+
+  it('says a retired lot’s flags can’t be settled, where one held the focus', async () => {
+    const { retire } = show([suggestion])
+    const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+    act(() => dismiss.focus())
+    retire()
+    expect(await screen.findByText(/flags can’t be settled here any more/)).toBeVisible()
+    expect(screen.queryByText(/Nothing else is flagged/)).toBeNull()
+  })
+
   it('reads the flags again after a refusal, since what is shown was out of date', async () => {
     const user = userEvent.setup()
     const { client } = show([suggestion])
@@ -244,8 +276,11 @@ describe('LotFlags', () => {
     held.flags = [suggestion]
     await refresh()
     // Withdrawn while a reason was being typed: it says so, and nothing can be sent.
-    expect(await screen.findByText(/no longer open/)).toBeVisible()
+    expect(await screen.findByText(/can’t be resolved here any more/)).toBeVisible()
     expect(screen.getByRole('textbox')).toHaveValue('Half typed')
+    expect(screen.getByRole('textbox')).toHaveAttribute('readonly')
+    expect(screen.getByRole('textbox')).toBeEnabled()
+    expect(screen.getByRole('textbox')).toHaveFocus()
     expect(save()).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Discard my reason' }))
     expect(screen.queryByText(problem.text)).toBeNull()
