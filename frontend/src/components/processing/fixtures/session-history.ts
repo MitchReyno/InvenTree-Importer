@@ -521,6 +521,26 @@ function examineHistory(ids: Ids, answer: Entry | undefined): SessionHistoryDto 
   const entries: Entry[] = [
     step(6, 16, 'Checking whether packet A’s two photos show one bag'),
     ...(answer ? [answer] : []),
+    agentEntry(attemptId, 1, 7, 15, 'Asked: About the 10 kΩ packets', {
+      kind: 'question',
+      question_id: ids.id(45),
+      state: answer ? 'answered' : 'open',
+      question: {
+        schema_version: 'bench-intake-question/2',
+        subject_id: ids.id(11),
+        title: 'About the 10 kΩ packets',
+        reason: 'Same MPN on both labels, but the date codes differ (2341 and 2407).',
+        fields: ['identity', 'quantity'],
+        steps: [
+          {
+            id: 'left',
+            prompt: 'How many are left in packet B?',
+            assumption: 'An estimated 380, from the “~380 left” label.',
+            answer: { kind: 'number' },
+          },
+        ],
+      },
+    } as Entry['details']),
     step(5, 14, 'Formed 10 kΩ resistor 0603, packet B'),
     agentEntry(attemptId, 1, 4, 13, 'Replied: Thanks, I’ll keep them apart.', {
       kind: 'reply',

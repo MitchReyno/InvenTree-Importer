@@ -17,6 +17,8 @@ export type NumberDraft = {
   kind: 'number'
   value: string
   basis: 'counted' | 'estimated'
+  /** With suggestions offered, the operator chose to type another number. */
+  another: boolean
   /** The operator can't give a number and answers in words; the quantity stays as it is. */
   inWords: boolean
   words: string
@@ -32,7 +34,14 @@ export function emptyDraft(step: QuestionViewStep): StepDraft {
     case 'choice':
       return { kind: 'choice', option: '', other: '' }
     case 'number':
-      return { kind: 'number', value: '', basis: 'counted', inWords: false, words: '' }
+      return {
+        kind: 'number',
+        value: '',
+        basis: 'counted',
+        another: false,
+        inWords: false,
+        words: '',
+      }
     case 'text':
       return { kind: 'text', text: '' }
   }
@@ -44,7 +53,13 @@ export function draftStarted(draft: StepDraft) {
     case 'choice':
       return draft.option !== '' || draft.other !== ''
     case 'number':
-      return draft.value !== '' || draft.words !== '' || draft.basis !== 'counted' || draft.inWords
+      return (
+        draft.value !== '' ||
+        draft.another ||
+        draft.words !== '' ||
+        draft.basis !== 'counted' ||
+        draft.inWords
+      )
     case 'text':
       return draft.text !== ''
   }

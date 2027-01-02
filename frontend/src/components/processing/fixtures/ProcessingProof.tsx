@@ -323,7 +323,13 @@ const steppedQuestion = () => ({
       id: 'left',
       prompt: 'How many are left in packet B?',
       assumption: 'An estimated 380, from the “~380 left” label.',
-      answer: { kind: 'number' },
+      answer: {
+        kind: 'number',
+        suggestions: [
+          { value: '380', detail: '“~380 left”, as written on packet B' },
+          { value: '400', detail: 'The 500 ordered, less the 100 used' },
+        ],
+      },
     },
     {
       id: 'place',

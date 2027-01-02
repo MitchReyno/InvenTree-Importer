@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 import { media } from '#/components/ui/media'
@@ -10,13 +11,15 @@ type OptionRowProps = {
   legend?: string
   options: Option[]
   /** Offered last, so the operator is never forced into a wrong answer. */
-  escape?: Option
+  escape?: Option & {
+    /** A field beside its title, such as for another number. */ field?: ReactNode
+  }
   value: string | undefined
   onChange: (id: string) => void
 }
 
 export function OptionRow({ name, legend, options, escape, value, onChange }: OptionRowProps) {
-  const offered = escape ? [...options, escape] : options
+  const offered: NonNullable<OptionRowProps['escape']>[] = escape ? [...options, escape] : options
 
   return (
     <Options role={legend ? 'radiogroup' : undefined} aria-label={legend}>
@@ -26,12 +29,15 @@ export function OptionRow({ name, legend, options, escape, value, onChange }: Op
             type="radio"
             name={name}
             value={option.id}
+            // Without this its name would take in the field's own label and value.
+            aria-label={option.field ? option.title : undefined}
             checked={value === option.id}
             onChange={() => onChange(option.id)}
           />
           <span>
             <strong>{option.title}</strong>
             {option.detail && <Detail>{option.detail}</Detail>}
+            {option.field}
           </span>
         </Choice>
       ))}

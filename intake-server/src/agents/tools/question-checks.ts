@@ -87,6 +87,27 @@ function numberStepProblem(ask: SessionAskArgsV2Dto, liveLots: ReadonlySet<strin
   return null
 }
 
+/** A count offered twice would be one choice with two reasons. */
+function repeatedSuggestion(ask: SessionAskArgsV2Dto): StepRefusal | null {
+  for (const [index, step] of ask.steps.entries()) {
+    const values = step.answer.kind === 'number' ? (step.answer.suggestions ?? []) : []
+    const repeat = values.findIndex(
+      ({ value }, at) => values.findIndex((other) => other.value === value) < at,
+    )
+    if (repeat >= 0) {
+      return {
+        message: `${stepName(index, step.id)} suggests ${values[repeat].value} twice. Suggest each quantity once.`,
+        issue: {
+          path: `/steps/${index}/answer/suggestions/${repeat}/value`,
+          rule: 'uniqueItems',
+          reason: 'Suggested quantities must be unique within a step.',
+        },
+      }
+    }
+  }
+  return null
+}
+
 /** Every free-text field of an ask with its path, in the order an agent wrote them. */
 function askTexts(ask: SessionAskArgsV2Dto): [string, string][] {
   const texts: [string, string][] = [['/reason', ask.reason]]
@@ -98,6 +119,13 @@ function askTexts(ask: SessionAskArgsV2Dto): [string, string][] {
       [`/steps/${index}/prompt`, step.prompt],
       [`/steps/${index}/assumption`, step.assumption],
     )
+    if (step.answer.kind === 'number') {
+      for (const [at, { detail }] of (step.answer.suggestions ?? []).entries()) {
+        if (detail !== undefined) {
+          texts.push([`/steps/${index}/answer/suggestions/${at}/detail`, detail])
+        }
+      }
+    }
     if (step.answer.kind !== 'choice') {
       continue
     }
@@ -163,10 +191,15 @@ export function blockingRefusal(
   }
 }
 
-/** The checks a schema can't make: storable text, unique IDs and the number step's subject. */
+/** The checks a schema can't make: storable text, unique IDs and quantities, and the number step's subject. */
 export function stepRefusal(
   ask: SessionAskArgsV2Dto,
   liveLots: ReadonlySet<string>,
 ): StepRefusal | null {
-  return unstorableText(ask) ?? duplicateIds(ask) ?? numberStepProblem(ask, liveLots)
+  return (
+    unstorableText(ask) ??
+    duplicateIds(ask) ??
+    repeatedSuggestion(ask) ??
+    numberStepProblem(ask, liveLots)
+  )
 }

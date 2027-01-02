@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivered task 1 and PR-B delivers task 2. Tasks 3 and 4 remain.
+PR-A delivered task 1, PR-B task 2, and PR-C delivers task 3. Task 4 remains.
 
 ## Changes to the plan
 
@@ -15,6 +15,8 @@ None.
 - **2027-01-02T16:40+11:00, PR-A:** Readers of history summaries are the history rows, the drawer and recent activity, which takes an answer's text from its summary and nothing from a proposal's. Links that move to an entry now open the group around it. A group of several lots hid that some were provisional, so it now counts them. An unread message shows Delivered only while its session can still read it.
 
 - **2027-01-02T20:10+11:00, PR-B:** The drawer shares the history rows, bubbles and dividers, so days and clock-only times apply only where the page asks for them. Hiding a lone attempt's divider applies to both; a failed one keeps it, since it holds the failure, raw output and Start fresh. `attemptFailed` is now the one rule for that. Briefs and a group's own entries follow the same times. Links in the side panels drop their verb, and the agent-reported mark moved out of every web link.
+
+- **2027-01-03T04:00+11:00, PR-C:** A number answer is the same value picked or typed, so what applies, summarises and delivers answers is unchanged. Every reader of a number step's answer kind was listed: the attention projection, briefs, answer summaries and dedupe read only its kind or the answer. Match's form shares the stepped form and has no number steps. A quantity field question now always takes a typed number, and the field answer already checked that `other` allows one. `QuestionCard` is shared with Match and the gallery, whose cards have no pictures slot content beside the answer unless given pictures.
 
 ## Review rounds
 

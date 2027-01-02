@@ -119,6 +119,13 @@ describe('fieldQuestions', () => {
     assert.notStrictEqual(held.question.basis, only.question.basis)
   })
 
+  test('a quantity to choose takes another number even when the material allows no typed answer', () => {
+    const [only] = asked(PROVISIONAL, {
+      facts: lowQuantity(['100'], material('How many?', false)),
+    })
+    assert.deepInclude(only.question.step.answer, { kind: 'choice', other: true })
+  })
+
   test('a lone value is a number step whose assumption follows the setting, and is named as read', () => {
     const [used] = asked(PROVISIONAL, { facts: lowQuantity() })
     assert.deepEqual(used.question.step.answer, { kind: 'number' })

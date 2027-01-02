@@ -37,26 +37,29 @@ export function QuestionCard({
       </Question>
       <Why>{why}</Why>
       <Body>
-        {pictures}
-        {closeups.length > 0 && (
-          <Closeups>
-            {closeups.map((closeup) => (
-              <figure key={closeup.label}>
-                <img src={closeup.image} alt={closeup.label} />
-                <figcaption aria-hidden="true">{closeup.label}</figcaption>
-              </figure>
-            ))}
-          </Closeups>
-        )}
-        {assumption && <Assumption>{assumption}</Assumption>}
-        {answer}
-        {secondary}
+        {pictures && <Pictures data-pictures>{pictures}</Pictures>}
+        <Answer>
+          {closeups.length > 0 && (
+            <Closeups>
+              {closeups.map((closeup) => (
+                <figure key={closeup.label}>
+                  <img src={closeup.image} alt={closeup.label} />
+                  <figcaption aria-hidden="true">{closeup.label}</figcaption>
+                </figure>
+              ))}
+            </Closeups>
+          )}
+          {assumption && <Assumption>{assumption}</Assumption>}
+          {answer}
+          {secondary}
+        </Answer>
       </Body>
     </Card>
   )
 }
 
 const Card = styled.fieldset`
+  container-type: inline-size;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -106,10 +109,31 @@ const Why = styled.p`
 `
 
 const Body = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: ${space[6]};
+  padding: ${space[6]} ${space[7]};
+  /* A wide card puts what is asked beside the picture it is asked about. */
+  @container (min-width: 44rem) {
+    &:has(> [data-pictures]:not(:empty)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+`
+
+const Pictures = styled.div`
+  min-width: 0;
+  &:empty {
+    display: none;
+  }
+`
+
+const Answer = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${space[6]};
-  padding: ${space[6]} ${space[7]};
+  min-width: 0;
 `
 
 const Closeups = styled.div`

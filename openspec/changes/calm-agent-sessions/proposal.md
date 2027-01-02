@@ -37,10 +37,11 @@ None.
 ### Modified capabilities
 
 - `processing-workspace`
+- `processing-agent-sessions`
 
 ## Impact and dependencies
 
-`contracts` gains one optional field on a history entry. The server and frontend ship together. No migration is needed.
+`contracts` gains one optional field on a history entry and one on a number step, which moves the client level to 30. The server and frontend ship together. No migration is needed.
 
 ## Open decisions and assumptions
 
