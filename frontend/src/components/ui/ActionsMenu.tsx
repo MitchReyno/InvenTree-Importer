@@ -60,7 +60,11 @@ export function ActionsMenu({ label, items, triggerRef }: ActionsMenuProps) {
   }
 
   function handleItemKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (event.key === 'ArrowDown') {
+    // The key that opened the menu, still held, must not choose the item it put the focus on.
+    const held = event.repeat && (event.key === 'Enter' || event.key === ' ')
+    if (held) {
+      event.preventDefault()
+    } else if (event.key === 'ArrowDown') {
       focusItem(index + 1)
     } else if (event.key === 'ArrowUp') {
       focusItem(index - 1)

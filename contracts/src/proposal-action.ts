@@ -1,6 +1,7 @@
 import type { StageProposalDto } from './processing.ts'
 
 type ExamineFacts = Extract<StageProposalDto, { schema_version: 'examine-facts/1' }>
+type Research = Extract<StageProposalDto, { schema_version: 'research/1' }>
 
 /** What a proposal did, such as "identified" and "HEF4016BP", for a title or a sentence. */
 export type ProposalAction = {
@@ -28,6 +29,35 @@ function factsAction(facts: ExamineFacts): ProposalAction {
   return found.length === 0
     ? { did: 'couldn’t determine', what: listed(given.map(([, name]) => name)) }
     : { did: 'recorded', what: listed(found.map(([, name]) => name)) }
+}
+
+type ResearchGiven = Exclude<
+  keyof Research,
+  'schema_version' | 'subject_id' | 'summary' | 'relies_on' | 'sources' | 'match_notes'
+>
+
+const DETAILS: ProposalAction = { did: 'found', what: 'Part details' }
+
+/** What each field lets it claim, most telling first. A new field must be placed here to compile. */
+const RESEARCH_GAVE = {
+  category: DETAILS,
+  name: DETAILS,
+  type: DETAILS,
+  manufacturer: DETAILS,
+  description: DETAILS,
+  parameters: DETAILS,
+  datasheet: DETAILS,
+  conflicts: { did: 'found', what: 'sources that disagree' },
+  config_gaps: { did: 'reported', what: 'something missing in InvenTree’s setup' },
+  tags: { did: 'suggested', what: 'tags' },
+  notes: { did: 'recorded', what: 'notes' },
+} as const satisfies Record<ResearchGiven, ProposalAction>
+
+function researchAction(research: Research): ProposalAction {
+  const given = (Object.keys(RESEARCH_GAVE) as ResearchGiven[]).find(
+    (key) => research[key] !== undefined,
+  )
+  return given ? RESEARCH_GAVE[given] : { did: 'found', what: 'no new Part details' }
 }
 
 /**
@@ -58,7 +88,7 @@ export function proposalAction(proposal: StageProposalDto): ProposalAction {
         ? { did: 'confirmed', what: proposal.mpn, named: true }
         : { did: 'confirmed', what: 'the identity' }
     case 'research/1':
-      return { did: 'found', what: 'Part details' }
+      return researchAction(proposal)
     case 'images/1': {
       const count = proposal.images.length
       return { did: 'chose', what: `${count} ${count === 1 ? 'image' : 'images'}` }

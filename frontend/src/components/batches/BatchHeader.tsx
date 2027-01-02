@@ -196,18 +196,25 @@ export function BatchHeader({
   const compactStatus = useCompactStatus()
   const menu = useRef<HTMLButtonElement>(null)
   const resume = useRef<HTMLButtonElement>(null)
-  const wasArchived = useRef(archived)
+  // Whether archived when the operator last used either, so the other takes the focus it held.
+  const handoff = useRef<boolean | null>(null)
 
-  // Archiving swaps the menu for Resume, and back, so the focus one held moves to the other.
   useEffect(() => {
-    if (wasArchived.current === archived) {
+    // Waits for the change, and for the replacement to be enabled.
+    if (handoff.current === null || handoff.current === archived || busy) {
       return
     }
-    wasArchived.current = archived
+    handoff.current = null
+    // Focus moved elsewhere since stays there.
     if (document.activeElement === document.body) {
       ;(archived ? resume : menu).current?.focus()
     }
-  }, [archived])
+  }, [archived, busy])
+
+  function changeArchived() {
+    handoff.current = archived
+    onArchive()
+  }
 
   // While the fixed row shows, focused content scrolls clear of it.
   useLayoutEffect(() => {
@@ -237,14 +244,14 @@ export function BatchHeader({
           <Meta>{summary(batch, activeLotCount, attention)}</Meta>
           <Spacer />
           {archived ? (
-            <Button ref={resume} variant="ghost" size="sm" disabled={busy} onClick={onArchive}>
+            <Button ref={resume} variant="ghost" size="sm" disabled={busy} onClick={changeArchived}>
               Resume archived batch
             </Button>
           ) : (
             <ActionsMenu
               label="Batch actions"
               triggerRef={menu}
-              items={[{ label: 'Archive batch', onSelect: onArchive, disabled: busy }]}
+              items={[{ label: 'Archive batch', onSelect: changeArchived, disabled: busy }]}
             />
           )}
         </TitleLine>

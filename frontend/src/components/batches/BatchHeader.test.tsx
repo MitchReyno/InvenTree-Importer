@@ -512,13 +512,22 @@ describe('archiving from the header', () => {
     await archiveBatch(user)
     expect(onArchive).toHaveBeenCalledOnce()
 
-    view.rerender(shown(true, onArchive))
-    // The menu that held the focus is gone, so Resume takes it, and gives it back.
+    // The menu that held the focus is gone, so Resume takes it once it can, and gives it back.
+    view.rerender(shown(true, onArchive, true))
     const resume = screen.getByRole('button', { name: 'Resume archived batch' })
+    expect(resume).toBeDisabled()
+    view.rerender(shown(true, onArchive))
     expect(resume).toHaveFocus()
     expect(screen.queryByRole('button', batchActions)).toBeNull()
+    await user.keyboard('{Enter}')
     view.rerender(shown(false, onArchive))
     expect(screen.getByRole('button', batchActions)).toHaveFocus()
+  })
+
+  it('takes no focus when the batch is archived elsewhere', () => {
+    const view = render(shown(false))
+    view.rerender(shown(true))
+    expect(document.body).toHaveFocus()
   })
 
   it('archives nothing while another change is being saved', async () => {

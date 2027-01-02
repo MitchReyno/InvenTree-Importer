@@ -22,6 +22,8 @@ None.
 
 - **2027-01-03T18:40+11:00, PR-A, round 7 (GPT-6.2 Sol on 9f6ba8fc7):** No blocking findings. Filed: #2010, pre-existing. Saving reloads the batch and remounts the field, so focus is still lost after Save.
 
+- **2027-01-03T20:10+11:00, PR-B, round 1 (GPT-6.2 Sol on 68bd9c4fc):** Two blocking, two not, all fixed. Enter held on the menu's button opened it and then chose its first item, so every actions menu now ignores a held key. Research was said to have found Part details when it only reported a gap in the catalogue; the words now come from the fields it gives, and a new field must be placed to compile. Focus is handed over only after the operator used the control, and once its replacement is enabled. The naming test gives each candidate a confidence. Impact: the two other menus gain the held-key rule and lose nothing.
+
 ## Open items
 
 - Pre-existing: #2008, a failed attention read drops a Match question from Needs you.
