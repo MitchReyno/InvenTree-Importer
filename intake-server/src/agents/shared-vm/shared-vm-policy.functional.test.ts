@@ -81,41 +81,29 @@ describe('shared-vm-policy', () => {
       },
     },
     {
-      label: 'without a scheduler database',
-      code: 'agent_database_required',
+      label: 'whose database names another host',
+      code: 'local_agent_database_required',
       // Everything else is valid, so the worker would otherwise go on to recover sessions.
       prepare: async (root) => {
         await pairedCertificates(root)
         return {
           INTAKE_AGENT_PROTECTED_ORIGINS: validOrigins,
           INTAKE_VM_PAIR: join(root, 'bench-coordinator'),
-          INTAKE_AGENT_SCHEDULER_DATABASE_URL: '',
+          INTAKE_AGENT_DATABASE_URL: 'postgres://bench@127.0.0.1:5432/intake?host=192.0.2.10',
         }
       },
     },
     {
-      label: 'whose scheduler database names another host',
-      code: 'local_agent_database_required',
-      prepare: async (root) => {
-        await pairedCertificates(root)
-        return {
-          INTAKE_AGENT_PROTECTED_ORIGINS: validOrigins,
-          INTAKE_VM_PAIR: join(root, 'bench-coordinator'),
-          INTAKE_AGENT_SCHEDULER_DATABASE_URL: 'postgres://127.0.0.1:5432/dbos?host=192.0.2.10',
-        }
-      },
-    },
-    {
-      label: 'whose scheduler database rejects its credentials',
+      label: 'whose database rejects its credentials',
       code: 'session_agent_startup_refused',
       prepare: async (root, _t, fixture) => {
         await pairedCertificates(root)
-        const rejected = new URL(fixture.scheduler.url)
+        const rejected = new URL(fixture.runner.url)
         rejected.password = 'not-the-password'
         return {
           INTAKE_AGENT_PROTECTED_ORIGINS: validOrigins,
           INTAKE_VM_PAIR: join(root, 'bench-coordinator'),
-          INTAKE_AGENT_SCHEDULER_DATABASE_URL: rejected.toString(),
+          INTAKE_AGENT_DATABASE_URL: rejected.toString(),
         }
       },
     },
@@ -180,7 +168,6 @@ describe('shared-vm-policy', () => {
               INTAKE_VM_PAIR: join(root, 'pair'),
               INTAKE_VM_PORT: String(await freePort()),
               INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
-              INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
               INTAKE_AGENT_STATE_ROOT: stateRoot,
               INTAKE_ACTOR_ID: fixture.config.actorId,
               INTAKE_TARGET_ID: fixture.config.targetId,

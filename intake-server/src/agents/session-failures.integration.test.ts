@@ -471,12 +471,7 @@ describe('session-failures', () => {
           [attemptId],
         )
       ).rows[0].session_state
-    // A test double for DBOS: the wake sweep only enqueues the turn it queued.
-    const scheduler = {
-      getWorkflow: async () => ({ status: 'SUCCESS' }),
-      enqueue: async () => undefined,
-    } as never
-    const wake = () => wakePendingSessions(fixture.runner.pool, fixture.config, scheduler)
+    const wake = () => wakePendingSessions(fixture.runner.pool, fixture.config)
     const message = (key: string) =>
       submitSessionInbox(fixture.db.pool, {
         binding: fixture.config,
