@@ -16,22 +16,23 @@ const approved: InboxWorkflowDto = {
   possible_duplicates: 0,
 }
 
-function round(state: string, need?: RoundNeedDto) {
-  return {
+/** A batch whose latest round is in `state`, and what its rounds need of the operator. */
+function rounds(state: string, need?: RoundNeedDto) {
+  const latest_round = {
     run_id: '40000000-0000-4000-8000-000000000004',
-    round_number: '1',
+    round_number: '2',
     state,
     confirmed_stock: 0,
-    ...(need ? { round_need: need } : {}),
   }
+  return { latest_round, ...(need ? { round_need: need } : {}) }
 }
 
 describe('BatchState', () => {
   it('calls a batch complete only once its last round settled complete', () => {
     const { container, rerender } = render(
       <>
-        <BatchState workflow={{ ...approved, latest_round: round('settled_complete') }} />
-        <AddedBar workflow={{ ...approved, latest_round: round('settled_complete') }} />
+        <BatchState workflow={{ ...approved, ...rounds('settled_complete') }} />
+        <AddedBar workflow={{ ...approved, ...rounds('settled_complete') }} />
       </>,
     )
     expect(screen.getByText('Complete')).toBeInTheDocument()
@@ -49,13 +50,11 @@ describe('BatchState', () => {
 
   it('says when a round needs recovery or is still adding, whatever was approved', () => {
     const { rerender } = render(
-      <BatchState
-        workflow={{ ...approved, latest_round: round('recovery_required', 'recover') }}
-      />,
+      <BatchState workflow={{ ...approved, ...rounds('recovery_required', 'recover') }} />,
     )
     expect(screen.getByText('Needs recovery')).toBeInTheDocument()
 
-    rerender(<BatchState workflow={{ ...approved, latest_round: round('running') }} />)
+    rerender(<BatchState workflow={{ ...approved, ...rounds('running') }} />)
     expect(screen.getByText('Working in InvenTree')).toBeInTheDocument()
   })
 })
@@ -69,25 +68,87 @@ describe('BatchState of a round', () => {
   }
 
   it('waits to be queued until somebody queues it, and works only after', () => {
-    expect(shown({ latest_round: round('queued', 'queue') })).toContain('Waiting to be queued')
-    expect(shown({ latest_round: round('queued') })).toContain('Working in InvenTree')
+    expect(shown(rounds('queued', 'queue'))).toContain('Waiting to be queued')
+    expect(shown(rounds('queued'))).toContain('Working in InvenTree')
   })
 
   it('fills the bar only while a complete round has nothing found missing', () => {
-    const latest_round = round('settled_complete', 'recover')
-    expect(shown({ latest_round })).toContain('Needs recovery')
-    const { container } = render(<AddedBar workflow={{ ...approved, latest_round }} />)
+    const recovering = rounds('settled_complete', 'recover')
+    expect(shown(recovering)).toContain('Needs recovery')
+    const { container } = render(<AddedBar workflow={{ ...approved, ...recovering }} />)
     expect(container.querySelector('[data-complete]')).toHaveAttribute('data-complete', 'false')
   })
 
   it('says changes weren’t made only while somebody has something to do about them', () => {
-    const left = round('settled_incomplete', 'not_made')
-    expect(shown({ latest_round: left })).toContain('Some changes weren’t made')
-    expect(shown({ latest_round: left, open_questions: 1 })).toContain('Some changes weren’t made')
+    const left = rounds('settled_incomplete', 'not_made')
+    expect(shown(left)).toContain('Some changes weren’t made')
+    expect(shown({ ...left, open_questions: 1 })).toContain('Some changes weren’t made')
     // What was left out is settled, which still isn't complete.
-    expect(shown({ latest_round: round('settled_incomplete') })).toContain('Approved')
-    const some = { approved: 1, ready: 1, latest_round: round('settled_incomplete') }
+    expect(shown(rounds('settled_incomplete'))).toContain('Approved')
+    const some = { approved: 1, ready: 1, ...rounds('settled_incomplete') }
     expect(shown(some)).toContain('Partly complete')
+  })
+})
+
+describe('BatchState of several rounds', () => {
+  it('says what an earlier round needs, and isn’t complete, though the latest one is', () => {
+    const shown = (need?: RoundNeedDto) => {
+      const workflow = { ...approved, ...rounds('settled_complete', need) }
+      const { container, unmount } = render(
+        <>
+          <BatchState workflow={workflow} />
+          <AddedBar workflow={workflow} />
+        </>,
+      )
+      const bar = container.querySelector('[data-complete]')!.getAttribute('data-complete')
+      const said = [container.textContent, bar]
+      unmount()
+      return said
+    }
+
+    expect(shown('not_made')).toEqual([
+      expect.stringContaining('Some changes weren’t made'),
+      'false',
+    ])
+    expect(shown('check')).toEqual([expect.stringContaining('Needs recovery'), 'false'])
+    expect(shown()).toEqual([expect.stringContaining('Complete'), 'true'])
+  })
+})
+
+describe('BatchState of a batch with several things to say', () => {
+  const asks = (need: RoundNeedDto) => (workflow: InboxWorkflowDto) => workflow.round_need === need
+
+  /** The order the page promises: the first that holds is said. */
+  const ORDER: [string, (workflow: InboxWorkflowDto) => boolean][] = [
+    ['Needs recovery', asks('recover')],
+    ['Needs recovery', asks('check')],
+    ['Some changes weren’t made', asks('not_made')],
+    ['Processing', ({ active_jobs: jobs }) => jobs > 0],
+    ['1 need you', ({ open_questions: open, approved: added }) => open > 0 && added < 2],
+    ['Waiting to be queued', asks('queue')],
+  ]
+  const NEEDS = ['recover', 'check', 'not_made', 'queue', undefined] as const
+
+  const mixes = NEEDS.flatMap((need) =>
+    [0, 1].flatMap((active_jobs) =>
+      [0, 1].flatMap((open_questions) =>
+        [1, 2].map((added): InboxWorkflowDto => ({
+          ...approved,
+          ...rounds(need === 'queue' ? 'queued' : 'settled_complete', need),
+          ...{ active_jobs, open_questions, approved: added },
+        })),
+      ),
+    ),
+  )
+
+  it('says the first of them in one order, whatever else holds', () => {
+    for (const workflow of mixes) {
+      const { container, unmount } = render(<BatchState workflow={workflow} />)
+      const first = ORDER.find(([, holds]) => holds(workflow))?.[0]
+      const settled = workflow.approved < workflow.lots ? 'Partly complete' : 'Complete'
+      expect(container.textContent, JSON.stringify(workflow)).toContain(first ?? settled)
+      unmount()
+    }
   })
 })
 
@@ -103,14 +164,14 @@ describe('BatchState with a question left open', () => {
     }
 
     says(asking, 'Approved')
-    says({ ...asking, latest_round: round('settled_complete') }, 'Complete')
-    says({ ...asking, latest_round: round('running') }, 'Working in InvenTree')
-    says({ ...asking, latest_round: round('recovery_required', 'recover') }, 'Needs recovery')
+    says({ ...asking, ...rounds('settled_complete') }, 'Complete')
+    says({ ...asking, ...rounds('running') }, 'Working in InvenTree')
+    says({ ...asking, ...rounds('recovery_required', 'recover') }, 'Needs recovery')
 
     const partly = { ...asking, approved: 1 }
-    says({ ...partly, latest_round: round('settled_incomplete', 'recover') }, 'Needs recovery')
-    says({ ...partly, latest_round: round('settled_complete') }, '1 need you')
-    says({ ...partly, latest_round: round('running') }, '1 need you')
+    says({ ...partly, ...rounds('settled_incomplete', 'recover') }, 'Needs recovery')
+    says({ ...partly, ...rounds('settled_complete') }, '1 need you')
+    says({ ...partly, ...rounds('running') }, '1 need you')
     says({ ...asking, approved: 0, ready: 1 }, '1 need you')
   })
 })

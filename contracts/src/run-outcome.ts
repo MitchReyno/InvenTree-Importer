@@ -101,6 +101,14 @@ export function roundNeed(run: Asking): RoundNeedDto | null {
   return short || unanswered(run).length > 0 ? 'not_made' : null
 }
 
+/** A doubt about InvenTree first. A round to queue is last, as the Batches page says agents' work before it. */
+const PRESSING: readonly RoundNeedDto[] = ['recover', 'check', 'not_made', 'queue']
+
+/** What several rounds need most of the operator, or null when none needs anybody. */
+export function mostPressingNeed(needs: readonly (RoundNeedDto | null)[]): RoundNeedDto | null {
+  return PRESSING.find((need) => needs.includes(need)) ?? null
+}
+
 export const needsSomebody = (run: Asking) => roundNeed(run) !== null
 
 /** Whether a run fell short only in records the operator kept as they are. */

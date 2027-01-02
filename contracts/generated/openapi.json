@@ -13015,28 +13015,28 @@
                   "confirmed_stock": {
                     "minimum": 0,
                     "type": "integer"
-                  },
-                  "round_need": {
-                    "anyOf": [
-                      {
-                        "const": "queue",
-                        "type": "string"
-                      },
-                      {
-                        "const": "recover",
-                        "type": "string"
-                      },
-                      {
-                        "const": "check",
-                        "type": "string"
-                      },
-                      {
-                        "const": "not_made",
-                        "type": "string"
-                      }
-                    ]
                   }
                 }
+              }
+            ]
+          },
+          "round_need": {
+            "anyOf": [
+              {
+                "const": "queue",
+                "type": "string"
+              },
+              {
+                "const": "recover",
+                "type": "string"
+              },
+              {
+                "const": "check",
+                "type": "string"
+              },
+              {
+                "const": "not_made",
+                "type": "string"
               }
             ]
           },
