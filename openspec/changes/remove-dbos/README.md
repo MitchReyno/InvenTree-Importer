@@ -1,6 +1,6 @@
 # remove-dbos
 
-A decision record for [#1228](https://github.com/MitchReyno/InvenTree-Importer/issues/1228): does the intake server keep DBOS? **Proposed: remove it, sessions first and apply second.** Nothing here authorises the work until the owner agrees.
+A decision record for [#1228](https://github.com/MitchReyno/InvenTree-Importer/issues/1228): does the intake server keep DBOS? **No. Remove it, sessions first and apply second.** The owner agreed on 2027-01-02. The full plan comes next, and is reviewed before any code changes.
 
 Read from `main` at `7e9cc12c` with DBOS 5.4.0, on 2027-01-02.
 
@@ -31,15 +31,24 @@ Two defects sit beside DBOS and **could be fixed without removing it**: a dispat
 
 ## Options
 
-| Option                            | For                                                                     | Against                                                                                                                                                                     |
-| --------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Remove it** (recommended)       | One record of each job. No second schema or login, and a smaller BI-033 | The apply loop and its restart behaviour have to be written and tested again. Five specs change                                                                             |
-| Keep it, and fix the two defects  | A small change. Apply's tested restart path stays                       | The second record, schema, login and BI-033's extra work all stay                                                                                                           |
-| Remove it for sessions only       | Leaves the code that leads to InvenTree writes alone                    | The schema, login, backup checks and BI-033's work all stay                                                                                                                 |
-| Use more of it                    | `enqueueInTransaction` in 5.4.0 could replace the app's outbox          | Every login that commits a command would need access to DBOS's tables. Slots, Match's holds, pauses and the supervisor lock stay in the app, so there are still two records |
-| Swap it for another queue library | None that matters here                                                  | It would be another copy of the same jobs                                                                                                                                   |
+| Option                                 | For                                                                     | Against                                                                                                                                                                     |
+| -------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Remove it** (recommended)            | One record of each job. No second schema or login, and a smaller BI-033 | The apply loop and its restart behaviour have to be written and tested again. Five specs change                                                                             |
+| Keep it, and fix the two defects       | A small change. Apply's tested restart path stays                       | The second record, schema, login and BI-033's extra work all stay                                                                                                           |
+| Remove it for sessions only            | Leaves the code that leads to InvenTree writes alone                    | The schema, login, backup checks and BI-033's work all stay                                                                                                                 |
+| Use more of it                         | `enqueueInTransaction` in 5.4.0 could replace the app's outbox          | Every login that commits a command would need access to DBOS's tables. Slots, Match's holds, pauses and the supervisor lock stay in the app, so there are still two records |
+| Swap it for pg-boss or graphile-worker | Maintained, and both can add a job in the app's own transaction         | Each keeps jobs in its own schema, so the second record and BI-033's work stay. See below                                                                                   |
 
 Keeping it with the two fixes is the real alternative. Removal wins on the second record and on BI-033, and it costs more now.
+
+## Packages
+
+Checked on 2027-01-02. None is worth adding, because the new code is small and most of the work is proving restarts.
+
+- **[pg-boss](https://pgboss.io/) 12.44.1 and [graphile-worker](https://worker.graphile.org/docs) 0.18.1** (both MIT). Their docs show no way to run jobs from an existing table. By default a killed worker's job counts as stale after 15 minutes in pg-boss, and after 4 hours in graphile-worker.
+- **p-queue, p-limit, cockatiel and advisory-lock.** The app already has what they offer: slots in the database, `retryDelayMs`, and a lock held on its own connection.
+
+Reuse instead: `lockAgentSupervisor` as the model for the runner's lock, `drivingTurns`, `runnerLifecycle`, `runWorkerPasses`, and `fast-check` through the test kit.
 
 ## The risk
 
@@ -83,9 +92,12 @@ Stopping after PR 1 leaves the "sessions only" option, which works but saves lit
 - Work spread over several machines, or jobs with many steps that must each resume. Neither is planned.
 - PR 2's crash tests finding a state the dispatch row can't describe.
 
-## To decide
+## Decided
 
-- Remove DBOS as above, or keep it and fix the two defects?
-- If it goes: should BI-033 wait for PR 3, or start with its parts that don't touch the scheduler?
-- Must backups made before PR 3 stay restorable?
+- Remove DBOS, and add no package in its place.
+- BI-033 doesn't wait. Its scheduler login, ownership check and restore step are held, and PR 3 takes them out of its plan.
+- Backups made before PR 3 need not stay restorable, because no batch counts as real yet.
+
+## Left for the plan
+
 - An existing database keeps its `dbos` schema after PR 3. Drop it in a migration, which needs the migration login to own it, or leave it to the operator?

@@ -5,12 +5,11 @@ x-planning:
   type: Maintenance
   priority: Medium
   size: L
-  decision: Proposed
-  conditions: The owner agrees to the decision in the README. Settle it before
-    BI-033 (`bi-033-provision-grants-once`) starts, because that plan builds
-    login, ownership and restore steps for DBOS.
+  decision: Planned
+  conditions: The full plan is reviewed before any code changes. BI-033
+    (`bi-033-provision-grants-once`) holds its scheduler parts until this is
+    done.
   prerequisites: []
   intent: The intake server keeps each session turn and apply dispatch in its
-    own tables and hands a copy to DBOS, then compares the two. Decide whether
-    DBOS stays. The recommendation is to remove it, sessions first and apply
-    second, and run both from the app's tables.
+    own tables and hands a copy to DBOS, then compares the two. Remove
+    DBOS, sessions first and apply second, and run both from the app's tables.
