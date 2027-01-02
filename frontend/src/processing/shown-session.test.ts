@@ -57,37 +57,46 @@ test.each([
 )
 
 test('an empty session claims only what both its reads can back', () => {
-  const states = ['running', 'queued', 'ready', 'cancelled'] as const
+  const states = [
+    ['running', 'running'],
+    ['queued', 'queued'],
+    ['ready', 'finished'],
+    ['cancelled', 'cancelled'],
+    ['cancelled', 'cancelling'],
+    ['cancelled', 'running'],
+  ] as const
   const standings = ['current', 'updating', 'unavailable'] as const
-
-  const ended = (state: string) => state === 'ready' || state === 'cancelled'
-
-  const cases = states.flatMap((state) =>
+  const cases = states.flatMap((processed) =>
     states.flatMap((listed) =>
       standings.flatMap((processing) =>
-        standings.map((read) => ({ state, listed, processing, read })),
+        standings.map((read) => ({ processed, listed, processing, read })),
       ),
     ),
   )
 
-  for (const { state, listed, processing, read } of cases) {
+  for (const { processed, listed, processing, read } of cases) {
+    const [state, session_state] = processed
     const said = emptySession(
       {
-        attempt: { ...session.attempts[0], state },
+        attempt: { ...session.attempts[0], state, session_state },
         running: state === 'running',
         standing: processing,
       },
-      { state: listed },
+      { state: listed[0], session_state: listed[1] },
       read,
     )
     const reachable = processing !== 'unavailable' && read !== 'unavailable'
     const allowed = {
-      working: state === 'running' && reachable,
-      waiting: state === 'queued' && reachable,
-      ended: ended(state) && ended(listed),
+      working: reachable && state === 'running',
+      waiting: reachable && state === 'queued',
+      ended:
+        reachable &&
+        read === 'current' &&
+        ['ready', 'cancelled'].includes(state) &&
+        ['finished', 'cancelled'].includes(listed[1]),
     }
     const expected = Object.entries(allowed).find(([, holds]) => holds)?.[0] ?? 'unread'
 
-    expect(said, JSON.stringify({ state, listed, processing, read })).toBe(expected)
+    expect(said, JSON.stringify({ processed, listed, processing, read })).toBe(expected)
   }
 })

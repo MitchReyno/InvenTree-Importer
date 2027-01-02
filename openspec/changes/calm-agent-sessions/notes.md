@@ -38,6 +38,8 @@ None.
 
 - **2027-01-02T23:40+11:00, PR-B, round 6 (GPT-6.2 Sol on 3ab1f612e):** One blocking finding, from this change. With Processing unavailable, an empty page could keep saying the session was waiting to start. Rounds 4 to 6 were one class: a line claiming something live that one of the page's two reads can't back. Rule: each claim needs the reads behind it, and without them the page says only that nothing has loaded. `emptySession` holds the rule, and a test crosses every state and standing of both reads. Impact: the waiting line makes the same kind of claim, so it now reads as last known while Processing is unavailable; the now dot already needs a current read.
 
+- **2027-01-03T00:10+11:00, PR-B, round 7 (GPT-6.2 Sol on 5f4eb3896):** One blocking finding, from this change and the same class. "Recorded nothing" was left out of round 6's rule, so it showed from an old empty read while the history was unavailable. Availability is now checked before every claim. A cancelled session can also record while it winds down, so that line needs an up-to-date history listing a stopped session. The test now crosses session states too. Impact: no other line on the page is exempt from the check.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.
