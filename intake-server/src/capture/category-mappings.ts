@@ -23,6 +23,7 @@ export function categoryMappings(
     const listed = await match.list({ kind: 'list_category_parameters', category })
     if (listed.kind !== 'found') {
       // The refusal doesn't say why, so the reason is logged.
+      // TODO(#1967): a page left open tries again, and logs it every time.
       log.warn({
         event: 'category_mappings_read_failed',
         refusal_code: 'catalogue_unavailable',

@@ -164,6 +164,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               aria-label={`Exclude ${partName(batch, id)}`}
               checked={draft.exclude.includes(id) || leftOut.includes(id)}
               disabled={disabled || busy || leftOut.includes(id)}
+              // TODO(#1968): drops a mapping read since this was drawn.
               onChange={(event) =>
                 edit({
                   ...draft,
