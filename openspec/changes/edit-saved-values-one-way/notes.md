@@ -21,3 +21,7 @@
 - 2027-01-02T16:35:59+11:00 Review round 5 of the plan (Claude Opus 5.6, `6bba58bdf`): one blocking, six not. All fixed in the plan. It found no missing form.
   - Records disables every form once it is read at a newer revision than the page's batch. That would have hidden the main gain of PR-A to PR-C. Each form is now asked separately.
   - The existing refusals answer 409 and not 412. `valueStanding` is in #1912 and not in #1942.
+- 2027-01-02T16:43:57+11:00 Review round 6 of the plan (Claude Opus 5.6, `0b5bc0f3a`): nothing blocking, seven not. All fixed in the plan, since taking `main` in needed another review anyway. CI had failed on `TODO`s that #1907 removes.
+  - A moved form takes nothing from the page's older batch, and every way to discard reads first. Only one does today.
+  - The page can forget an unanswered save when it reloads itself.
+  - PR-A also needed #1907, which has merged.

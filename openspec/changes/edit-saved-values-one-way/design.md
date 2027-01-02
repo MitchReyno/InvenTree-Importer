@@ -48,7 +48,7 @@ The batch doesn't hold every saved value. Fills, company parts and what a lot wa
 
 #### Which read is the latest
 
-Not every change raises the batch's revision. Deleting or restoring a photo changes its regions, and reading a record from InvenTree adds to the batch. So "later" means what `isLaterRead` says now: a higher revision, or the same one with a later event and other content. Records read since are always added, as `withKeptReads` does.
+Not every change raises the batch's revision. Deleting or restoring a photo changes its regions, and reading a record from InvenTree adds to the batch. So "later" means what `isLaterRead` says now: a higher revision, or the same one with a later event and other regions. Records read since are always added, as `withKeptReads` does.
 
 A refusal can therefore come with no new revision. The batch is read again and each value is compared. If nothing it sent has changed and neither has the revision, the same request isn't sent again. Its change is worked out again from that read, or the reason is shown.
 
@@ -116,9 +116,9 @@ A form that opens with a proposed value, such as the Part decision, has an edit 
 | The subject goes                                                          | The form goes                                       | The form stays as `last` drew it, with a reason and Discard                                                                                                                                                                                                                                |
 | The subject comes back                                                    | The form is drawn                                   | The edit carries on, and is compared again                                                                                                                                                                                                                                                 |
 | A new record the choice names is retired                                  | Nothing                                             | The choice is still named, can't be saved, and another can be made (#1908)                                                                                                                                                                                                                 |
-| The form closes, or the page's tab changes                                | Nothing                                             | The guard asks first, as now. Discarding ends the edit                                                                                                                                                                                                                                     |
+| The form closes, or the page's tab changes                                | Nothing                                             | The guard refuses, as now, until the edit is saved or discarded                                                                                                                                                                                                                            |
 
-**While a save is on its way or has no answer**, **Keep mine** and **Use the saved one** wait for it, and Discard first reads the saved values, as it does now. Otherwise this could happen: 12 is sent over 10 and lands, the reply is lost, another tab saves 15, and the operator keeps 12. The first save is then confirmed, and the choice to keep 12 over 15 would be gone without a word. After **Try again** the 12 is known to have been saved and replaced, so the field shows 15.
+**While a save is on its way or has no answer**, **Keep mine** and **Use the saved one** wait for it, and every way to discard first reads the saved values. Only **Discard local edits and load saved values** does that today. If that read fails, the edit and its request stay, and the form says so. Otherwise this could happen: 12 is sent over 10 and lands, the reply is lost, another tab saves 15, and the operator keeps 12. The first save is then confirmed, and the choice to keep 12 over 15 would be gone without a word. After **Try again** the 12 is known to have been saved and replaced, so the field shows 15.
 
 **The same value, written differently**, never changes a field while it is typed in. Typing 1.05 passes through 1.0, which is the same quantity as 1.
 
@@ -164,7 +164,9 @@ The refusals that exist keep their names: `record_field_changed`, `stock_field_c
 
 Answers, notes, reasons and messages have no base. They join the store with only a name and a way to discard, so the page has one list of unsaved work. Their own checks, such as which question an answer is for, don't change. One of them does write a saved value: an answer about a Part's MPN or manufacturer is saved in the Part's choice. It names the choice it replaces from PR-D on, beside the question. Bulk edit, Restructure and the image choices join in the same way and keep their own comparison.
 
-Four stores already keep such input outside the forms: `pending-messages`, `pending-sends`, `sent-answers` and `unsaved-drafts`, read together through `lifecycle/unsaved-work.ts`. They stay its owners. Messages outlive the page on purpose, and the restore and update steps read them. The page's list reads them too, and copies nothing.
+Four stores already keep such input outside the forms: `pending-messages`, `pending-sends`, `sent-answers` and `unsaved-drafts`, read together through `lifecycle/unsaved-work.ts`. They stay its owners. An entry for such input ends with its form, unless the store holds all of it. Otherwise the page would count work nobody can see. For an answer, all of it includes the question it was typed for, so text drawn again is never tied to another question.
+
+Messages outlive the page on purpose, and the restore and update steps read them. The page's list reads them too, and copies nothing.
 
 This part of the store comes in PR-A, because Records draws such input beside its fields. A page's "unsaved" props go only once all of its input has joined.
 
@@ -279,9 +281,11 @@ Made by following the imports from each page to every component that draws a con
 
 **Records turns its forms off today when another client saves anything.** While something is unsaved the page keeps the older batch, and Records is read again at the newer revision. `RecordsStage` takes that difference as out of date, and disables everything until **Load current values**. Left alone, that would hide what this change is for: an agent saves, and the operator's typed name can't be saved.
 
-So each form is asked separately. A form that has moved is off only when Records couldn't be read or the page can't save at all, and a newer read is simply a later one. A form that hasn't moved keeps today's check, because its base comes from the older batch. PR-A makes this difference, and PR-C removes the old check. The batch on the page is still held until PR-E.
+So each form is asked separately. A form that has moved is off only when Records couldn't be read or the page can't save at all, and a newer read is simply a later one. A moved form also takes nothing from the page's older batch. That covers the check `useRecordSave` makes before it sends, which would refuse every **Keep mine**, and the labels and choices a form is drawn with. A form that hasn't moved keeps today's check, because its base comes from the older batch. PR-A makes this difference, and PR-C removes the old check. The batch on the page is still held until PR-E.
 
 **Discarding goes through the old ways too.** **Discard changes** and **Discard local edits and load saved values** draw the form again, and `KeptForm`'s Discard forgets what was reported. An edit in the store outlives all three, so from PR-A on each of them also ends the edits it covers.
+
+**A page that reloads itself keeps an unanswered save.** When the read of an existing Part's values names an old revision, the page loads the saved values without being asked, and forgets the request it was waiting on. From PR-B on, it keeps that request and its edits.
 
 ### How the forms move
 

@@ -650,6 +650,98 @@ test('Manual Review’s read after a command waits through a live update’s can
   expect(screen.queryByText(/Status unavailable/)).not.toBeInTheDocument()
 })
 
+test('Mark reviewed sends what is shown while a read a live update overtook waits for its replacement', async () => {
+  const user = userEvent.setup()
+  const cache = createServerQueryClient()
+  const manual = manualClient()
+  render(
+    <ApiClientsProvider value={{ operator: operatorClient() }}>
+      <BatchCommandsProvider value={batchCommands({})}>
+        <ManualWorkspace
+          batch={batch}
+          client={manual}
+          stage="review"
+          navigate={vi.fn()}
+          operatorReview={operatorReview}
+          onDirtyChange={vi.fn()}
+        />
+      </BatchCommandsProvider>
+    </ApiClientsProvider>,
+    { cache },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Table' }))
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+
+  const overtaken = deferred<ManualWorkspaceDto>()
+  vi.mocked(manual.workspace)
+    .mockReturnValueOnce(overtaken.promise)
+    .mockReturnValue(new Promise(() => undefined))
+
+  const again = () => {
+    freshReads(cache).noteHint()
+    void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'manual', batch.id) })
+  }
+
+  act(again)
+  act(() => freshReads(cache).noteHint())
+  await act(async () => overtaken.resolve({ ...workspace, revision: '99' }))
+  // It names a batch this page hasn't loaded, so it isn't shown until it is known to be current.
+  // Nor is it kept for a reload, once the writer's second between writes has passed.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 1_100)))
+  expect(Object.values({ ...sessionStorage }).join()).toContain('"revision"')
+  expect(Object.values({ ...sessionStorage }).join()).not.toContain('"revision":"99"')
+  expect(screen.queryByText(/Saved capture changed in another client/)).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+  expect(manual.review).toHaveBeenCalledExactlyOnceWith(
+    batch.id,
+    expect.objectContaining({ expected_batch_revision: batch.revision }),
+    expect.any(String),
+  )
+})
+
+test('a press as a newer read lands sends nothing and says so', async () => {
+  const user = userEvent.setup()
+  const cache = createServerQueryClient()
+  const manual = manualClient()
+  render(
+    <ApiClientsProvider value={{ operator: operatorClient() }}>
+      <BatchCommandsProvider value={batchCommands({})}>
+        <ManualWorkspace
+          batch={batch}
+          client={manual}
+          stage="review"
+          navigate={vi.fn()}
+          operatorReview={operatorReview}
+          onDirtyChange={vi.fn()}
+        />
+      </BatchCommandsProvider>
+    </ApiClientsProvider>,
+    { cache },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Table' }))
+  await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+  const mark = screen.getByRole('button', { name: 'Mark selected reviewed' })
+
+  // Pressed as the newer read reaches the cache, before the page draws it.
+  const stop = cache.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && event.action.type === 'success') {
+      stop()
+      mark.click()
+    }
+  })
+  await act(() =>
+    cache.refetchQueries({ queryKey: serverQueryKey(fixtureScope, 'manual', batch.id) }),
+  )
+  expect(manual.review).not.toHaveBeenCalled()
+  // Said where it shows however far the page is scrolled.
+  expect(screen.getByText(/Nothing was sent/)).toHaveAttribute('role', 'alert')
+
+  await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+  expect(manual.review).toHaveBeenCalledOnce()
+  await waitFor(() => expect(screen.queryByText(/Nothing was sent/)).toBeNull())
+})
+
 test('a replacement that doesn’t land in 10 s shows Review unavailable until a read lands', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {

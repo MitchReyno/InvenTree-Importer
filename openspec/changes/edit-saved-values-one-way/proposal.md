@@ -29,7 +29,7 @@ After this change:
 | [#1946](https://github.com/MitchReyno/InvenTree-Importer/issues/1946) | A choice whose save landed, but whose answer was lost, stays unsaved | PR-B             |
 | [#1698](https://github.com/MitchReyno/InvenTree-Importer/issues/1698) | Saving one thing on Processing drops what is typed elsewhere there   | PR-H             |
 
-\#1676 and #1694 belong to the trial. #1531 and #1863 are fixed. #1427 and #1476 are fixed by #1907, and the rules of all four carry over.
+\#1676 and #1694 belong to the trial. #1531 and #1863 are fixed. #1427 and #1476 were fixed by #1907, and the rules of all four carry over.
 
 ## Current behavior and evidence
 

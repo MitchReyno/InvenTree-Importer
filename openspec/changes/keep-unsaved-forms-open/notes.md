@@ -1,0 +1,76 @@
+# Implementation notes
+
+- 2027-01-02T11:23:18+11:00 `LotFlags` needed no wrapper. It already keeps an unsent reason, and the server leaves out a retired lot's flags (`lot-flags.service.ts`), so it only has to stay mounted.
+- 2027-01-02T11:23:18+11:00 A test of a form that closes while a picked record is being read showed a gap: the form kept its work but showed nothing chosen, because the record arrived after the form was frozen. A kept form now takes the records read since (design D2).
+- 2027-01-02T11:23:18+11:00 The focus helpers moved from the record forms to `frontend/src/navigation/`, since Review's lot panel uses them too.
+- 2027-01-02T11:23:18+11:00 Impact check before the first review. Every form that reports unsaved work in Records was found with a search for `report=` and `reportFor` in `RecordDetail` and below. Those not in the design's table were read: `RecordFields` (its questions keep their rows with `useKeptFields`), `ExistingPartChanges` and `ExistingPartFills` (both already stay), and `AskControl` (its text is stored by the page). `LocationProposal` and `ProposedValues` hold no unsaved work. `DraftOffers` holds a category's parent that it never reports (#1931).
+- 2027-01-02T11:24:15+11:00 The same check looked for forms outside Records that close on unsaved work. Review's lot panel does when its lot is retired in another tab. Pre-existing, filed as #1905, read from the code.
+- 2027-01-02T11:33:50+11:00 When a lot is retired, its form's own notice shows for a moment and then the record's replaces it, because the batch arrives before Records does. The work stays throughout. Left as it is, since hiding the first would leave a disabled form unexplained while Records is read.
+- 2027-01-02T11:48:01+11:00 Review round 1 (Codex, `9e0090414`): four blocking, one not. All fixed.
+  - Pre-existing, left by the first version. Three were one fault: a read that came first could take away what a kept form is drawn with. Records stopped passing the read for what a dropped lot was bought as, a retired draft was still drawn from Records, and a template's mappings and left-out Parts went once the batch had no Part using it. Design D2 now has the rule. Every form is tested with either read coming first, and the sequence test checks that the Parts stay.
+  - Introduced: a fetch discarded while running reported unsaved work again when it failed. `useDirtySources` now ignores a form it has let go of, which also covers the whole record being discarded.
+  - Introduced, Low: the focus was lost when what a lot was bought as could no longer be chosen but its section stayed.
+- 2027-01-02T11:48:01+11:00 Impact check before round 2. Each `view` in `RecordDetail` was read for what it takes from Records and what from the batch. A new Part, a company part, a parameter and stock details come from the batch. A datasheet and a proposed company come from Records, and the form shows its work without the batch. Starting a Part does too. Every caller of `useDirtySources` was searched for a report made after its form has gone: none relies on one.
+- 2027-01-02T12:06:15+11:00 Review round 2 (Codex, `ddfb13401`): three blocking, two not.
+  - Introduced, fixed: with the batch read before the flags, a retired lot's flag could still be settled. `LotFlags` now closes them from the batch.
+  - Not taken: untouched parameters stay in a Part's form kept for another field. It is one form. The design's table said otherwise and is corrected.
+  - Pre-existing, left: a choice whose draft is retired hides what was typed under it. It is a different rule, about a choice in an open form, and category moves have it too. Filed as #1908 (Low).
+  - Fixed: the tests of a clean form now look for its control, and check the focus.
+  - Fixed: the proposed company's fixture is a record Records can give. Such a record goes whole, so its form now also needs its Part to have no company in that role. Four older fixtures proposed a maker for a Part that had one, and were corrected.
+- 2027-01-02T12:06:15+11:00 Impact check before round 3. What saves in `RecordDetail` outside a `KeptForm` was searched for: `LocationProposal`, `RecordFields`, `ProposedValues`, `DraftOffers` and the two existing-Part forms all take the page's `disabled`, which holds while the batch and Records are at different revisions. `BoughtAs` does too. `LotFlags` was the only one that didn't.
+- 2027-01-02T12:20:41+11:00 Review round 3 (Codex) ran on `ddfb13401` again: the commit with round 2's fixes had failed on a reformatted file, unnoticed. It repeated round 2's points, already fixed, and found two more, both fixed.
+  - Pre-existing: starting a new Part still turned on Records alone, so the form stayed a while after the batch had its Part. It now needs the Part, or the lot, to be without one in the batch too.
+  - The fixture of a lot's purchase order had an incomplete setting.
+- 2027-01-02T12:20:41+11:00 Impact check before the next round. Every form's test now also checks the state between the two reads: the notice, or the clean form gone. A datasheet fetch is the one form nothing in the batch decides.
+- 2027-01-02T12:39:07+11:00 Review round 4 (Codex, `99ad9b5f9`): three blocking, two not. All fixed.
+  - Pre-existing: a flag could be settled, and clean forms stayed, in a record the batch no longer has. Forms had kept checking only their own conditions, which was the third time one form missed a case. So this is now one rule above them all: a dropped record gives its forms nothing to edit (design D3). Every form is tested in a dropped record, with work and without.
+  - Introduced: an unconfirmed datasheet fetch kept through its offer going could be retried under another address that came next. `useKeptForm` now takes what the form is of, and keeps one's work from the next.
+  - The stock record's fixture is now projected from its batch. A flag's line gives the focus to the list of flags, as before this change, and the delta says so.
+- 2027-01-02T12:39:07+11:00 Impact check before round 5. Lots that are excluded go from Records as retired ones do, so stock details and starting a Part now treat them alike. Each record key was checked for what can take its subject's place: a company, a template, a parameter and a draft have theirs in the key, and a lot or Part is the key. A proposed company's name can change under its key, which leaves the operator's own pick as it was.
+- 2027-01-02T12:58:21+11:00 Review round 5 (Codex, `3df8c2775`): two blocking, two not. All fixed. Neither loses work.
+  - Pre-existing: flags were the one thing outside the rule of design D2. One on an excluded lot could be settled until Records was read, and an unconfirmed one sent again after that. `FlagLine` now takes the record's closed state.
+  - Introduced, Low: the focus was lost when one datasheet replaced another.
+  - Introduced: the batches in which only an agent's value uses a company or template had no new Part left for it to be on. Both tests now keep the Parts new, without the value.
+- 2027-01-02T12:58:21+11:00 Impact check before round 6. What can send from a record was searched for once more, by `submit`, `retry` and `send(` under the record forms and the flags. Each is behind the page's `disabled`, a form's `closed`, or the flags' own now. A message to an agent's session wasn't counted, since it saves nothing in the batch.
+- 2027-01-02T13:12:19+11:00 Review round 6 (Codex, `12ae77bc4`): five findings. None loses or wrongly saves work.
+  - Not taken: a Part whose only lot is excluded keeps its forms until Records is read. The Part is still in the batch, and the page saves nothing while the two reads differ. Design D2 now says so.
+  - Pre-existing, fixed: the focus was lost when a whole clean record went. It goes to the list of records.
+  - Fixed: four fixtures, of a lot's order, its supplier parts and two records' lots.
+- 2027-01-02T13:12:19+11:00 Impact check before round 7. The list takes the focus only when it was inside the record. The page's own notice and a draft that ends by itself keep the handling they had.
+- 2027-01-02T13:23:11+11:00 Review round 7 (Codex, `57b151183`): nothing blocking, four Low. All fixed.
+  - Introduced: a choice of what a lot was bought as, kept because the lot left the order, was offered again when the next read failed. The read from before it left is now dropped.
+  - Introduced: an unconfirmed flag that can't be sent again still said to try again.
+  - Pre-existing: the focus was also lost from the links above a record that went.
+  - Introduced: that test's Records answer left out a Part its batch still used.
+- 2027-01-02T13:23:11+11:00 Impact check before round 8. `BoughtAs` is the only form that reads for itself, so the only one with an earlier read to fall back on. The record's links and its detail now go together.
+- 2027-01-02T13:37:27+11:00 Review round 8 (Codex, `7a5c242f6`): nothing blocking, four Low. All fixed.
+  - Introduced: what a lot was bought as could be offered again from an earlier read once the lot was back on the order. An earlier revision's read now counts only while the lot has stayed on it.
+  - Introduced: a datasheet fetch that can't be sent again still said to try again, as a flag did in round 7. Every form's messages were searched for "again", and these were the only two.
+  - Introduced: a flag's reason could still be typed once the flag couldn't be settled.
+  - Introduced: the tests had an agent's value use a supplier, which an agent can't give a new Part. They use a manufacturer now.
+- 2027-01-02T13:55:09+11:00 Review round 9 (Codex, `0dcf3b325`): nothing blocking, three Low.
+  - Introduced, fixed: an unsaved choice of what a lot was bought as went blank when InvenTree no longer offered it. It is still named, and can't be saved.
+  - Introduced, fixed: two tests answered with projected records and another batch's counts.
+  - Pre-existing, filed as #1920: the focus is lost when a record's fields are disabled before the record goes.
+- 2027-01-02T14:13:26+11:00 Review round 10 (Codex, `3dbd60686`): nothing blocking, three Low. All fixed. Two tests retired a lot without the lots a split leaves, and one question was answered at its old revision. The design also said one supplier part left closes the choice, which depends on whose it is.
+- 2027-01-02T14:13:26+11:00 From here the reviewers are fresh Claude Opus 5.6 agents, as the owner asked.
+- 2027-01-02T14:13:26+11:00 Timed at the normal PR count, scaled by an unchanged file: the slowest changed test file is at 62% of its budget, and `RecordDetail.kept` at 45%.
+- 2027-01-02T14:30:11+11:00 Review round 11 (Claude Opus 5.6, `d2ba31bf0`): nothing blocking, five Low, all introduced and all fixed.
+  - A parameter's Save and Remove each kept their own refusal, so an old one could outlast a later save. They share one again.
+  - A datasheet that can't be fetched any more still had the advice to fetch it.
+  - The frontend architecture guide named only the older hook. A comment had lost its component, and a fixture went back a revision.
+- 2027-01-02T14:45:10+11:00 Review round 12 (Claude Opus 5.6, `cdce7f9c5`): nothing blocking, two Low, both introduced and both fixed.
+  - A form kept after a refused save still offered to load current values. A closed form is now given no reload to offer.
+  - A flag's region said nothing else was flagged once its lot was excluded, though its flags were only closed.
+- 2027-01-02T15:01:23+11:00 Review round 13 (Claude Opus 5.6, `3cf33255a`): nothing blocking, two Low.
+  - **Create** for a drafted category stayed in a dropped record, and now goes. The parent picked in it was never counted as unsaved. That is pre-existing, and filed with four pickers like it as #1931. The delta now says what a question on a field does.
+  - Introduced, fixed: a removed parameter's notice lost its name once its drafted template was retired too. It is named from what the form is drawn with.
+- 2027-01-02T15:21:19+11:00 Review round 14 (Claude Opus 5.6, `b79cf18e7`): nothing blocking, one Low. Introduced, fixed: a flag withdrawn while its reason was typed disabled the field, which takes the focus from it. It is read-only now. Searched `disabled={` in the other forms this change closes: they take `disabled` from the page as they did before, which is #1920.
+- 2027-01-02T16:01:48+11:00 Review round 15 (Claude Opus 5.6, `d91e360a6`): no findings.
+- 2027-01-02T16:01:48+11:00 Review round 16 (Claude Opus 5.6, `761d0f321`): nothing blocking, two Low.
+  - Introduced, fixed: a new Part whose start was saved, but whose answer was lost, was kept as unsaved work that couldn't be saved. It is dropped once the Part is read. Searched `useDraft(` and `useFieldDraft(` in the forms this change keeps: the other forms whose own save closes them are the company and template choices, whose record normally goes whole and already stayed for its unsaved work.
+  - Pre-existing, filed as #1943: discarding an answer to an open question drops the focus.
+- 2027-01-02T16:16:42+11:00 Review round 17 (Claude Opus 5.6, `de0e93db9`): nothing blocking, one Low in two forms. Like round 16's, it is a save that landed though its answer was lost.
+  - Introduced, fixed: clearing what a lot was bought as was kept as unsaved work once its Part had one supplier part left.
+  - Pre-existing, filed as #1946: another company picked for a proposed one. The round 16 entry missed that form.
+  - The coordinator decided not to check every form here, because `edit-saved-values-one-way` owns the rule.

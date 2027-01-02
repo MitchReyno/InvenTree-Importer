@@ -372,7 +372,7 @@
     "frontend/src/components/review/records/StockDetailsEditor.test.tsx": 0.651,
     "frontend/src/components/review/records/StockFieldUndecided.test.tsx": 0.167,
     "frontend/src/components/review/records/TemplateEditor.test.tsx": 0.979,
-    "frontend/src/components/review/records/focus-after.test.tsx": 0.14,
+    "frontend/src/navigation/focus-after.test.tsx": 0.14,
     "frontend/src/components/review/records/useIdentityAnswer.test.tsx": 1.657,
     "frontend/src/components/review/records/useIdentityQuestion.test.tsx": 4.072,
     "frontend/src/components/settings/AgentsModels.test.tsx": 13.221,

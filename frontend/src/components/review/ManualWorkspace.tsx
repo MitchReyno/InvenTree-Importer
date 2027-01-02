@@ -191,10 +191,12 @@ export function ManualWorkspace({
   useSnapshotWriter(
     'review-workspace',
     batch.id,
-    workspaceFresh.verified ? workspaceQuery.data : undefined,
-    workspaceFresh.verifiedRead,
+    workspaceFresh.verifiedData,
+    workspaceFresh.verifiedOrder,
   )
-  const workspace = workspaceFresh.data
+  // The verified read, so a command sends what is shown: a later read a hint overtook waits for its
+  // replacement rather than taking the screen and holding the commands back.
+  const workspace = workspaceFresh.verifiedData ?? workspaceFresh.data
   const connectionLost = workspaceFresh.phase === 'failed'
   // Only a read this mount saw start can enable commands; cached and restored data never do.
   const waitingForFirstRead = displayOnly || !workspaceFresh.verified
@@ -325,13 +327,24 @@ export function ManualWorkspace({
     })
   }
 
-  /** The gate checked again when a command is sent, so a render made before a newer read can't send. */
-  function commandsReadyNow() {
-    return !displayOnly && workspaceFresh.commandsReadyNow()
+  /**
+   * The gate checked again when a command is sent, so a render made before a newer read can't send;
+   * the press then says so rather than doing nothing.
+   */
+  function readyToSend() {
+    const ready = !displayOnly && workspaceFresh.verifiedDataReadyNow()
+    if (!ready) {
+      // A toast, as the press can be far down a long page, out of sight of the error above it.
+      confirm('Nothing was sent, as this page was just being updated. Check it, then try again.', {
+        alert: true,
+      })
+    }
+
+    return ready
   }
 
   function reviewLots(ids: string[]) {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     void perform('Retaining exact review…', async () => {
@@ -381,7 +394,7 @@ export function ManualWorkspace({
   }
 
   function prepareLots(lotIds: string[], choices: OrderChoices) {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     void perform('Reading the fixed target and preparing selected effects…', async () => {
@@ -410,7 +423,7 @@ export function ManualWorkspace({
   }
 
   function approve() {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     if (!displayedPreview) {
@@ -452,7 +465,7 @@ export function ManualWorkspace({
   }
 
   function command(run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     void perform('Retaining original-run command…', async () => {
@@ -475,8 +488,9 @@ export function ManualWorkspace({
   }
 
   const { lastRead } = workspaceFresh
+  const shownRead = workspaceFresh.verifiedOrder ?? lastRead
   // A command opens what it made before the list is read again, so nothing is missing until then.
-  const listLanded = !busy && lastRead !== undefined && lastRead > commandOrder
+  const listLanded = !busy && shownRead !== undefined && shownRead > commandOrder
   const notLanded: ListRead = connectionLost ? 'failed' : 'waiting'
   const listRead = listLanded ? 'landed' : notLanded
   // A wait alone is said on each command; a command under way or a lost connection has its banner.
@@ -575,6 +589,7 @@ export function ManualWorkspace({
           <Banner tone="warn">{busy}</Banner>
         </div>
       )}
+      {/* TODO(#1932): out of sight of Ready to add's footer on a long page. */}
       {(connectionLost || error) && (
         <div role="alert">
           <Banner tone="bad">

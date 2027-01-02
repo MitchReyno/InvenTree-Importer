@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.5 Let input that replaces nothing join the store, and report the store's edits into each page's list as it is now.
 
-- [ ] 1.6 Keep a moved form on when Records is read at a newer revision than the page's batch, and have the three old ways to discard end the store's edits. Test both on the page: type a name, let an unrelated save raise the revision, wait for Records, and save without a question. Then the same with the name itself changed, and **Keep mine**.
+- [ ] 1.6 Keep a moved form on when Records is read at a newer revision than the page's batch, and take nothing for it from that batch. Have the three old ways to discard read the saved values and then end the store's edits. Test on the page: type a name, let an unrelated save raise the revision, wait for Records, and save without a question. Then the same with the name itself changed, and **Keep mine**. Then a lost reply followed by **Discard changes**.
 
 - [ ] 1.7 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
 
@@ -105,9 +105,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), and a read that lands meanwhile doesn't end it.
 
-- [ ] 2.5 Move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave.
+- [ ] 2.5 Move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave. Then have another question take its place meanwhile.
 
-- [ ] 2.6 Delete `useFieldDraft`, `useDraft` and `field-draft.ts`, and take these files off the lint list.
+- [ ] 2.6 RED then GREEN: a page that reloads itself after a lost reply on an existing Part still offers to send it again.
+
+- [ ] 2.7 Delete `useFieldDraft`, `useDraft` and `field-draft.ts`, and take these files off the lint list.
 
 ## 3. Records finished
 
@@ -127,7 +129,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: `KeptForm` must still keep the focus and its notice.
 
-- [ ] 3.1 RED then GREEN: a picked parent category counts as unsaved.
+- [ ] 3.1 RED then GREEN: a picked parent category counts as unsaved, and Records shows how to discard it when leaving is refused.
 
 - [ ] 3.2 Move stock details and new catalogue records.
 
