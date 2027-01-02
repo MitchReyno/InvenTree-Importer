@@ -222,6 +222,10 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Pass over the change:** searched `git grep -nE "isOrderStepKind|isOrderAction|isReceivedLot|orderCreateKey|isPlaceholderSku|purchaseOrder" -- intake-server/src/review` and read each match that this change touches. `wanted_by`, `goes_on`, a later round and the end of a step each go by `isOfOrder` now. **Found and fixed:** the new sentence in the spec said an order's line also goes on asking once the order is made. It ends with its lot.
   - Edits to code were made before the guidelines were reread in that session. They were then read in full and the code checked against them, with nothing to change.
 
+- **2027-01-02T18:35+11:00, round 29 (`6088d6868`, a new agent on Claude Opus 5.6), one blocking and one not, both Introduced by round 28's change and only in the docs, both fixed.** No fault in the code.
+  - The claims guide said by-hand advice names a record from any round, and the design's state table gave its rules for every step. Neither holds for an order's step.
+  - **Pass over the fix:** searched the guides, plan, spec, contract comments and Review's comments for `goes_on`, `wanted_by`, `prepared_again`, `may_prepare_again`, `needs_nobody`, `sameChange`, `wantedBy` and `plansSameStep`, and read each against `isOfOrder`. **Found and fixed:** DR-2 to DR-4 and the spec's general rules left the exception out too. The spec also said any step on an order left as it was goes on asking, but that holds only for the step that was left.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

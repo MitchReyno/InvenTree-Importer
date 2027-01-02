@@ -10,6 +10,8 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 
 ## Decisions and alternatives
 
+DR-1 to DR-4 don't apply to an order's steps or to made-up supplier parts. DR-5 does.
+
 ### DR-1. One function says what a step writes, where and for whom
 
 `plannedWrite` (`intake-server/src/review/same-change.ts`) gives each kind of step its place, its value and who it is for. Two steps are the same change only when they would write the same thing to the same place. Both readers use it: whether a later round took a step up, and which lots still want it. Its `switch` and its tests' tables name every kind, so a new kind doesn't compile without an answer. For an order's steps and made-up supplier parts the answer is that it doesn't say (DR-5).
@@ -118,11 +120,11 @@ When every lot that could still send a step is excluded, Added says so of those,
 
 An order is issued and completed once for all its lots, lots join and leave it, and its later rounds can have none of this round's lots. Judging its steps by what each lot wants was built and taken out again. Six reviews in a row found faults in it, the last of them a round that went quiet while its order still had to be completed.
 
-`order-step.ts` holds the rule from before this change: a step of an order, or a made-up supplier part, is for every lot of the round that could bring it, whatever they chose or left since. A later round takes it up when its plan has the same step (`plansSameStep`). It names all the lots it could be for. So it can ask for too long, and be offered when no round sends it, as it could before. [#1951](https://github.com/MitchReyno/InvenTree-Importer/issues/1951) is to have one function that knows an order's lots and rounds.
+`order-step.ts` holds the rule from before this change: a step of an order, or a made-up supplier part, is for every lot of the round that could bring it, whatever they chose or left since. A later round takes it up when its plan has the same step (`plansSameStep`). `wanted_by` names all the lots it could be for. To be done by hand, it goes on the order its own round made or added to, and on none when another round made that. So it can ask for too long, and be offered when no round sends it, as it could before. [#1951](https://github.com/MitchReyno/InvenTree-Importer/issues/1951) is to have one function that knows an order's lots and rounds.
 
 ## State, authority and failure behavior
 
-Nothing new is stored. Each fact is worked out on every read:
+Nothing new is stored. Each fact is worked out on every read. The table is for every step but an order's and made-up supplier parts, which go by DR-5:
 
 | Field                               | Meaning                                                                              | Worked out from                                                                    | Ends when                                                               | Read by              | Invariant                                                                               |
 | ----------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
