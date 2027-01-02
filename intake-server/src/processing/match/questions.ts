@@ -10,7 +10,13 @@ import type {
 } from '@invimport/contracts'
 
 import { searchable } from './keys.ts'
-import { offeredParts, partInCapture, type CapturePart, type LeftOutChange } from './outcome.ts'
+import {
+  offeredParts,
+  partInactive,
+  partInCapture,
+  type CapturePart,
+  type LeftOutChange,
+} from './outcome.ts'
 
 /** The question's one step; its options name what each answer does. */
 export const MATCH_STEP_ID = 'decision'
@@ -31,6 +37,8 @@ export interface MatchQuestionContent {
   steps: QuestionStepDto[]
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
+  /** The candidates InvenTree marked as inactive. The app's own record, as `capture_part` is. */
+  inactive?: string[]
   /** The Part the lot was on in Capture. The app's own record: the API gives the question's words. */
   capture_part?: CapturePart
   notes: MatchQuestionNoteDto[]
@@ -122,19 +130,23 @@ interface MatchOption {
   effect: MatchOptionEffect
 }
 
-type Found = Pick<MatchQuestionContent, 'candidates' | 'capture_part'>
+type Found = Pick<MatchQuestionContent, 'candidates' | 'capture_part' | 'inactive'>
+
+/** What an option on this Part does, after that it is inactive when it is. */
+const optionDetail = (found: Found, partPk: string, does: string) =>
+  partInactive(found, partPk) ? `Inactive in InvenTree · ${does}` : does
 
 /** Adds stock to the lot's Part in Capture, when nothing found offers it and InvenTree has it. */
 function ownPartOptions(found: Found, offered: readonly LabelledPart[] = []): MatchOption[] {
   const own = partInCapture(found)
-  if (own?.state !== 'active') {
+  if (!own || own.state === 'gone') {
     return []
   }
   return [
     {
       id: OWN_PART_OPTION,
       label: addStockLabel(own, [own, ...offered]),
-      detail: 'The Part it is on in Capture · a stock photo',
+      detail: optionDetail(found, own.pk, 'The Part it is on in Capture · a stock photo'),
       effect: { kind: 'decision', decision: 'add_stock', partPk: own.pk },
     },
   ]
@@ -147,12 +159,14 @@ export function candidateOptions(found: Found) {
   const options = ownPartOptions(found, parts)
   const named = [...(options.length ? [found.capture_part!] : []), ...parts]
   candidates.forEach((candidate, index) => {
-    // TODO(#1962): nothing says so when InvenTree marks this Part as inactive.
+    const { pk } = candidate.part
+    // Its own id keeps an inactive Part out of a batch answer, which wouldn't say that it is.
+    const id = partInactive(found, pk) ? 'add_stock_inactive' : 'add_stock'
     options.push({
-      id: `add_stock_${index + 1}`,
+      id: `${id}_${index + 1}`,
       label: addStockLabel(candidate.part, named),
-      detail: 'No research · a stock photo',
-      effect: { kind: 'decision', decision: 'add_stock', partPk: candidate.part.pk },
+      detail: optionDetail(found, pk, 'No research · a stock photo'),
+      effect: { kind: 'decision', decision: 'add_stock', partPk: pk },
     })
     // With the lot's own Part offered too, there may be no room left to fill the second one.
     const room = MAX_OPTIONS - OTHER_OPTIONS - (candidates.length - 1 - index)
@@ -160,8 +174,8 @@ export function candidateOptions(found: Found) {
       options.push({
         id: `fill_gaps_${index + 1}`,
         label: addStockLabel(candidate.part, named, FILL_ENDING),
-        detail: 'Research only what InvenTree lacks · a stock photo',
-        effect: { kind: 'decision', decision: 'fill_gaps', partPk: candidate.part.pk },
+        detail: optionDetail(found, pk, 'Research only what InvenTree lacks · a stock photo'),
+        effect: { kind: 'decision', decision: 'fill_gaps', partPk: pk },
       })
     }
   })
@@ -238,9 +252,9 @@ function titleOf(
       return `What is ${lotLabel}?`.slice(0, 120)
     case 'target_lost':
       if (own) {
-        return own.state === 'active'
-          ? `Add this lot to ${own.ipn ?? own.name}?`.slice(0, 120)
-          : 'The Part this lot is on can no longer be used'
+        return own.state === 'gone'
+          ? 'The Part this lot is on can no longer be used'
+          : `Add this lot to ${own.ipn ?? own.name}?`.slice(0, 120)
       }
       return searched
         ? 'The Part this lot was going to add stock to no longer matches'
@@ -281,28 +295,29 @@ const NOTHING_TO_SEARCH =
  */
 function ownPartText(own: CapturePart, searched: boolean, found = false) {
   const on = `This lot is on ${partName(own)} in Capture`
-  switch (own.state) {
-    case 'gone':
-      return `${on}, which is no longer in InvenTree.`
-    case 'inactive':
-      return `${on}, which InvenTree now marks as inactive.`
-    case 'active':
-      if (found) {
-        return `${on}, which is one of the Parts Match found.`
-      }
-      return searched
-        ? `${on}, but what Match now knows about the lot didn't find that Part. Check that it is the right one before you add stock to it.`
-        : `${on}. ${NOTHING_TO_SEARCH} So it can't check that the Part is the right one.`
+  if (own.state === 'gone') {
+    return `${on}, which is no longer in InvenTree.`
   }
+  const inactive = own.state === 'inactive' ? ' InvenTree marks that Part as inactive.' : ''
+  if (found) {
+    return `${on}, which is one of the Parts Match found.${inactive}`
+  }
+  return searched
+    ? `${on}, but what Match now knows about the lot didn't find that Part. Check that it is the right one before you add stock to it.${inactive}`
+    : `${on}. ${NOTHING_TO_SEARCH} So it can't check that the Part is the right one.${inactive}`
 }
 
 function reasonOf(
   kind: MatchQuestionKindDto,
-  candidates: readonly MatchCandidateDto[],
-  contribution: MatchContributionHitDto | undefined,
+  {
+    candidates,
+    contribution,
+    inactive,
+    capture_part,
+  }: Found & Pick<MatchQuestionContent, 'contribution'>,
   searched: boolean,
-  own: CapturePart | undefined,
 ) {
+  const own = partInCapture({ candidates, capture_part })
   if (kind === 'contribution') {
     return contribution?.readable
       ? 'An earlier import round already approved this lot, so it must not become new stock.'
@@ -325,13 +340,25 @@ function reasonOf(
   }
   const lines = candidates.map((candidate) =>
     candidate.kind === 'part'
-      ? [partName(candidate.part), missingText(candidate)].filter(Boolean).join(' — ')
+      ? [
+          partName(candidate.part),
+          [
+            ...(inactive?.includes(candidate.part.pk) ? ['InvenTree marks it as inactive.'] : []),
+            missingText(candidate),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        ]
+          .filter(Boolean)
+          .join(' — ')
       : `${candidate.lot_label} in ${candidate.batch_title}, not yet approved`,
   )
-  const found = partCandidates(candidates).some(({ part }) => part.pk === own?.pk)
+  // One an option already offers needs saying only when it is inactive.
+  const named = own ?? (capture_part?.state === 'inactive' ? capture_part : undefined)
+  const found = partCandidates(candidates).some(({ part }) => part.pk === named?.pk)
   // The page shows the first line alone, and lists the candidates itself.
   const first = [
-    ...(own ? [ownPartText(own, searched, found)] : []),
+    ...(named ? [ownPartText(named, searched, found)] : []),
     'Match found these before any research or photos. Research and Images for this lot wait for your answer.',
   ]
   return [first.join(' '), ...lines].join('\n').slice(0, 2048)
@@ -347,6 +374,7 @@ export function matchQuestion(
     notes: MatchQuestionNoteDto[]
     contribution?: MatchContributionHitDto
     capture_part?: CapturePart
+    inactive?: string[]
   },
   /** Set for a lot the operator had left out: what changed since. */
   leftOut?: LeftOutChange,
@@ -358,7 +386,7 @@ export function matchQuestion(
   const reason =
     leftOut && kind === 'unresolved'
       ? `${unfound} Research and Images wait for your answer.`
-      : reasonOf(kind, found.candidates, found.contribution, searched, own)
+      : reasonOf(kind, found, searched)
   return {
     kind,
     title:
@@ -384,6 +412,7 @@ export function matchQuestion(
     ],
     keys: found.keys,
     candidates: found.candidates,
+    ...(found.inactive ? { inactive: found.inactive } : {}),
     ...(found.capture_part ? { capture_part: found.capture_part } : {}),
     notes: found.notes,
     ...(found.contribution ? { contribution: found.contribution } : {}),

@@ -59,7 +59,7 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
     weight: 4,
     arbitrary: fc.record({
       kind: fc.constant('settle' as const),
-      finds: fc.constantFrom('nothing' as const, 'part' as const, 'changed' as const),
+      finds: fc.constantFrom(...(['nothing', 'part', 'changed', 'inactive'] as const)),
     }),
   },
   {
@@ -186,9 +186,14 @@ async function run(events: readonly Event[]) {
       case 'edit':
         await lot.follow()
         break
-      case 'settle':
+      case 'settle': {
+        const unaware = lot.mayLearnInactive()
         await lot.settle(event.finds)
+        if (event.finds === 'inactive' && unaware) {
+          assert.notStrictEqual(lot.decision()?.partPk, INVENTREE_PART, 'they are asked first')
+        }
         break
+      }
       case 'back':
         if (await lot.back()) {
           given = gave.get(lot.on())!
@@ -317,6 +322,11 @@ const ORDERS: Record<string, Event[]> = {
   'none of it theirs, as a fill, then added to the Part it is on': settledOnPart(
     ...[check, fillGaps, leave, addStock, check, back],
   ),
+  'added to InvenTree’s Part, which then turns inactive, and added to it again': [
+    ...settledOnPart(corrected, addStock),
+    ...([check, { kind: 'settle', finds: 'inactive' }, addStock, check] as Event[]),
+    { kind: 'settle', finds: 'inactive' },
+  ],
   'withdrawn when the lot is taken off the draft that first only confirmed Examine': settled(
     ...[draft({ mpn: 'AA-10K' }), examine('CC-33K'), unlink],
   ),

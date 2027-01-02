@@ -44,6 +44,8 @@ export interface TreeNames {
   template?: (pk: string) => string | undefined
   record?: CatalogueNames['record']
   draft?: CatalogueNames['draft']
+  /** Whether InvenTree marked an existing Part as inactive when the preparation was made. */
+  inactive?: (partPk: string) => boolean
 }
 
 /** A lot of the batch the preparation leaves out, with why. */
@@ -214,6 +216,7 @@ export function preparationTree(
         kind: 'part',
         label: effectOf(operation.operationKey)?.part_label ?? `Part ${operation.part}`,
         state: 'exists',
+        detail: names.inactive?.(operation.part) ? 'Inactive in InvenTree' : null,
       })
     }
   }

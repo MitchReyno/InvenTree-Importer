@@ -21,6 +21,7 @@ import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
+  acceptedInactive,
   chosenImages,
   coveredOf,
   IDENTIFY_MODES,
@@ -47,10 +48,11 @@ import {
   decodeRequest,
   lockMatch,
   outcomePinned,
+  requestSearch,
   type MatchRequest,
   type MatchRow,
 } from './state.service.ts'
-import { decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
+import { answeredQuestion, decodeQuestionContent, type StoredQuestion } from './stored-question.ts'
 import { earliestRetryInMs } from './match.repository.ts'
 import { contextBatchIds } from '#/capture/batch.service.ts'
 import {
@@ -113,6 +115,10 @@ export async function standingOf(
             covered: outcome.covered,
             targetPartPk: outcome.targetPartPk,
             chosen: operatorsChoice(outcome),
+            inactiveAccepted: acceptedInactive(
+              await answeredQuestion(client, outcome.questionId),
+              outcome.targetPartPk,
+            ),
           },
         }
       : {}),
@@ -547,9 +553,25 @@ export async function settleInTransaction(
   }
   const standing = await standingOf(client, row, snapshot)
   const lot = snapshot.lots.find((candidate) => candidate.id === request.lot_id)
-  // TODO(#1963): the lot's Part is missing when the lot left it and came back during the search.
-  const found = foundFor(result, selectedPartPk(snapshot, lot, config.targetContextId))
+  const partPk = selectedPartPk(snapshot, lot, config.targetContextId)
+  const found = foundFor(result, partPk)
   const step = nextStep(found, standing)
+  // The lot left its Part and came back while this search read Capture. Each search reads the Part
+  // the lot is on then, so only another move during the next one asks for one more.
+  if (step.kind === 'question' && partPk && !found.capture_part && !found.contribution) {
+    await recordSettlement(client, request, 'discarded', result)
+    await requestSearch(client, {
+      batchId: request.batch_id,
+      lotId: request.lot_id,
+      identity: request.identity,
+      keys: request.keys,
+      coreKeys: request.core_keys ?? request.keys,
+      operatorKeys: request.operator_keys,
+      reason: 'operator',
+    })
+    await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: row.batchId })
+    return 'discarded' as const
+  }
   const lotLabel = lot?.label ?? 'this lot'
   const covered = coveredOf(result)
   let outcomeRevision = row.outcomeRevision
@@ -589,7 +611,7 @@ export async function settleInTransaction(
     case 'keep': {
       const kept = (await currentOutcome(client, row))!
       let outcome = kept.outcome
-      const images = chosenImages(standing, result.chosenPartImage)
+      const images = chosenImages(standing, found)
       if (images) {
         outcome = await recordOutcome(client, row, {
           basis: kept.outcome.basis,
@@ -597,6 +619,7 @@ export async function settleInTransaction(
           covered: kept.covered,
           generation: kept.generation,
           targetPartPk: kept.targetPartPk ?? undefined,
+          questionId: kept.questionId ?? undefined,
         })
         outcomeRevision = BigInt(outcome.revision)
       }

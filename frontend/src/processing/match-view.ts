@@ -71,7 +71,7 @@ function questionResult(lot: MatchLotDto, question: MatchQuestionDto | undefined
     return { text: 'Not identified', tone: 'warn', glyph: '?' }
   }
   if (kind === 'target_lost') {
-    return { text: 'Its Part no longer matches', tone: 'warn', glyph: '!' }
+    return { text: 'Check its Part', tone: 'warn', glyph: '!' }
   }
   if (kind === 'conflict') {
     return { text: 'Research found another part', tone: 'warn', glyph: '?' }

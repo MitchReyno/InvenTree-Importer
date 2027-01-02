@@ -18,6 +18,7 @@ import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   pinnedValidationRefusal,
+  targetInactive,
   validationFindings,
   validationSearch,
   validationStanding,
@@ -234,12 +235,14 @@ async function stageFactsOf(
         )
       : undefined
   let target: StageFacts['target'] = null
+  const inactive = targetInactive(search, standing.targetPartPk) ? { inactive: true as const } : {}
   // The operator's chosen Part was read by PK, not searched: adding stock fills nothing, and
   // only a Part the read found with an image counts as having one.
   if (typeof search.chosenPart === 'object') {
     // Only the image is read: an add-stock plan depends on nothing else.
     target = {
       pk: search.chosenPart.pk,
+      ...inactive,
       image: search.chosenPart.has_image ? 'present' : 'absent',
       datasheet: 'unknown',
       parameters: { state: 'unknown' },
@@ -268,6 +271,7 @@ async function stageFactsOf(
     }
     target = {
       pk: found.part.pk,
+      ...inactive,
       image: found.part.has_image ? 'present' : 'absent',
       datasheet: found.missing.some((missing) => missing.kind === 'datasheet')
         ? 'absent'
@@ -563,6 +567,28 @@ export function requireTargetsAgree(
   }
 }
 
+/** The plan facts recorded with a lot's validation, as approval rebuilds the plan from them. */
+function stageOf(recorded: { findingsBytes: Buffer; findingsDigest: Buffer }) {
+  verifyBytes(recorded.findingsBytes, recorded.findingsDigest)
+  const { stage } = strictJson(recorded.findingsBytes.toString('utf8')) as { stage: StageFacts }
+  return stage
+}
+
+/** The Parts a preparation adds stock to that InvenTree marked as inactive when it was prepared. */
+export async function inactiveTargets(
+  client: PoolClient,
+  batchId: string,
+  prepareCommandId: string,
+) {
+  const rows = await selectMatchValidations(client, batchId, prepareCommandId)
+  return new Set(
+    rows.flatMap((row) => {
+      const target = stageOf(row)?.target
+      return target?.inactive ? [target.pk] : []
+    }),
+  )
+}
+
 /**
  * Approval's Match check: each selected lot needs this preparation's recorded successful
  * validation, and the Match state it pinned must still be the lot's, checked under the lot's
@@ -587,7 +613,7 @@ export async function requireMatchValidations(
       fail('match_validation_required', 409)
     }
     verifyBytes(recorded.localBytes, recorded.localDigest)
-    verifyBytes(recorded.findingsBytes, recorded.findingsDigest)
+    const stage = stageOf(recorded)
     const refusal = await pinnedValidationRefusal(client, lotId, {
       generation: recorded.searchGeneration,
       identityRevision: recorded.identityRevision,
@@ -596,10 +622,7 @@ export async function requireMatchValidations(
     if (refusal) {
       fail(refusal, 409)
     }
-    const recordedFindings = strictJson(recorded.findingsBytes.toString('utf8')) as {
-      stage: StageFacts
-    }
-    facts.set(lotId, recordedFindings.stage)
+    facts.set(lotId, stage)
   }
   return facts
 }

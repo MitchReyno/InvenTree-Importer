@@ -275,6 +275,16 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 7, before round 2:** round 1's two blocking findings have one cause: only a decision in force was looked at, and asking ends that. The separate cases are now one rule on the last decision recorded (DA-9). Searched for everything that reads a standing's `recorded`: `targetsExistingPart` is for a decision onto a Part, which leaving a lot out is not. Traced: an answer given again and then checked, photos that come back, Decide again and then Check again, a held lot, an edit of a lot left out with no photos, a lot moved to an existing Part, and a draft maker InvenTree doesn't have. Leaving a lot out is now an event in `intake/operator-corrections`, with the rule as an invariant, and it passed 4,000 orders. An edit that changes the identifiers of a lot left out now asks too, where `main` started Research.
 
+- **2027-01-02, task 8, scope:** what a question, preparation and Changes say of an inactive Part; a lot whose Part the search missed; Images after its Part's image changes; and one name for a Part. Not in scope: whether to keep a decision when photos arrive (DA-8), and a Part an earlier round made (#1998). A finding blocks if someone using Match normally can have stock added to an inactive Part without being told, be asked again with nothing changed, have a lot searched in a loop or left waiting, or have stock go to the wrong Part.
+
+- **2027-01-02, task 8, InvenTree checked:** in 1.7.8 `StockItem.part` only rules out virtual Parts, and the stock serializer takes any Part. On a disposable 1.7.8 (image `01d8279b07bf`, its own SQLite database, no network), an inactive Part took stock by `POST /api/stock/`, a supplier Part, a manufacturer Part, an order line and the receipt of that line.
+
+- **2027-01-02, task 8, reproduced with PostgreSQL:** #1962, #1963 and both cases of #1972, by the tests added here with each rule taken out.
+
+- **2027-01-02, task 8, impact:** searched for every reader of `chosenPartImage`, `chosenImages`, `capture_part`, an outcome's `questionId`, a target's name, the option IDs and `validationFindings`, and every caller of `remoteCandidates` and `settleInTransaction`. Only the page's batch answer and the server's know an option by ID. Only validation read an outcome's question, for the quantities it showed, and a decision kept with another Images mode now still names it. Changes shows a row's detail already. The result of a search kept from before has `chosenPartImage`, which nothing reads now.
+
+- **2027-01-02, task 8, own attempt to break it:** traced a Part that turns inactive, active and inactive again (asked once), one that turns inactive while its question is open (asked afresh, saying so), a decision made before questions said this (blocked and asked once), an inactive Part whose lot loses its photos (goes on as the operator's choice, as before, and Changes says it is inactive), a fill of an inactive Part, two found Parts of which one is inactive, InvenTree away, and a Part moved during each of two searches in a row. Settlement asks for another search only when it would otherwise ask the operator, and each search reads the lot's Part, so it can't loop with nothing moving. A search that an import round's claim ends early reads no Part, and isn't asked for again. Parts turn inactive in `intake/operator-corrections` too, where stock never goes to one before the operator is asked. It passed 4,000 new orders. With that rule taken out, 4,000 orders fail but the normal count passed, so one fixed order covers it too.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -446,3 +456,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: the question could say that nothing was searched when something was, and didn't say what had changed.
   - Pre-existing: a round that added the lot brought the question back when its stock's state changed.
   - DA-8, not built: it didn't say how Match tells that Examine will never read the photos. Added.
+- **Task 7, round 2 (`c61acb296`), Claude Opus 5.6, none blocking, four others:**
+  - Pre-existing, filed as #1987: Decide again doesn't say that an import round has the lot, and the answer isn't tied to that round.
+  - Introduced, fixed with task 8: DA-9 and the specs didn't say that a claimed lot is asked about again when what identifies it changes, that photos leaving matters only for a lot the operator added, or that only a current claim counts.
+- **Found while working on task 8:** pre-existing, filed: Decide again says nothing was searched when a search found nothing (#1997), and Changes doesn't say when a Part an earlier round made is inactive (#1998).

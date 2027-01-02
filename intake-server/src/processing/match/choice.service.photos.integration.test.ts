@@ -32,11 +32,16 @@ describe('a lot the operator added that Examine identified and its photos then l
     const first = await ledLot(batch)
     const inventree = await fakeReader(t, fixture, records)
     /** What InvenTree says of a Part since it was listed. */
-    const since = new Map<string, 'gone' | 'inactive' | 'unread'>()
+    const since = new Map<string, 'gone' | 'inactive' | 'unread' | 'pictured'>()
+    /** What the operator does while a search reads a Part, once. */
+    const during = new Map<string, () => Promise<unknown>>()
     const reader: MatchReader = {
       ...inventree,
       part: async (pk) => {
         const read = await inventree.part(pk)
+        const act = during.get(pk)
+        during.delete(pk)
+        await act?.()
         const now = since.get(pk)
         if (now === 'gone') {
           return { kind: 'not_found' }
@@ -44,9 +49,11 @@ describe('a lot the operator added that Examine identified and its photos then l
         if (now === 'unread') {
           return { kind: 'unavailable', reason: 'transport' }
         }
-        return now && read.kind === 'found'
-          ? { ...read, value: { ...read.value, active: false } }
-          : read
+        if (!now || read.kind !== 'found') {
+          return read
+        }
+        const changed = now === 'pictured' ? { has_image: true } : { active: false }
+        return { ...read, value: { ...read.value, ...changed } }
       },
     }
     const observation = first.reading.evidence_observation_id
@@ -103,7 +110,7 @@ describe('a lot the operator added that Examine identified and its photos then l
       ...{ batch, fixture, batchId, added, examined, now, settled, open, answered, ask },
       photosLeave: () => moveTo(first.lot.id),
       photosReturn: () => moveTo(added.id),
-      ...{ moveTo, category: refs.category, reader, since },
+      ...{ moveTo, category: refs.category, reader, since, during },
       settledWithoutInvenTree: async () => {
         await requestDriftedSearches(fixture.api.pool, fixture.config)
         await settleMatch(fixture, undefined)
@@ -482,27 +489,119 @@ describe('a lot the operator added that Examine identified and its photos then l
     assert.deepEqual(await chosen.offered(), ['Add stock to Green LED'])
   })
 
-  for (const [state, says, finding] of [
-    ['gone', 'no longer in InvenTree', 'target_not_found'],
-    ['inactive', 'marks as inactive', 'target_inactive'],
+  test('isn’t offered its Part once that is gone', async (t) => {
+    const chosen = await chosenLot(t, { description: 'Red LED' })
+    await chosen.settled()
+    assert.strictEqual((await chosen.reply('add_stock_own')).status, 200)
+    chosen.lot.since.set('3104', 'gone')
+    assert.deepEqual(await chosen.findings(), ['target_not_found'])
+
+    await chosen.check()
+    const asked = await chosen.settled()
+    assert.strictEqual(asked.question!.kind, 'target_lost')
+    assert.include(asked.question!.reason, 'no longer in InvenTree')
+    assert.isEmpty(await chosen.offered())
+    assert.strictEqual((await chosen.reply('add_stock_own')).status, 422)
+  })
+
+  for (const [found, read, option, again] of [
+    ['didn’t find', { description: 'Red LED' }, 'add_stock_own', 'add_stock_own'],
+    ['found', { mpn: 'LTST-C191KRKT' }, 'add_stock_1', 'add_stock_inactive_1'],
   ] as const) {
-    test(`isn’t offered a Part that is ${state}, before or after it is decided`, async (t) => {
-      const chosen = await chosenLot(t, { description: 'Red LED' })
-      await chosen.settled()
-      assert.strictEqual((await chosen.reply('add_stock_own')).status, 200)
-      chosen.lot.since.set('3104', state)
-      assert.deepEqual(await chosen.findings(), [finding])
+    test(`is asked about once when the Part Match ${found} becomes inactive after the answer`, async (t) => {
+      const chosen = await chosenLot(t, read)
+      const first = await chosen.settled()
+      assert.notInclude(JSON.stringify(first.question!), 'nactive')
+      assert.strictEqual((await chosen.reply(option)).status, 200)
+      await chosen.check()
+      assert.isUndefined((await chosen.settled()).question)
+      chosen.lot.since.set('3104', 'inactive')
+      assert.deepEqual(await chosen.findings(), ['target_inactive'])
 
       await chosen.check()
       const asked = await chosen.settled()
-      assert.strictEqual(asked.question!.kind, 'target_lost')
-      assert.include(asked.question!.reason, says)
-      assert.isEmpty(await chosen.offered())
-      assert.strictEqual((await chosen.reply('add_stock_own')).status, 422)
+      assert.include(asked.question!.reason.split('\n')[0], 'marks that Part as inactive')
+      const replied = await chosen.reply(again)
+      assert.strictEqual(replied.status, 200, JSON.stringify(replied.value))
+      assert.isEmpty(await chosen.findings(), 'they knew when they answered')
+      await chosen.check()
+      assert.isUndefined((await chosen.settled()).question)
+
+      // In use again, and then not: they have answered for that already.
+      chosen.lot.since.clear()
+      await chosen.check()
+      assert.isUndefined((await chosen.settled()).question)
     })
   }
 
-  test('isn’t offered its inactive Part when two others are found before it', async (t) => {
+  test('is told that a found Part is inactive before its stock goes there, and only then', async (t) => {
+    const lot = await examinedOwnLot(t, LEDS)
+    lot.since.set('3104', 'inactive')
+    await lot.settled()
+    const { steps } = (await lot.open())!
+    assert.include(JSON.stringify(steps), 'Inactive in InvenTree · No research')
+    await lot.decide('add_stock_inactive_1')
+    const { fixture, batchId, added } = lot
+    await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [added.id] })
+    assert.strictEqual((await lot.settled()).state, 'decided')
+  })
+
+  test('has Images start once its Part is read, when it was chosen with InvenTree away', async (t) => {
+    const lot = await examinedOwnLot(t, LEDS)
+    const { fixture, batchId, batch } = lot
+    await edit(fixture, batchId, {
+      kind: 'add_lot',
+      label: 'Bare',
+      note: '',
+      part_subject_id: null,
+    })
+    const { part } = await existingPart(fixture, batchId, '3104')
+    const bare = (await snapshotOf(fixture, batchId)).lots.find(({ label }) => label === 'Bare')!
+    await edit(fixture, batchId, { kind: 'lot', id: bare.id, part_subject_id: part.id })
+    await lot.settledWithoutInvenTree()
+    const read = { description: 'Red LED' } as { mpn?: string }
+    await publishIdentity(batch, await lot.moveTo(bare.id), read)
+    await lot.settled()
+    const now = revisionOf(await matchOf(fixture, batchId), bare.id)
+    assert.strictEqual(now.identity.kind, 'examine')
+    assert.strictEqual(now.state, 'decided')
+    assert.deepEqual(now.outcome!.images, { stage: 'images', mode: 'stock', part_image: true })
+  })
+
+  test('has Images follow its Part’s picture, and still knows what it was asked', async (t) => {
+    const chosen = await chosenLot(t, { description: 'Red LED' })
+    chosen.lot.since.set('3104', 'pictured')
+    await chosen.settled()
+    assert.strictEqual((await chosen.reply('add_stock_own')).status, 200)
+    const images = async () => (await chosen.settled()).outcome!.images
+    const stock = { stage: 'images', mode: 'stock' } as const
+    assert.deepEqual(await images(), { ...stock, part_image: false })
+
+    chosen.lot.since.clear()
+    await chosen.check()
+    assert.deepEqual(await images(), { ...stock, part_image: true })
+    chosen.lot.since.set('3104', 'inactive')
+    assert.deepEqual(await chosen.findings(), ['target_inactive'])
+  })
+
+  test('is offered its Part after leaving it and coming back while Match searched', async (t) => {
+    const chosen = await chosenLot(t, { description: 'Red LED' })
+    await chosen.settled()
+    const { fixture, batchId, during } = chosen.lot
+    const other = await existingPart(fixture, batchId, '3105')
+    const put = (part_subject_id: string) =>
+      edit(fixture, batchId, { kind: 'lot', id: chosen.mine.id, part_subject_id })
+    await chosen.check()
+    await put(other.part.id)
+    during.set('3105', () => put(chosen.part.id))
+    const asked = await chosen.settled()
+    assert.isEmpty([...during.keys()], 'the search read the other Part')
+    assert.include(asked.question!.reason, 'This lot is on Red LED in Capture')
+    assert.deepEqual(await chosen.offered(), ['Add stock to Red LED'])
+    assert.strictEqual(asked.settled_generation, asked.generation, 'no search is left waiting')
+  })
+
+  test('is offered its inactive Part, and told, when two others are found before it', async (t) => {
     const same = (pk: number) => ({ pk: pk + 2000, part: pk, ...maker, mpn: 'LTST-C191KRKT' })
     const chosen = await chosenLot(
       t,
@@ -514,8 +613,10 @@ describe('a lot the operator added that Examine identified and its photos then l
     )
     chosen.lot.since.set('3104', 'inactive')
     const asked = await chosen.settled()
-    assert.include(asked.question!.reason.split('\n')[0], 'marks as inactive')
-    assert.deepEqual(await chosen.offered(), ['Add stock to First LED', 'Add stock to Second LED'])
+    assert.include(asked.question!.reason.split('\n')[0], 'marks that Part as inactive')
+    assert.deepEqual(await chosen.offered(), [
+      ...['Add stock to Red LED', 'Add stock to First LED', 'Add stock to Second LED'],
+    ])
   })
 
   test('is asked about again when it was left out and its photos then leave', async (t) => {

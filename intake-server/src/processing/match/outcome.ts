@@ -34,7 +34,7 @@ export interface CapturePart {
   name: string
   ipn?: string
   has_image: boolean
-  /** Only an active one is offered: `gone` is no longer in InvenTree. */
+  /** One that is `gone` is no longer in InvenTree, so it isn't offered. */
   state: 'active' | 'inactive' | 'gone'
 }
 
@@ -50,9 +50,10 @@ export interface MatchResult {
    * import reference was looked up; `unavailable` couldn't read InvenTree.
    */
   searched: 'remote' | 'local_only' | 'unavailable'
-  chosenPartImage?: { pk: string; present: boolean }
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
+  /** The Parts among them that InvenTree marks as inactive, when there are any. */
+  inactive?: string[]
   /** The Part the lot was on in Capture when it was searched, whether the search found it or not. */
   capture_part?: CapturePart
   /** What each Part found or chosen lists, which a decision for that Part gives the lot. */
@@ -132,6 +133,28 @@ export function partInCapture({
   return offeredParts(candidates).some((offered) => offered.part.pk === part?.pk) ? undefined : part
 }
 
+/** Whether InvenTree marked this Part as inactive when the search or question was made. */
+export function partInactive(
+  { inactive, capture_part: own }: Pick<MatchResult, 'inactive' | 'capture_part'>,
+  partPk: string | null,
+) {
+  return (
+    partPk !== null &&
+    (inactive?.includes(partPk) === true || (own?.pk === partPk && own.state === 'inactive'))
+  )
+}
+
+/**
+ * Whether the operator took the outcome's Part as inactive: the question they answered said so, or
+ * none was asked, as when they choose the Part in Capture, where any Part that can be read will do.
+ */
+export function acceptedInactive(
+  question: Pick<MatchResult, 'inactive' | 'capture_part'> | undefined,
+  partPk: string | null,
+) {
+  return !question || partInactive(question, partPk)
+}
+
 /** A search's findings for the Part the lot is on in Capture now, which may have changed since. */
 export function foundFor(result: MatchResult, partPk: string | undefined): MatchResult {
   const { capture_part: part, ...found } = result
@@ -169,7 +192,7 @@ function leavesOut({ basis }: MatchOutcomeDto) {
  * asks afresh rather than leaving a question answerable for figures it no longer shows.
  */
 export function questionCoveredOf(
-  result: Pick<MatchResult, 'candidates' | 'contribution' | 'capture_part'>,
+  result: Pick<MatchResult, 'candidates' | 'contribution' | 'capture_part' | 'inactive'>,
 ) {
   // Each candidate as the question quotes it: its verdict, what matched and every gap.
   const quoted = result.candidates.map((candidate) =>
@@ -182,6 +205,7 @@ export function questionCoveredOf(
             missing: candidate.missing,
             parameters_known: candidate.parameters_known,
             ...(candidate.company_parts_apply === false ? { company_parts_apply: false } : {}),
+            ...(result.inactive?.includes(candidate.part.pk) ? { inactive: true } : {}),
             stock: candidate.stock.map((item) => `${item.pk}:${item.quantity}`).sort(),
           }
         : { lot_id: candidate.lot_id, matched_by: candidate.matched_by },
@@ -270,6 +294,8 @@ export interface MatchStanding {
     targetPartPk: string | null
     /** The operator's own choice of an existing Part, which no search had found (`operatorsChoice`). */
     chosen?: boolean
+    /** Whether they took its Part as inactive (`acceptedInactive`). */
+    inactiveAccepted?: boolean
   }
   /**
    * The latest outcome recorded, in force or not: a question opened after an add stock decision
@@ -380,14 +406,16 @@ function choiceStands(standing: MatchStanding) {
   )
 }
 
-/** Whether the Part the operator chose is gone from InvenTree, or inactive, since they chose it. */
-function choiceLost(result: MatchResult, standing: MatchStanding) {
-  // Their choice for a lot with no photos takes any Part that can be read.
+/**
+ * Whether the Part the outcome adds stock to has become inactive since the operator took it. One
+ * they chose themselves may also be gone; a gone Part that Match found is no longer a candidate.
+ */
+function targetChanged(result: MatchResult, standing: MatchStanding) {
+  const gone = choiceStands(standing) && result.capture_part?.state === 'gone'
   return (
-    choiceStands(standing) &&
-    !result.chosenPartImage &&
-    result.capture_part !== undefined &&
-    result.capture_part.state !== 'active'
+    gone ||
+    (standing.outcome?.inactiveAccepted === false &&
+      partInactive(result, outcomeTarget(standing.outcome)))
   )
 }
 
@@ -397,15 +425,15 @@ function choiceLost(result: MatchResult, standing: MatchStanding) {
  */
 export function chosenImages(
   { outcome: kept }: MatchStanding,
-  image: MatchResult['chosenPartImage'],
+  { capture_part: part }: Pick<MatchResult, 'capture_part'>,
 ): MatchOutcomeDto['images'] | undefined {
-  if (!kept?.chosen || !image || image.pk !== kept.targetPartPk) {
+  if (!kept?.chosen || !part || part.pk !== kept.targetPartPk || part.state === 'gone') {
     return undefined
   }
   const { images } = kept.outcome
-  return images.mode === 'stock' && images.part_image !== image.present
+  return images.mode === 'stock' && images.part_image !== part.has_image
     ? undefined
-    : { stage: 'images', mode: 'stock', part_image: !image.present }
+    : { stage: 'images', mode: 'stock', part_image: !part.has_image }
 }
 
 /**
@@ -499,7 +527,7 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   ) {
     return asking(result.candidates.length ? 'candidates' : 'target_lost')
   }
-  if (choiceLost(result, standing)) {
+  if (targetChanged(result, standing)) {
     return asking(result.candidates.length ? 'candidates' : 'target_lost')
   }
   if (result.candidates.length) {
