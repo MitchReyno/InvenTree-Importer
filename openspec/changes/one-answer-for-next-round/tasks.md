@@ -15,17 +15,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                   | Prerequisites         |
-| ---- | ---------------- | --------------------------------------------------------- | --------------------- |
-| 1    | Fix              | A step that two rounds failed doesn't go quiet (#1952)    | None                  |
-| 2    | Refactor         | Preparation and approval decide through one pure function | None                  |
-| 3    | Fix              | Added offers what the next round would send (#1874)       | 2                     |
-| 4    | Fix              | Every page agrees on which lots are ready (#1492)         | 3                     |
-| 5    | Fix              | A lot that preparing stopped isn't counted (#1437)        | 4                     |
-| 6    | Fix              | A round stops asking for a file nobody would send (#1859) | 1 and 3               |
-| 7    | Feature          | A file chosen after its lot was added is named (#1842)    | 6, and decision 1     |
-| 8    | Fix              | An order's steps go by the order (#1951)                  | 1 and 3               |
-| 9    | Sync and archive | Specs synced and change archived                          | Every other PR merged |
+| Task | Type             | Outcome                                                   | Prerequisites           |
+| ---- | ---------------- | --------------------------------------------------------- | ----------------------- |
+| 1    | Fix              | A step that two rounds failed doesn't go quiet (#1952)    | None                    |
+| 2    | Refactor         | Preparation and approval decide through one pure function | None                    |
+| 3    | Fix              | Added offers what the next round would send (#1874)       | 2                       |
+| 4    | Fix              | Every page agrees on which lots are ready (#1492)         | 3, and decision 3       |
+| 5    | Fix              | A lot that preparing stopped isn't counted (#1437)        | 4, and decision 2       |
+| 6    | Fix              | A round stops asking for a file nobody would send (#1859) | 1 and 3                 |
+| 7    | Feature          | A file chosen after its lot was added is named (#1842)    | 6, and decision 1       |
+| 8    | Fix              | An order's steps go by the order (#1951)                  | 1 and 3, and decision 4 |
+| 9    | Sync and archive | Specs synced and change archived                          | Every other PR merged   |
 
 ## PR delivery map
 
@@ -109,7 +109,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Prerequisites: Task 2.
 
-- Acceptance: The scenarios "New Part's lot split" and "Fill answered as add stock", and every offer scenario already in the spec.
+- Acceptance: The scenarios "New Part's lot split", "Part has another image" and "Fill answered as add stock", and every offer scenario already in the spec.
 
 - TDD approach: The comparison test fails today on the cases in #1874.
 
@@ -123,11 +123,13 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - [ ] 3.3 GREEN: load the facts for pages and answer `may_prepare_again` from `asks`.
 
-- [ ] 3.4 Show when InvenTree was last checked, beside the offer.
+- [ ] 3.4 Cover each kind of answer, `left_out` and a step on another manufacturer part included, with a fixed example.
 
-- [ ] 3.5 Put DR-3's list in code, and make the comparison test fail on a code that is on neither side.
+- [ ] 3.5 Show when InvenTree was last checked, beside the offer.
 
-- [ ] 3.6 Delete the old rules, remove every `TODO(#1874)`, correct `claims.md` and run the owning checks.
+- [ ] 3.6 Put DR-3's list in code, and make the comparison test fail on a code that is on neither side.
+
+- [ ] 3.7 Delete the old rules, remove every `TODO(#1874)`, correct `claims.md` and run the owning checks.
 
 ## 4. Every page agrees on which lots are ready
 
@@ -137,7 +139,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Scope and approach: `operator-review/projection.service.ts`, `manual.service.ts`, `attention/projection.ts`, `inbox/projection.service.ts`, `frontend/src/changes/model.ts`, `frontend/src/operator/review-model.ts` and `frontend/src/processing/proposed-lots.ts`. Each loses its own rule. `ReadyToAdd.tsx` and `ReviewQueue.tsx` show the answer.
 
-- Prerequisites: Task 3, for Match's facts.
+- Prerequisites: Task 3, for Match's facts, and decision 3.
 
 - Acceptance: The scenarios under "One answer for a lot's next round", "Which lots count as ready to add", "What isn't known about InvenTree", "A lot stopped by an older look at InvenTree", "Lots says what would stop a lot" and "Lots says which round has a lot".
 
@@ -225,9 +227,9 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: Until #1702, adding the file in InvenTree by hand doesn't end it. The page says what does.
 
-- [ ] 7.1 RED: add the four scenarios, and one for a lot's own photo.
+- [ ] 7.1 RED: add the five scenarios, and one for a lot's own photo.
 
-- [ ] 7.2 GREEN: list the files no round will send, on the lot and on its last round.
+- [ ] 7.2 GREEN: list the files no round will send, on the lot and on its last round, and give `roundNeed` and attention a word for a round that asks only for that.
 
 - [ ] 7.3 Remove the TODO for #1842, and run the owning checks.
 

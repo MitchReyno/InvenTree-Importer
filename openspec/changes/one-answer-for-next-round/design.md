@@ -74,12 +74,22 @@ interface LotNextRound {
   /** What preparing would refuse it for, from facts that are known. */
   stops: Stop[]
   /** Every write its choices ask for, and what the next round would do with each. */
-  asks: { write: PlannedWrite; answer: 'sends' | 'already_there' | 'not_known' }[]
+  asks: { write: PlannedWrite; answer: Answer }[]
   /** What would have to be read to be sure, and when InvenTree was last read. */
   notKnown: NotKnown[]
   checkedAt: Date | null
 }
+
+type Answer =
+  | { kind: 'sends' }
+  /** InvenTree has this very thing. */
+  | { kind: 'already_there' }
+  /** The lot wants it, and the next round would leave it out. */
+  | { kind: 'left_out'; because: LeftOutReason }
+  | { kind: 'not_known' }
 ```
+
+`left_out` covers what preparation quietly doesn't send: an image for a Part that has another one, or a fill once Match's answer is add stock. Such a step is never offered again, and it still counts as wanted, so its round goes on asking.
 
 `asks` is given whatever stops the lot, and for a lot that a round already has. That is what lets Added ask "does this lot still want the step?" (DR-5). `PlannedWrite` is the type #1827 added to say what a step writes and where.
 
@@ -101,9 +111,11 @@ Five rules follow for the pages:
 
 1. **Not known never stops a lot.** It counts as ready, and the lot says InvenTree hasn't been checked. Preparing reads InvenTree itself, so a lot isn't held back because a page's facts are missing.
 2. **Not known never ends a round's step.** The round keeps asking.
-3. **An old read never takes the tick away.** Two stops rest on what InvenTree had: a Part it already has needs an image, or a datasheet. Either may have been added since. So the lot leaves the count, but it stays listed, can be ticked and says when InvenTree was last checked. Preparing it finds out. Stops that rest on the app's own facts do take the tick away, because preparing would only say the same.
+3. **An old read never takes the tick away.** Each fact carries where it came from, and the function marks a `Stop` as resting on Match's last search when any fact behind it did. Such a lot leaves the count, but it stays listed, can be ticked and says when InvenTree was last checked. Preparing it finds out. Nobody keeps a list of these stops. Today they would be a missing image or datasheet, a datasheet that is there already, and a fill that is no longer missing. Stops that rest only on the app's own facts do take the tick away, because preparing would say the same.
 4. **What a round made since the search counts over the search.** When a lot's round gave the Part its image, the next lot of that Part needs none, whatever Match last saw. Preparation learns it from InvenTree, and the pages learn it from the round's journal.
 5. **InvenTree having something ends a step only when it is the thing that was wanted.** The same value or company number does. "The Part has an image" doesn't, because nothing says which image it is.
+
+Which manufacturer part a step goes on needs care, because Match's search keeps only the company and number of each one a Part has (`part_identities`), and whether that is all of them. The function compares what the lot chose with the one in the round's own plan, then with what rounds made since, then with that list. If they differ, the step is `left_out`. Only when none of the three says is it `not_known`.
 
 Match's own state is a different matter, because the app knows it. Preparation stops a lot with an open Match question, a search still to run or no Match answer in force, and so do the pages. Today none of places 1 to 7 does.
 
@@ -128,7 +140,7 @@ The list is kept in code as the codes only preparation may raise. The comparison
 
 Preparation is asked about the lots that are ticked. A page is asked about each lot on its own, because nobody has ticked anything yet.
 
-One case needs more. Two lots share a Part that has no image, and only one of them chose one. Alone, the other is stopped. Together, they go. So a `Stop` names the lots that would clear it (`clearedWith`). A lot whose only stops can be cleared by another ready lot counts as ready, and says which lot it has to go with.
+One case needs more. Two lots share a Part that has no image, and only one of them chose one. Alone, the other is stopped. Together, they go. So a `Stop` names the lots that would clear it (`clearedWith`). A lot whose only stops can be cleared by another ready lot counts as ready, and says which lot it has to go with. Sharing a Part means the same Part in InvenTree, as preparation has it, even when the batch has it twice.
 
 A `Stop` also says who clears it. Most wait for the operator. Some clear by themselves, such as a search that Match is still making. A lot waiting on one of those isn't ready, but it isn't a problem either. Lots shows it as waiting, and Batches doesn't count it as blocked. Otherwise every lot of a new batch would count as blocked while Match works.
 
@@ -136,12 +148,12 @@ A `Stop` also says who clears it. Most wait for the operator. Some clear by them
 
 \#1827 took so many reviews because one piece of code answered several questions at once. Each now has one owner:
 
-| Question                              | Answered by                                                                 |
-| ------------------------------------- | --------------------------------------------------------------------------- |
-| What would the lot's next round send? | `asks` with the answer `sends`                                              |
-| What would stop it?                   | `stops`                                                                     |
-| Does anyone still want a step?        | `asks`, whatever the answer and whatever stops the lot, with rule 5 of DR-2 |
-| Has a later round taken the step up?  | What later rounds planned and did (DR-6). The function has no part in it    |
+| Question                              | Answered by                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| What would the lot's next round send? | `asks` with the answer `sends`                                           |
+| What would stop it?                   | `stops`                                                                  |
+| Does anyone still want a step?        | `asks`, with any answer but `already_there`, and whatever stops the lot  |
+| Has a later round taken the step up?  | What later rounds planned and did (DR-6). The function has no part in it |
 
 The third question keeps some of #1827's code, because preparation has no say in it. A lot made by a split takes over what the first lot wanted. A lot with no Part for now still wants what it chose. Both stay in `wantedBy`. What goes is its separate reading of what each choice means.
 
@@ -171,7 +183,7 @@ Rejected: letting a later round count the records that earlier rounds made. The 
 
 - **A line, or a made-up supplier part,** is wanted by its lot while that lot's next round would put it on this order.
 - **The step that makes the order,** and everything else on an order that was never made, is wanted while a lot is still to go on the order. With no such lot, nobody is needed.
-- **The note, issue and completion of an order that InvenTree has or may have** belong to the order, not to a lot. Each ends when any round of the batch made it, or when a round has read the order as cancelled or deleted. Reading it as issued or complete also ends the issue, and reading it as complete ends the completion. Neither says anything of the note. All three end when the operator left the order as it is and no lot is still to go on it, which is the recommended answer to the fourth open decision. Until then they ask.
+- **The note, issue and completion of an order that InvenTree has or may have** belong to the order, not to a lot. Each ends when any round of the batch made it, or when a round has read the order as cancelled, lost, returned or deleted (`hasEnded`, and a read that finds it gone). Reading it as issued or complete also ends the issue, and reading it as complete ends the completion. Neither says anything of the note. All three end when the operator left the order as it is and no lot is still to go on it, which is the recommended answer to the fourth open decision. Until then they ask.
 - **They are offered again** only while some lot's next round would go on the order.
 
 What the order looks like comes from what a round last read (`round-order.service.ts`). If InvenTree has or may have the order and no round has read it, it isn't known, and the step keeps asking.
@@ -180,9 +192,9 @@ Commit `3de1b8e7e` on `feat/same-change-per-step-2` has the earlier attempt and 
 
 ### DR-8. A lot that preparing stopped (#1437)
 
-What stopped a lot is already kept: `manual_prepare_command` has the exact facts it was prepared from, and `manual_prepare_outcome` has the answer. Ready to add shows the newest stopped one that covers a lot, with its time, while three things hold: no newer preparation has the lot, the facts of the lot and its Part are still the ones it was prepared with, and Match hasn't searched for the lot since. The command keeps the facts of the whole selection, so they are compared for each lot and Part, and editing one lot doesn't clear another's reason.
+What stopped a lot is already kept: `manual_prepare_command` has the exact facts it was prepared from, and `manual_prepare_outcome` has the answer. Ready to add shows the newest stopped one that covers a lot, with its time, while all of these hold: no newer preparation has the lot, the facts of the lot and its Part are still the ones it was prepared with, Match's answer for it is the same one, Match hasn't searched for it since, and the batch asks the same of its order. The command keeps the facts of the whole selection, so they are compared for each lot and Part, and editing one lot doesn't clear another's reason.
 
-A preparation that is stopped before it reads InvenTree keeps nothing. Everything that stops one there is the app's own fact, such as Match's state or a file sent earlier, so the function gives it by itself. A reason found both ways is shown once.
+A preparation that is stopped before it reads InvenTree keeps nothing. Everything that stops one there is the app's own fact, such as Match's state or a file sent earlier, so the function gives it by itself. A reason found both ways is shown once. A preparation stopped for more than 100 reasons keeps them in pages, and the reader follows those, or each lot past the first page would count as ready again.
 
 Only a reason that names the lot, or its Part, takes it out of the count. One that stopped the whole round, such as InvenTree not answering, is shown above the list and changes no count. Otherwise one outage would empty it.
 
@@ -193,6 +205,8 @@ Ticking and preparing it again is the only way to find out that something was fi
 ### DR-9. A file chosen after its lot was added (#1842)
 
 For a lot that a round has added, `asks` still says what its choices ask for. A file there that no round sent or has a step for, and that no lot still to be added would send, is one that nobody will send. A file that preparing the lot would never have sent, such as one whose size is over the limit for a whole document sent beside its pages, isn't in `asks` and so is never named. A PDF chosen for a lot that only adds stock is sent, as a plain attachment of the Part, so it is named. It is shown on the lot and on the last round that had the lot, with its name and where to add it in InvenTree. That round asks.
+
+A round that made everything it was approved for can now ask only for such a file. `roundNeed` and `attention/projection.ts` need a word of their own for that, since saying something wasn't made would be wrong.
 
 It stops when a round has sent those bytes to that Part or lot, when the file is cleared, or when the one already sent is chosen again. Until #1702 is built, nothing can record that it was added by hand.
 
@@ -237,12 +251,13 @@ If the limits can't be met, PR-C stops and the plan is changed first.
 
 **The comparison test** is the main evidence. `next-round.parity.integration.test.ts` builds batches from a seed with lots that share Parts, splits, changed choices, excluded lots and earlier rounds that failed. The earlier rounds also include ones that worked, on the same Part. For each lot, and for pairs of lots that share a Part, it takes the page's answer and then really prepares them against the fake InvenTree. It checks that:
 
-- when preparation makes a plan, the page named no stop, and every write in the plan is one the page said `sends` or `not_known`;
-- every write the page said `sends` is in the plan;
+- when preparation makes a plan, the page named no stop but one that rests on an older search, and every write in the plan is one the page said `sends` or `not_known`;
+- every write the page said `sends` is in the plan, and none it said was `left_out` or `already_there`;
+- a lot that preparation makes a plan for could be ticked on the page, whatever changed in InvenTree since the search;
 - when preparation stops the lot, the page gave the same code, or the code is on DR-3's list;
 - with InvenTree unchanged since Match's search, `not_known` appears only where DR-3 or a missing search explains it. Without this, a function that never knows anything would pass.
 
-Some seeds change the fake InvenTree between the search and the preparation. There the page may be wrong only about what changed.
+Some seeds change the fake InvenTree between the search and the preparation, both adding and removing images, datasheets, values and manufacturer parts. There the page may be wrong only about what changed.
 
 **That a step never goes quiet** is checked by `prepare-selection.service.released-sequence.integration.test.ts`, which gains one rule. After every event, a change that a round planned, that no round made and that nobody answered for is asked for by at least one round, for as long as any round would ask for it alone. It works that out from the rounds' journals, not from the code under test.
 
