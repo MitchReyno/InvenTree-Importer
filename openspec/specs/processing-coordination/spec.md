@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Processing coordinates durable jobs, immutable attempts, the start command, the state projection, cancellation and durable command dispatch. These are shared by every session profile (`synthetic-session/1`, `native-agent/3` and `shared-vm-agent/4`). Sessions, lot forming and the stage order are specified by processing-agent-sessions, processing-lot-forming and processing-stage-pipeline.
+Processing coordinates durable jobs, immutable attempts, the start command, the state projection, cancellation and how queued sessions start. These are shared by every session profile (`synthetic-session/1`, `native-agent/3` and `shared-vm-agent/4`). Sessions, lot forming and the stage order are specified by processing-agent-sessions, processing-lot-forming and processing-stage-pipeline.
 
 ## Requirements
 

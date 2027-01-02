@@ -181,7 +181,10 @@ The full tiers failed on one test. `effects-fixture.integration.test.ts` counted
 
 The overlap check warned about five active changes that share a spec with this one. None changes a requirement this one does, so the order makes no difference.
 
-The plan missed one requirement. "Exact approval command" in approval-preparation still said an approval commits an outbox row. A delta for it is added here.
+The plan missed two requirements, and each has a delta added here.
+
+- "Exact approval command" in approval-preparation still said an approval commits an outbox row.
+- "Apply single physical writer" in apply-execution still said a held host claim refuses a dispatched check. Since PR-B it waits. The review of this PR found it, and that the purpose of processing-coordination still named command dispatch.
 
 ## Open items
 
