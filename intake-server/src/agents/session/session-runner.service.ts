@@ -559,7 +559,7 @@ function groupOpening(
 
 /** Names the lots a turn is owed for, which no new inbox item does. */
 function owedGuidance(lotIds: readonly string[]) {
-  return `Match has released ${lotIds.join(', ')}, and you have not worked there since: do what the last match item for each asked, if anything is left to do.`
+  return `Match has released ${lotIds.join(', ')}, and you have stored no output there since: do what the last match item for each asked, if anything is left to do.`
 }
 
 /**
@@ -756,7 +756,8 @@ export async function runSessionTurn(
     // A Match question or new identity since the claim holds the turn before it is sent. A
     // group's lot held since then keeps its debt: only the lots the turn still works on spend it.
     // A turn's first prompt, built at claim, is built again: a changed inbox count, or for a
-    // fresh turn a lot that has left or a photo removed since, puts the turn back, and the next
+    // fresh turn a lot that has left or a photo removed since, or for a resumed
+    // one an owed lot held since, puts the turn back, and the next
     // claim builds it from what is current.
     const openingChanged = async (client: PoolClient) => {
       // The count of new inbox items the first prompt gives, fresh or resumed.
@@ -801,7 +802,12 @@ export async function runSessionTurn(
         return true
       }
       const owed = new Set((await owedModes(client, attemptId, lots)).map(({ itemId }) => itemId))
-      owedAtStart = owedAtStart.filter(({ itemId }) => owed.has(itemId))
+      const still = owedAtStart.filter(({ itemId }) => owed.has(itemId))
+      // A resumed prompt names the lots it is owed for, so one held since is a changed opening.
+      if (resumed && still.length < owedAtStart.length) {
+        return true
+      }
+      owedAtStart = still
       return false
     }
 

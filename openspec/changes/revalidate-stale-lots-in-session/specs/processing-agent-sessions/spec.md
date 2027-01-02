@@ -30,7 +30,7 @@ For `/7` work, an identity change by anyone SHALL NOT end a lot's membership of 
 
 ### Requirement: The session is told what went stale and why
 
-When a lot's identity stops being current for a session, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one decision item naming the identity change and the outputs, questions and flags to decide on; a continuation `match` item MAY also list the same outputs. Each item that lets a held lot go on SHALL say that any hold on it is over, since one read can give both. A resumed turn queued only because the session has not worked on a lot since Match released it SHALL name that lot in its prompt.
+When a lot's identity stops being current for a session, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one decision item naming the identity change and the outputs, questions and flags to decide on; a continuation `match` item MAY also list the same outputs. Each item that lets a held lot go on SHALL say that any hold on it is over, since one read can give both. A resumed turn SHALL name in its prompt each lot that can run and that the session has stored no output for since Match released it. If one of those lots is held before the prompt is sent, the turn SHALL go back to the queue.
 
 #### Scenario: A revision the session has not reached
 
@@ -64,9 +64,9 @@ When a lot's identity stops being current for a session, each group holding it S
 
 #### Scenario: A turn owed for a released lot
 
-- **GIVEN** a group session that acknowledged lot A's `match` item and ended its turn without working on A, with nothing new in its inbox
+- **GIVEN** a group session that acknowledged lot A's `match` item and ended its turn without storing an output for A, with nothing new in its inbox
 - **WHEN** it is resumed for the turn it is owed
-- **THEN** its prompt says it has no new inbox items and names A as released and not worked on since
+- **THEN** its prompt says it has no new inbox items and names A as released, with no output stored since
 
 #### Scenario: Two changes in a row
 
