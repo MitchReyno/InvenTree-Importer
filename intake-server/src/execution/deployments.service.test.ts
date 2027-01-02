@@ -4,7 +4,7 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { insertDesignatedDeployment } from './deployments.service.ts'
 import type { Designation } from './designation.service.ts'
-import { FIFTH_EFFECTS_BUILD } from './effects/effects-plan.ts'
+import { EFFECTS_BUILD } from './effects/effects-plan.ts'
 
 /** A connection that keeps the deployment rows it is given, by column. */
 function deployments() {
@@ -48,7 +48,7 @@ describe('deployments.service', () => {
       origin: designation.origin,
       capability: designation.capability,
       continuity: 'designated-inventree-1',
-      build: FIFTH_EFFECTS_BUILD,
+      build: EFFECTS_BUILD,
     })
     assert.notStrictEqual(rows[0]!.epoch, rows[1]!.epoch)
   })

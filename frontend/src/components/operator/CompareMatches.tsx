@@ -2,10 +2,13 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { DebugDetails, Paragraph, Small, Button, Dialog, localTime } from '#/components/ui'
+import { Banner, DebugDetails, Paragraph, Small, Button, Dialog, localTime } from '#/components/ui'
 import { OptionRow } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
+import { useReplan, type Replaced } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
+import type { ReviewReadFailure } from '#/context'
+import { ReviewUnread } from './ReviewUnread'
 
 type Part = CaptureSnapshotDto['parts'][number]
 type Observation = CaptureSnapshotDto['observations'][number]
@@ -17,6 +20,9 @@ interface Props {
   affectedLotIds: string[]
   disabled: boolean
   edit: CaptureEdit
+  /** Why the latest edit was not saved, said here as the page's own message is behind. */
+  problem: string
+  reviewUnread?: ReviewReadFailure | null
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
   /** Opens the shared Part editor in Review, where existing Parts are read. */
@@ -42,6 +48,12 @@ function lotLabels(batch: CaptureSnapshotDto, ids: string[]) {
   return ids.map((id) => batch.lots.find((lot) => lot.id === id)?.label ?? id)
 }
 
+/** What the operator confirms a choice over: the Part's own, and the lots it reaches. */
+const confirmed = ({ choice }: Part, lotIds: string[]): Replaced => ({
+  'Part choice': choice,
+  'lots sharing it': [...lotIds].sort(),
+})
+
 /** Existing Part candidates side by side; choosing one is a separate, confirmed shared edit. */
 export function CompareMatches({
   batch,
@@ -49,6 +61,8 @@ export function CompareMatches({
   affectedLotIds,
   disabled,
   edit,
+  problem,
+  reviewUnread = null,
   onClose,
   onDirtyChange,
   onEditPart,
@@ -56,27 +70,55 @@ export function CompareMatches({
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<Observation | null>(null)
   useReportDirty(pending !== null, onDirtyChange)
-  const candidates = partCandidates(batch)
+  const replan = useReplan(pending !== null)
+  const [refused, setRefused] = useState(false)
+  // From the first choice until it is saved or discarded, the candidates stay as they were shown.
+  const [offered, setOffered] = useState<Observation[] | null>(null)
+  const candidates = offered ?? partCandidates(batch)
   const current = part.choice.mode === 'set' ? part.choice.value.pk : null
   const partNotes = batch.notes.filter((note) => note.subject_id === part.id)
+
+  function discard() {
+    setPending(null)
+    setOffered(null)
+    setRefused(false)
+    onDirtyChange?.(false)
+  }
 
   async function confirm(observation: Observation) {
     // A saved revision remounts the dialog; a resolved refusal keeps the local choice.
     setSaving(true)
-    try {
-      await edit({
-        kind: 'part',
-        id: part.id,
-        choice: {
-          mode: 'set',
-          value: {
-            observation_id: observation.id,
-            target_context_id: observation.target_context_id,
-            model: 'part',
-            pk: observation.pk,
-          },
+    setRefused(false)
+    const change = {
+      kind: 'part' as const,
+      id: part.id,
+      choice: {
+        mode: 'set' as const,
+        value: {
+          observation_id: observation.id,
+          target_context_id: observation.target_context_id,
+          model: 'part' as const,
+          pk: observation.pk,
         },
-      })
+      },
+    }
+    const again = replan(
+      confirmed(part, affectedLotIds),
+      (latest) => {
+        const now = latest.parts.find((item) => item.id === part.id)
+        const sharing = latest.lots.filter((lot) => lot.part_subject_id === part.id && !lot.retired)
+        return now
+          ? confirmed(
+              now,
+              sharing.map((lot) => lot.id),
+            )
+          : null
+      },
+      () => change,
+    )
+    try {
+      const saved = await edit(change, undefined, undefined, again)
+      setRefused(saved === false)
     } finally {
       setSaving(false)
     }
@@ -87,6 +129,7 @@ export function CompareMatches({
       title={`Compare matches · ${part.label}`}
       onClose={onClose}
       closeDisabled={pending !== null || saving}
+      notice={reviewUnread && <ReviewUnread failure={reviewUnread} />}
     >
       <Paragraph>≠ marks a candidate another Part proposal in this batch already uses.</Paragraph>
       <DebugDetails label="Match candidates">
@@ -178,8 +221,13 @@ export function CompareMatches({
             value={pending?.id ?? KEEP}
             onChange={(id) => {
               const candidate = candidates.find((value) => value.id === id) ?? null
-              setPending(candidate)
-              onDirtyChange?.(candidate !== null)
+              if (candidate) {
+                setPending(candidate)
+                setOffered(candidates)
+                onDirtyChange?.(true)
+              } else {
+                discard()
+              }
             }}
           />
         </ChoiceSet>
@@ -194,18 +242,17 @@ export function CompareMatches({
             {lotLabels(batch, affectedLotIds).join(', ')}.
           </Paragraph>
           <Small>Their current reviews will no longer match and must be repeated.</Small>
+          {refused && problem && (
+            <div role="alert">
+              <Banner tone="bad">{problem}</Banner>
+            </div>
+          )}
           <span>
             <Button disabled={disabled || saving} onClick={() => void confirm(pending)}>
               Use #{pending.pk} for {affectedLotIds.length} lot
               {affectedLotIds.length === 1 ? '' : 's'}
             </Button>{' '}
-            <Button
-              disabled={saving}
-              onClick={() => {
-                setPending(null)
-                onDirtyChange?.(false)
-              }}
-            >
+            <Button disabled={saving} onClick={discard}>
               Discard Part choice
             </Button>
           </span>

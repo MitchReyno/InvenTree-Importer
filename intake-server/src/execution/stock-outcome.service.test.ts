@@ -30,7 +30,7 @@ describe('stock-outcome.service', () => {
   })
 
   test('an effects run’s lines are its stock steps, and no other', async () => {
-    const run = await newRecordsRun({ version: 5, makes: 'stock' })
+    const run = await newRecordsRun({ makes: 'stock' })
     await run.apply()
 
     const lines = await approvedStock(run.client, RUN.runId)

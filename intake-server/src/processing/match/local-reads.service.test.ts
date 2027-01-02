@@ -200,7 +200,7 @@ describe('local-reads.service', () => {
     let creates = 0
     const rows: Record<string, unknown>[] = []
     const { client, apply, plan } = await newRecordsRun(
-      { version: 5, makes: 'stock' },
+      { makes: 'stock' },
       ([method, kind]) => {
         const sent = method === 'sendSupported' && kind === 'create_stock'
         creates += Number(sent)

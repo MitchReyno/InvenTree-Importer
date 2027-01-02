@@ -1,0 +1,18 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Fix
+  priority: Medium
+  size: M
+  decision: Done
+  delivery:
+    mergedImplementation: "#1887"
+    acceptance: Every CI job, including the PostgreSQL, functional and end-to-end
+      tiers, passed on 5b8068aca, the head that merged, and its last review found
+      nothing. One coverage status fell 0.02 points and is advisory.
+  prerequisites: []
+  conditions: None.
+  intent: The two forms that change a company or template on several Parts can't
+    search InvenTree. Let them, and take what a pick replaces from what was on
+    screen when it was made, in the category forms too.
+  evidence: "Known issues #1531, #1863 and #1873."

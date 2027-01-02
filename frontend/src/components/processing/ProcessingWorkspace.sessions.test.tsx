@@ -1,6 +1,19 @@
 import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { sessionPageHref } from '#/navigation/batch-route'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { deferred } from '#/test/deferred'
+import {
+  clearPending,
+  editPending,
+  pendingMessage,
+  useHeldPendingMessages,
+} from '#/processing/pending-messages'
+import {
+  chatDraftKey,
+  clearPendingSends,
+  pendingSendKey,
+  UNPINNED_SESSION,
+} from '#/processing/pending-sends'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -15,6 +28,7 @@ import {
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider } from '#/context'
@@ -38,6 +52,10 @@ import {
 
 afterEach(() => {
   onlineManager.setOnline(true)
+  act(() => {
+    clearPending('')
+    clearPendingSends()
+  })
 })
 
 test('the batch is shown paused from its own read, whatever the account-wide list holds', async () => {
@@ -45,7 +63,7 @@ test('the batch is shown paused from its own read, whatever the account-wide lis
     ...clientFixture(),
     read: vi.fn().mockResolvedValue({
       ...snapshot,
-      jobs: [{ ...snapshot.jobs[0], session_state: 'running' }],
+      jobs: [{ ...snapshot.jobs[0], session_state: 'running', chat_eligible: true }],
       paused: true,
     }),
   }
@@ -76,6 +94,68 @@ test('the batch is shown paused from its own read, whatever the account-wide lis
   expect(await screen.findByRole('button', { name: 'Resume' })).toBeVisible()
 })
 
+test.each([true, false])(
+  'sessions whose list can’t be read say so, and keep any rows it gave: %s',
+  async (readOnce) => {
+    const working = sessionRow({
+      job_id: jobId,
+      attempt_id: attemptId,
+      batch_id: batchId,
+      subject_id: subjectId,
+      stage: 'images',
+      state: 'running',
+      session_state: 'running',
+      occupies_lane: true,
+      latest_status: { text: 'Reading the datasheet', at: '2026-11-06T01:00:00.000Z' },
+    })
+    const sessions = vi.fn().mockRejectedValue(new Error('offline'))
+    if (readOnce) {
+      sessions.mockResolvedValueOnce(sessionList({ sessions: [working] }))
+    }
+    const cache = createServerQueryClient()
+    render(
+      <ServerStateProvider scope={scope} client={cache}>
+        <ApiClientsProvider
+          value={{
+            agents: {
+              sessions,
+              settings: vi.fn(async () => agentSettings('1', null, { session_concurrency: 1 })),
+            },
+          }}
+        >
+          <ProcessingWorkspace
+            batch={batch}
+            client={clientFixture() as ProcessingClient}
+            view="images"
+            navigate={vi.fn()}
+            onDirtyChange={vi.fn()}
+            onSaved={vi.fn().mockResolvedValue(undefined)}
+          />
+        </ApiClientsProvider>
+      </ServerStateProvider>,
+    )
+    const head = (await screen.findByRole('heading', { name: 'Images' })).parentElement!
+    if (readOnce) {
+      await waitFor(() => expect(head).toHaveTextContent('1 session'))
+      expect(head).not.toHaveTextContent('Status unavailable')
+      // A live hint, whose reads then fail.
+      act(() => freshReads(cache).noteHint())
+      await act(() =>
+        cache.invalidateQueries({ queryKey: serverQueryKey(scope, 'agent-sessions') }),
+      )
+    }
+    await waitFor(() => expect(head).toHaveTextContent('Status unavailable'), { timeout: 5000 })
+    expect(screen.queryAllByRole('button', { name: /^Open session: Images/ })).toHaveLength(
+      readOnce ? 1 : 0,
+    )
+    // A row kept from before isn't updating: the heading says it can't be read.
+    await waitFor(() => expect(screen.queryByText(/Reading the datasheet · Updating…/)).toBeNull())
+    if (readOnce) {
+      expect(screen.getByText('Reading the datasheet')).toBeVisible()
+    }
+  },
+)
+
 /** Renders Overview with one Agents-list row for the job, then clicks it. */
 async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt_id: string }) {
   onTestFinished(() => {
@@ -98,6 +178,10 @@ async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt
                     stage: 'images',
                     state: 'failed',
                     session_state: 'failed',
+                    latest_status: {
+                      text: 'Reading the datasheet',
+                      at: '2026-11-06T01:00:00.000Z',
+                    },
                   }),
                 ],
               }),
@@ -148,9 +232,12 @@ test('a listed session whose lot has left the read opens its page', async () => 
 })
 
 test('a listed session older than the lot’s live one opens its page, not the newer drawer', async () => {
-  await openListedRow([{ ...snapshot.jobs[0], stage: 'images', session_state: 'running' }], {
-    attempt_id: '40000000-0000-4000-8000-000000000099',
-  })
+  await openListedRow(
+    [{ ...snapshot.jobs[0], stage: 'images', session_state: 'running', chat_eligible: true }],
+    {
+      attempt_id: '40000000-0000-4000-8000-000000000099',
+    },
+  )
   // The older session's own page, not the lot's newer one.
   expect(location.hash).toBe(
     sessionPageHref(batchId, 'images', jobId, '40000000-0000-4000-8000-000000000099'),
@@ -189,7 +276,7 @@ test('a question URL pins its first read without ever showing the question as un
 test('returning to a route reopens only the session its link names, not an earlier drawer', async () => {
   const withSession: ProcessingSnapshotDto = {
     ...snapshot,
-    jobs: [{ ...snapshot.jobs[0], session_state: 'waiting_input' }],
+    jobs: [{ ...snapshot.jobs[0], session_state: 'waiting_input', chat_eligible: true }],
   }
   const client = {
     ...clientFixture(),
@@ -240,6 +327,7 @@ function steppedResearchSnapshot() {
         ...snapshot.jobs[0],
         stage: 'research',
         session_state: 'waiting_input',
+        chat_eligible: true,
         questions: [
           {
             id: questionId,
@@ -548,6 +636,7 @@ test('a stepped answer sent from the drawer leaves Needs you and shows in the hi
 
 const otherLot = 'f1000000-0000-4000-8000-00000000000f'
 const otherJob = 'f2000000-0000-4000-8000-00000000000f'
+const laterAttempt = 'f3000000-0000-4000-8000-00000000000f'
 const earlierAttempt = 'f4000000-0000-4000-8000-00000000000f'
 const twoLots: CaptureSnapshotDto = {
   ...batch,
@@ -591,6 +680,7 @@ function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
     stage: 'research' as const,
     state: waiting ? ('waiting_for_user' as const) : ('running' as const),
     session_state: waiting ? ('waiting_input' as const) : ('running' as const),
+    chat_eligible: true,
     questions,
   })
 
@@ -661,13 +751,13 @@ function mountGroup(
 }
 
 test('a stopped group’s page says Start fresh moves only this lot’s messages', async () => {
-  mountGroup(groupRead([]), {
-    page: true,
-    header: {
-      session_state: 'resume_unavailable',
-      continuation: { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
-    },
-  })
+  const stopped = {
+    session_state: 'resume_unavailable' as const,
+    continuation: { action: 'fresh' as const, needs: [], stopped: 'resume_unavailable' as const },
+  }
+  const read = groupRead([])
+  read.jobs.forEach((job) => Object.assign(job, stopped, { state: 'failed' }))
+  mountGroup(read, { page: true, header: stopped })
 
   expect(await screen.findByText(/messages sent through this lot that/)).toBeVisible()
 })
@@ -748,6 +838,106 @@ test.each(['the Processing read', 'the history'])(
     expect(within(drawer).getByText(/moved on from this session/)).toBeVisible()
   },
 )
+
+/** A Research drawer whose session another tab replaces while its message is out. */
+async function replacedWhileSending({ unclaimed = false } = {}) {
+  const user = userEvent.setup()
+  const cache = createServerQueryClient()
+  const read = groupRead([], false)
+  const client = mountGroup(read, { cache })
+  const out = deferred<{ item_id: string; seq: string }>()
+  client.chat.mockReturnValue(out.promise)
+  const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+  const box = await within(drawer).findByRole('textbox', { name: 'Message Research' })
+  await user.type(box, 'Look again{Enter}')
+  expect(client.chat).toHaveBeenCalledOnce()
+
+  const replaced = structuredClone(read)
+  if (unclaimed) {
+    // Start fresh leaves the lot waiting, with no session, until one is claimed.
+    replaced.jobs = []
+  }
+  replaced.jobs.forEach((job) => Object.assign(job, { attempt_id: laterAttempt }))
+  client.read.mockResolvedValue(replaced)
+  await act(async () => cache.invalidateQueries())
+  await within(drawer).findByText(/This lot has moved on from this session/)
+  return { user, client, drawer, out }
+}
+
+/** The same drawer, once that message's answer is lost. */
+async function drawerOfReplacedSession() {
+  const { out, ...opened } = await replacedWhileSending()
+  await act(async () => out.reject(new TypeError('connection reset')))
+  expect(await within(opened.drawer).findByText(/was not confirmed/)).toBeVisible()
+  return opened
+}
+
+test.each([
+  ['replaced', false],
+  ['left with none yet', true],
+])('the drawer of a session %s says its message was queued first', async (_how, unclaimed) => {
+  const { user, drawer, out } = await replacedWhileSending({ unclaimed })
+  await act(async () => out.resolve({ item_id: laterAttempt, seq: '3' }))
+  expect(within(drawer).getByText('“Look again” was queued.')).toBeVisible()
+  await user.click(within(drawer).getByRole('button', { name: 'Dismiss' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('a drawer stays for its message, and says how that ended, until it is closed', async () => {
+  const { user, client, drawer } = await drawerOfReplacedSession()
+  client.chat.mockResolvedValue({ item_id: laterAttempt, seq: '3' })
+  await user.click(within(drawer).getByRole('button', { name: 'Retry this message' }))
+  expect(client.chat.mock.calls[1]).toEqual([
+    ...client.chat.mock.calls[0].slice(0, 4),
+    { receipt_only: 'true' },
+  ])
+  expect(await within(drawer).findByText('“Look again” was queued.')).toBeVisible()
+  await user.click(within(drawer).getByRole('button', { name: /Close/ }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('a replaced session’s drawer stays for a message that comes back refused', async () => {
+  const { user, client, drawer } = await drawerOfReplacedSession()
+  client.chat.mockRejectedValue(new IntakeRequestError(409, 'message_not_committed'))
+  await user.click(within(drawer).getByRole('button', { name: 'Retry this message' }))
+  expect(
+    await within(drawer).findByText(/The refused message is back in the message box/),
+  ).toBeVisible()
+  expect(screen.getByRole('dialog')).toBe(drawer)
+})
+
+test('closing a drawer discards only the draft in its box', async () => {
+  const user = userEvent.setup()
+  mountGroup(groupRead([], false), { cache: createServerQueryClient() })
+  const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+  const unplaced = chatDraftKey(pendingSendKey(scope, batchId, UNPINNED_SESSION), jobId)
+  act(() => editPending(unplaced, 'Listed beside the box'))
+  const box = await within(drawer).findByRole('textbox', { name: 'Message Research' })
+  await user.type(box, 'In the box')
+  expect(within(drawer).getByText(/“Listed beside the box”/)).toBeVisible()
+
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  await user.click(await within(drawer).findByRole('button', { name: /^Discard .* and close$/ }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(renderHook(() => useHeldPendingMessages()).result.current.map(({ text }) => text)).toEqual(
+    ['Listed beside the box'],
+  )
+})
+
+test('closing a replaced session’s drawer keeps the lot’s draft for the newer one', async () => {
+  const { user, drawer } = await drawerOfReplacedSession()
+  const draftKey = chatDraftKey(pendingSendKey(scope, batchId, laterAttempt), jobId)
+  // One typed before any session was known isn't shown either.
+  const unplaced = chatDraftKey(pendingSendKey(scope, batchId, UNPINNED_SESSION), jobId)
+  act(() => {
+    editPending(draftKey, 'For the newer one')
+    editPending(unplaced, 'For whichever')
+  })
+  await user.click(within(drawer).getByRole('button', { name: /Close/ }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(pendingMessage(draftKey).text).toBe('For the newer one')
+  expect(pendingMessage(unplaced).text).toBe('For whichever')
+})
 
 test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {
   const user = userEvent.setup()

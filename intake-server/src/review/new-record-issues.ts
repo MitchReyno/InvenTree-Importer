@@ -1,4 +1,5 @@
 import {
+  COMPANY_PART_NUMBER_MAX_CHARACTERS,
   isDraftReference,
   specReferenceLabel,
   type CapturePartSpecDto,
@@ -16,6 +17,9 @@ import { readsAsHtml } from '#/inventory/stored-text.ts'
 import { draftIssue, draftName, shortened } from './catalogue-material.ts'
 import { HTML_TEXT_ADVICE, issue } from './issue.ts'
 import type { ManualMaterial } from './model.ts'
+
+/** InvenTree's limit for a Part's name (part/models.py in InvenTree 1.5.0 and 1.7.8). */
+const PART_NAME_MAX_CHARACTERS = 100
 
 type Effects = Pick<ManualMaterial, 'effects'>
 type Parameter = CapturePartSpecDto['parameters'][number]
@@ -44,7 +48,18 @@ function textRefusal(text: string, optional = false) {
   return text === '' && !optional ? 'holds only characters InvenTree removes. Type it again.' : null
 }
 
-/** The text of new Parts that InvenTree would refuse. */
+/** Why InvenTree wouldn't take text as long as this, or null. It counts characters, not units. */
+function lengthRefusal(text: string, most: number) {
+  const { length } = [...text]
+  return length > most
+    ? `has ${length} characters, and InvenTree takes at most ${most}. Shorten it.`
+    : null
+}
+
+/**
+ * The text of new Parts that InvenTree would refuse. Capture already keeps a description and a
+ * parameter's value within InvenTree's limits.
+ */
 export function partTextIssues(
   material: Effects,
   parts: readonly PartBinding[],
@@ -54,17 +69,20 @@ export function partTextIssues(
     `value for “${shortened(specReferenceLabel(snapshot, template) ?? 'a parameter', 40)}”`
 
   return newPartLots(material, parts).flatMap(({ spec, lotId }) => {
-    const texts: [string, string][] = [
-      ['name', spec.name],
+    const number = COMPANY_PART_NUMBER_MAX_CHARACTERS
+    const texts: [field: string, text: string, most?: number][] = [
+      ['name', spec.name, PART_NAME_MAX_CHARACTERS],
       ...(spec.description === undefined
         ? []
         : [['description', spec.description] as [string, string]]),
       ...spec.parameters.map((item): [string, string] => [valueOf(item), item.value]),
-      ...(spec.manufacturer ? [['MPN', spec.manufacturer.mpn] as [string, string]] : []),
-      ...(spec.supplier ? [['SKU', spec.supplier.sku] as [string, string]] : []),
+      ...(spec.manufacturer
+        ? [['MPN', spec.manufacturer.mpn, number] as [string, string, number]]
+        : []),
+      ...(spec.supplier ? [['SKU', spec.supplier.sku, number] as [string, string, number]] : []),
     ]
-    return texts.flatMap(([field, text]) => {
-      const reason = textRefusal(text)
+    return texts.flatMap(([field, text, most]) => {
+      const reason = textRefusal(text) ?? (most ? lengthRefusal(text, most) : null)
       return reason
         ? [issue('part_text_unsupported', `This lot’s new Part: its ${field} ${reason}`, lotId)]
         : []

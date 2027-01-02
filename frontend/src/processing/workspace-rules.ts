@@ -5,6 +5,7 @@ import {
 } from '@invimport/contracts'
 import { processingStepFor } from '#/navigation/batch-route'
 import type { AnswerFocusTarget } from './answer-outcomes'
+import { freshEligibility, type SettingsState, type SourceState } from './fresh-eligibility'
 import type { LotStage } from './lot-steps'
 import type { ConfirmedAnswerRefusal } from './question-summary'
 import type { SourceQuestion } from './source'
@@ -49,15 +50,18 @@ export interface StartFreshContext {
   archived: boolean
   /** The Processing read failed. */
   offline: boolean
-  runnerDisabled: boolean
-  /** Said while only this mount's read is awaited. */
-  waitReason: string | undefined
+  /** A command, this mount's first read or the runner's setup holds every Start fresh. */
+  blocked: boolean
+  /** The Processing read the jobs' decisions came from. */
+  source: SourceState
+  /** The agent settings the page holds, where it reads them. */
+  settings: SettingsState | undefined
 }
 
 /** Why Start fresh can't run for this job now, from its eligibility or this mount's read. */
 export function freshUnavailable(
   job: Pick<ProcessingJobDto, 'start_fresh'> | undefined,
-  { replaceable, archived, offline, runnerDisabled, waitReason }: StartFreshContext,
+  { replaceable, archived, offline, blocked, source, settings }: StartFreshContext,
 ) {
   if (!replaceable) {
     return 'Start fresh is not available for this setup.'
@@ -65,14 +69,13 @@ export function freshUnavailable(
   if (archived) {
     return startFreshReason({ allowed: false, reason: 'batch_archived' })
   }
-  const refusal = startFreshReason(job?.start_fresh)
-  if (refusal) {
-    return refusal
-  }
   if (offline) {
     return 'Processing status is unavailable.'
   }
-  return runnerDisabled ? (waitReason ?? 'Updating…') : undefined
+  if (blocked) {
+    return 'Updating…'
+  }
+  return freshEligibility(job?.start_fresh, source, settings)
 }
 
 /**
@@ -93,9 +96,10 @@ export function lastingRefusal(
     return startFreshReason({ allowed: false, reason: 'subject_retired' })
   }
   const eligibility = job?.start_fresh
+  // Through the same test as any decision, so an overtaken one isn't given as the reason.
   const ofJob =
     eligibility && !eligibility.allowed && eligibility.reason !== 'session_not_replaceable'
-      ? startFreshReason(eligibility)
+      ? freshUnavailable(job, context)
       : undefined
   return ofJob ?? freshUnavailable(undefined, context)
 }

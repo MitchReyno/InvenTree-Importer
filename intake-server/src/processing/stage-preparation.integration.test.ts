@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
@@ -302,7 +303,10 @@ describe('stage-preparation', () => {
     const first = await approveAndRun(fixture, await prepared(fixture, batchId, [a]))
     assert.strictEqual(first.state, 'settled_complete', JSON.stringify(first.state))
     const created = (
-      await fixture.db.pool.query<{ pk: string }>('SELECT pk::text FROM fake_part ORDER BY pk')
+      await fixture.db.pool.query<{ pk: string }>(
+        'SELECT pk::text FROM fake_part WHERE pk >= $1 ORDER BY pk',
+        [FIRST_PKS.part],
+      )
     ).rows.map((row) => row.pk)
     assert.strictEqual(created.length, 1)
     // B, on the same draft with its clear verdict, adds its stock to that Part.
@@ -567,7 +571,7 @@ describe('stage-preparation', () => {
     const upload = filled.supported_effects!.find((effect) => effect.kind === 'datasheet_fill')!
     const pk = upload.remote_pks[0]
     const uploaded = (
-      await fixture.db.pool.query('SELECT filename FROM fake_part_attachment WHERE pk=$1', [pk])
+      await fixture.db.pool.query('SELECT filename FROM fake_attachment WHERE pk=$1', [pk])
     ).rows[0]
     const expected = [`/api/attachment/${pk}/`, `/media/attachments/part/144/${uploaded.filename}`]
     const reads = async () =>
@@ -768,16 +772,16 @@ describe('stage-preparation', () => {
     assert.deepEqual(writes.sort(), ['PATCH /api/parameter/3002/', 'POST /api/parameter/'])
   })
 
-  test('a /4 deployment prepares bench-effects-plan/4, then scans, creates, links and attaches the stock photo', async (t) => {
-    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
+  test('a deployment prepares bench-effects-plan/5, then scans, creates, links and attaches the stock photo', async (t) => {
+    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const { batchId, lots } = await decided(fixture, 'add_stock_1')
     const [a] = lots
     const [stock] = await crops(fixture, batchId, a, 1)
     await confirmImages(fixture, batchId, a, null, [stock])
     const preview = await prepared(fixture, batchId, [a])
     const stored = await plan(fixture, preview)
-    assert.strictEqual(stored.version, 'bench-effects-plan/4')
-    assert.strictEqual(preview.capability, 'owned-fake-effects/4')
+    assert.strictEqual(stored.version, 'bench-effects-plan/5')
+    assert.strictEqual(preview.capability, 'owned-fake-effects/5')
     assert.deepEqual(
       preview.supported_effects?.map((effect) => [effect.kind, effect.label]),
       [
@@ -809,8 +813,8 @@ describe('stage-preparation', () => {
     )
   })
 
-  test('a /4 run names the stock item of a lost stock photo, and the item owning a taken key', async (t) => {
-    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
+  test('a run names the stock item of a lost stock photo, and the item owning a taken key', async (t) => {
+    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const { batchId, lots } = await decided(fixture, 'add_stock_1')
     const [a] = lots
     const [stock] = await crops(fixture, batchId, a, 1)
@@ -826,7 +830,7 @@ describe('stage-preparation', () => {
       ['unknown', false, item.pk],
     )
 
-    const taken = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
+    const taken = await stageFixture(t, res0144('/media/part_images/r.png'))
     const next = await decided(taken, 'add_stock_1')
     const [b] = next.lots
     const [photo] = await crops(taken, next.batchId, b, 1)

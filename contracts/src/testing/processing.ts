@@ -21,7 +21,7 @@ const JobOptions = Type.Object(
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
  * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.service.ts`).
  * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.service.ts`),
- * nor does one whose wait `ended` without a session.
+ * nor does one whose wait `ended` without a session, which names a reason exactly when it failed.
  */
 export function processingJob(
   overrides: Partial<ProcessingJobDto> = {},
@@ -46,6 +46,7 @@ export function processingJob(
     state: 'queued',
     ...attempt,
     can_cancel: !ended,
+    ...(ended && overrides.state === 'failed' ? { blocked_code: 'media_input_capacity' } : {}),
     proposals: [],
     questions: [],
     ...overrides,
@@ -111,16 +112,18 @@ export function examineFacts(overrides: Partial<ExamineFactsV1Dto> = {}): Examin
   )
 }
 
-const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'cursor']
+const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'archived', 'cursor']
 
 /**
- * The Processing read of `capture`: its cursor and Capture revision are Capture's, because the
+ * The Processing read of `capture`: its cursor, revision and archive are Capture's, because the
  * server reads both in one transaction and copies them (`processingSnapshot`,
  * `intake-server/src/processing/read.service.ts`).
  */
 export function processingSnapshot(
   capture: CaptureSnapshotDto,
-  overrides: Partial<Omit<ProcessingSnapshotDto, 'cursor' | 'capture_revision' | 'batch_id'>> = {},
+  overrides: Partial<
+    Omit<ProcessingSnapshotDto, 'cursor' | 'capture_revision' | 'batch_id' | 'archived'>
+  > = {},
 ): ProcessingSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checkedCapture(capture)
@@ -135,6 +138,7 @@ export function processingSnapshot(
   const read: ProcessingSnapshotDto = checked('ProcessingSnapshot', {
     batch_id: capture.id,
     capture_revision: capture.revision,
+    archived: capture.archived,
     runner_status: 'native_unverified' as const,
     jobs: [],
     cursor: capture.cursor,
@@ -157,10 +161,11 @@ export function processingProblem(
   if (
     read.batch_id !== capture.id ||
     read.capture_revision !== capture.revision ||
+    read.archived !== capture.archived ||
     read.cursor.stream_id !== capture.cursor.stream_id ||
     read.cursor.sequence !== capture.cursor.sequence
   ) {
-    return "batch, revision and cursor are not the Capture read's"
+    return "batch, revision, archive and cursor are not the Capture read's"
   }
   const subjects = new Set([...capture.lots, ...capture.parts].map((subject) => subject.id))
   const stranger = read.jobs.find((job) => job.subject_id !== null && !subjects.has(job.subject_id))
@@ -182,6 +187,11 @@ export function processingProblem(
     const cancellable = read.jobs.find((job) => job.can_cancel)
     if (cancellable) {
       return `job ${cancellable.id} can be cancelled on an archived batch`
+    }
+    // No archived batch takes a message (`jobsTakingMessages`, `agents/tools/inbox.service.ts`).
+    const messaged = read.jobs.find((job) => job.chat_eligible)
+    if (messaged) {
+      return `job ${messaged.id} takes messages on an archived batch`
     }
     // Archiving makes every attempt's input stale (`inputCurrency`, `processing/jobs/job-state.service.ts`).
     const live = read.jobs.find((job) => job.state !== 'unclaimed' && job.state !== 'superseded')
@@ -223,8 +233,10 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if ((job.subject_id === null) !== (job.stage === 'examine')) {
       return `job ${job.id} is ${job.stage} with subject ${job.subject_id}`
     }
+    // Media over a limit is named whether the lot waits or has had a session.
     if (
       job.blocked_code &&
+      job.blocked_code !== 'media_input_capacity' &&
       WAITING_BLOCKERS.has(job.blocked_code) !== (job.state === 'unclaimed')
     ) {
       return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
@@ -247,8 +259,9 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if (extra) {
       return `job ${job.id} has no attempt but carries ${extra}`
     }
-    // Only a waiting lot says what blocks it.
-    if (ended && job.blocked_code) {
+    // A wait fails only for inputs over what one session takes, and no other end gives a reason.
+    const reason = job.state === 'failed' ? 'media_input_capacity' : undefined
+    if (ended && job.blocked_code !== reason) {
       return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
     }
     if (ended && job.can_cancel) {
@@ -336,6 +349,7 @@ export function nextProcessing(
   const stepped: ProcessingSnapshotDto = {
     ...before,
     capture_revision: step.capture?.revision ?? before.capture_revision,
+    archived: step.capture?.archived ?? before.archived,
     cursor,
     jobs: before.jobs.map((job) =>
       jobs[job.id] ? { ...job, revision: raised(job.revision, jobs[job.id]) } : job,
@@ -349,6 +363,7 @@ export function nextProcessing(
     after.cursor.stream_id === stepped.cursor.stream_id &&
     after.cursor.sequence === stepped.cursor.sequence &&
     after.capture_revision === stepped.capture_revision &&
+    after.archived === stepped.archived &&
     after.jobs.every((job) => job.revision === (steppedJobs.get(job.id) ?? '1'))
   if (!owned) {
     throw new Error(

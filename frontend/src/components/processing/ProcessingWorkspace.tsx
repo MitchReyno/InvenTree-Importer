@@ -1,3 +1,4 @@
+import type { AgentSettingsDto } from '@invimport/contracts'
 import {
   classifyFailure,
   failureMessage,
@@ -11,13 +12,24 @@ import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
+import { readAfterHint } from '#/queries/useReadAfterHint'
+import { isLaterRead } from '#/capture/later-read'
+import { batchStanding, useReadFailed, worstStanding, type Standing } from '#/queries/standing'
+import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
-import { clearPending } from '#/processing/pending-messages'
-import { UNPINNED_SESSION, chatDraftKey, pendingSendKey } from '#/processing/pending-sends'
+import { recipientOf, sameRecipient, sendRequest } from '#/processing/agent-requests'
+import { confirmPending, usePendingMessage, usePendingQueued } from '#/processing/pending-messages'
+import {
+  UNPINNED_SESSION,
+  chatDraftKey,
+  pendingSendKey,
+  recoveredKey,
+  useUnsettledSends,
+} from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
@@ -57,6 +69,7 @@ import {
   type AnswerFocusTarget,
   type AnswerOutcomeStore,
 } from '#/processing/answer-outcomes'
+import { batchArchived } from '#/processing/batch-archived'
 import { answeredItems, closedLinks, isAnswered } from '#/processing/answered-items'
 import { questionStanding } from '#/processing/question-standing'
 import { AnsweredQuestions } from './questions/AnsweredQuestions'
@@ -74,10 +87,11 @@ import { QuestionAnswer } from './questions/QuestionAnswer'
 import { ProcessingOverview } from './ProcessingOverview'
 import { ProcessingSkeleton } from './ProcessingSkeleton'
 import { StepPage } from './StepPage'
-import { NotOfferedPill } from './NotOfferedPill'
+import { ModelWarning } from './ModelWarning'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
-import { ExamineView, type SharperRequestStore } from './ExamineView'
+import { ExamineView } from './ExamineView'
+import type { SharperAsk } from './SharperPhoto'
 import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
 import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
@@ -109,6 +123,12 @@ import {
   type CommandRefusal,
   type StartFreshContext,
 } from '#/processing/workspace-rules'
+import {
+  settingsAreRecent,
+  SETTINGS_VERIFY_MS,
+  useSettingsCatchUp,
+  useSettingsStanding,
+} from '#/processing/useSettingsCatchUp'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
@@ -131,7 +151,6 @@ interface Props {
   sessionPageJobId?: string
   /** The one session of the page's job its link names, if any. */
   sessionPageAttemptId?: string
-  sharperRequests?: SharperRequestStore
   /** Brings an open session drawer back after an answer's reload remounts Processing. */
   drawerRestore?: DrawerRestoreStore
   /** The answers this tab confirmed, kept above Processing's remounts until a read has them. */
@@ -146,8 +165,8 @@ interface Props {
   focusLotId?: string | null
   /** The batch attention read the header counts from, for the Overview's Needs you. */
   attention?: BatchAttentionDto
-  /** The attention read failed or paused; Needs you says so rather than waiting. */
-  attentionUnavailable?: boolean
+  /** How the attention read stands; Needs you says so once it fails, rather than waiting. */
+  attentionStanding?: Standing
   navigate: (view: ProcessingView, questionId?: string) => void
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => Promise<void>
@@ -181,7 +200,7 @@ export function ProcessingWorkspace({
   questionId: routeQuestionId,
   focusLotId = null,
   attention,
-  attentionUnavailable = false,
+  attentionStanding = 'updating',
   navigate,
   onDirtyChange,
   onSaved,
@@ -190,7 +209,6 @@ export function ProcessingWorkspace({
   sessionId = null,
   sessionPageJobId,
   sessionPageAttemptId,
-  sharperRequests,
   drawerRestore,
   answerOutcomes: batchOutcomes,
   savedStatus: batchSavedStatus,
@@ -292,45 +310,79 @@ export function ProcessingWorkspace({
   const catalogSource = agents?.modelCatalog
     ? { modelCatalog: agents.modelCatalog, refreshModelCatalog: agents.refreshModelCatalog }
     : undefined
-  const catalog = useModelCatalog(catalogSource, { enabled: agentStep !== undefined })
-  const agentSettings = useFreshRead({
-    queryKey: serverQueryKey(scope, 'agent-settings'),
+  const decisions = (snapshot?.jobs ?? []).map((job) => job.start_fresh)
+  const settingsKey = serverQueryKey(scope, 'agent-settings')
+  const settingsFresh = useFreshRead({
+    queryKey: settingsKey,
     queryFn: () => agents!.settings(),
     enabled:
       agents !== undefined &&
-      (view === 'overview' || (agentStep !== undefined && catalogSource !== undefined)),
-    refetchInterval: pollInterval,
-  }).query
+      (view === 'overview' ||
+        (agentStep !== undefined && catalogSource !== undefined) ||
+        decisions.some((decision) => typeof decision?.settings_revision === 'string')),
+    refetchInterval: SETTINGS_VERIFY_MS,
+  })
+  const agentSettings = settingsFresh.query
+  const signIns = agentStep &&
+    agentSettings.data && {
+      claude: agentSettings.data.providers.claude.authentication,
+      codex: agentSettings.data.providers.codex.authentication,
+    }
+  const catalog = useModelCatalog(catalogSource, {
+    enabled: agentStep !== undefined,
+    authentication: signIns,
+  })
+  const settingsStanding = useSettingsStanding(settingsFresh)
+  useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
 
   // Counted by the server across every attempt of the batch, whatever page is loaded.
   const started = liveRead(batchSessions.fresh.query)
     ? (batchSessions.list?.batches.find((item) => item.batch_id === batch.id)?.first_started_at ??
       undefined)
     : undefined
-  const sessionLimit = liveRead(agentSettings) ? agentSettings.data?.session_concurrency : undefined
+  const sessionLimit =
+    settingsStanding === 'unavailable' ? undefined : agentSettings.data?.session_concurrency
   const runsModel =
-    agentStep && liveRead(agentSettings) && agentSettings.data
-      ? stepModel(agentSettings.data, agentStep)
-      : null
-  const runsOn =
-    runsModel && agentSettings.data
-      ? catalog.viewsFor({
-          claude: agentSettings.data.providers.claude.authentication,
-          codex: agentSettings.data.providers.codex.authentication,
-        })[runsModel.provider]
-      : undefined
+    agentStep && agentSettings.data ? stepModel(agentSettings.data, agentStep) : null
+  const runsOn = runsModel ? catalog.viewsFor(signIns)[runsModel.provider] : undefined
   const modelGone =
     runsModel && runsOn && notOffered(runsOn, runsModel.model)
       ? modelName(runsOn, runsModel.model)
       : null
+  // What is offered depends on the settings and that provider's list alike.
+  const modelStanding = worstStanding([
+    settingsStanding,
+    runsModel ? catalog.standingOf(runsModel.provider) : 'current',
+  ])
+  const modelWarning =
+    modelGone || (catalogSource && runsModel && modelStanding !== 'current') ? (
+      <ModelWarning name={modelGone} standing={modelStanding} />
+    ) : undefined
   // The batch's own read says whether it is paused; a change shows once it is read again. Pause
   // and Resume send no revision, so they wait for a read started after the last live hint.
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
   const revisionlessReason = revisionlessReady ? undefined : (fresh.reason ?? 'Updating…')
   // A message carries no revision either, on the session page and in the drawer alike.
-  const messageUnavailable = batch.archived
-    ? 'Resume the batch to send messages.'
-    : revisionlessReason
+  // `batch` can be older than either: a draft pins it, and Capture's read can lag behind this one.
+  // A read that has since failed still says what it saw.
+  const capture = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id), {
+    lastKnown: true,
+  })
+  // What is shown is the newest read's, while an open draft keeps editing the batch it started on.
+  const shownBatch = capture && isLaterRead(capture, batch) ? capture : batch
+  const captureFailed = useReadFailed(serverQueryKey(scope, 'capture', batch.id))
+  const standing = snapshot
+    ? batchStanding([
+        { revision: snapshot.capture_revision, standing: fresh.standing },
+        { revision: shownBatch.revision, standing: captureFailed ? 'unavailable' : 'current' },
+      ])
+    : fresh.standing
+  const archived = batchArchived(
+    batch,
+    capture,
+    snapshot && { revision: snapshot.capture_revision, archived: snapshot.archived === true },
+  )
+  const messageUnavailable = archived ? 'Resume the batch to send messages.' : revisionlessReason
   const pause =
     agents?.pause && snapshot
       ? {
@@ -358,9 +410,9 @@ export function ProcessingWorkspace({
   }).query
   const offline = fresh.phase === 'failed'
   // Edits and instructions are closed in an archived batch, and while only restored data shows.
-  const fenced = batch.archived || displayOnly
+  const fenced = archived || displayOnly
   let imagesClosedReason: string | undefined
-  if (batch.archived) {
+  if (archived) {
     imagesClosedReason = 'Resume the batch to confirm images.'
   } else if (displayOnly) {
     imagesClosedReason = 'Updating…'
@@ -421,7 +473,30 @@ export function ProcessingWorkspace({
   }
 
   function commandReadAvailable() {
-    return !batch.archived && !busy && !displayOnly && fresh.commandsReadyNow()
+    return !archived && !busy && !displayOnly && fresh.commandsReadyNow()
+  }
+
+  /**
+   * Start fresh waits for a read started after the last live hint though it sends revisions: what
+   * allows it, such as a slot being released, can change without one. Processing says if the batch
+   * is archived.
+   */
+  function freshReadAvailable(job: ProcessingJobDto) {
+    const used = job.start_fresh?.settings_revision
+    const settingsReady =
+      !agents ||
+      typeof used !== 'string' ||
+      // Any read made since the last hint will do, such as one the Agents page started.
+      (readAfterHint(queryClient, settingsKey, 'settled') &&
+        settingsAreRecent(queryClient.getQueryState(settingsKey)?.dataUpdatedAt ?? 0) &&
+        queryClient.getQueryData<AgentSettingsDto>(settingsKey)?.revision === used)
+    return (
+      !busy &&
+      !displayOnly &&
+      fresh.settledAfterHintNow() &&
+      settingsReady &&
+      freshUnavailable(job, startFreshContext) === undefined
+    )
   }
 
   /** Reads Processing after a command, waiting through a live update's cancel for its replacement. */
@@ -459,9 +534,15 @@ export function ProcessingWorkspace({
    */
   async function perform(
     work: () => Promise<unknown>,
-    { startFresh = false, fromDrawer = false, answering = false, unanswered = false } = {},
+    {
+      startFresh = false,
+      fromDrawer = false,
+      answering = false,
+      unanswered = false,
+      ready = commandReadAvailable,
+    } = {},
   ) {
-    if (!commandReadAvailable()) {
+    if (!ready()) {
       throw new Error('processing_fresh_read_required')
     }
     const sentFrom =
@@ -573,25 +654,18 @@ export function ProcessingWorkspace({
   const examineLead = snapshot?.jobs.find(
     (job) => job.stage === 'examine' && job.subject_id === null,
   )
-  /** Sends the Examine lead session a request for a sharper photo, through its chat. */
-  const askSharper =
-    client.chat && examineLead?.session_state && examineLead.session_state !== 'cancelled'
-      ? async (name: string, key: string) => {
-          // A chat names its session from this read and carries no revision.
-          if (displayOnly || !fresh.settledAfterHintNow()) {
-            throw new Error('processing_fresh_read_required')
-          }
-          await client.chat!(
-            batch.id,
-            examineLead.id,
-            {
-              idempotency_key: key,
-              text: `Please ask for a sharper photo of “${name}”: its markings are hard to read.`,
-            },
-            key,
-          )
-        }
-      : undefined
+
+  /** Whether the read naming each session is current enough for a message, asked at the press. */
+  const messagesReadyNow = () => !displayOnly && fresh.settledAfterHintNow()
+
+  // An archived batch takes no messages.
+  const leadRecipient = archived ? undefined : recipientOf(examineLead)
+  const sharper: SharperAsk | undefined = client.chat && {
+    ...(leadRecipient ? { recipient: leadRecipient } : {}),
+    ...(revisionlessReason ? { reason: revisionlessReason } : {}),
+    readyNow: messagesReadyNow,
+    send: (request, receiptOnly) => sendRequest(client.chat!, batch.id, request, receiptOnly),
+  }
 
   async function saveInstructions(text: string, revision: string, key: string) {
     setSaving('instructions')
@@ -653,7 +727,7 @@ export function ProcessingWorkspace({
           },
           crypto.randomUUID(),
         ),
-      { startFresh: true, fromDrawer },
+      { startFresh: true, fromDrawer, ready: () => freshReadAvailable(job) },
     )
       .catch(() => {})
       .finally(() => {
@@ -667,26 +741,39 @@ export function ProcessingWorkspace({
     .flatMap((job) => job.questions)
     .find((question) => question.id === questionId)
   const unconfigured = snapshot?.runner_status === 'unconfigured'
-  const disabled = batch.archived || busy || offline || waitingForRead
+  const disabled = archived || busy || offline || waitingForRead
   // Waiting only for this mount's read is said quietly: the commands stay focusable and say why.
   const waitReason =
-    waitingForRead && !displayOnly && !batch.archived && !busy && !offline ? 'Updating…' : undefined
+    waitingForRead && !displayOnly && !archived && !busy && !offline ? 'Updating…' : undefined
   const runnerDisabled = disabled || unconfigured
+  const freshBlocked = busy || offline || waitingForRead || unconfigured
   const startFreshContext: StartFreshContext = {
     replaceable: client.replaceSession !== undefined,
-    archived: batch.archived,
+    archived,
     offline,
-    runnerDisabled,
-    waitReason,
+    blocked: freshBlocked,
+    source: { current: fresh.nonStatusCurrent, failed: false },
+    settings: agents && {
+      revision: agentSettings.data?.revision,
+      current: settingsStanding === 'current',
+      failed: settingsFresh.phase === 'failed',
+    },
   }
   const subjects = new Map(
-    [...batch.lots, ...batch.parts].map((subject) => [subject.id, subject.label] as const),
+    [...shownBatch.lots, ...shownBatch.parts].map(
+      (subject) => [subject.id, subject.label] as const,
+    ),
   )
 
   const subjectLabel = (id: string | null) =>
     id === null ? 'Whole batch' : (subjects.get(id) ?? 'Unknown subject')
 
-  const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
+  // `retiredLotIds` follows the page's own batch, so it can miss one the newest read has retired.
+  const retired = new Set([
+    ...retiredLotIds,
+    ...shownBatch.lots.flatMap((lot) => (lot.retired ? [lot.id] : [])),
+  ])
+  const liveLots = shownBatch.lots.filter((lot) => !retired.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
   // A lot can be retired while Processing stays open.
   const startable = selected.filter((id) => activeLotIds.has(id))
@@ -747,16 +834,15 @@ export function ProcessingWorkspace({
       .map((question) => <div key={`closed:${question.id}`}>{questionOutcome(question)}</div>)
   }
 
-  const retained = snapshot
-    ? retainedJobsSource(snapshot, subjects, activeLotIds, retiredLotIds)
-    : null
+  const retained = snapshot ? retainedJobsSource(snapshot, subjects, activeLotIds, retired) : null
   // A question this tab answered leaves the open lists at once, before any read says so.
   const source = retained && {
     ...retained,
     questions: retained.questions.filter((question) => !confirmedAnswer(question.id)),
   }
-  // The batch's session list as rows, once this mount has read it; until then the snapshot's.
-  const sessionList = liveRead(batchSessions.fresh.query)
+  // The batch's session list as rows, once read; until then the snapshot's, which can be fewer. A
+  // list that can't be read again keeps its rows, and its standing says so.
+  const sessionList = batchSessions.list
     ? {
         rows: listedSessions(batchSessions.rows, subjects, activeLotIds),
         more: batchSessions,
@@ -765,7 +851,11 @@ export function ProcessingWorkspace({
   // Rows come from the session list once read, otherwise from the snapshot; each from its own read.
   const sessionStatusStale: ReadonlySet<string> = sessionList
     ? batchSessions.statusStale
-    : new Set(fresh.displayCurrent ? [] : (source?.sessions ?? []).map((row) => row.jobId))
+    : new Set(
+        fresh.displayCurrent || standing === 'unavailable'
+          ? []
+          : (source?.sessions ?? []).map((row) => row.jobId),
+      )
 
   /** A failed session row's recovery, from this mount's read of its job. */
   function sessionRecovery(session: SourceSession): RowRecovery {
@@ -784,7 +874,7 @@ export function ProcessingWorkspace({
       // A reason that holds whatever the job, such as an archived batch, still shows.
       reason: runnable
         ? freshUnavailable(job, startFreshContext)
-        : (lastingRefusal(job, startFreshContext, retiredLotIds) ?? 'Updating…'),
+        : (lastingRefusal(job, startFreshContext, retired) ?? 'Updating…'),
     }
     return {
       startFresh: RECOVERABLE.has(session.state) ? startFresh : undefined,
@@ -839,6 +929,16 @@ export function ProcessingWorkspace({
       : undefined
   // The session the drawer shows, once pinned: its history, header and sends name it.
   const drawerAttempt = (drawer.route === route && drawer.attemptId) || undefined
+  const drawerStoreKey = pendingSendKey(scope, batch.id, drawerAttempt ?? UNPINNED_SESSION)
+  // A message still out keeps the drawer, where its Retry is, when its session is replaced.
+  const drawerSending = useUnsettledSends(drawerStoreKey, sessionJobId ?? '').length > 0
+  // How it ended keeps the drawer too: that it was queued, or its text back in the box.
+  const drawerRecovered = recoveredKey(drawerStoreKey, sessionJobId ?? '')
+  /** The draft in the drawer's message box, which closing it discards. */
+  const drawerBox = useRef<string | null>(null)
+  const drawerDraftKey = chatDraftKey(drawerStoreKey, sessionJobId ?? '')
+  const drawerReturned = usePendingMessage(drawerDraftKey) !== ''
+  const sendKept = usePendingQueued(drawerRecovered) !== '' || drawerSending || drawerReturned
 
   /**
    * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
@@ -920,7 +1020,9 @@ export function ProcessingWorkspace({
   }
   const sessionJob =
     liveSessionJob ??
-    (drawerHasUnsaved && lastDrawerJob?.id === sessionJobId ? lastDrawerJob : undefined)
+    ((drawerHasUnsaved || sendKept) && lastDrawerJob?.id === sessionJobId
+      ? lastDrawerJob
+      : undefined)
   // Every session drawer answers its questions in place (`DrawerAnswers`); a question already
   // pinned on the page is answered there and linked from the drawer.
   const answersInDrawer = sessionJob !== undefined
@@ -972,10 +1074,11 @@ export function ProcessingWorkspace({
 
   function closeDrawer() {
     if (sessionJobId) {
-      // The drawer's draft, and one typed before its session was pinned.
-      new Set([drawerAttempt ?? UNPINNED_SESSION, UNPINNED_SESSION]).forEach((attempt) =>
-        clearPending(chatDraftKey(pendingSendKey(scope, batch.id, attempt), sessionJobId)),
-      )
+      // Only the draft in its box; the lot's others are kept.
+      if (drawerBox.current) {
+        confirmPending(drawerBox.current)
+      }
+      confirmPending(drawerRecovered)
     }
     drawerRestore?.disarm()
     setCloseBlocked(false)
@@ -993,7 +1096,8 @@ export function ProcessingWorkspace({
     !waitingForRead &&
     !offline &&
     liveSessionJob === undefined &&
-    !drawerHasUnsaved
+    !drawerHasUnsaved &&
+    !sendKept
   // Each leave is its own event, so a session that leaves again has its link cleared again.
   const [leave, setLeave] = useState<{ jobId: string } | null>(null)
   if (sessionLeft) {
@@ -1037,7 +1141,7 @@ export function ProcessingWorkspace({
           disabled={
             runnerDisabled || drafts.isDirty('instructions') || drafts.isDirty('correction')
           }
-          readOnly={batch.archived || saving === 'instructions'}
+          readOnly={archived || saving === 'instructions'}
           saving={saving === 'answer'}
           isDirty={(questionId) =>
             !confirmedAnswer(questionId) && drafts.isDirty(`answer:${questionId}`)
@@ -1056,6 +1160,18 @@ export function ProcessingWorkspace({
       </>
     )
   }
+
+  /** What the message box of a job's session is told, in the drawer and on its page. */
+  const composerGate = (job: ProcessingJobDto | undefined) => ({
+    sendUnavailable: messageUnavailable,
+    readyNow: messagesReadyNow,
+    freshDisabled: freshBlocked || archived || !client.replaceSession || job === undefined,
+    freshReason: freshUnavailable(job, startFreshContext),
+    grouped:
+      job?.attempt_id !== undefined &&
+      (snapshot?.jobs ?? []).filter(({ attempt_id }) => attempt_id === job.attempt_id).length > 1,
+    lotLabel: subjectLabel,
+  })
 
   const pageJob = snapshot?.jobs.find((job) => job.id === sessionPageJobId)
   const sessionPage = sessionPageJobId !== undefined && client.history && client.chat && (
@@ -1076,14 +1192,16 @@ export function ProcessingWorkspace({
         answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
       }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
-      sendUnavailable={messageUnavailable}
-      startFresh={() => {
-        if (pageJob) {
-          restart(pageJob)
-        }
+      verified={!waitingForRead}
+      standing={standing}
+      composer={{
+        ...composerGate(pageJob),
+        startFresh: () => {
+          if (pageJob) {
+            restart(pageJob)
+          }
+        },
       }}
-      freshDisabled={runnerDisabled || !client.replaceSession || pageJob === undefined}
-      freshReason={freshUnavailable(pageJob, startFreshContext)}
     />
   )
 
@@ -1128,16 +1246,17 @@ export function ProcessingWorkspace({
     </div>
   )
 
-  const { query: activityRead, current: activityCurrent } = useBatchActivity(
-    client.batchActivity,
-    batch.id,
-  )
+  const {
+    query: activityRead,
+    current: activityCurrent,
+    failed: activityFailed,
+  } = useBatchActivity(client.batchActivity, batch.id)
   // Without a session read the batch has no session activity to show.
   const activity = (
     <RecentActivity
       batchId={batch.id}
       entries={client.batchActivity ? activityRead.data?.entries : []}
-      failed={activityRead.isError || activityRead.fetchStatus === 'paused'}
+      failed={activityFailed}
       updating={client.batchActivity !== undefined && !activityCurrent}
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
@@ -1150,7 +1269,7 @@ export function ProcessingWorkspace({
     <details>
       <Summary>Queue work for selected saved subjects</Summary>
       <Selection
-        disabled={batch.archived}
+        disabled={archived}
         aria-label="Select saved subjects for a new processing attempt"
       >
         {/* Only a lot has work to start; the server never starts any for a Part. */}
@@ -1215,7 +1334,7 @@ export function ProcessingWorkspace({
           <ProcessingJobCard
             key={job.id}
             job={job}
-            batch={batch}
+            batch={shownBatch}
             disabled={disabled}
             paused={snapshot?.paused === true}
             waitReason={waitReason}
@@ -1247,22 +1366,20 @@ export function ProcessingWorkspace({
               ).catch(() => {})
             }}
           />
-          {job.subject_id !== null &&
-            batch.lots.some((lot) => lot.id === job.subject_id) &&
-            !retiredLotIds.has(job.subject_id) && (
-              <Button
-                as="a"
-                variant="link"
-                size="sm"
-                href={batchHref(batch.id, {
-                  tab: 'review',
-                  view: 'lots',
-                  lotId: job.subject_id ?? undefined,
-                })}
-              >
-                Open this lot in Review
-              </Button>
-            )}
+          {job.subject_id !== null && activeLotIds.has(job.subject_id) && (
+            <Button
+              as="a"
+              variant="link"
+              size="sm"
+              href={batchHref(batch.id, {
+                tab: 'review',
+                view: 'lots',
+                lotId: job.subject_id ?? undefined,
+              })}
+            >
+              Open this lot in Review
+            </Button>
+          )}
         </FocusTarget>
       ))}
     </>
@@ -1270,11 +1387,12 @@ export function ProcessingWorkspace({
 
   return (
     <Workspace ref={workspace}>
-      {batch.archived && (
+      {archived && (
         <div role="status">
           <Banner tone="plain">
-            Processing is read-only while this batch is archived. Resume it in the batch header to
-            make changes.
+            {batch.archived
+              ? 'Processing is read-only while this batch is archived. Resume it in the batch header to make changes.'
+              : 'Processing is read-only: this batch was archived elsewhere. The batch header offers Resume once this page catches up, which waits for any unsaved draft.'}
           </Banner>
         </div>
       )}
@@ -1338,7 +1456,7 @@ export function ProcessingWorkspace({
                           ? 'Save or discard the other answer first; saving it reloads Processing.'
                           : undefined
                       }
-                      readOnly={batch.archived || saving === 'instructions'}
+                      readOnly={archived || saving === 'instructions'}
                       captureHref={batchHref(batch.id, { tab: 'capture' })}
                       answer={answer}
                       onDirtyChange={drafts.forSource('answer')}
@@ -1375,7 +1493,15 @@ export function ProcessingWorkspace({
                     batch={batch}
                     client={client}
                     questionId={routeQuestionId}
-                    retiredLotIds={retiredLotIds}
+                    retiredLotIds={retired}
+                    processing={{
+                      archived,
+                      unavailableReason: revisionlessReason,
+                      settledNow: fresh.settledAfterHintNow,
+                      captureRevision: snapshot?.capture_revision,
+                    }}
+                    shownBatch={shownBatch}
+                    captureFailed={captureFailed}
                     displayOnly={displayOnly}
                     dirty={drafts.isDirty('match')}
                     onDirtyChange={drafts.forSource('match')}
@@ -1389,6 +1515,7 @@ export function ProcessingWorkspace({
                     matchQuestions={attention?.processing.match?.questions ?? 0}
                     onOpenSession={openSession}
                     sessionList={sessionList}
+                    sessionsStanding={agents ? batchSessions.standing : 'current'}
                     sessionRecovery={sessionRecovery}
                     sessionStatusStale={sessionStatusStale}
                     instructions={
@@ -1405,9 +1532,7 @@ export function ProcessingWorkspace({
                         locked={saving === 'answer'}
                         unavailable={instructions?.unavailable}
                         readOnlyReason={
-                          batch.archived
-                            ? 'Resume the batch to change its instructions.'
-                            : undefined
+                          archived ? 'Resume the batch to change its instructions.' : undefined
                         }
                         saveBlockedReason={
                           answerDirty
@@ -1424,13 +1549,15 @@ export function ProcessingWorkspace({
                     activity={activity}
                     queue={queue}
                     attention={attention}
-                    attentionUnavailable={attentionUnavailable}
+                    attentionStanding={attentionStanding}
                     lots={lotRows}
                     startedAt={started}
-                    lotsFormed={lotsFormed(batch.lots)}
+                    lotsFormed={lotsFormed(shownBatch.lots)}
                     sessionLimit={sessionLimit}
+                    limitStanding={settingsStanding}
                     pause={pause}
                     paused={snapshot.paused === true}
+                    standing={standing}
                     // A restored or failed read, or one from before the last live hint, draws still bars.
                     still={displayOnly || !fresh.settledAfterHint}
                   />
@@ -1446,6 +1573,7 @@ export function ProcessingWorkspace({
                       snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
                       { paused: snapshot.paused === true },
                     )}
+                    standing={standing}
                     focus={
                       focusRow && focusStep
                         ? {
@@ -1457,10 +1585,11 @@ export function ProcessingWorkspace({
                     }
                     onOpenSession={openSession}
                     sessionList={sessionList}
+                    sessionsStanding={agents ? batchSessions.standing : 'current'}
                     sessionRecovery={sessionRecovery}
                     sessionStatusStale={sessionStatusStale}
                     help={STEP_HELP[view]}
-                    modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
+                    modelWarning={modelWarning}
                     answered={answeredGroup(jobs)}
                   >
                     {view === 'images' || jobs.length > 0 ? (
@@ -1470,6 +1599,16 @@ export function ProcessingWorkspace({
                             batchId={batch.id}
                             client={media}
                             processing={client}
+                            sessions={{
+                              takes: (to) =>
+                                !archived &&
+                                sameRecipient(
+                                  to,
+                                  recipientOf(snapshot?.jobs.find((job) => job.id === to.jobId)),
+                                ),
+                              readyNow: messagesReadyNow,
+                              reason: revisionlessReason,
+                            }}
                             lotLabel={(id) => (activeLotIds.has(id) ? subjects.get(id) : undefined)}
                             closedReason={imagesClosedReason}
                             onDirtyChange={drafts.forSource('images')}
@@ -1478,6 +1617,7 @@ export function ProcessingWorkspace({
                         {view === 'examine' && (
                           <ExamineView
                             batch={batch}
+                            behind={shownBatch !== batch}
                             lead={jobs.find(
                               (job) => job.stage === 'examine' && job.subject_id === null,
                             )}
@@ -1486,9 +1626,7 @@ export function ProcessingWorkspace({
                             questionedLots={questionedLotIds(snapshot, batch, fieldQuestions)}
                             edit={fenced ? undefined : edit}
                             locked={answerDirty || drafts.isDirty('instructions')}
-                            askSharper={askSharper}
-                            askSharperReason={revisionlessReason}
-                            requestStore={sharperRequests}
+                            sharper={sharper}
                             records={lotRecords.data?.records}
                             questions={fieldQuestions}
                             onDirtyChange={drafts.forSource('correction')}
@@ -1533,6 +1671,8 @@ export function ProcessingWorkspace({
                       read={client.history}
                       subjectLabel={subjectLabel}
                       paused={snapshot?.paused === true}
+                      currentJob={waitingForRead ? undefined : drawerJob}
+                      standing={standing}
                       attemptId={drawerAttempt}
                     />
                     {closeBlocked && (
@@ -1574,7 +1714,7 @@ export function ProcessingWorkspace({
                           drafts.isDirty('instructions') ||
                           drafts.isDirty('correction')
                         }
-                        readOnly={batch.archived || saving === 'instructions'}
+                        readOnly={archived || saving === 'instructions'}
                         saving={saving === 'answer'}
                         isDirty={(id) => !confirmedAnswer(id) && drafts.isDirty(`answer:${id}`)}
                         otherAnswerDirty={(id) => otherAnswerDirty(`answer:${id}`)}
@@ -1597,12 +1737,14 @@ export function ProcessingWorkspace({
                         rawOutput: client.rawOutput,
                         rawOutputTurn: client.rawOutputTurn,
                       }}
-                      startFresh={() => restart(sessionJob, { fromDrawer: true })}
-                      freshDisabled={runnerDisabled || !client.replaceSession}
-                      freshReason={freshUnavailable(sessionJob, startFreshContext)}
+                      currentJob={waitingForRead ? undefined : drawerJob}
+                      standing={standing}
                       attemptId={drawerAttempt}
-                      live={liveSessionJob !== undefined}
-                      sendUnavailable={messageUnavailable}
+                      composer={{
+                        ...composerGate(sessionJob),
+                        boxDraft: drawerBox,
+                        startFresh: () => restart(sessionJob, { fromDrawer: true }),
+                      }}
                     />
                   </Dialog>
                 )}
@@ -1612,9 +1754,7 @@ export function ProcessingWorkspace({
           {view === 'overview' &&
             !snapshot &&
             client.batchActivity &&
-            (activityRead.data !== undefined ||
-              activityRead.isError ||
-              activityRead.fetchStatus === 'paused') && (
+            (activityRead.data !== undefined || activityFailed) && (
               <Panel aria-label="Recent activity">
                 <h3>Recent activity</h3>
                 {activity}

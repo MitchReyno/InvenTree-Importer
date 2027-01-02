@@ -41,9 +41,9 @@ import {
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { saveAgentSettings, readAgentSettings } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
@@ -60,6 +60,7 @@ import { ageNotices, overrideItems } from '#test/support/value-notices.ts'
 import { ValueRecord, type StoredOutput } from '#test/support/value-record.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { recordsWithProcessing } from '#test/support/records-read.ts'
+import { chosenOn } from '#test/support/shown-regions.ts'
 
 useSystemClock()
 
@@ -830,11 +831,11 @@ async function run(
       ],
     }
   }
-  const edit = async (change: object) => {
+  const edit = async (change: Record<string, unknown>) => {
     const before = await snapshotOf(fixture, batchId)
     const { status } = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
-      change,
+      change: chosenOn(before.evidence_observations, change),
     })
     if (status === 200) {
       record.edited(change as CaptureEditDto['change'], before)
@@ -1005,7 +1006,7 @@ async function run(
         return written(await edit({ kind: 'lot', id: item.id, part_subject_id: part }), step.lot)
       }
       case 'merge_lots': {
-        const review = operatorReviewService(pool, fixture.config)
+        const review = previewedCommands(pool, fixture.config)
         const change = {
           kind: 'merge_lots' as const,
           lot_ids: [...lotIds],
@@ -1014,7 +1015,7 @@ async function run(
           part_subject_id: null,
           confirm_same_physical_contribution: true as const,
         }
-        const expected = { expected_revision: fresh.revision, preview: false }
+        const expected = { expected_revision: fresh.revision }
         await review.restructure(batchId, randomUUID(), { ...expected, change })
         const merged = (await snapshotOf(fixture, batchId)).lots.find(
           (item) => item.label === 'Merged',
@@ -1309,11 +1310,10 @@ async function run(
           : written('nothing to confirm')
       }
       case 'bulk': {
-        const review = operatorReviewService(pool, fixture.config)
+        const review = previewedCommands(pool, fixture.config)
         return review
           .bulkEdit(batchId, randomUUID(), {
             expected_revision: fresh.revision,
-            preview: false,
             lot_ids: lotIds,
             change: { quantity: { mode: 'set', value: step.value } },
           })
@@ -1349,7 +1349,7 @@ async function run(
         )
         const [{ revision, evidence_id: evidenceId }] = rows.rows
         const change = { kind: step.change as 'remove' | 'restore', evidence_ids: [evidenceId] }
-        return editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+        return confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
           expected_revision: revision,
           change,
         }).then(
@@ -1576,7 +1576,11 @@ async function run(
 }
 
 /** A cancelled lead is told nothing more, whatever the operator replaces. */
-async function cancelled(batch: Batch, lotId: string, edit: (change: object) => Promise<number>) {
+async function cancelled(
+  batch: Batch,
+  lotId: string,
+  edit: (change: Record<string, unknown>) => Promise<number>,
+) {
   await batch.fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
     batch.leadAttempt,
   ])

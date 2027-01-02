@@ -121,14 +121,19 @@ test('a shared Part choice confirms every affected lot before saving', async () 
   expect(confirm).toHaveTextContent('This shared choice affects 2 lots: Packet A, Packet B.')
   expect(edit).not.toHaveBeenCalled()
   await user.click(within(confirm).getByRole('button', { name: 'Use #31 for 2 lots' }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'part',
-    id: partId,
-    choice: {
-      mode: 'set',
-      value: { observation_id: otherPart, target_context_id: context, model: 'part', pk: '31' },
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'part',
+      id: partId,
+      choice: {
+        mode: 'set',
+        value: { observation_id: otherPart, target_context_id: context, model: 'part', pk: '31' },
+      },
     },
-  })
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
 })
 
 test('each queue lot is one row that opens the lot, showing its thumbnail and state', async () => {
@@ -239,6 +244,7 @@ test.each([new TypeError('connection reset'), new IntakeRequestError(500, 'inter
     expect(apply.mock.calls[1][1]).toEqual({
       expected_revision: '12',
       preview: false,
+      previewed: (await apply.mock.results[0].value).impact,
       lot_ids: [a, b],
       change,
     })
@@ -263,7 +269,11 @@ test('a conflicting bulk edit keeps the local input and does not reapply', async
   await user.type(screen.getByLabelText('Exact pieces for every selected lot'), '9')
   await user.click(screen.getByRole('button', { name: 'Preview bulk edit' }))
   await user.click(await screen.findByRole('button', { name: 'Apply to 2 lots' }))
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
+  // The newer batch can't be read here.
+  expect(
+    await screen.findByText(/nothing was applied.*could not be previewed\. Try again/),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Apply to/ })).not.toBeInTheDocument()
   expect(screen.getByLabelText('Exact pieces for every selected lot')).toHaveValue('9')
   expect(operator.bulkEdit).toHaveBeenCalledTimes(2)
   expect(reload).not.toHaveBeenCalled()

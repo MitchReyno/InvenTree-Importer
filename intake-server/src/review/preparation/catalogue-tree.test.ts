@@ -91,9 +91,9 @@ describe('catalogue-tree', () => {
       } as unknown as ManualPreviewDto
       const nodes = preparationTree(plan, preview, names.observation, [], names)
       assert.isTrue(accountsForPlan(plan, nodes))
-      const keysShown = nodes!.map(({ key }) => key)
+      const keysShown = nodes.map(({ key }) => key)
       assert.lengthOf(new Set(keysShown), keysShown.length, 'each record is shown once')
-      for (const { parent_key: parent } of nodes!) {
+      for (const { parent_key: parent } of nodes) {
         assert.isTrue(parent === null || keysShown.includes(parent), String(parent))
       }
       validate('PreparationTree', {
@@ -105,8 +105,8 @@ describe('catalogue-tree', () => {
     }
   })
 
-  test('a plan before `/5` has no drafts to show', () => {
-    const { plan } = newRecordsPlan({ version: 4 })
+  test('a plan with no drafts has none to show', () => {
+    const { plan } = newRecordsPlan()
     assert.isEmpty(catalogueTree(plan, names).nodes())
   })
 })

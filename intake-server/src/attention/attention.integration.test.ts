@@ -14,6 +14,7 @@ import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { applyPreviewed } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -42,9 +43,8 @@ describe('attention', () => {
 
       // Changing a reviewed lot puts it back in front of the operator.
       const current = await read<CaptureSnapshotDto>(fixture, `/batches/${batchId}`)
-      const edited = await fixture.http(`/batches/${batchId}/bulk-edits`, {
+      const edited = await applyPreviewed(fixture.http, `/batches/${batchId}/bulk-edits`, {
         expected_revision: current.revision,
-        preview: false,
         lot_ids: [b.id],
         change: { quantity: { mode: 'set', value: '24' } },
       })

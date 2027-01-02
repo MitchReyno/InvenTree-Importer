@@ -1,7 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { cataloguePlan, SMALL } from '#test/support/catalogue-plan.ts'
 import { id } from '#test/support/effects-run-plan.ts'
-import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { namedCatalogueRecords, neededCatalogueCreates } from './catalogue-records.ts'
 
 const none = () => null
@@ -36,12 +35,6 @@ describe('catalogue-records', () => {
       { model: 'Company', pk: '610' },
       { model: 'Company', pk: '72' },
     ])
-  })
-
-  test('before `/5` an effect’s records are left as they were', () => {
-    const { plan: fourth, keys: of } = newRecordsPlan({ version: 4 })
-    assert.deepEqual(namedCatalogueRecords(fourth, effect(of.createPart, fourth), none), [])
-    assert.isEmpty(neededCatalogueCreates(fourth, effect(of.parameter, fourth)))
   })
 
   test('an effect needs the creates it waits for, and those only its input names', () => {

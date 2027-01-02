@@ -30,7 +30,7 @@ Changes › Ready to add SHALL list reviewed lots, each with a tick (the shown p
 
 ### Requirement: By type view
 
-“What will change” SHALL offer a By type view of the preparation, grouped as stock items, Parts, categories, companies, manufacturer parts, supplier parts, parameters, images and attachments, purchase order, and changes to existing records, each with counts and a New, Update or Exists state per row.
+“What will change” SHALL offer a By type view of the preparation, grouped as stock items, Parts, categories, companies, manufacturer parts, supplier parts, parameters, images and attachments, purchase order, order lines, and changes to existing records, each with counts and a New, Update or Exists state per row.
 
 #### Scenario: Counts match the preparation
 
@@ -69,19 +69,19 @@ The test-target note SHALL appear here and in the Ready to add footer only when 
 
 #### Scenario: Uncertain stock result
 
-- **GIVEN** a stock item, under a plan before `/4`, whose create result is unknown
+- **GIVEN** a stock item whose create result is unknown
 - **WHEN** Added renders
-- **THEN** it says the item's result isn't known yet and is checked by its import reference, offers no create-again action, and updates once the result is known.
+- **THEN** it says the item's result isn't known, offers no create-again action, and updates once the result is known.
 
 #### Scenario: Lost create under the `/4` plan
 
-- **GIVEN** a stock create under a `/4` plan, on the owned test inventory or a designated server, whose response was lost before any primary key was retained
+- **GIVEN** a stock create, on the owned test inventory or a designated server, whose response was lost before any primary key was retained
 - **WHEN** Added renders, whatever the connection now says about where approvals write, including after a read-only restart or before the connection is read
 - **THEN** it says it isn't known whether the lot was added to where approvals now write (a designated server by its label; otherwise, or before the connection is read, InvenTree), names the Part and location to inspect there, takes the operator's answer, never mentions an import reference, offers no create-again action, and keeps the lot's later rounds blocked until an answer settles it.
 
 #### Scenario: Matched stock under the `/4` plan
 
-- **GIVEN** a stock create under a `/4` plan whose result is unknown but whose primary key was retained
+- **GIVEN** a stock create whose result is unknown but whose primary key was retained
 - **WHEN** Added renders
 - **THEN** it says the lot's result isn't known yet and names the matched stock item, never mentions an import reference, and offers no create-again action.
 
@@ -89,7 +89,7 @@ The test-target note SHALL appear here and in the Ready to add footer only when 
 
 - **GIVEN** a run read without its plan's capability and a stock create whose result is unknown
 - **WHEN** Added renders
-- **THEN** it makes no import-reference claim and uses the `/4` wording: the result isn't known yet when a record is matched, otherwise which Part and location to inspect.
+- **THEN** it says the same as for any other run: the result isn't known yet when a record is matched, otherwise which Part and location to inspect.
 
 ### Requirement: Lot rows name only an overriding location
 
@@ -103,24 +103,40 @@ Ready-to-add lot rows SHALL show a location only when it differs from the batch 
 
 ### Requirement: Added failures
 
-Each failure in Added SHALL come with its own fix, and never a plain retry that could duplicate a record:
+Each failure in Added SHALL come with its own fix while there is one, and never a plain retry that could duplicate a record:
 
 - an attachment never sent offers its retry;
-- a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
-- a value InvenTree refused is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture;
-- a create with no retained record names the record to look for in InvenTree.
+- a stock item the operator kept without its intake barcode says so, and that a lost link may still put the barcode on it;
+- a refused write names the value InvenTree refused, when InvenTree named it, and links to where that value is set;
+- a create with no retained record names the record to look for in InvenTree, when no check can find it;
+- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead.
+
+Added SHALL offer a fix or a link only while it can be used. Whatever else this requirement says:
+
+- a retry needs a round that can still send the step;
+- a link to where a value is set needs a page that still sets it, and a step no later round took up;
+- a link into InvenTree needs its address, and one to the record of a step to do by hand also needs that record not to have been last found deleted;
+- a record to look for needs a create that isn't being sent or checked now.
+
+An archived batch SHALL say and link the same about a step to do by hand.
+
+A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never when:
+
+- it was to create a Part, stock item, location, company, category, parameter template, a template's link to a category, an order or an order line, or to issue an order;
+- InvenTree already had what it was to add, or the server has worked out that nobody needs it any more;
+- what stopped it was a deleted record, other than the value it was to change, a barcode already on an item or left off on purpose, or an order or order setting that wasn't as planned. The step's reason says that already.
 
 #### Scenario: Refused value
 
-- **GIVEN** a round whose only failure is a refused parameter template
+- **GIVEN** a round whose only failure is a parameter template InvenTree refused, naming its units
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft, and counts nothing as unknown.
+- **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft while the batch still has it, and counts nothing as unknown.
 
 #### Scenario: Refused update
 
-- **GIVEN** a round that filled an existing parameter with a value InvenTree refused
+- **GIVEN** a round that added every lot of its Part, and filled an existing parameter with a value InvenTree refused
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part record in Review, and offers no check.
+- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part in InvenTree, and offers no check.
 
 #### Scenario: Refused upload
 
@@ -133,6 +149,18 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - **GIVEN** a create the runner has sent and has no answer for yet
 - **WHEN** Added renders
 - **THEN** it says InvenTree may be adding it now and its result isn't known yet, and names nothing to look for.
+
+#### Scenario: Step left to do by hand
+
+- **GIVEN** a round that added a stock item but whose barcode link InvenTree refused
+- **WHEN** Added renders
+- **THEN** it says to set it on the stock item in InvenTree, and its one link opens that item there.
+
+#### Scenario: Record of a step to do by hand deleted
+
+- **GIVEN** that round, and a later one that found the item or its Part deleted
+- **WHEN** Added renders, whether or not the batch is archived
+- **THEN** it says the item was deleted in InvenTree, so it can't be done there either, and links to nothing.
 
 ### Requirement: Files in Changes say which they are
 
@@ -152,11 +180,11 @@ Each file of a Part or its manufacturer part in Ready to add and Added SHALL giv
 
 ### Requirement: Added stock checks follow the run's plan
 
-An uncertain stock result SHALL be checked as the run's own plan allows, whatever the current connection: by import reference under a plan before `/4`. Under `/4` and later, whose stock create carries no import reference, Added SHALL say the result isn't known yet when a record is matched, and otherwise which Part and location to look in.
+A stock create carries no import reference, so nothing looks an uncertain one up by it. Whatever the current connection, Added SHALL say the result isn't known yet when a record is matched, and otherwise which Part and location to look in.
 
 #### Scenario: Fifth plan version
 
-- **GIVEN** a stock create under a `/5` plan whose response was lost before any primary key was retained
+- **GIVEN** a stock create whose response was lost before any primary key was retained
 - **WHEN** Added renders
 - **THEN** it names the Part and location to look in, and never mentions an import reference.
 
@@ -178,7 +206,7 @@ A create with no retained record SHALL take an InvenTree ID or link, or "Nothing
 
 ### Requirement: Provenance files in Changes
 
-Ready to add SHALL say in one line how many records can get a provenance file, and what a file holds and leaves out. Added SHALL show each round's files as one line apart from its lots' steps, with how many are attached, why any isn't, and one action that tries them all again. Files SHALL NOT count as uncertain, refused or needing attention, or change what the round says.
+Ready to add SHALL say in one line how many records can get a provenance file, and what a file holds and leaves out. Added SHALL show each round's files as one line apart from its lots' steps, with how many are attached, why any isn't, and one action that tries them all again. An import archive SHALL have a line of its own, before approval with a choice to leave it out, and afterwards with its result and the files it left out. Files SHALL NOT count as uncertain, refused or needing attention, or change what the round says.
 
 #### Scenario: Two files not attached
 
@@ -191,6 +219,12 @@ Ready to add SHALL say in one line how many records can get a provenance file, a
 - **GIVEN** a preparation of ten lots with new Parts
 - **WHEN** Ready to add renders
 - **THEN** one line says it also attaches provenance files, no lot's steps list one, and opening it says that the photos aren't in them, and that notes and markings are only where a value or a name repeats them.
+
+#### Scenario: Archive too large
+
+- **GIVEN** a round whose archive left out one file of 6 MiB
+- **WHEN** Added renders
+- **THEN** the archive's line says it is attached and names the file it left out.
 
 ### Requirement: Preparing again what a round never made
 
@@ -225,3 +259,82 @@ Added, Records, the lot page and Ready to add SHALL say, from one claim, what a 
 - **GIVEN** a confirmed change in Records
 - **WHEN** the page's read of InvenTree fails
 - **THEN** the change says it wasn't checked, and not that it is confirmed.
+
+### Requirement: When a round needs the operator
+
+A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is for the same round. The Batches page speaks only of a batch's latest round. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. An unfinished round that the runner is working on SHALL NOT ask, since what isn't known yet may still be answered. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up. A record the operator kept as it was found SHALL be said as kept and not counted, while what it ruled out is counted. Added's filter SHALL cover every round, so a page open on one round of several SHALL link to all of them in its place, and say how many need attention when any do.
+
+What a round fell short in SHALL be accounted for when a later round took it up, when it is a record the operator kept as it was found, or when one of these holds:
+
+- it needed a record the operator kept, and no lot it could be for can be prepared again;
+- every lot it could be for is excluded and in no round, and it wasn't to go on a record this round made.
+
+Every lot that uses the same Part or record SHALL count as one a step could be for. A step for a lot that was since split or merged SHALL keep asking.
+
+#### Scenario: Kept as found
+
+- **GIVEN** a settled round that fell short only in a record the operator kept as it was found
+- **WHEN** the batch's attention is read
+- **THEN** the round isn't listed and doesn't count as failed.
+
+#### Scenario: Cleared change
+
+- **GIVEN** a settled round that added its lot but not a value change
+- **WHEN** the operator clears that change in Records
+- **THEN** the round still asks.
+
+#### Scenario: Excluded lot
+
+- **GIVEN** a settled round whose only unmade lot was refused
+- **WHEN** the operator excludes the lot, then includes it again
+- **THEN** the round stops asking, then asks again.
+
+#### Scenario: File missing from a new Part
+
+- **GIVEN** a round that made a new Part but neither its file nor its lot
+- **WHEN** the operator excludes the lot
+- **THEN** the round still asks, because the Part is there without its file.
+
+#### Scenario: Only by hand
+
+- **GIVEN** a round that made a new Part but not one of its parameters, nor its lot
+- **WHEN** a later round adds the lot
+- **THEN** the first round still asks, because no round can add the parameter.
+
+### Requirement: The order in What will change
+
+What will change SHALL show the order with its supplier, number and date, each line with its lot, quantity, pack and price, each lot with no line and why, whether lots are received or linked, and whether the round finishes the order. An order made earlier SHALL be shown as Exists.
+
+#### Scenario: New order
+
+- **GIVEN** a preparation with a new order and three lines
+- **WHEN** By type shows
+- **THEN** the purchase order group has one new order and the order lines group three new lines, all counted in the approve button's total
+
+#### Scenario: Second round
+
+- **GIVEN** a preparation that adds to PO-0012
+- **WHEN** By type shows
+- **THEN** PO-0012 is shown as Exists, with only the new lines counted
+
+### Requirement: The order in Added
+
+Added SHALL show each order step with its result, the order's number as a link to InvenTree, and its status as last read with the time. An unknown order, line or receive SHALL offer only the recovery that its step allows, in words that say what the choice does.
+
+#### Scenario: Lost receive
+
+- **GIVEN** a receive whose reply was lost, and a check that found nothing
+- **WHEN** Added shows it
+- **THEN** it offers to receive again, and says that InvenTree won't take it twice
+
+#### Scenario: Left open
+
+- **GIVEN** a finished round that didn't finish the order, and no round has read the order since
+- **WHEN** Added shows it
+- **THEN** it says that the order was still open when last read, and links to it
+
+#### Scenario: Finished by a later round
+
+- **GIVEN** a round that left the order open, and a later round that completed it
+- **WHEN** Added shows both
+- **THEN** only the later round says how the order stands now

@@ -69,7 +69,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 
 **Sessions.** SHALL hold sessions at once, as a stepper from 1 to 8 with the current slot use, shared by both providers. It SHALL offer Pause all agents through the existing pause command used by the Agents page, and read slot use from the existing agent sessions read.
 
-**Provider and model per step.** For each of Examine, Research, Images and Inventory, a step SHALL offer "Default" (the default provider's default model) or a model of a provider, chosen with the searchable model picker. Providers that are off SHALL be listed greyed. A step set to a provider that is turned off SHALL keep its choice, marked as using a provider that is off.
+**Provider and model per step.** For each of Examine, Research and Images, a step SHALL offer "Default" (the default provider's default model) or a model of a provider, chosen with the searchable model picker. Providers that are off SHALL be listed greyed. A step set to a provider that is turned off SHALL keep its choice, marked as using a provider that is off.
 
 **Instructions.** SHALL hold "Instructions for every new batch", up to the batch instruction length limit, copied into each batch created after saving.
 
@@ -131,7 +131,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 
 - **GIVEN** both providers are on, the default provider is Claude with Opus 5.5, Research is set to Codex GPT 6 and Images to Claude Sonnet 5.5
 - **WHEN** those choices have saved and a batch is processed
-- **THEN** new Research sessions run on Codex with GPT 6 and Codex's sign-in method, Images on Claude Sonnet, Examine and Inventory on Claude Opus, and sessions already queued keep what they were sealed with
+- **THEN** new Research sessions run on Codex with GPT 6 and Codex's sign-in method, Images on Claude Sonnet, Examine on Claude Opus, and sessions already queued keep what they were sealed with
 
 #### Scenario: Turning a provider off
 
@@ -1118,7 +1118,7 @@ The operator SHALL be able to start a read of a provider's model list from the i
 
 - **GIVEN** a tab loaded before the catalogue said whether a read runs
 - **WHEN** it reads the catalogue from the updated server
-- **THEN** the answer leaves that out, as the tab's read level asks, and the tab reads it as before
+- **THEN** the answer says so as it does for every tab, and the tab can't read it until it is reloaded
 
 #### Scenario: Enter pressed twice
 

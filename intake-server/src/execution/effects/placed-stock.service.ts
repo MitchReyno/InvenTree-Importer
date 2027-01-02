@@ -69,7 +69,7 @@ function itemLocation(reply: Reply | undefined, pk: string) {
   return decodeStored(() => {
     verifyBytes(responseBytes, responseDigest)
     const parsed = strictJson(responseBytes.toString('utf8'))
-    // A `/4` or `/5` create answers a list of one (`replyRules`).
+    // A create answers a list of one (`replyRules`).
     const row = Array.isArray(parsed) ? parsed[0] : recordRow(responseBytes, pk)
     const location = (row as Record<string, unknown> | null | undefined)?.location ?? null
     return location === null ? null : responsePk(location)

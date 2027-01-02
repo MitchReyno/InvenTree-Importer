@@ -13,8 +13,13 @@ export interface Reply {
 export interface InventreeUser {
   get(path: string): Promise<Reply>
   send(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<Reply>
-  /** Attaches a JSON file, as a provenance file is attached. */
-  attach(fields: Record<string, string>, name: string, bytes: Buffer): Promise<Reply>
+  /** Attaches a file, as the app does: JSON unless it says otherwise. */
+  attach(
+    fields: Record<string, string>,
+    name: string,
+    bytes: Buffer,
+    type?: 'application/json' | 'application/zip',
+  ): Promise<Reply>
 }
 
 export const basic = (user: string, password: string) =>
@@ -62,12 +67,12 @@ export function inventreeUser(authorization: string, send: typeof fetch = fetch)
       body === undefined
         ? request(method, path)
         : request(method, path, JSON.stringify(body), 'application/json'),
-    attach(fields, name, bytes) {
+    attach(fields, name, bytes, type = 'application/json') {
       const form = new FormData()
       for (const [field, value] of Object.entries(fields)) {
         form.set(field, value)
       }
-      form.set('attachment', new Blob([new Uint8Array(bytes)], { type: 'application/json' }), name)
+      form.set('attachment', new Blob([new Uint8Array(bytes)], { type }), name)
       return request('POST', '/api/attachment/', form)
     },
   }

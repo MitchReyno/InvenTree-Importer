@@ -28,7 +28,7 @@ test('a proposal with no match or draft only explains itself', () => {
   const card = screen.getByLabelText('Proposed new supplier: Digi Key')
   for (const words of [
     'Proposed because: Named on the invoice',
-    'Or pick another observed supplier below.',
+    'Or pick another supplier below.',
     'New suppliers can be created.',
     'Used by 2 Parts',
   ]) {

@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
@@ -174,17 +175,9 @@ describe('record-effects', () => {
           is_supplier: true,
           is_manufacturer: true,
         })
-        const location = (
-          await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'")
-        ).rows[0].pk
+        const location = (await fixture.db.pool.query('SELECT pk FROM fake_location')).rows[0].pk
         assert.strictEqual(JSON.parse(posts[2].body.toString()).location, String(location))
-        const stored = (
-          await fixture.db.pool.query('SELECT family,body FROM fake_record ORDER BY pk')
-        ).rows
-        assert.deepEqual(
-          stored.map((row) => row.family),
-          ['location', 'company'],
-        )
+        assert.deepEqual(await madeRecords(fixture), { locations: 1, companies: 1 })
       } finally {
         await fixture.dispose()
       }
@@ -201,8 +194,7 @@ describe('record-effects', () => {
         const runId = await approved(fixture, capture.batch, capture.a.id)
         assert.strictEqual((await apply(fixture, runId)).state, 'settled_complete')
         const locationPk = String(
-          (await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'"))
-            .rows[0].pk,
+          (await fixture.db.pool.query('SELECT pk FROM fake_location')).rows[0].pk,
         )
         await capture.edit({ kind: 'lot', id: capture.b.id, location: { mode: 'inherit' } })
         await capture.edit({
@@ -287,11 +279,19 @@ describe('record-effects', () => {
     )
   }
 
+  /** How many records of each kind the runs made. */
+  async function madeRecords(fixture: Fixture) {
+    const { rows } = await fixture.db.pool.query(
+      `SELECT (SELECT count(*)::int FROM fake_location) AS locations,
+              (SELECT count(*)::int FROM fake_company WHERE pk >= $1) AS companies`,
+      [FIRST_PKS.catalogue],
+    )
+    return rows[0]
+  }
+
   /** Changes the stored location and has the run that created it inspect that create. */
   async function invalidateLocation(fixture: Fixture, runId: string, locationDraft: string) {
-    await fixture.db.pool.query(
-      "UPDATE fake_record SET body=jsonb_set(body,'{name}','\"Renamed\"') WHERE family='location'",
-    )
+    await fixture.db.pool.query("UPDATE fake_location SET name = 'Renamed'")
     await recover(fixture, runId, { assessment_keys: [locationCreateKey(locationDraft)] })
     const inspected = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
     assert.strictEqual(
@@ -358,10 +358,9 @@ describe('record-effects', () => {
       recover(fixture, runId, selection)
     /** Changes the stored record and has run A inspect its create, which reports the change. */
     async function invalidate(family: 'location' | 'company') {
-      await fixture.db.pool.query(
-        "UPDATE fake_record SET body=jsonb_set(body,'{name}','\"Renamed\"') WHERE family=$1",
-        [family],
-      )
+      await fixture.db.pool.query(`UPDATE fake_${family} SET name = 'Renamed' WHERE pk >= $1`, [
+        FIRST_PKS[family === 'location' ? 'location' : 'catalogue'],
+      ])
       const key =
         family === 'location'
           ? locationCreateKey(drafted.locationDraft)
@@ -448,9 +447,9 @@ describe('record-effects', () => {
           randomUUID(),
         )
         assert.strictEqual((await apply(fixture, accepted.value.run_id)).state, 'settled_complete')
-        const created = (
-          await fixture.db.pool.query('SELECT family,pk FROM fake_record ORDER BY pk')
-        ).rows.map((row) => [row.family, String(row.pk)])
+        const created = (await fixture.db.pool.query('SELECT pk FROM fake_location')).rows.map(
+          (row) => String(row.pk),
+        )
         await capture.edit({ kind: 'lot', id: capture.b.id, location: { mode: 'inherit' } })
         const second = await prepare(fixture, capture.batch, capture.b.id)
         assert.strictEqual(second.value.status, 'prepared', JSON.stringify(second.value))
@@ -472,11 +471,8 @@ describe('record-effects', () => {
           posts.map((value) => value.path),
           ['/api/stock/location/', '/api/company/', '/api/stock/', '/api/stock/'],
         )
-        assert.strictEqual(JSON.parse(posts[3].body.toString()).location, created[0][1])
-        assert.strictEqual(
-          (await fixture.db.pool.query('SELECT 1 FROM fake_record')).rows.length,
-          2,
-        )
+        assert.strictEqual(JSON.parse(posts[3].body.toString()).location, created[0])
+        assert.deepEqual(await madeRecords(fixture), { locations: 1, companies: 1 })
       } finally {
         await fixture.dispose()
       }
@@ -622,7 +618,7 @@ describe('record-effects', () => {
         assert.strictEqual((await apply(fixture, laterRun)).state, 'settled_complete')
         assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1)
         assert.strictEqual(await posts(fixture, '/api/company/'), 1)
-        const stocks = await fixture.fake.stocks()
+        const stocks = await fixture.fake.items()
         assert.strictEqual(stocks.length, 2)
         assert.strictEqual(stocks[1].location, confirmed.remote_pks[0])
       } finally {
@@ -671,10 +667,8 @@ describe('record-effects', () => {
         await resume(capture.a.id)
         assert.strictEqual(await posts(fixture, '/api/stock/location/'), 1)
         assert.strictEqual(await posts(fixture, '/api/stock/'), 1)
-        const location = (
-          await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'")
-        ).rows[0].pk
-        assert.strictEqual((await fixture.fake.stocks())[0].location, String(location))
+        const location = (await fixture.db.pool.query('SELECT pk FROM fake_location')).rows[0].pk
+        assert.strictEqual((await fixture.fake.items())[0].location, String(location))
       } finally {
         await fixture.dispose()
       }

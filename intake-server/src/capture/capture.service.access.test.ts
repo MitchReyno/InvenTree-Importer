@@ -1,6 +1,7 @@
 import type { CaptureEditDto, CaptureObservationDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test, vi } from 'vitest'
+import { CaptureError } from '#/capture/model.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { STOCK_PLAN } from '#test/support/fake-executor.ts'
@@ -21,6 +22,8 @@ import { FIRST, SECOND, SPEC, capture, set } from '#test/support/fake-capture.ts
 vi.mock('#/processing/value-notices.service.ts', { spy: true })
 
 useSystemClock()
+
+const ANY_ORDER = { before: async () => null, allow: async () => {} }
 
 describe('capture.service', () => {
   test('an operator command needs a live batch, at the revision it saw, with room', async () => {
@@ -349,6 +352,49 @@ describe('capture.service', () => {
     })
   })
 
+  describe('an edit that confirms a proposed value', () => {
+    const label = { kind: 'lot', id: FIRST, label: 'Reel' } as const
+    const confirming = { confirms_proposed: true }
+
+    test('needs Records to check it', async () => {
+      const { edit } = capture()
+
+      await expect(edit(label, 'key', confirming)).rejects.toMatchObject({
+        code: 'proposed_values_unavailable',
+      })
+    })
+
+    test('is checked on the locked batch before it is applied; an edit by hand is not', async () => {
+      const checked: unknown[] = []
+      let offered = true
+      const { edit, events } = capture({
+        async checkProposed(_client, before, change) {
+          checked.push([before.revision, change])
+          if (!offered) {
+            throw new CaptureError(409, 'proposal_changed')
+          }
+        },
+        async afterEdit() {},
+        orderSettings: ANY_ORDER,
+      })
+
+      await edit(label, 'confirmed', confirming)
+      await edit({ ...label, label: 'Bag' }, 'by hand')
+      offered = false
+      await expect(edit(label, 'late', confirming)).rejects.toMatchObject({
+        code: 'proposal_changed',
+      })
+      // A retry of the one that applied is answered as before.
+      await edit(label, 'confirmed', { ...confirming, expected_revision: '1' })
+
+      assert.deepEqual(checked, [
+        ['1', label],
+        ['3', label],
+      ])
+      assert.lengthOf(events(), 2)
+    })
+  })
+
   describe('an answer to a field question', () => {
     const answer = {
       expected_capture_revision: '1',
@@ -376,6 +422,7 @@ describe('capture.service', () => {
         async afterEdit(_client, after, change) {
           seen.push(['applied', after.revision, change.kind, events().length])
         },
+        orderSettings: ANY_ORDER,
       })
 
       await edit({ kind: 'lot', id: FIRST, label: 'Reel' }, 'key', {
@@ -390,7 +437,11 @@ describe('capture.service', () => {
     })
 
     test('uses the one manufacturer its name means now, whatever the page had read', async () => {
-      const { edit, events, tables } = capture({ async checkFieldBasis() {}, async afterEdit() {} })
+      const { edit, events, tables } = capture({
+        async checkFieldBasis() {},
+        async afterEdit() {},
+        orderSettings: ANY_ORDER,
+      })
       const start = (manufacturer_name: string | null, company?: object) =>
         edit(
           {

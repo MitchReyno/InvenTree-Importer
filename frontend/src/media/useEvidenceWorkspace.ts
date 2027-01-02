@@ -14,8 +14,8 @@ import { useServerScope, useRetainedPollInterval } from '#/context'
 interface MediaCommandOptions {
   /** The caller has just completed a fresh read in the same handler. */
   readConfirmed?: boolean
-  /** What to say if this request is refused as a conflict. It can't depend on what changes later. */
-  conflictMessage?: string
+  /** What to say if this request is refused with each code. It can't depend on what changes later. */
+  refusals?: Readonly<Record<string, string>>
 }
 
 /** A request awaiting its answer. What it does when answered goes with it, so no other can. */
@@ -23,7 +23,7 @@ interface SentEdit {
   input: MediaEditDto
   /** Says that the read after it failed. */
   report: (message: string) => void
-  conflictMessage: string | undefined
+  refusals: Readonly<Record<string, string>> | undefined
 }
 
 /**
@@ -204,10 +204,12 @@ export function useEvidenceWorkspace(
       retained.current = null
     }
     if (!value) {
-      if (sent.conflictMessage && command.failureNow()?.code === 'revision_conflict') {
+      const code = command.failureNow()?.code
+      const said = code && !command.hasPendingIntent() ? sent.refusals?.[code] : undefined
+      if (said) {
         // Said here in place of the command's general message.
         command.discard()
-        setError(sent.conflictMessage)
+        setError(said)
       }
       return false
     }
@@ -234,7 +236,7 @@ export function useEvidenceWorkspace(
     change: MediaChange,
     revision = snapshot?.revision,
     onConfirmed?: () => void,
-    { readConfirmed = false, conflictMessage }: MediaCommandOptions = {},
+    { readConfirmed = false, refusals }: MediaCommandOptions = {},
   ): Promise<MediaCommandOutcome> {
     const readUnavailable = unavailable && !readConfirmed
     if (disabled || readUnavailable || command.busy || command.hasPendingIntent() || !revision) {
@@ -250,7 +252,7 @@ export function useEvidenceWorkspace(
     const report = startReporting()
     drafts.forSource('command')(true)
     onRetainedConfirmed.current = onConfirmed ?? null
-    const sent = { input, report, conflictMessage }
+    const sent = { input, report, refusals }
     retained.current = sent
     const saved = await confirmed(await command.submit(input), sent)
     if (saved) {

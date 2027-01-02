@@ -96,9 +96,6 @@ async function sendAll(
 ): Promise<RecordFilesResult> {
   const { pool, profile, gate, writer } = deps
   const { plan, planDigest, approvalId } = await loadRun(pool, runId)
-  if (!plan.recordFiles) {
-    throw new Error('record_files_not_planned')
-  }
   const [deployment] = await selectDeploymentOrigin(pool, { plan })
   requireRunProfile(profile, plan, deployment.origin)
   if (profile.effectsCapability !== plan.capability) {
@@ -128,7 +125,7 @@ async function sendAll(
 
   /** The archive's zip, built once. A store that can't be read holds up no other file. */
   const archiveBytes = () => {
-    archiveBuilt ??= archiveOf(deps, plan.recordFiles?.archiveDigest, archive).catch(
+    archiveBuilt ??= archiveOf(deps, plan.recordFiles.archiveDigest, archive).catch(
       (error: unknown) => {
         log.error({ event: 'evidence_archive_not_built', run_id: runId, error })
         return null

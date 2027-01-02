@@ -5,7 +5,6 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { decodeRecordBasis } from '#/execution/record-files/basis.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
@@ -14,9 +13,8 @@ import { namingFiles, planWithBasis, preparationBasis } from './record-basis.ser
 useSystemClock()
 
 const PREPARATION = testId('6', 1)
-const earlier = everyEffectPlan().plan
-const { plan: base } = newRecordsPlan({ version: 5, makes: 'stock' })
-/** A `/5` plan whose one line is the fake batch's first lot. */
+const { plan: base } = newRecordsPlan({ makes: 'stock' })
+/** A plan whose one line is the fake batch's first lot. */
 const plan = {
   ...base,
   effects: [],
@@ -45,7 +43,7 @@ describe('record-basis.service', () => {
     return { ...fake, processing, snapshot }
   }
 
-  test('a /5 plan names the basis kept for it, though Processing can’t be read', async () => {
+  test('a plan names the basis kept for it, though Processing can’t be read', async () => {
     const { client, config, processing, snapshot } = await world()
 
     const named = await planWithBasis(client, config, processing, snapshot, plan)
@@ -58,19 +56,6 @@ describe('record-basis.service', () => {
       basis.values[LOTS[0]!]!.find((value) => value.field === 'quantity'),
       { field: 'quantity', given_by: 'operator' },
     )
-  })
-
-  test('an earlier plan has no basis and keeps its bytes', async () => {
-    const { client, config, snapshot } = await world()
-    const fourth = { ...earlier, version: 'bench-effects-plan/4' as const }
-
-    assert.deepEqual(await planWithBasis(client, config, undefined, snapshot, fourth), {
-      plan: fourth,
-      basis: null,
-      evidence: [],
-    })
-    assert.strictEqual(namingFiles(fourth, { basisDigest: 'a'.repeat(64) }), fourth)
-    assert.isNull(await preparationBasis(client, PREPARATION, fourth))
   })
 
   test('a preparation whose basis is gone, or isn’t the one its plan names, is refused', async () => {

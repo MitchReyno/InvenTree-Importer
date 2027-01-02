@@ -5,8 +5,8 @@ import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
 import {
-  FIFTH_EFFECTS_BUILD,
-  OWNED_FIFTH_EFFECTS_CAPABILITY,
+  EFFECTS_BUILD,
+  OWNED_EFFECTS_CAPABILITY,
   type EffectsPlan,
 } from '#/execution/effects/effects-plan.ts'
 import { buildRealServerPlan } from '#/execution/effects/stage-effects-plan.ts'
@@ -48,14 +48,7 @@ export async function approveContribution(
     await client.query(
       `INSERT INTO executor_deployment(id,epoch,target_id,context_id,origin,continuity,build,capability)
        VALUES($1,$2,$3,$4,'http://127.0.0.1:1','seeded',$5,$6) ON CONFLICT DO NOTHING`,
-      [
-        randomUUID(),
-        randomUUID(),
-        targetId,
-        contextId,
-        FIFTH_EFFECTS_BUILD,
-        OWNED_FIFTH_EFFECTS_CAPABILITY,
-      ],
+      [randomUUID(), randomUUID(), targetId, contextId, EFFECTS_BUILD, OWNED_EFFECTS_CAPABILITY],
     )
     const deployment = (
       await client.query<{

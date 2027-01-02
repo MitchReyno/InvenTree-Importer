@@ -40,7 +40,7 @@ From when a merged amendment goes stale until the lot has been matched again wit
 
 ### Requirement: An operator's identifiers stay their own
 
-On a lot the operator added, Match SHALL keep the identifiers they confirmed apart from the keys Research adds. Once a decision puts the lot on an existing Part, those identifiers SHALL stay the lot's core keys, and a note's key SHALL NOT become the operator's. After a New Part decision moves the lot to a new Part, they SHALL stay its core keys until that Part first confirms an identifier. Keys Match derived from Examine's identity SHALL NOT become the operator's when the lot loses its photos.
+On a lot the operator added, Match SHALL keep the identifiers they confirmed apart from the keys Research adds. Once a decision puts the lot on an existing Part, those SHALL stay its core keys. After a New Part decision they SHALL stay so until the new Part is first given an identifier. No finding SHALL replace an MPN or manufacturer the operator confirmed. A note's key, or one from Examine's identity when the lot loses its photos, SHALL NOT become the operator's.
 
 #### Scenario: A note while filling what's missing
 
@@ -53,6 +53,51 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **GIVEN** a lot the operator added with an MPN and decided as add stock
 - **WHEN** they decide it again as New Part, and then edit something else in the batch
 - **THEN** the lot keeps the MPN and the decision stays in force.
+
+#### Scenario: Moved to another empty draft
+
+- **GIVEN** that lot on its new Part
+- **WHEN** the operator moves it to another Part that gives no identifier
+- **THEN** the lot has no identifiers, and Match asks what it is.
+
+#### Scenario: An identifier taken back that Research read too
+
+- **GIVEN** a lot the operator added and decided is a New Part, whose draft gives an MPN that Research has read as well
+- **WHEN** the operator clears that draft
+- **THEN** the MPN is Research's finding and no longer the operator's, and what else Research found stays
+- **AND** Match asks again only if its search now finds a Part.
+
+#### Scenario: An identifier confirmed that Research read
+
+- **GIVEN** a lot the operator added, whose MPN and IPN only Research has read
+- **WHEN** the operator gives the lot's draft that MPN
+- **THEN** the MPN is the operator's, and the IPN stays as Research's finding.
+
+#### Scenario: A closer MPN for a drafted manufacturer
+
+- **GIVEN** a lot the operator added, with an MPN by a manufacturer they drafted, which Research has read as well
+- **WHEN** Research reads a more specific MPN
+- **THEN** Match asks the operator about it, and the lot's MPN stays theirs.
+
+#### Scenario: A manufacturer whose name only agrees
+
+- **GIVEN** a lot the operator added, with an MPN by National Instruments
+- **WHEN** Research reads the same MPN and names National Semiconductor
+- **THEN** the lot's manufacturer stays the one the operator gave.
+
+#### Scenario: An alias given that Research read
+
+- **GIVEN** a lot the operator added, for which Research read an MPN and another number as its alias
+
+- **WHEN** the operator gives the alias as the lot's MPN
+
+- **THEN** the lot's MPN is the one the operator gave, and Research's reading no longer applies.
+
+#### Scenario: A made-up number on the new Part
+
+- **GIVEN** that lot on its new Part
+- **WHEN** the operator gives that Part only a made-up SKU, such as NO-SKU-1A2B3C4D, and later clears it
+- **THEN** the lot keeps the MPN and the decision throughout.
 
 #### Scenario: Identifiers cleared on the new Part
 
@@ -67,6 +112,58 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **THEN** neither Examine's identifiers nor the cross-reference become the operator's.
 
 ## ADDED Requirements
+
+### Requirement: A correction stands until it is withdrawn
+
+An operator's correction of a lot Examine identified SHALL stand until they withdraw it, also after a New Part decision and when Examine publishes again. Once withdrawn, the lot SHALL go back to Examine's identity. While none is current, Match SHALL ask what the lot is, SHALL keep what Research finds, and SHALL take an answer or search again wherever the lot moves. No finding, and no later identity from Examine, SHALL replace an MPN or manufacturer confirmed on such a lot's draft.
+
+#### Scenario: Decided again as New Part after a correction
+
+- **GIVEN** a lot whose MPN the operator corrected, decided as add stock
+- **WHEN** they decide it again as New Part, and Examine then publishes again or they use Check again
+- **THEN** the lot keeps the corrected MPN and the decision stays in force.
+
+#### Scenario: Withdrawn, then moved
+
+- **GIVEN** a lot whose corrected MPN the operator cleared, with Examine's identity no longer current
+- **WHEN** they move it to another named draft that gives no identifier
+- **THEN** the lot is searched again, and its question takes an answer.
+
+#### Scenario: Withdrawn, then read by Research
+
+- **GIVEN** that lot, for which Research has since read an MPN
+- **WHEN** the operator edits something else in the batch
+- **THEN** Research's MPN stays and nothing is searched again.
+
+#### Scenario: The whole draft unset
+
+- **GIVEN** a lot whose MPN the operator corrected, with an open question about a Part that MPN found
+- **WHEN** they unset the whole draft
+- **THEN** the corrected MPN is no longer used, and an answer to that question is refused.
+
+#### Scenario: A corrected MPN taken back that Research read too
+
+- **GIVEN** a lot whose draft gives a corrected MPN and a SKU, and Research has read the same MPN
+- **WHEN** the operator clears the MPN alone
+- **THEN** only the SKU is still the operator's.
+
+#### Scenario: Examine reads the lot as another part than its draft
+
+- **GIVEN** a lot whose draft confirmed the MPN Examine read
+- **WHEN** Examine publishes another MPN for it
+- **THEN** Match searches with the draft's MPN, with no edit from the operator.
+
+#### Scenario: The reading the draft agreed with goes stale
+
+- **GIVEN** a lot whose draft confirmed an MPN that only Research had read
+- **WHEN** Research's amendment goes stale
+- **THEN** the lot is searched again with that MPN as the operator's, and Research and the Examine lead are told what was dropped.
+
+#### Scenario: A manufacturer that only agrees with the draft's
+
+- **GIVEN** a lot Examine identified as made by National Instruments, which the operator confirmed on its draft
+- **WHEN** Research reads the same MPN and names National Semiconductor
+- **THEN** the lot's manufacturer stays National Instruments.
 
 ### Requirement: A question goes with the amendment that opened it
 

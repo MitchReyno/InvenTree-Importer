@@ -58,7 +58,9 @@ A failure searches for a smaller case for up to 20 s. A shrink attempt still run
 replay: SEQUENCE_REPLAY='{"harness":"intake/raw-output-property-fc","variant":"withheld","seed":-1748162776,"path":"0:1:…"}'
 ```
 
-Set that variable to run the predicate on that one case; checks for another harness or variant ignore it. Build events between a turn's calls with `fc.commands` or `fc.scheduler`, which `fc` re-exports. `fast-check` is pinned to an exact version (MIT).
+The cases are the same on every run, unless `SEQUENCE_NEW_SEEDS=1` asks for new ones, as CI's nightly and manual runs do.
+
+Set `SEQUENCE_REPLAY` to run the predicate on that one case; checks for another harness or variant ignore it. Build events between a turn's calls with `fc.commands` or `fc.scheduler`, which `fc` re-exports. `fast-check` is pinned to an exact version (MIT).
 
 ## Commands
 

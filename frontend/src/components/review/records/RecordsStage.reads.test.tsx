@@ -362,8 +362,16 @@ describe('CompanyDecision', () => {
     const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+            chat_eligible: true,
+          },
         ],
       })),
       session: vi.fn(),
@@ -521,7 +529,7 @@ describe('CompanyDecision', () => {
           operation: expect.objectContaining({ op: 'set_mpn', mpn: 'CF-47B' }),
         }),
         undefined,
-        { lot_id: lotId, basis, manufacturer_name: 'Vishay' },
+        { field_basis: { lot_id: lotId, basis, manufacturer_name: 'Vishay' } },
         expect.any(Function),
         expect.any(String),
       ),
@@ -533,8 +541,16 @@ describe('CompanyDecision', () => {
     const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+            chat_eligible: true,
+          },
         ],
       })),
       session: vi.fn(),
@@ -794,7 +810,14 @@ describe('CompanyDecision', () => {
     const user = userEvent.setup()
     const processingRead = vi.fn(async () => ({
       jobs: [
-        { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+        {
+          id: 'research-job',
+          attempt_id: 'research-attempt',
+          stage: 'research',
+          subject_id: partA,
+          session_state: 'running',
+          chat_eligible: true,
+        },
       ],
     }))
     const processing = {

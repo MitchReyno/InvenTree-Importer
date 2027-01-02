@@ -90,7 +90,7 @@ export function everyChange(): ExistingPartChange[] {
 }
 
 /**
- * What builds a `/5` plan of `changes` to a Part already in InvenTree, and one stock line on it.
+ * What builds a plan of `changes` to a Part already in InvenTree, and one stock line on it.
  */
 export function changesPlanInput(
   changes: readonly ExistingPartChange[] = everyChange(),

@@ -550,6 +550,11 @@ describe('merging what identify mode found', () => {
       (await settledWork(fixture, published.id!)).label_suggestion,
       '1N4148W-7-F diodes (TK-1N4148)',
     )
+    assert.deepEqual(
+      (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lot.id)!
+        .label_suggestion,
+      { label: '1N4148W-7-F diodes (TK-1N4148)', proposal_id: published.id! },
+    )
   })
 
   test('a stock quantity change before the answer asks anew, and the decision covers the quantity its question showed', async (t) => {
@@ -590,7 +595,7 @@ describe('merging what identify mode found', () => {
     assert.strictEqual(stockOf(shown), '5')
 
     // The stock changes to 7 and Check again runs before the operator answers.
-    await fixture.db.pool.query("UPDATE fake_match_stock SET quantity='7' WHERE pk=900")
+    await fixture.db.pool.query("UPDATE fake_stock SET quantity='7' WHERE pk=900")
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
     assert.strictEqual(check.status, 202, JSON.stringify(check.value))
     await settleMatch(fixture, reader)

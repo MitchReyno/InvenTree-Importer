@@ -16,6 +16,7 @@ const names = {
 test('a lot group’s session is one row naming its lots, with the held lot waiting on Match', () => {
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Resistor batch"
       names={names}
       rows={[
@@ -63,6 +64,7 @@ test('a lot group’s session is one row naming its lots, with the held lot wait
 test('a session of one lot keeps its lot as its title and lists no lots', () => {
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Resistor batch"
       names={names}
       rows={[
@@ -88,6 +90,7 @@ test('a session of one lot keeps its lot as its title and lists no lots', () => 
 test('a one-lot group keeps its lot as its title and says when Match holds the lot', () => {
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Resistor batch"
       names={names}
       rows={[
@@ -126,6 +129,7 @@ test('a group’s folded attempts link to the lot page that shows them, and name
 
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Resistor batch"
       names={names}
       rows={[
@@ -176,6 +180,7 @@ test('a group’s folded attempts link to the lot page that shows them, and name
 test('a failed group’s Review link names the lot it opens, not the group', () => {
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Resistor batch"
       names={{ ...names, liveLots: new Set([S.lot(1), S.lot(2)]) }}
       rows={[

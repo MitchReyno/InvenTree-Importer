@@ -19,7 +19,7 @@ import { classifyScan, itemBarcodeHash, keyHash, type ScanSpecification } from '
 type Transport = ReturnType<typeof inventoryTransport>
 
 /**
- * Step 1 of a `/4` stock line (design D4): scan the run's own key just before the create. Only a
+ * Step 1 of a stock line (design D4): scan the run's own key just before the create. Only a
  * proven miss lets the create be sent; an owner stops the line as `attribution_key_taken`, and an
  * unreadable answer leaves it waiting for an explicit recovery.
  */

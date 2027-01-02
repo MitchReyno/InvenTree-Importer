@@ -26,7 +26,7 @@ interface TagsStep {
 }
 
 /**
- * A `/5` stock line's tags, after its link: read the item, set its tags only while it has none,
+ * A stock line's tags, after its link: read the item, set its tags only while it has none,
  * then read them back. InvenTree replaces every tag on an update, so tags the plan doesn't name
  * are never written over, and only the read-back confirms the step.
  */
@@ -70,7 +70,7 @@ export async function applyStockTags(
 /** The line's approved tags; the step itself names them only by digest. */
 function plannedTags({ context, step }: TagsStep) {
   const line = context.plan.operations.find((item) => item.operationKey === step.partSubjectId)
-  if (!line?.tags?.length) {
+  if (!line?.tags.length) {
     throw new Error('stock_tags_missing')
   }
   return line.tags

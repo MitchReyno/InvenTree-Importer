@@ -79,6 +79,7 @@ export function RestoredTab({
         batch={batch}
         retiredLotIds={retiredLots(batch)}
         restructureUnavailable
+        standing="updating"
         onDirtyChange={onDirtyChange}
       />
     )

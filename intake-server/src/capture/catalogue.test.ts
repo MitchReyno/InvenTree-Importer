@@ -181,6 +181,125 @@ describe('catalogue', () => {
     assert.strictEqual((named.results[0] as { path: string }).path, 'Memory')
   })
 
+  /** A row of `/api/parameter/template/` (`template_list_by_name.json`), as far as it is read. */
+  function template(pk: number, name: string, more: object = {}) {
+    return { pk, name, description: '', units: 'ohm', model_type: null, enabled: true, ...more }
+  }
+
+  const answer = (body: unknown) => async () =>
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+
+  test('a manufacturer search keeps each company’s other role, and a typed ID is read exactly', async () => {
+    const lists: ListOperation[] = []
+    const reads: ReadOperation[] = []
+    const both = { ...company(12, 'Nexperia 12', false), is_supplier: true }
+    const catalogue = reader(
+      async (operation) => {
+        lists.push(operation)
+        return page([both, company(13, 'Nexperia 1200', false)])
+      },
+      async (operation) => {
+        reads.push(operation)
+        return answer(both)()
+      },
+    )
+    const found = await catalogue.search('manufacturer', '12')
+    validate('CatalogueSearch', found)
+    assert.deepEqual(lists, [
+      { kind: 'list_manufacturer_companies', limit: 50, offset: 0, search: '12' },
+    ])
+    assert.deepEqual(reads, [{ kind: 'get_company', pk: '12' }])
+    const nexperia = {
+      kind: 'manufacturer' as const,
+      pk: '12',
+      name: 'Nexperia 12',
+      description: '',
+      supplier: true,
+    }
+    assert.deepEqual(found.results, [
+      nexperia,
+      { ...nexperia, pk: '13', name: 'Nexperia 1200', supplier: false },
+    ])
+    assert.deepEqual(found.exact_id, { status: 'found', record: nexperia })
+    validate('CatalogueCandidates', await catalogue.candidates('manufacturer'))
+  })
+
+  test('a template search keeps its units, and a typed ID is read exactly', async () => {
+    const lists: ListOperation[] = []
+    const reads: ReadOperation[] = []
+    const catalogue = reader(
+      async (operation) => {
+        lists.push(operation)
+        // Names and descriptions are searched, not IDs (`ParameterTemplateList.search_fields`).
+        const rows = [template(166, 'Fitted', { units: '' }), template(165, 'Resistance')]
+        return page(operation.search === '165' ? [] : rows)
+      },
+      async (operation) => {
+        reads.push(operation)
+        return answer(template(165, 'Resistance', { model_type: 'part.part' }))()
+      },
+    )
+    const named = await catalogue.search('parameter_template', 't')
+    validate('CatalogueSearch', named)
+    const found = await catalogue.search('parameter_template', '165')
+    validate('CatalogueSearch', found)
+    assert.deepEqual(lists, [
+      { kind: 'list_parameter_templates', limit: 50, offset: 0, search: 't' },
+      { kind: 'list_parameter_templates', limit: 50, offset: 0, search: '165' },
+    ])
+    assert.deepEqual(reads, [{ kind: 'get_parameter_template', pk: '165' }])
+    const resistance = {
+      kind: 'parameter_template' as const,
+      pk: '165',
+      name: 'Resistance',
+      description: '',
+      units: 'ohm',
+    }
+    assert.deepEqual(named.results, [
+      { ...resistance, pk: '166', name: 'Fitted', units: '' },
+      resistance,
+    ])
+    assert.deepEqual(found.exact_id, { status: 'found', record: resistance })
+    validate('CatalogueCandidates', await catalogue.candidates('parameter_template'))
+  })
+
+  test('a record the picker can’t use is not found by ID, and makes a list that holds it unavailable', async () => {
+    for (const [model, row] of [
+      ['manufacturer', company(7, 'Supplier only')],
+      ['parameter_template', template(7, 'Tolerance', { enabled: false })],
+      ['parameter_template', template(7, 'Lead time', { model_type: 'company.company' })],
+    ] as const) {
+      const label = `${model} ${row.name}`
+      const catalogue = reader(async () => page([]), answer(row))
+      assert.deepEqual(
+        (await catalogue.search(model, '7')).exact_id,
+        { status: 'not_found' },
+        label,
+      )
+      await expect(reader(async () => page([row])).search(model, 'x'), label).rejects.toThrow(
+        /catalogue_unavailable/,
+      )
+    }
+  })
+
+  test('a template row without its units, model or state makes the search unavailable', async () => {
+    for (const more of [
+      { units: undefined },
+      { units: 5 },
+      { units: 'x'.repeat(2049) },
+      { model_type: undefined },
+      { model_type: 7 },
+      { enabled: undefined },
+      { name: '' },
+    ]) {
+      const rows = [template(165, 'Resistance', more)]
+      await expect(
+        reader(async () => page(rows)).search('parameter_template', 'Resistance'),
+        JSON.stringify(more),
+      ).rejects.toThrow(/catalogue_unavailable/)
+    }
+  })
+
   test('candidate snapshot is independent of strict search and bounded with visible truncation', async () => {
     const lists: ListOperation[] = []
     const names = Array.from({ length: 620 }, (_, index) => `Location ${index}`)
@@ -316,10 +435,19 @@ describe('catalogue', () => {
       offset: 0,
       search: 'ICs memory',
     })
+    await transport.list(binding, {
+      kind: 'list_manufacturer_companies',
+      limit: 50,
+      offset: 0,
+      search: 'nexp',
+    })
+    await transport.list(binding, { kind: 'list_parameter_templates', limit: 50, offset: 0 })
     assert.deepEqual(urls, [
       'http://127.0.0.1:9/api/stock/location/?limit=100&offset=200&ordering=name&search=a%26b%3Dc',
       'http://127.0.0.1:9/api/company/?is_supplier=true&limit=50&offset=0&ordering=name',
       'http://127.0.0.1:9/api/part/category/?limit=50&offset=0&ordering=name&search=ICs+memory',
+      'http://127.0.0.1:9/api/company/?is_manufacturer=true&limit=50&offset=0&ordering=name&search=nexp',
+      'http://127.0.0.1:9/api/parameter/template/?enabled=true&for_model=part.part&limit=50&offset=0&ordering=name',
     ])
     for (const operation of [
       { kind: 'list_locations', limit: 0, offset: 0 },
@@ -329,6 +457,8 @@ describe('catalogue', () => {
       { kind: 'list_locations', limit: 10.5, offset: 0 },
       { kind: 'list_parts', limit: 10, offset: 0 },
       { kind: 'list_locations', limit: 10, offset: 0, search: 'x'.repeat(101) },
+      { kind: 'list_manufacturer_companies', offset: 0 },
+      { kind: 'list_parameter_templates', limit: 10, offset: 0, search: 'line\nbreak' },
     ]) {
       await expect(transport.list(binding, operation as ListOperation)).rejects.toThrow(
         /list_operation_refused/,
@@ -345,7 +475,7 @@ describe('catalogue', () => {
         { kind: 'list_locations', limit: 1, offset: 0 },
       ),
     ).rejects.toThrow(/target_binding_mismatch/)
-    assert.strictEqual(urls.length, 3)
+    assert.strictEqual(urls.length, 5)
   })
 
   test('bounded body reader cancels a stalled or oversized target body', async () => {
@@ -434,8 +564,6 @@ describe('catalogue', () => {
   })
 
   test('a lookup answered with another company is unavailable; a company no longer a supplier is not found', async () => {
-    const answer = (body: unknown) => async () =>
-      new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
     const other = reader(async () => page([]), answer(company(43, 'Other', false)))
     assert.deepEqual(await other.record('supplier', '42'), { status: 'unavailable' })
     const lapsed = reader(async () => page([]), answer(company(42, 'Lapsed', false)))

@@ -192,13 +192,14 @@ describe('inventory-match-fake', () => {
     })
     const unrelated = await reader.list({ kind: 'list_category_parameters', category: '90' })
     assert.deepEqual(unrelated.kind === 'found' ? unrelated.rows.map((row) => row.pk) : [], ['313'])
-    // InvenTree skips an unknown category's filter, so the caller must filter locally.
+    // InvenTree skips an unknown category's filter, so the caller must filter locally. One below
+    // the generated PKs counts as known, though nobody seeded it.
     const unknown = await fetch(
-      `${fake.origin}/api/part/category/parameters/?category=999&limit=200&offset=0`,
+      `${fake.origin}/api/part/category/parameters/?category=14999&limit=200&offset=0`,
     )
     const all = (await unknown.json()) as { count: number }
     assert.strictEqual(all.count, 104)
-    assert.deepEqual(await reader.list({ kind: 'list_category_parameters', category: '999' }), {
+    assert.deepEqual(await reader.list({ kind: 'list_category_parameters', category: '14999' }), {
       kind: 'unavailable',
       reason: 'over_bound',
     })
@@ -300,6 +301,15 @@ describe('inventory-match-fake', () => {
     )
   })
 
+  test('a connection test reads the version, with any token', async () => {
+    const root = await fetch(`${fake.origin}/api/`, { headers: { authorization: 'Token any' } })
+    assert.deepEqual(await root.json(), {
+      server: 'InvenTree',
+      version: '0.17.10',
+      apiVersion: 300,
+    })
+  })
+
   test('a read fault makes Match reads unavailable, not empty', async () => {
     await fake.fault('read_unavailable')
     try {
@@ -310,25 +320,5 @@ describe('inventory-match-fake', () => {
     } finally {
       await fake.fault('none')
     }
-  })
-
-  test('without its Match tables, as the dev fake runs, a list answers an empty page', async () => {
-    await fake.close()
-    await db.pool
-      .query(`DROP TABLE fake_match_part, fake_match_manufacturer_part, fake_match_supplier_part,
-    fake_match_stock, fake_match_parameter, fake_match_attachment, fake_match_category,
-    fake_match_category_parameter`)
-    fake = await inventoryFake(db.pool, 0, true, true, false)
-    const devReader = readerFor(fake.origin)
-    assert.deepEqual(
-      await devReader.list({ kind: 'list_stock', part: '12', limit: 20, offset: 0 }),
-      {
-        kind: 'found',
-        count: 0,
-        rows: [],
-      },
-    )
-    const created = await db.pool.query("SELECT to_regclass('fake_match_stock') AS present")
-    assert.strictEqual(created.rows[0].present, null, 'an uninitialized fake creates no tables')
   })
 })

@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { CHANGE_PROMISES, type ChangePromise } from '@invimport/contracts'
 import { answerEffect } from '#test/support/create-answers.ts'
@@ -37,7 +38,7 @@ async function valueBatch(t: TestContext) {
 
 /** Someone deletes the parameter a value replaces. */
 const deleteTolerance = ({ fixture }: Batch) =>
-  fixture.db.pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [tolerance.pk])
+  fixture.db.pool.query('DELETE FROM fake_parameter WHERE pk = $1', [tolerance.pk])
 
 async function supplierBatch(t: TestContext) {
   const batch = await releasedBatch(t)
@@ -87,12 +88,18 @@ async function otherNumber(t: TestContext) {
 }
 
 /**
- * A round that kept the one record of `kind` as it was found, changed by `change`, and was refused
- * the stock. Gives the record's ID.
+ * A round that kept the one record of `kind` as someone had changed it, its `column` now
+ * `found`, and was refused the stock. Gives the record's ID.
  */
 async function keptRound(
   batch: Batch,
-  { kind, fault, family, change }: Record<'kind' | 'fault' | 'family' | 'change', string>,
+  {
+    kind,
+    fault,
+    table,
+    column,
+    found,
+  }: Record<'kind' | 'fault' | 'table' | 'column' | 'found', string>,
 ) {
   const { fake, fixture } = batch
   const { pool } = fixture.db
@@ -103,8 +110,8 @@ async function keptRound(
   await fake.fault('none')
   const lost = (await batch.states(runId)).find((state) => state.kind === kind)!
   const { rows } = await pool.query(
-    `UPDATE fake_supported SET body = body || $2::jsonb WHERE family = $1 RETURNING pk::text`,
-    [family, change],
+    `UPDATE ${table} SET ${column} = $1 WHERE pk >= $2 RETURNING pk::text`,
+    [found, FIRST_PKS.supported],
   )
   const remotePk = rows[0].pk as string
   await answerEffect(batch, runId, lost.operationKey, { kind: 'name_record', remotePk })
@@ -114,20 +121,22 @@ async function keptRound(
   return remotePk
 }
 
-const keptSupplier = (batch: Batch, change = '{"SKU": "SKU-9"}') =>
+const keptSupplier = (batch: Batch, column = 'sku', found = 'SKU-9') =>
   keptRound(batch, {
     kind: 'add_supplier_part',
     fault: 'supplier_part_create_lost',
-    family: 'supplier',
-    change,
+    table: 'fake_supplier_part',
+    column,
+    found,
   })
 
 const keptFill = (batch: Batch) =>
   keptRound(batch, {
     kind: 'parameter_fill',
     fault: 'parameter_fill_drop',
-    family: 'parameter',
-    change: '{"data": "0.25 W"}',
+    table: 'fake_parameter',
+    column: 'data',
+    found: '0.25 W',
   })
 
 /**
@@ -367,7 +376,7 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
         parameters: [{ pk: 3009, template: power, data: '', model_type: 'part', model_id: 144 }],
       })
       const step = await released(batch, () =>
-        batch.fixture.db.pool.query('DELETE FROM fake_match_parameter WHERE pk = 3009'),
+        batch.fixture.db.pool.query('DELETE FROM fake_parameter WHERE pk = 3009'),
       )
       assert.strictEqual(step('parameter_fill').conflict, 'parameter_missing')
 
@@ -399,7 +408,7 @@ const CASES: Record<ChangePromise, Case | Record<string, Case>> = {
     async 'a company part that is another company’s'(t) {
       const batch = await supplierBatch(t)
       await batch.fake.setCompanyRoles(String(maker.pk), { manufacturer: true, supplier: true })
-      await keptSupplier(batch, `{"supplier": "${maker.pk}"}`)
+      await keptSupplier(batch, 'supplier', String(maker.pk))
 
       assert.include(await batch.planned(), 'add_supplier_part')
     },

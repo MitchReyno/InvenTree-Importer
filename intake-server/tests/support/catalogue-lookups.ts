@@ -1,8 +1,8 @@
 import { catalogueLookupServer } from '#/agents/catalogue-lookup/serve.service.ts'
 import { lookupReaders } from '#/agents/catalogue-lookup/readers.service.ts'
 import type { ListOperation, MatchListOperation, ReadOperation } from '#/inventory/transport.ts'
-import { COMPANY_SEARCHED } from '#test/fixtures/inventree-1.5.0-catalogue-fake.ts'
-import { byName, found } from '#test/fixtures/inventree-1.5.0-search.ts'
+import { COMPANY_SEARCHED } from '#test/fixtures/mock-inventree/catalogue.ts'
+import { byName, found } from '#test/fixtures/mock-inventree/search.ts'
 import type { Batch } from './lot-pipeline.ts'
 import { successorOf } from './stage-briefs.ts'
 import { result, tools } from './stage-outputs.ts'
@@ -108,7 +108,7 @@ const page = <Row>(found: readonly Row[], limit: number) =>
   json({ count: found.length, next: null, previous: null, results: found.slice(0, limit) })
 
 /**
- * InvenTree's category, template, link, company and tag lists, and the details of all but tags, searched as `inventree-1.5.0-search.ts` does.
+ * InvenTree's category, template, link, company and tag lists, and the details of all but tags, searched as `mock-inventree/search.ts` does.
  * `pause` runs before each answer.
  */
 export function inventreeCatalogue(targetContextId: string) {

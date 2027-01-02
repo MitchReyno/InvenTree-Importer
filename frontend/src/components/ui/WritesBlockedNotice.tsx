@@ -14,8 +14,13 @@ import { Button } from './Button'
 export function WritesBlockedNotice() {
   const blocked = useWritesBlocked()
   const handoff = useBoundaryHandoff()
-  const heldMessages = useHeldPendingMessages()
-  const heldSends = useHeldPendingSends()
+  const kept = useHeldPendingMessages()
+  const heldMessages = kept.filter(({ sent }) => !sent)
+  // What went out may be queued, whichever store keeps it.
+  const heldSends = [
+    ...useHeldPendingSends().map(({ key, text }) => ({ key, text })),
+    ...kept.filter(({ sent }) => sent).map(({ id, text }) => ({ key: id, text })),
+  ]
   const access = useAccessControl()
   if (blocked === null) {
     return null

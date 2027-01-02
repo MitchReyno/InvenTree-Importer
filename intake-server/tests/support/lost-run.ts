@@ -7,7 +7,7 @@ import type { FakeExecutor } from './fake-executor.ts'
 import { createdText, onCreate, type Fields, type Instead } from './fake-inventory.ts'
 import type { NewRecords } from './new-records-plan.ts'
 
-/** The stock line of a plan that only makes stock, as `/4` sends it. */
+/** The stock line of a plan that only makes stock. */
 const LINE = { part: EXISTING_PART, location: '43', quantity: 2.5 }
 
 interface Lost extends Pick<FakeExecutor, 'heldStock'> {
@@ -23,7 +23,7 @@ interface Lost extends Pick<FakeExecutor, 'heldStock'> {
 export async function lostRun(
   t: TestContext,
   {
-    records = { version: 4, makes: 'stock' },
+    records = { makes: 'stock' },
     kind = 'create_stock',
     instead,
     heldStock,

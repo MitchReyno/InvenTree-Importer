@@ -8,7 +8,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { generator } from '#test/support/continuation.ts'
 import { answerEffect, type AnswerOptions } from '#test/support/create-answers.ts'
-import { fifthEffectsFixture, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, type Effects } from '#test/support/effects-fixture.ts'
 import { assertModelled, assertRefusalsSettled } from '#test/support/part-effects.ts'
 
 useSystemClock()
@@ -101,7 +101,7 @@ describe('answers-sequence', () => {
     stopping: boolean
     reached: Set<string>
   }
-  type Item = Awaited<ReturnType<FourthEffects['fixture']['fake']['items']>>[number]
+  type Item = Awaited<ReturnType<Effects['fixture']['fake']['items']>>[number]
 
   /** A line that asks for no location takes an item anywhere, since its Part's default may apply. */
   const isEqual = (item: Item, { location }: World) =>
@@ -113,13 +113,13 @@ describe('answers-sequence', () => {
     sets.set(line, new Set([...of(sets, line), ...pks]))
   }
 
-  async function madeStands(f: FourthEffects, world: World, line: Line) {
+  async function madeStands(f: Effects, world: World, line: Line) {
     const pk = world.made.get(line)
     return (await f.fixture.fake.items()).some((item) => item.pk === pk)
   }
 
   /** The line whose item an event is about: the unknown one, or any that made one. */
-  async function madeLine(f: FourthEffects, runId: string, world: World) {
+  async function madeLine(f: Effects, runId: string, world: World) {
     const unknown = (await f.states(runId)).find(
       (state) => state.certainty === 'unknown' && world.lines.has(state.operationKey),
     )
@@ -130,7 +130,7 @@ describe('answers-sequence', () => {
   /** The events that add an item. */
   const ADDS: ReadonlySet<Event['kind']> = new Set(['equal', 'equal_old', 'other', 'land_made'])
 
-  async function land(f: FourthEffects, runId: string, step: Event, world: World) {
+  async function land(f: Effects, runId: string, step: Event, world: World) {
     const { fake } = f.fixture
     const placed = world.location ?? world.defaultLocation
     const equal = { part: PART, location: placed, quantity: QUANTITY }
@@ -205,7 +205,7 @@ describe('answers-sequence', () => {
   const describeEvent = (step: Event) => ('value' in step ? `fault=${step.value}` : step.kind)
 
   /** Notes what a create really made, and does to the focused one's item what its focus says. */
-  async function received(f: FourthEffects, line: Line, focused: Line, world: World) {
+  async function received(f: Effects, line: Line, focused: Line, world: World) {
     const known = new Set(world.made.values())
     const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
       'SELECT pk::text FROM fake_stock WHERE request_id IS NOT NULL ORDER BY pk',
@@ -235,14 +235,14 @@ describe('answers-sequence', () => {
     malformed: 'malformed',
   }
 
-  async function sendingLine(f: FourthEffects, runId: string, world: World, intentId?: string) {
+  async function sendingLine(f: Effects, runId: string, world: World, intentId?: string) {
     const own = (await f.states(runId)).find((state) => state.createIntentId === intentId)
     return own && world.lines.get(own.operationKey)
   }
 
   /** The checkpoint of one attempt: the focus at the focused create, then events by chance. */
   function events(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     world: World,
     random: Random,
@@ -274,7 +274,7 @@ describe('answers-sequence', () => {
     }
   }
 
-  async function posts(f: FourthEffects) {
+  async function posts(f: Effects) {
     return (await f.requests('POST', '/api/stock/')).length
   }
 
@@ -298,7 +298,7 @@ describe('answers-sequence', () => {
    * - an unknown create always has something the operator can do;
    * - a write InvenTree refused is over (`assertRefusalsSettled`).
    */
-  async function invariants(f: FourthEffects, runId: string, world: World) {
+  async function invariants(f: Effects, runId: string, world: World) {
     const states = await f.states(runId)
     await assertRefusalsSettled(f, runId, states)
     const lines = states.filter((state) => world.lines.has(state.operationKey))
@@ -332,12 +332,7 @@ describe('answers-sequence', () => {
   }
 
   /** The equal items the operator's "nothing was made" had to be about, by what stands now. */
-  async function contradicting(
-    f: FourthEffects,
-    states: SupportedState[],
-    line: Line,
-    world: World,
-  ) {
+  async function contradicting(f: Effects, states: SupportedState[], line: Line, world: World) {
     const standing = new Set(
       (await f.fixture.fake.items()).filter((item) => isEqual(item, world)).map((item) => item.pk),
     )
@@ -354,7 +349,7 @@ describe('answers-sequence', () => {
   }
 
   async function assertSettled(
-    f: FourthEffects,
+    f: Effects,
     states: SupportedState[],
     state: SupportedState,
     world: World,
@@ -387,7 +382,7 @@ describe('answers-sequence', () => {
 
   /** What an operator who knows what happened says, or null when a check comes first. */
   async function trueAnswer(
-    f: FourthEffects,
+    f: Effects,
     states: SupportedState[],
     state: SupportedState,
     world: World,
@@ -408,7 +403,7 @@ describe('answers-sequence', () => {
   }
 
   async function anyAnswer(
-    f: FourthEffects,
+    f: Effects,
     state: SupportedState,
     random: Random,
   ): Promise<GivenAnswer | null> {
@@ -427,7 +422,7 @@ describe('answers-sequence', () => {
 
   /** Gives an answer, noting what it says. It sends no write, whatever lands meanwhile. */
   async function give(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     state: SupportedState,
     answer: GivenAnswer,
@@ -470,12 +465,7 @@ describe('answers-sequence', () => {
       .join(' ')
 
   /** Runs one attempt, whose crash or refusal is part of the sequence. */
-  async function attempt(
-    f: FourthEffects,
-    world: World,
-    log: string[],
-    work: () => Promise<unknown>,
-  ) {
+  async function attempt(f: Effects, world: World, log: string[], work: () => Promise<unknown>) {
     world.stopping = false
     try {
       await work()
@@ -497,7 +487,7 @@ describe('answers-sequence', () => {
     states.find((state) => state.certainty === 'unknown' && world.lines.has(state.operationKey))
 
   /** The one recovery to select next besides an answer, or none. */
-  async function nextRecovery(f: FourthEffects, runId: string, states: SupportedState[]) {
+  async function nextRecovery(f: Effects, runId: string, states: SupportedState[]) {
     const required = (await f.snapshot(runId)).state === 'recovery_required'
     const choices = offered(states, required).flatMap(({ state, result }) => {
       const { recovery_action: action } = result
@@ -508,7 +498,7 @@ describe('answers-sequence', () => {
   }
 
   /** Once events stop, an operator who answers truly ends the run whatever came before. */
-  async function drain(f: FourthEffects, runId: string, world: World, log: string[]) {
+  async function drain(f: Effects, runId: string, world: World, log: string[]) {
     world.focused = true
     const checkpoint = async (phase: string, request: string, intentId?: string) => {
       const sent = phase === 'response_received' && request === 'create'
@@ -546,7 +536,7 @@ describe('answers-sequence', () => {
   async function sequence(seed: number) {
     const random = generator(seed)
     const log: string[] = []
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const location = random.chance(0.5) ? LOCATION : null
       const { runId } = await f.reserve({

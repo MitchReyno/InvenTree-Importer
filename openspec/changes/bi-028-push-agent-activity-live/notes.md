@@ -16,6 +16,8 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - Added a client API level, not in the original design: two adjacent PR-B builds both speak `/2`, so no 1002 forces an open tab to reload across a deploy or rollback. Every request carries `X-Intake-Client-Level`; the server accepts only the write-contract levels it supports and refuses missing, older and newer ones with update-required before any mutation, except exact receipt replay. PR-B1 introduces it and PR-B2, PR-B4 and PR-B5 move it.
 
+- **2027-01-02, the actor-wide lane is gone.** The header read no longer carries another target context's lane (#1291), so [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, corrected the reason for the 45 s read and the "Lane occupancy outside the subscription" scenario in the `live-updates` delta. The read itself is unchanged. The design's "Actor-wide lane" describes the earlier state.
+
 ## Unexpected challenges
 
 - The projection pass's 5 s deadline equals the pool's 5 s `statement_timeout`. The deadline starts first (at queueing), so it normally wins and the socket closes with reason `projection_deadline`; if the statement timeout wins, the close is still 1012, with `projection_unavailable`. The process test asserts the code, not the reason.
@@ -439,3 +441,353 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 5 (`00994324`): nothing blocking. Its two minor findings, about a refused retry's text in a box that isn't on screen, are in `#1359`.
   - Merging `#1347`, which took read level 8 and client level 5: this change's history fields are read level 9, and client level is 6 because the same chat request now reaches only the session it names. The older-build schema model had never listed these fields; it now does, and both history tests check a level 8 build over HTTP.
   - Merging `#1350`, `#1360` and `#1370`, which took migrations `0091` to `0093`: this change's migration is `0094`, with its SQL unchanged. Older `#1348` commits use the earlier numbers.
+
+- PR-B3 merged as #1763 (`065a2ceac`).
+
+- PR-B4 is split into PR-B4a and PR-B4b (tasks, section 6). Departures in PR-B4a:
+  - Receipt-only and the Ask source are query options, because the inbox body is frozen for older tabs (`contracts/TESTING.md`, "Changing a browser write").
+
+  - The Ask source is the record's key, not an ID: records have no stored ID of their own.
+
+  - A receipt-only miss frees the text for a new message rather than leaving only Discard, since the server has said nothing was queued.
+
+  - Only the HTTP route treats a message that names no session as an older tab's. Callers inside the server still may name none.
+
+  - The Images read now fills its `attempt_id`, which was optional and never sent. Its session links therefore open the session that made the crops, not the lot's latest.
+
+  - Fixed here: `#1729`, `#464`, and the three message callers of `#1439` (its token row stays open). `#461` and `#1359`, both about drafts, go with PR-B4b.
+
+  - Numbers: this PR uses client level 21 and migration `0132`. BI-011's #1784 took 20 and `0131` by merging first, and the ledger refuses a skipped level.
+
+  - Pre-review pass (sends, each caller, each refusal, a session ending mid-send, a form closed mid-send). Found and fixed, each with a test:
+    - A refusal followed by the session's end hid the form with its reason and the operator's text, in Tell Examine and Records Ask. Both now stay while there is a failure to read.
+    - A form closed and opened again during a send kept showing the sent text after it arrived, so Send would have queued it twice. Both forms now read their text from the store.
+    - Records Ask could hold the navigation guard with nothing on screen.
+
+  - Readers checked: every user of `pending-messages.ts` and `pending-sends.ts`, and every HTTP sender to the inbox route (searched `/inbox` across the repository); all name their session.
+
+  - Round 1 (`gpt-6.2-sol` on `9d5847485`): four blocking and two minor. One rule covers the four: an unresolved request stays reachable and is described correctly wherever it shows. All fixed but the second minor, which is PR-B4b's.
+    - Archiving the batch hid Tell Examine's recovery. The form now stays for a message already sent, and its Processing read stops.
+    - A Records Ask lost its control when its field stopped coming from a step. Searching for what else removes a control (`AskControl` in `RecordFields.tsx` and `ParameterMatrix.tsx`) found a settled conflict and a record that goes. `HiddenRequests.tsx` shows any unresolved Ask no control on screen shows. A sharper-photo request whose photo goes is kept the same way.
+    - A retry refused for access said the message "wasn't saved". It now says the first send is still unconfirmed, in Images redo too. Other commands keep the general wording, which is #1457.
+    - The update and restore banner listed sent messages as unsent drafts.
+    - Minor: an Ask's retry could insert after the record's revision moved. It now asks only for the receipt.
+
+  - Impact check before round 2: readers of `useHeldPendingMessages` (only the banner) and `hasPendingMessages` (unchanged). `useShowsRequest` is set and cleared by mounting, counted, so two controls for one message don't clear each other. A hidden Ask only looks up its receipt, so it can't queue anything.
+
+  - Round 2 (`90948bf16`): one blocking and three minor, one of them PR-B4b's. Two rounds found recovery that went with its form, so the reason a send failed now sits in `pending-messages.ts` beside its text, set by the answer and cleared by an edit, a discard or a new attempt.
+    - A refusal that landed after its field had gone was lost. Any refused or unresolved Ask with no control on screen now shows.
+    - Dismissing an old refusal could delete a newer draft. Editing the text now retires the refusal.
+    - A lookup for a removed photo's request now says it was queued.
+
+  - Impact check before round 3: `problem` is read by Tell Examine, Ask and the hidden Asks only. Siblings with their own state: the chat box puts refused text back in its stored draft even after it unmounts, sharper-photo requests have their own store, and Images redo is held by the navigation guard.
+
+  - Round 3 (`318431a97`): two blocking, one PR-B4b's. Three rounds found the same class, so the rule is now written down and tested as a whole: a sent message stays in sight until its outcome has been told, and only its own Discard drops it.
+
+    - Discarding edits also dropped sent Asks and their keys, so asking again could queue twice. `clearDrafts` drops unsent text only. An unresolved Ask no longer counts as an edit, which would have blocked opening another record for good; closing the tab asks first instead.
+    - A receipt found after the session ended, or after the form had gone, was never told. Arrival is now kept in the store until a form or `HiddenRequests.tsx` says so.
+    - `HiddenRequests.sequence.test.tsx` runs sends, lost answers, hidden and reopened forms, edits, discards and ended sessions in random order. It failed when each of three rules was removed, and found one more bug: a form closed and reopened during a send never said the message arrived. 1,000 sequences pass at the deep count.
+
+    | Kept message field | Meaning                         | Set by          | Cleared by                                    | Read by                             | Invariant                                    |
+    | ------------------ | ------------------------------- | --------------- | --------------------------------------------- | ----------------------------------- | -------------------------------------------- |
+    | `text`             | What the form holds             | Typing, a send  | Arrival, its own Discard, a discard of drafts | The forms, the update banner        | Equals the request's text while there is one |
+    | `request`          | Sent, and its answer not known  | A send or retry | Arrival, a definite refusal, its own Discard  | Retry, the banner, the tab's prompt | Never changes between a send and its retries |
+    | `problem`          | Why the last attempt failed     | Its answer      | An edit, a new attempt, its own Discard       | The forms, `HiddenRequests.tsx`     | Only beside the text it is about             |
+    | `queued`           | It arrived, and nobody has said | Its receipt     | The form or `HiddenRequests.tsx` that says so | The forms, `HiddenRequests.tsx`     | Alone: no text or request beside it          |
+
+  - Round 4 (`2cc39b88e`): one blocking and three minor, one PR-B4b's.
+    - Sharper-photo requests had their own store in `Batch.tsx`, lost on leaving the batch. They now use `pending-messages.ts` like the rest, and that store is gone. `HiddenRequests.tsx` (first named `HiddenAsks.tsx`) covers a photo that has gone, which also fixes a minor finding about its receipt.
+    - A receipt lookup can overtake the first request, say it was never queued, and be followed by both. `sendRequest` now keeps the key of a message a lookup didn't find, so the same message sent again is taken once. #1799 was filed for this and closed, since it is fixed before merge.
+
+  - Impact check before round 5: where each sender keeps its request. Chat uses `pending-sends.ts`; Tell Examine, Ask and sharper photo use `pending-messages.ts`, both outside any component. Images redo keeps its own in the form, which the navigation guard holds open. All six go through `sendRequest`.
+
+  - Round 5 (`ab81d31ef`): one blocking and two minor, one PR-B4b's.
+    - Images redo still held its request in its form. An answer saved from the session drawer mounts Processing again, and the navigation guard doesn't see that, so the request and its key were lost. The check before round 5 was wrong to rely on the guard. Redo now uses the shared store, by lot, so no sender keeps a request in a component.
+    - After a lookup that misses, editing the text and sending it can still queue both. The page no longer says "never queued", only that the server has no record of it. The rest is open as #1799 (Medium, introduced here), with its TODO in `agent-requests.ts`.
+
+  - Impact check before round 6: searched `useRetainedCommand(` for messages to agents and found none left; its other users are edits and commands. A request from before a restore or update can't be retried from any form, which the shared hook now checks.
+
+  - Round 6 (`02c0ccd4c`): one blocking and three minor, one PR-B4b's.
+    - A redo refused after its page had mounted again showed a fresh form in place of its words. The refused text now stays until it is dismissed or a new draft starts.
+    - The key a missed message keeps was worked out at each send, so another form's success could change it. `keyFor` now chooses it once, before the request is kept.
+    - The API message and the design said a missed message was never queued. Both now say only that there is no record of it.
+
+  - Round 7 (`27651b135`): one blocking and one minor, which is PR-B4b's. Closing the tab asked first for messages in `pending-messages.ts` but not for the chat boxes' in `pending-sends.ts`. It now asks `hasUnsavedStores`, the one check over every store of unsaved work, so drafts and unanswered field answers off screen are covered too (part of #1359).
+
+  - Round 8 (`49bbd58a4`): one blocking and one minor, which is PR-B4b's. An Ask whose field changed before its answer arrived read "Asked" about the new value, and hid Ask for it. "Asked" now needs the step and value it was sent about; otherwise the message is told by its words and Ask stays. Siblings: Tell Examine and sharper photo are about no value, and Images redo's status names none.
+
+  - Round 9 (`a24575374`): one blocking and two minor, one of them PR-B4b's. Both fixed: a conflict whose alternatives changed still read "Asked", since only its chosen value was compared; and dismissing a refused sharper-photo request brought back the last one's success. Every place that tells an arrival was checked for an earlier answer outliving a new send: Tell Examine and Images redo clear theirs when sending, and Ask has no button while it shows one.
+
+  - Round 10 (`f2aaf8f6b`): one blocking and one minor, which is PR-B4b's. A receipt for a replaced session read "Asked" for the new one. Rounds 8 to 10 each found one thing "Asked" didn't compare, so the rule is now whole: it holds only while the step, value, record and session are those the message was about. The Capture revision is left out on purpose.
+
+  - Round 11 (`31f346999`): one blocking and one minor, which is PR-B4b's. The chat box kept a refused message's text but not its reason, which went with the drawer. The reason now sits with the draft, as for every other sender.
+
+  - Round 12 (`7d2b88c95`): one marked blocking, one minor and one PR-B4b's.
+    - A job page that follows a newer session hides the older one's unconfirmed message. Pre-existing, and rated minor and PR-B4b's in rounds 7 and 8. Decision: not blocking here. It needs the session binding PR-B4b builds, so it is recorded in #1359 and task 6, with the TODO in `SessionPage.tsx`.
+    - Fixed: a redo's confirmation now says its reply is in the session it went to, since the section may by then link to a newer one.
+
+  - Round 13 (`9edeac0d6`): nothing blocking, two minor, both introduced here and fixed. A sent Ask couldn't be checked while the Records read failed; it now shows beside that state. The key kept for a missed message survived a database restore; adopting a restored history now drops them, and a lookup still out can't put one back. Searched `adoptHistory(`: `App.tsx` is its only caller.
+
+  - Round 14 (`467b85463`): nothing blocking, two minor. Sending the same text again after a missed lookup can be called a refused first send if access has expired (added to #1799), and the drawer can close over a message still out when its session is replaced (pre-existing, added to #1359 for PR-B4b). CI then found one refusal's wording outside the list in `promises.policy.test.ts`; it now uses the listed sentence.
+
+- PR-B4a merged as #1791 (`ead1b0976`). Decisions in PR-B4b:
+  - One message box serves both session views. It sits outside the history-loading branch and keeps its place in the page as the history loads, so focus and text survive.
+
+  - Each session keeps its own chat draft, as before, and the box writes to one session. Rounds 1 to 5 reviewed a single draft for the lot with a stored address (`writtenFor`); after round 5 that was dropped (below).
+
+  - An earlier session's page shows only text written for that session, and its box is closed even before its history loads.
+
+  - The box answers for the shown session's unsettled messages and the lot's own to its other sessions (#1359). Retry to another session asks only for the receipt. A drawer with a message out stays open when its session is replaced.
+
+  - `recipientOf` uses `chat_eligible` too, so Tell Examine, sharper photo, Ask and Images redo follow the same rule as the chat box.
+
+  - `archived` is required in the snapshot, since the server always sends it. `chat_eligible` stays optional: only a job with a session has it.
+
+  - The Processing read makes one more query, whatever the number of lots, so its budget in `read.query-counts.integration.test.ts` went from 153 to 155 (it is 154 now).
+
+  - Tests: `SessionComposer.sequence.test.tsx` mixes typing, sends, lost answers, replacements, archives, reads and leaving the page. The rules it catches when removed are listed after round 5.
+
+  - Impact check: searched `session_state` beside an attempt for other places that decide whether a message can go (`recipientOf` was the only one), `chatDraftKey` and `usePendingSends` for every reader of the two stores, and `sendUnavailable` for both views.
+
+  - Round 1 (`ec10df0ec`): two blocking and one minor, all fixed.
+    - With Processing ahead of the history, a new draft was bound to a session the page didn't show yet. It is now bound to the one on screen, and asks before it goes to the newer one.
+    - A refused message was merged into a draft written for another session, and took that draft's address. It now waits apart from it (status `refused` in `pending-sends.ts`), with "Put it in the message box" and Discard.
+    - A message recovered by Retry on a closed box, or in a drawer kept only for it, ended with nothing said. The box now names it as queued whatever its state, and such a drawer stays until it is closed.
+
+  - Impact check before round 2: every reader of a send's status. `refused` counts as unsaved, is copyable when writes are blocked, never shows in the transcript, and doesn't hold back a new message or Start fresh. The sequence test gained a history that lags behind Processing, and catches both blocking bugs when put back.
+
+  - Round 2 (`5da214e5f`): one blocking and one minor, both fixed.
+    - With Processing ahead of the history, the box offered "Use it for this session" while meaning one the page didn't show. It now says a newer session isn't shown yet and offers "Use it for the newer session". A refused message put back in the box is for the session on screen.
+    - A recovered message's confirmation was kept in the box that retried it, so changing view lost it. It is now in `pending-messages.ts`, under `recoveredKey`, until dismissed, the next send or the drawer closing.
+
+  - Rule behind rounds 1 and 2: what the operator acts on is the session on screen, and how a message ended is kept in a store, never in a box. Impact check before round 3: every place that sets `writtenFor` (typing, a refusal, put back, retarget) and every end of a send (queued, refused, unknown, discarded). Two gaps showed: the store dropped a send before its result was kept, which closed a drawer held for it, and the drawer heard of a returned draft one render late. The result is now kept first, and the drawer reads the draft from its store.
+
+  - Round 3 (`0c85371be`): one blocking and one minor, both fixed.
+    - A draft already written for the newer session could be sent from a view whose cached history still showed the earlier one, and Retry could insert there too. It was the third case of one class, so the rule is now checked in one place: nothing new goes to a session that isn't on screen until the operator agrees in that view, and that holds for one send. Retry of such a message asks only for the receipt.
+    - A message retried through another lot of a group told its result under the lot it was sent through. It is told where Retry was pressed.
+
+  - The sequence test now checks that rule on every request, and adds a view with a cached, older history. It failed with the send half removed (three of three at the CI count) and with the retry half removed (one of three, and always in `SessionComposer.test.tsx`).
+
+  - Round 4 (`c63e162d1`): two blocking, both fixed.
+    - On a page whose history lagged, a message sent to the newer session appeared in the earlier one's transcript. The transcript now shows what was sent to the session it shows.
+    - An earlier session's page, before Processing had loaded, showed the newer session's draft in an open box, where typing replaced it. A page or drawer not yet known to be current hides a draft for another session and keeps its box closed, and closing such a drawer keeps the draft.
+
+  - Impact check before round 5: each thing these views show, and the session it comes from. The transcript, its overlay and the "another session" labels follow the session on screen; sending, the next step and the box follow Processing. The drawer reads its own session's history, so its transcript can't differ.
+
+  - Round 5 (`91d984e56`): two blocking and one minor. Putting a refused message back in the box gave it to another session unasked; an unpinned page before Processing loaded put the newer session's draft in an editable box; a group's Retry followed the send target while the transcript followed the screen.
+
+  - Five rounds had found eight blocking defects, seven of them one class: a shared draft made every view work out whose text it held and where it would go. The design changed so the class can't occur, and all three findings went with it:
+    - A draft is kept under its session's key. Nothing stores an address, and `writtenFor` and the `refused` send status are gone.
+    - The box, its sends and its unsettled messages all follow one session: the one on screen, or the lot's current one after "Write to that session". A page linked to a session is always that session's.
+    - Text in the box stays there when the session changes, still as the earlier session's draft. The lot's other drafts are listed beside the box with "Use it for this session" and "Discard draft". A refused message goes back to its own session's draft, so it needs no state of its own.
+
+  - Impact check before round 6: every reader and writer of a chat draft (searched `chatDraftKey`, `editPending` and `prependPending`), closing the drawer, which drops only the drafts typed in it, and the blocked-writes notice, which lists drafts without needing a case for refused ones.
+
+  - The sequence test models each session's draft. Removing each of six rules failed it: sending another session's draft, sending where the session isn't shown, and overwriting on a move in every run of three; Retry inserting there in two; and a refused message given to the shown session, and a draft moved onto itself, in one. `SessionComposer.test.tsx` pins those two. The last was a bug it found in this design.
+
+  - Round 6 (`d11a0146a`): one called blocking and two minor.
+    - Declined: after "Write to that session", Retry may queue the message though the history still doesn't show that session. The design asks for a receipt-only Retry where the view can't authorise a new send. Here it can, since the operator chose that session in this box, and Retry repeats the same message to it under the same key. A test pins this.
+    - Fixed: closing a replaced session's drawer dropped a draft typed before any session was known, which that drawer doesn't show.
+    - Fixed: `table-ownership.json` still held the old fingerprint of the membership query. The intake-server policy tests catch it, and hadn't been run.
+
+  - Round 7 (`f1f195480`): one blocking and one minor, both fixed. The reviewer didn't raise the declined finding again.
+    - A first send confirmed after its box had gone, as when the full page opens while the history can't be read, was never said to be queued. The lot's next box now says so, as it does for a retried one.
+    - Chat stayed closed after another tab resumed the batch until Capture's read caught up. Once current, the Processing read alone decides it.
+
+  - Round 8 (`7192e2e02`): two called blocking, both fixed.
+    - Closing the drawer dropped a draft listed beside its box along with the one in it. The box now names the draft it holds (`boxDraft`), and closing discards that one only.
+    - A send confirmed after its session was cancelled wasn't said to be queued, since a closed box hid it.
+
+  - Impact check before round 9: every end of a send (queued, refused, unknown, discarded) against the box being open, closed, moved to another session or gone, for first sends and retries; and everything that drops a draft (`confirmPending`, `clearDrafts`, `clearPending`), which outside the box are the restore boundary, sign-out and an explicit discard.
+
+  - Round 9 (`cbb150aca`): one blocking, fixed. A replaced session's drawer closed as its first send was confirmed, without saying so. Rounds 7 to 9 each found one way a first send's result went untold, because only a retry's was stored. Both now take one route (`confirm` in `SessionChatPanel.tsx`), which runs before the send settles: a box on screen for a current session says it in place, and anything else stores it for the lot.
+
+  - Round 10 (`49cf6acb3`): one blocking, fixed. The same drawer closed unsaid when Start fresh had left the lot with no session yet, since the box asked whether it was past. It now says a result in place only when a verified read names its session as the lot's now. That is the exact opposite of when the drawer may close by itself.
+
+  - Round 11 (`2b9364191`): one blocking and one minor, both pre-existing and fixed.
+    - "Queued." stayed, or appeared, under a newer session on a page that follows the lot. A confirmation now keeps its message and session, and is named once the box is for another.
+    - The transcript went on marking a cancelled session as working until the history was read again. A verified Processing read now decides that for the session it names.
+
+  - Round 12 (`26e5c1fc0`): nothing blocking. Its one minor is fixed: a page still loading could move or discard another session's draft, though it might prove to be an earlier session's. It now only lists such drafts until a verified read names its session as current.
+
+- PR-B4b merged as #1823 (`e1049bd06`) after 13 review rounds and a full CI run.
+
+## PR-B5: command and renderer qualification
+
+- Survey on 2027-01-02 (three read-only passes over every item in section 7): almost nothing was already done, and the whole is too large for three PRs, so it is six (tasks, section 7). Premises that had changed:
+  - Saving the agent settings sends an `agent_settings` frame, so the timed settings checks are a fallback.
+  - "Use estimated quantity" and "Add suggested tags" went with #1055. Records' proposed values replace them, and read from Records, not Processing.
+  - The contract already had the optional `settings_revision`, `paused`, `bottom_cursor` and `page_full`; the server sent none of them.
+- PR-B5a decisions:
+  - Every Start fresh asks `freshEligibility` (`frontend/src/processing/fresh-eligibility.ts`). A decision counts only while the read that gave it is current and, if it used the settings, while the page holds the same revision. An overtaken refusal isn't shown as the reason, since it may have cleared.
+  - Pressing it also needs reads started after the last live hint, for Processing and, where used, for the settings. Other commands keep their own gate.
+  - Processing alone says if the batch is archived. The session page no longer falls back to the history's decision, and its divider offers Start fresh on the session Processing names.
+  - While the page's history lags behind a newer session, the message box's Start fresh still waits, as its other controls do, until the operator turns the box to that session. It would otherwise replace a session the page doesn't show.
+  - `useSettingsCatchUp` reads the older side again at once, then every 15 s until they agree. Settings also stop counting 60 s after they were read (`useRecentSettings`), as the spec asks.
+  - A batch past the session list's summary cap has no `paused`, so its Pause is disabled and says where to do it.
+  - Impact check: searched `start_fresh`, `startFreshReason` and `freshReason` for every surface that offers Start fresh; `batch.archived` in `ProcessingWorkspace.tsx`, whose other uses gate Capture edits and stay; and every caller of `saveSettings`. The settings fixture in `frontend/src/test/agents-section.tsx` answered reads after a save with the old settings, which a server can't do, and now remembers the save.
+  - Round 1 (`85e218e75`): one blocking, introduced, and two minor, pre-existing. All fixed.
+    - A failed refresh of the Agents page's first page held back Start fresh on later pages that had read well. Each row now goes by its own page's read.
+    - Settings › Agents didn't check the settings on a timer while its slot meter shows. It now does, every 45 s.
+    - Settings read over 60 s ago still counted. They no longer do, at display or at the press.
+    - The new test for that timer also showed the settings being read at the 2 s pace pages use without a live connection. They are now read every 45 s everywhere, as the spec says; a mismatch is still caught up at once.
+  - Round 2 (`68d229def`): one blocking, introduced, and one minor, pre-existing. Both fixed.
+    - Start fresh could look ready and ignore presses for up to 45 s. The press needed a settings read this page had started, while the display took any current one. The press now takes any read started after the last hint too, and compares its revision again.
+    - A session row behind Processing could explain itself with a refusal made from older settings. That refusal now goes through `freshEligibility` like any other.
+  - Round 3 (`57ac4c078`): nothing blocking. Its one minor, pre-existing, is fixed: the advice above the message box went on giving a Start fresh refusal after the button had started waiting for a newer answer.
+  - Round 4 (`78778f55b`, that fix alone): nothing blocking. Its one minor is fixed: with the refusal dropped, the advice said to start a fresh session before the page knew it could. It now says it is checking, or can't tell.
+  - CI on `78778f55b` failed one settings test that counts status reads after a save. Main makes the same extra read, given time: the fixture went on answering for the settings before the save. It now answers for the saved ones, and passes with a 2.5 s delay added.
+  - Round 5 (`fdd930e85`, those two fixes alone): nothing blocking. Both minors are fixed. The advice still says the session stopped and why, with only its Start fresh sentence replaced. The settings test's server now reports the key the save put in use, and only from the save on.
+  - Round 6 (`c1a370dab`): nothing blocking, one nitpick, fixed in PR-B5b (a settings test gave a newly saved key the old key's dates). Merged as #1839 (`0de1a6d7b`).
+- PR-B5b decisions:
+  - A delete carries `confirmed_impact`, required, since no older client or row needs keeping. It is client level 24, so a tab opened before it is told to update. The server works the impact out again under the Capture and media locks with the function the dialog reads, and refuses a difference as `impact_changed`, the code previewed operator commands already use. The receipt lookup still runs first.
+  - Departure: no receipt-only mode for media edits. The design added one so that a retry couldn't write from an old impact. With the server's check an exact retry can't either: a committed delete answers with its receipt, and any other is refused if its impact changed. Other media edits are already held to their expected revision.
+  - One file now uses the same read as several. The dialog polls it at the page's pace without a live connection.
+  - Nothing reads the impact fields on each file of the media snapshot any more. Removing them changes the snapshot's contract and its server cost, so it is filed as #1844.
+  - Adversarial pass: a read landing while the delete is being sent, which found the files gone and flashed a failure (fixed); a hint between display and press; an older dialog's cached answer; a delete whose files another tab deleted; a note added to a lot after the dialog was read, at once and on a retry; the same key with another impact; approval pins; archived batches; the order of the compared lists.
+  - Impact check: searched `kind: 'remove'` and `editMedia` for every sender, and `itemImpact`, `removalImpact` and the three impact fields for every reader.
+  - Round 1 (`c670d86c5`): two findings, both pre-existing.
+    - Fixed: deleting a photo also clears the confirmed Part and stock images cropped from it, for good, and the dialog didn't say. The impact now names the active lots that lose one (`cleared_image_lot_ids`), so the dialog shows them and the server checks them.
+    - Filed as #1847: an unrelated media edit still makes the operator reopen the dialog, because every media edit is held to the media revision. Undo of a move has the same limit (#1689), chosen on purpose. Nothing is lost and the dialog says what to do.
+  - Round 2 (`de89d3d32`): nothing blocking. Its one minor, pre-existing, is fixed: "No lot uses it" was untrue of a photo a lot relies on through its Part, so the dialog now says no lot is linked directly to it.
+  - Round 3 (`0efd0ed52`, the wording alone): nothing. Merged as #1845 (`9450396fa`).
+- PR-B5c decisions:
+  - Proposed values leave this PR for one of their own (PR-B5g). Their check belongs to every Capture edit, while Match's changes are only Match's.
+  - Check InvenTree again sends `{ scope: 'batch' }`, and the server takes the live lots under its lock. It is offered even when the page knows of no lot. A lot with nothing to search with is skipped, as before. Client level 27 (#1854 and #1843 took 25 and 26 by merging first).
+  - Whether the batch is archived comes from the newest revision known across the page's batch, Capture's read and Processing's (`batchArchived`), for the whole Processing tab. Match's commands with no revision also wait for a Processing read made after the last live hint. Answers still go by their question's revision.
+  - Impact check: searched `checkMatches`, `MatchCheck` and `batch.archived` under `components/processing/match`. Adversarial pass: a lot added, retired or excluded in another tab; a batch with no lot to search; a retry of a whole-batch check after a lost answer, which replays the first receipt even if a lot was added since; each read landing first; an archive seen by one read only.
+  - Round 1 (`5dd949e18`): two blocking, both fixed.
+    - Pre-existing: Change could open a question for a lot split or merged in another tab. The server now refuses it as `subject_retired`, after the receipt lookup.
+    - Introduced: an answer draft holds the page at the Capture revision it was written on, so Match said "Updating…" until the draft closed. The plan had asked for rows from the newest pair, which I had cut. Match now lists the lots of the newest Capture read and leaves the draft's own snapshot alone.
+  - Round 2 (`de5b7a195`): one blocking, introduced, fixed. With Match unreadable, a lot Capture had just gained was called unsearched. Rounds 1 and 2 were one class: a lot with no match says something about two reads at once. Match now works out one standing for the pair (current, updating or unavailable), and only "current" may say "Not searched yet".
+  - Round 3 (`904e293c9`): one introduced, fixed, and one pre-existing, filed.
+    - Fixed: with Match ahead and Capture unreadable, the page had no warning if every lot it listed had a match, though a new lot was missing. It now has a banner. Checked every pairing of the two reads (first load, current, due, failed, at the same revision or not) for what the page, the table and the count say.
+    - Filed as #1855: an unconfirmed Match request loses its key when the step is left. Its worst case is a second search, so it doesn't block.
+  - Round 4 (`1e1ef6a41`): one introduced, fixed. Processing could name a newer batch first while Match and Capture agreed on the older one, and Match called that current. That was the fourth case of one class, so the case-by-case comparison is gone. `lotsStanding` (`frontend/src/processing/lots-standing.ts`) has one rule: the newest batch revision any read has named is the batch now, and a read behind it is updating, or unavailable if it failed. Its test runs every combination of the three reads.
+  - Round 5 (`351c5cbda`): two introduced. Whether the batch is archived now comes from the newer of the Processing and Capture reads, which archiving and resuming both move on. The other was a fifth case of what Match says of its lots while its reads disagree, so that display left this PR, and Match shows its lots as it did before. It goes to PR-B5d, which does every such display together. What the rounds showed it needs:
+    - Lots, labels and the count from the newest Capture read, not the page's snapshot, which a draft pins.
+    - "Not searched yet" only while the Match and Capture reads are both healthy, current and at the newest batch revision any read has named, Processing's included.
+    - A failed read that supplies the rows is unavailable even while every revision agrees, since nothing newer could have been seen.
+    - The page says so too, not only a row: with a lot missing, every listed row can look complete.
+  - Round 6 (`b657365aa`): two introduced, fixed. Match decided "archived" for itself, so a failed Capture read could undo it and the tab's banner could disagree. `batchArchived` (`frontend/src/processing/batch-archived.ts`) now decides it once for the whole Processing tab, by the newest read known: the page's batch, Capture's latest read, failed since or not, and Processing's. The banner, edits, messages, Start fresh and Match all use it, which replaces PR-B5a's rule that Processing alone says.
+  - Round 7 (`d41d01e8b`): one blocking and one minor, both introduced, both fixed. The banner sent the operator to a Resume button the header doesn't have while a draft holds the page at an older batch; it now says when the header will offer it. Match's controls give "Status unavailable" when Processing's read is the one that failed.
+  - Round 8 (`b84952524`): nothing blocking. Two minor, both introduced, both fixed: the refusal of a check with nothing to search spoke of a lot even when the batch has none, and these notes still gave the archive rule round 6 replaced.
+  - Round 9 (`776d6b47a`, round 8's fixes alone): one blocking, introduced, fixed. The new words for a check with nothing to search said no lot could be searched, which is untrue when one lot alone was asked. They now speak only of that check.
+  - Round 10 (`84b2efb74`, the merge of main and the wording alone): nothing. Merged as #1852 (`7a7c28603`).
+- PR-B5g decisions:
+  - The plan had the edit name its proposal and subject. Confirm all and a merged identity come from several proposals, so the edit says `confirms_proposed` instead, and the server requires Records, worked out again under the lock, to still offer exactly that change (`stillOffered` in `contracts/src/records-offered.ts`). A newer proposal of the same value for the same subject is accepted, since what the operator read is still what is proposed.
+  - Publishing a proposal and removing a photo take the same batch lock, so neither can land between the check and the save. The check reads Records as approval's checks do, inside the edit's transaction.
+  - "Add all tags" moved to the contracts, so the page and the server build it with one function.
+  - If Processing can't be read, Records may leave the proposal out, so the edit is refused as unavailable, not as changed.
+  - Values typed by hand, a start form prefilled from a proposal, and answers to questions are not confirmations. The first two are the operator's, and answers have their own basis.
+  - Other edits that act on what was proposed already have a check: `confirm_fill`, `confirm_location` and `confirm_company_part` carry what they were shown.
+  - Departure from the plan: confirming doesn't wait for a Records read made since the last live hint. That wait is for commands the server can't check, and this one it now checks in full. With agents working, hints arrive constantly, and the wait dropped presses on a value still offered (seen in the page test).
+  - Client level 28, no migration.
+  - Impact check: searched every user of `confirm`, `confirm_all` and `field_basis`. Adversarial pass: an old offer after a newer publish, a removed photo or a saved edit; the same value published again; a lost answer retried; one tag, several and more than fit; a change no record ever offered; Processing unreadable; a deployment without agents; old and current offers mixed through random publishes, answers and settings.
+  - Deep run of `field-outcomes-sequence`: all 40 sequences passed their checks, with 18 old offers refused and 14 current ones saved. The run then failed in cleanup, because the local test server had run out of space (#1869, pre-existing).
+  - Round 1 (`d23da650f`): three called blocking, all introduced; two fixed, one declined. One minor, fixed.
+    - Fixed: an unreadable Processing was reported as a changed proposal. It has its own refusal, `proposed_values_unavailable`, and Records is read again for either.
+    - Fixed: the plan still gave the steps this PR replaced. They are rewritten in place in the design, tasks and proposal.
+    - Declined: a settings save committing between the check and the edit's commit. A settings save reads nothing of the batch, so the result is the same as confirming just before it, when the value was offered.
+    - Fixed: the page test replaced an estimate without the new revision the server gives it. It now removes the photo, as the PostgreSQL test does.
+  - Round 2 (`90994b9e7`): one called blocking, introduced, fixed: the spec promised an unavailable refusal for every unreadable result, and it now gives the case the server has. One minor, pre-existing, filed as #1872: a lost reply can leave nothing to retry with.
+  - Round 3 (`8accc9f14`, round 2's fixes alone): one called blocking, introduced, fixed: the spec also spoke of damaged data, which this change doesn't decide. One minor, fixed: the test made Match's read fail in a way it can't. Match's read never leaves Records without it, so that half of the check is gone.
+  - Round 4 (`1d1d7c402`, round 3's fixes alone): nothing. Merged as #1870 (`a1fc6c929`).
+- PR-B5d decisions:
+  - A survey found about 20 displays over nine reads, so this is five PRs by area (`tasks.md`), all under one rule set in the first:
+    - A read's **standing** is `current`, `updating` or `unavailable`: unavailable once it failed, paused or ran out of time; current while its non-status fields are; otherwise updating.
+    - A value from several reads has the worst of their standings. For reads of one batch, the newest Capture revision any of them names is the batch now, so one shown from an older revision is at best updating.
+    - What is shown comes from the newest read, never from the page's own batch, which a draft pins.
+    - A standing is shown once for a group of values from the same reads, beside the group's heading. Marking every pill would repeat it for one cause.
+    - A claim that something is absent ("Not searched yet", "No agents working") is made only while current.
+  - Not in scope for any of the five: commands, which have their own gates, and status lines, which already say "Updating…".
+  - PR-B5d1: Capture's read counts as unavailable when it failed, and otherwise by its revision alone. What it supplies here is the lots and their labels, which never change without one.
+  - PR-B5d1 impact check: searched every use of `batch.lots` and `liveLots` in the Processing tab. Labels, lot rows, job cards and Match's list take the newest read. Selection for Start follows it too, so a lot retired elsewhere can't stay selected. Editors and saves keep the page's batch. Adversarial pass: each read failed, pending or landing first; a draft held through an addition and a split; the operator's own save, which puts the page ahead of both reads; a restored snapshot; status-only traffic.
+  - PR-B5d1 round 1 (`b0ab83fa7`): four blocking, two introduced and two pre-existing, all fixed. The rule held; each was a place on the two pages it hadn't reached.
+    - Introduced: a lot retired in the newest read stayed in Overview's step totals. The tab now works out retired lots once, from the newest read as well, for totals, links, Start and Match.
+    - Introduced: Examine's readings and lots stay on the page's own batch, since its edit forms are among them. It now says they are from before the edit. Without an edit the page follows the newest batch.
+    - Pre-existing: "No agents working" and "No … output for this lot yet" are said only from a current read.
+    - Pre-existing: Match's lot count has its standing beside it, before Match is first read too.
+  - Impact check of those fixes: searched every use of `retiredLotIds` and of the page's own `batch` in the tab, and every message on both pages that says something is absent. Adversarial pass: a lot retired, split or added under a draft; the newest read landing with no edit open, where Examine's notice was first worded as if there were one; Match before its first read with Capture behind or failed; an agent still working in an old read, which keeps its count beside the standing.
+  - PR-B5d1 round 2 (`e06143943`, round 1's fixes alone): two blocking, one introduced and one pre-existing, both fixed. Both were more of round 1's kind, so the search was widened to every message in `components/processing` and `processing` that says something is absent, not only those in the page components.
+    - Introduced: deleting or restoring a photo raises no Capture revision, so Examine didn't say its readings were older. The newest read is now chosen with `isLaterRead`, the test the batch page already uses.
+    - Pre-existing: a step's "No work yet" and "No lots formed yet" are said only from a current read.
+    - Found by the wider search, pre-existing, fixed: "No agent activity yet" and "No retained images or documents yet", each by its own read's standing.
+    - Left: Match's result words, which report a search that ran; and what sending the instructions reports, which was true when they were sent.
+  - Impact check of those fixes: searched the users of `StepSummary`, `isLaterRead` and the two other messages. Lots and labels read the same from either batch at one revision, so choosing by `isLaterRead` changes only what Examine says. Adversarial pass: a photo deleted, then restored, under a draft; the same readings read again at a later event, which isn't a change; an empty step, gallery and activity list each while updating and after a failure.
+  - PR-B5d1 round 3 (`67ed0739c`, round 2's fixes alone): one called blocking, pre-existing, declined; one minor, pre-existing, fixed.
+    - Declined: a step's "Not started" pill stays beside "Status unavailable". The mark covers the group's state pills, whichever state they hold; taking out this one would leave the same pill in every row of the lot table. The rule in `frontend/src/queries/README.md` now says so. Sentences are withheld because they read as statements on their own.
+    - Fixed: recent activity didn't count a read that ran out of time as failed. It now uses `useReadFailed`. Searched the tab for other reads made without `useFreshRead`, which counts it: earlier attempts are PR-B5d4's, session history PR-B5d5's and briefs PR-B5f's. Adversarial pass: the read landing after its time ran out, which clears it; no activity read at all; a failure with nothing read before.
+  - PR-B5d1 round 4 (`ddd6dce32`, round 3's fix alone): nothing. Merged as #1881 (`985832aae`).
+- PR-B5d2 decisions:
+  - The header has one standing for its lots, counts and need-you items: the worst of Capture's, the attention read's and, on Review, the media read's. A count still to come makes it "Updating…", since a missing count looks like none. A failed attention read keeps its own "Needs you unavailable".
+  - The header's title and lots come from the newest read, as Processing's do. Its Archive button stays on the page's own batch: an unconfirmed save must go again as it was sent.
+  - The Overview lists need-you items from counts at the newest revision or later. Counts from an older one can hold a question answered since, so its fallback to the agents' own questions stays. It used to need the page's own revision exactly, so under a draft it waited for as long as the draft was open.
+  - The Map tab's count has its own reader on every Review view. It used to borrow whichever read another screen had left, so Records could show an old count or none. The cost is one media read when Review opens on Records, and one for each live change there.
+  - The Map's "Used by no lot" is a state pill, so the mark covers it.
+  - Impact check: searched every reader of the attention and media keys. The masthead reads the attention key from the cache and is PR-B5d3's. Four tests used the header to show that a draft holds the page's batch; they now check what the draft holds. Adversarial pass: each read failed, pending or landing first; a draft held through an added lot, a split and a rename; an unconfirmed archive, where the button's label would have followed the newest read; no attention or media client; a reload restoring the header before any read.
+  - Round 1 (`1b6e1dadf`): two called blocking; one introduced, fixed; one pre-existing, declined.
+    - Fixed: under a draft, a split made elsewhere hid the Map tab's count with nothing said, because the header took lot history only from the review at the draft's revision. It now takes the review at the newest revision. While history is needed and can't be had, the header says so.
+    - Declined: that a region edit holds the Map at the batch it was started on. It doesn't: the Map takes each newer batch while the edit stays open. It was first declined for the wrong reason, that the page's notice covers it; round 3 has the trace.
+    - Impact check of the fix: searched the users of `currentOperatorReview`, `lineageReview` and `predecessors`. Edits, the Map and Records keep the review at the page's own revision; only the header's count moved. Adversarial pass: the review landing before and after Capture's read, and failing; no split lots, where history isn't needed; no operator client.
+  - Round 2 (`d23cf2d28`, round 1's fix alone): one blocking, pre-existing, fixed. The page's notice that the batch changed under a draft came only from the review's revision, so when just the review couldn't be read it reported that instead. It now takes the newest Capture read too.
+    - Impact check: searched the users of `batchChanged`. The wait before a review counts as unavailable keeps the review's own test; the notice's text and condition moved. Adversarial pass: the review failing with the batch unchanged, which still says the review can't be read; no draft, where the page follows the newest batch and says nothing; a photo removed, which raises no revision and keeps Examine's own notice.
+  - Round 3 (`9058b506f`, round 2's fix alone): one called blocking, declined as not reachable. Like round 1's and part of round 2's, it has the Map held at an old batch by a region edit. A trace of the page shows the Map at revision 13 as soon as Capture is read there, with the edit still open and its save unanswered: `Batch.tsx` holds the batch for a draft on Processing, Lots and Changes and for an edit in Capture, never on the Map or Records. A page test now pins it, before and after a save with no answer. No product code changed.
+  - Round 4 (`93b6f7222`, a test and notes): agreed with round 3's decline. One blocking, pre-existing, fixed: after a split, while the lot history can't be read, the Map's total counted the split lot's photo as in no lot, though the photo itself said "checking history". The total leaves it out and the Map's standing includes that review.
+    - Impact check: searched every use of `lineagePending`, `fromRetired` and `predecessors` on the Map; the single-source counts depend on the same history and sit under the same mark. Adversarial pass: no split lots; a split lot's photo that another lot also uses, which waits for nothing; the restored Map before any read.
+  - Round 5 (`95db8035b`, round 4's fix alone): one blocking, pre-existing, fixed. The Map's mark waited for history only while a photo showed as unused, but the history can also change the single-file count through a photo another lot uses. Round 4's adversarial pass had wrongly passed that case. The mark now follows `lineagePending`, the header's own condition: some lot was split or merged and the review is unread.
+    - Impact check: compared the header's `lineageUnknown` with the Map's `lineagePending`, and searched the Map for every value built from `predecessors` (links, unused files, both single-source counts, lots with no evidence). All now sit under the one condition.
+  - Round 6 (`f1ecb9361`, round 5's fix alone): one blocking, fixed. With the batch's own read failed and a newer review read, the Map said "Updating…" for the history, and nothing of the failed read. Introduced for that wording; that the Map left Capture out predates it. Rounds 4 to 6 each found one more read the Map draws from, so its standing is no longer built up in the Map: `Batch.tsx` works out how the lots and their history stand, once, for the header and the Map, and the Map adds only its own media read.
+    - Impact check: listed what the Map is given (`batch`, `evidence`, `removed`, `retiredLotIds`, `predecessors`, `approvedLotIds`) and the read behind each: Capture, media and the operator review. All three are now in its standing. The counts read can name a newer revision first, so it counts there as well. Adversarial pass: each of the three reads failed and pending, on a batch with a split lot and without; the header on a tab that shows nothing from the history, which isn't marked for it; the restored Map, always "Updating…".
+  - Round 7 (`774992f60`, round 6's fix alone): one called blocking, declined as not reachable, with no code changed. It has an unsent instruction holding the Map at an old batch, the premise of rounds 1 to 3. Every draft on the Map reports through `reportDirty`, and only `captureDirty`, which Capture's own edits set, holds the batch there. Merged as #1892 (`19733a8a5`).
+- PR-B5d3 decisions:
+  - The popover is one group from one or two reads, so it says "Updating…" once, at its top. It already had notes for a failed read and an old one; those stay as they are.
+  - Inside a batch the masthead takes the batch's counts from the header's read or the batch page's attention read, whichever is newer. Its headline, spinner and "No agents working" followed the header's read alone. They now wait for the read the counts came from as well.
+  - A failed attention read isn't shown here at all (`useCachedData` withholds it), so it needs no state of its own.
+  - Impact check: searched every use of `current`, `fresh` and `countsFromAttention` in `components/masthead` and `header`. Resume keeps its own gate. Adversarial pass: each read landing first after a hint; a status-only hint, which marks only the status lines; the attention read failing, where the header's counts take over; outside a batch, where there is no attention read; the phone layout, which says "Updating" in its short word.
+  - Round 1 (`b4643f13f`): one blocking and one minor, both pre-existing, both fixed.
+    - Fixed: "No session starts new work until you resume" and "holds no slot" stayed after a failed read. Every sentence in the popover saying something isn't happening now needs a current read: those two, the archived batch's version, the other slot lines, "actual model not yet reported", and a stage's reason while it is queued, paused or not started. Pills, counts and what is happening stay under the popover's note.
+    - Fixed: a stage's status line didn't say it was updating after a status-only hint, as the same session's line under Details does.
+    - Impact check: read every string the popover and `stageReason` can show. Left: what the read itself covers ("not counted in this read", partial coverage), which is true of that read. Adversarial pass: a failed read and an old one, where the existing notes show in place of "Updating…"; rows keep their height while a reason is withheld; the Resume button keeps its own gate and reason.
+  - Round 2 (`969290f34`, round 1's fixes alone): one blocking, pre-existing, fixed. An archived batch's "Resume archived batch to match …" stayed after a failed read, because only some states' reasons were withheld. A stage's reason now needs a current read in every state, so no list of states can miss one.
+    - Impact check: `stageReason` has one caller. Adversarial pass: every state and Match cause with its read behind; a status line from a session, which shows in place of a reason and has its own mark.
+  - Round 3 (`57bab4ddc`, round 2's fix alone): nothing. Merged as #1903 (`e04d60314`), with the advisory Coverage job failed over three slot phrases, whose test is in PR-B5d4.
+- PR-B5d4 decisions:
+  - The Agents page has one standing, beside its title, for its totals, counts, chips and every loaded row: the worst of its pages' and, while a slot limit is shown, the settings'. "No sessions match this filter", "nothing working" and "holds no slot" need it current.
+  - A value from the settings stands by `useSettingsStanding`: current, and read under 60 s ago. Start fresh, both slot meters and the model warning now share it. A limit that can't be read is left out.
+  - The Agents page and Settings drop their 10 s polls for the retained interval, as planned. A live hint reads them again. They poll while hints are off or don't cover every batch, and a failed read retries every 15 s.
+  - "Done today" moves to the new day at local midnight, or when a tab that slept past it is shown again. The list kept whatever day it was last drawn on, and the 10 s poll only hid that by redrawing.
+  - The model warning says so while it can't be told whether the model is offered. When the settings name another sign-in method than the list was read for, the list is read at once. A list still on its first read says nothing, since no warning is shown to qualify.
+  - On Processing, the Overview's and a step's session lists say how the list's own read stands, and a job card's earlier attempts say how theirs does.
+  - Impact check: searched every caller of `useSessionList`, `useRecentSettings`, `localDayBounds` and `useModelCatalog`. Settings' own model pickers pass no sign-in methods and keep their schedule. Adversarial pass: each read failed, pending or landing first; a later page failing alone; a filter not read yet; midnight with the tab open, hidden and asleep; a clock set back; a settings read older than 60 s; a sign-in changed twice before its list lands.
+  - Round 1 (`d42d8ac47`): three blocking and one minor, all fixed.
+    - Introduced: a list whose last read failed, or that is from an earlier sign-in, arrived in a good answer and counted as current. `listStanding` goes by the list's own state too, and the model check is said whenever the list or the settings can't be relied on.
+    - Pre-existing: a step's heading counted sessions from the session list but stood by Processing alone, and the Sessions card the other way round. The heading now stands by both, and the card has no mark of its own.
+    - Pre-existing: the Overview's "Paused: no session starts new work until you resume" needs a current Processing read, as the masthead's does.
+    - Introduced, minor: a clock set back could end the midnight timer for good. It is armed again each time it fires. The first adversarial pass had wrongly passed that case.
+    - Impact check: searched for each other sentence about a pause or a slot on these pages, and each list state the server sends (`CATALOG_STATES`). Adversarial pass: every list state with a good and a failed read; a list never read, which says nothing; the two session reads each failing alone; the clock moved back and forward.
+  - Round 2 (`a96d0ed0e`, round 1's fixes alone): two blocking, both pre-existing, both fixed.
+    - A provider whose first list read failed answers `never_read` with a failure, and the model check said nothing. Any failure now makes the check unavailable, unless a reread is under way.
+    - Once the batch's session list failed to refresh, Processing dropped its rows for its own read's, which can be fewer, with nothing said. It keeps the rows, and the list's standing is passed on its own, so a first read that fails is said too.
+    - Impact check: searched every use of `sessionList` and `liveRead` in the tab. Start fresh goes by Processing's own read of the job, on the same attempt as the row, so a kept row can't offer it wrongly; open failure details now keep their cause; the batch's start time still needs a good read. Adversarial pass: the list failing first, after a page, and on a later page; no agents client, where there is no list to stand for; each list state with and without a failure.
+  - Round 3 (`3da3ce03d`, round 2's fixes alone): one blocking and two minor, all fixed.
+    - Introduced: a row kept after its list failed went on saying "Updating…" on its status line. A row whose page can't be read isn't updating, and the group's mark says so. Fixed where the set is built, which also covers the Agents page.
+    - Pre-existing, minor: a reread of a list under way after a failure still read as unavailable, and the Overview's sessions card stayed hidden when the list's first read failed with no rows to show.
+    - Shared rule: a line is "Updating…" only while its group is otherwise current and a read is due. Searched every `statusCurrent` and `statusStale`. Processing's own fallback rows and the masthead's Details list broke it too and are fixed; its stage rows already kept it; Capture drops its lines after a failure.
+    - Adversarial pass: a hint then a failure, a failure then a hint, a later page failing alone, recovery after each, and both reads failing together.
+  - Round 4 (`30ee3d09d`, round 3's fixes alone): nothing blocking. Declined one minor point: with only a later page failed, a first-page row can say "Updating…" under "Status unavailable", and both are true. So a line's mark goes by its own page's read, not the group's as round 3's shared rule put it. Merged as #1906 (`43b1a4fe4`).
+- PR-B5d5 decisions:
+  - `shownSession` is the one answer to what a session's drawer and page say of its state. When Processing's read names the session, its state and standing are used; otherwise the history's are. The state pill, working mark and current activity all take it.
+  - A session is at work only when its attempt is neither cancelled nor replaced. Its session can read as running until the worker stops.
+  - The state pill shows from Processing before the history has landed, or when it can't be read. The title and facts still wait for the history.
+  - The working mark has no note beside it, so it shows only while current. The current-activity line, for screen readers, is the running attempt's own; it is marked busy while a read is due, so an unchanged line isn't read out again, and goes once a read has failed.
+  - "No status yet" shows only from a current read of the whole history.
+  - The transcript's "could not be refreshed" follows the read registry, so it also covers a read that ran out of time.
+  - Raw output's two reads, made only while it is open, stand by the query alone: updating while read again, unavailable once that fails. While the newest turn has no output its list is read every 3 s, since saving it sends no hint.
+  - Server: the activity feed gives no agent note for an attempt that is cancelled, replaced or being cancelled. It is a reply's content, not what a write accepts, so the client level stays.
+  - Impact check: searched every use of `attemptPill`, `current_attempt_id`, `useNewestHistory`, `useSessionPageHistory` and `batchJobAttempts` (only the feed calls it). Failure details and the Raw output button still go by the history, which carries the cause.
+  - Adversarial pass: Processing and the history each failing, held or landing first; a page linked to an older session; a job whose session was replaced before the history says so; a drawer kept open after its session left; a parked lot; a profile switch that leaves the current attempt without a session; raw output under steady status lines, which don't re-read it.
+  - Round 1 (`aa897be69`): two blocking, both fixed.
+    - Introduced: before the history landed, a parked lot's own wait showed as its session's. A parked lot's state now waits for the history, as `shownSession` already took it from there.
+    - Pre-existing: a turn's output is saved up to 2 s after it ends, with no hint, so Raw Output opened in between said none was saved until something else refreshed it. It rechecks while the newest turn has none, and says none is saved only from a current read.
+    - Impact check: searched each use of `parked` and each sentence in the dialog that says something is absent. Adversarial pass: a turn that ends while the dialog is open, one whose output expired or was refused (rechecked while open, no longer), a failed recheck, and an older turn with none beside a newest with some.

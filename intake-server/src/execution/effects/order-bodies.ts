@@ -117,7 +117,7 @@ export function receiveWire(
   { line, location }: { line: string; location: string },
 ) {
   const { quantity } = orderLotOf(plan, step.operationKey)!.line!
-  const { status, batch, packaging } = step.details ?? {}
+  const { status, batch, packaging } = step.details
   const item = {
     line_item: line,
     quantity,

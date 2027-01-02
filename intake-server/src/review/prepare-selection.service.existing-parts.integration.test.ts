@@ -14,7 +14,7 @@ const { tolerance, grade, power, maker, supplier } = PART_144
 const DRAFT = '00000000-0000-4000-8000-00000000ac3e'
 
 describe('changes to an existing Part through review, preparation and apply', () => {
-  test('a /5 deployment prepares, approves and applies them, with the lot’s stock', async (t) => {
+  test('a deployment prepares, approves and applies them, with the lot’s stock', async (t) => {
     const batch = await existingPartBatch(t)
     const { fixture, accepted, valueChange, companyPart, company, prepared, plan, apply } = batch
     await accepted({
@@ -68,7 +68,7 @@ describe('changes to an existing Part through review, preparation and apply', ()
     const { result } = await apply(preview)
     assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
     const { rows: values } = await fixture.db.pool.query(
-      'SELECT data FROM fake_match_parameter ORDER BY pk',
+      'SELECT data FROM fake_parameter ORDER BY pk',
     )
     assert.deepEqual(
       values.map(({ data }) => data),
@@ -207,7 +207,7 @@ describe('changes to an existing Part through review, preparation and apply', ()
     const files = async () =>
       (
         await fixture.db.pool.query(
-          "SELECT comment FROM fake_part_attachment WHERE model_type = 'manufacturerpart' ORDER BY pk",
+          "SELECT comment FROM fake_attachment WHERE model_type = 'manufacturerpart' AND bytes IS NOT NULL ORDER BY pk",
         )
       ).rows.map(({ comment }) => comment)
     assert.deepEqual(await files(), ['Datasheet', 'Datasheet (full document)'])
@@ -218,7 +218,7 @@ describe('changes to an existing Part through review, preparation and apply', ()
     const later = await plan(await prepared([b]))
     assert.deepEqual(later.manufacturerDatasheets, [])
     await fixture.db.pool.query(
-      "UPDATE fake_part_attachment SET comment = 'Drawing' WHERE model_type = 'manufacturerpart'",
+      "UPDATE fake_attachment SET comment = 'Drawing' WHERE model_type = 'manufacturerpart'",
     )
     assert.lengthOf((await plan(await prepared([b]))).manufacturerDatasheets!, 2)
     refuseFiles = true
@@ -336,14 +336,5 @@ describe('changes to an existing Part through review, preparation and apply', ()
     )
     await fake.lockPart('144')
     assert.deepEqual([...new Set(await codes())], ['part_locked'])
-  })
-
-  test('a /4 deployment names what it can’t plan, and plans without it', async (t) => {
-    const batch = await existingPartBatch(t, { version: 'fourth' })
-    const { accepted, valueChange, codes, prepared, plan } = batch
-    await accepted(valueChange(tolerance, '1%'))
-    assert.deepEqual(await codes(), ['existing_part_change_unavailable'])
-    await accepted(valueChange(tolerance, null, { base: '1%' }))
-    assert.strictEqual((await plan(await prepared())).version, 'bench-effects-plan/4')
   })
 })

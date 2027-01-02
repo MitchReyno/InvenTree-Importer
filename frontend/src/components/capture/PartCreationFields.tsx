@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray } from 'react-hook-form'
 import {
@@ -11,6 +12,8 @@ import { Small, Button } from '#/components/ui'
 import { ChoicePicker, Input, Label, Field, type PickerChoice } from '#/forms'
 import { CategoryPicker } from './CategoryPicker'
 import { MappingReader } from './MappingReader'
+import { RecordPicker } from './RecordPicker'
+import { isCompanyFor, isPartTemplate } from '#/records/model'
 import type { CaptureObserve } from '#/capture/types'
 
 interface Props {
@@ -20,7 +23,7 @@ interface Props {
   /** Set by the enclosing form, whose fieldset doesn't reach the pickers. */
   disabled: boolean
   observe: CaptureObserve
-  /** Told while a chosen category is being read, when the form still holds the earlier one. */
+  /** Told while a chosen record is being read, when the form still holds the earlier choice. */
   onReading: (reading: boolean) => void
   /** Told as a parameter is added or removed, which the form tells its watchers only later. */
   onParameters: () => void
@@ -56,6 +59,14 @@ export function PartCreationFields({
   onParameters,
 }: Props) {
   const parameters = useFieldArray({ control, name: 'parameters' })
+  const reads = useRef(0)
+
+  /** Two pickers can read at once, so the form is told only of the first start and last end. */
+  const onPickerReading = (reading: boolean) => {
+    reads.current += reading ? 1 : -1
+    onReading(reads.current > 0)
+  }
+
   return (
     <Field>
       <MappingReader observe={observe} />
@@ -81,7 +92,7 @@ export function PartCreationFields({
             invalid={Boolean(fieldState.error)}
             inputRef={field.ref}
             onChange={field.onChange}
-            onReading={onReading}
+            onReading={onPickerReading}
           />
         )}
       />
@@ -90,15 +101,16 @@ export function PartCreationFields({
           <Controller
             name={`parameters.${index}.templateId`}
             control={control}
-            rules={{ required: 'Choose an observed template.' }}
+            rules={{ required: 'Choose a template.' }}
             render={({ field, fieldState }) => (
-              <ChoicePicker
+              <RecordPicker
+                batch={batch}
+                kind="parameter_template"
                 label="Parameter template"
                 clearable
-                noun="templates"
-                placeholder="Select observed template"
+                placeholder="Search templates by name or ID"
                 choices={[
-                  ...observed(batch, (item) => item.model === 'parameter_template'),
+                  ...observed(batch, isPartTemplate),
                   ...drafted(batch, 'parameter_template'),
                 ]}
                 value={field.value}
@@ -107,7 +119,8 @@ export function PartCreationFields({
                 required
                 invalid={Boolean(fieldState.error)}
                 inputRef={field.ref}
-                onChange={field.onChange}
+                onChange={(value) => field.onChange(value)}
+                onReading={onPickerReading}
               />
             )}
           />
@@ -163,21 +176,20 @@ export function PartCreationFields({
         name="manufacturerId"
         control={control}
         render={({ field }) => (
-          <ChoicePicker
+          <RecordPicker
+            batch={batch}
+            kind="manufacturer"
             label="Existing manufacturer"
-            noun="manufacturers"
             placeholder="Choose a manufacturer…"
+            fixed={[{ value: '', label: 'No manufacturer relationship' }]}
             choices={[
-              { value: '', label: 'No manufacturer relationship' },
-              ...observed(
-                batch,
-                (item) => item.mapping?.kind === 'company' && item.mapping.manufacturer,
-              ),
+              ...observed(batch, (item) => isCompanyFor(item, 'manufacturer')),
               ...drafted(batch, 'manufacturer'),
             ]}
             value={field.value}
             disabled={disabled}
-            onChange={field.onChange}
+            onChange={(value) => field.onChange(value)}
+            onReading={onPickerReading}
           />
         )}
       />
@@ -189,16 +201,14 @@ export function PartCreationFields({
         name="supplierId"
         control={control}
         render={({ field }) => (
-          <ChoicePicker
+          <RecordPicker
+            batch={batch}
+            kind="supplier"
             label="Existing supplier"
-            noun="suppliers"
             placeholder="Choose a supplier…"
+            fixed={[{ value: '', label: 'No supplier relationship' }]}
             choices={[
-              { value: '', label: 'No supplier relationship' },
-              ...observed(
-                batch,
-                (item) => item.mapping?.kind === 'company' && item.mapping.supplier,
-              ),
+              ...observed(batch, (item) => isCompanyFor(item, 'supplier')),
               ...supplierDrafts(batch).map(({ draft_id, value }) => ({
                 value: `draft:${draft_id}`,
                 label: `${value.name} (new)`,
@@ -206,7 +216,8 @@ export function PartCreationFields({
             ]}
             value={field.value}
             disabled={disabled}
-            onChange={field.onChange}
+            onChange={(value) => field.onChange(value)}
+            onReading={onPickerReading}
           />
         )}
       />

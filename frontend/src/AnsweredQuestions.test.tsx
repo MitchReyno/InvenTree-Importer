@@ -61,6 +61,7 @@ function examineRead(questions: ProcessingQuestionDto[], captureRevision = '8') 
     batch_id: batchId,
     capture_revision: captureRevision,
     runner_status: 'fixture_only',
+    archived: false,
     cursor: batch.cursor,
     jobs: [
       {

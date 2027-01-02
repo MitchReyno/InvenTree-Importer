@@ -37,6 +37,7 @@ const REFUSED = caseNamed('stock_create_currency_unsupported').response
 function batchRoutes({
   readable = [RUN.runId, LATER_RUN.runId],
   retired = [] as string[],
+  excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
 } = {}): Route[] {
   return [
@@ -53,6 +54,10 @@ function batchRoutes({
     },
     { match: /from "capture_lot_retirement"/, reply: () => retired.map((id) => [id]) },
     {
+      match: /from "capture_lot" where .*"excluded_at" is not null/,
+      reply: () => excluded.map((id) => [id]),
+    },
+    {
       match: 'FROM public.capture_fill_confirmation',
       reply: ([, lots]) =>
         Object.entries(confirmed).map(([field, confirmed_at]) => ({
@@ -68,7 +73,7 @@ function batchRoutes({
 /** A settled round whose stock InvenTree refused. */
 async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
   const run = await newRecordsRun(
-    { version: 5, makes: 'stock' },
+    { makes: 'stock' },
     ([method, kind]) =>
       method === 'sendSupported' && kind === 'create_stock' ? REFUSED : undefined,
     { routes: batchRoutes(options) },
@@ -90,7 +95,7 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
       return (await lotRounds(client, reader, chains)).get(line.contributionKey)
     },
     claimAgain: async () => {
-      await run.approveLater(newRecordsPlan({ version: 5, makes: 'stock' }).plan)
+      await run.approveLater(newRecordsPlan({ makes: 'stock' }).plan)
       for (const row of run.tables.executor_operation!) {
         row.replaces_run_id = row.run_id === LATER_RUN.runId ? RUN.runId : null
       }
@@ -100,7 +105,7 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
 
 describe('round-outcomes.service', () => {
   test('stock goes once any round finds its Part deleted, and its lot stays claimed', async () => {
-    const run = await newRecordsRun({ version: 5, makes: 'stock' }, undefined, {
+    const run = await newRecordsRun({ makes: 'stock' }, undefined, {
       routes: batchRoutes(),
     })
     await run.apply()
@@ -166,6 +171,14 @@ describe('round-outcomes.service', () => {
     const { again, line } = await refusedRound({ retired })
     retired.push(line.operationKey)
     assert.deepEqual(await again(), {})
+  })
+
+  test('a refused lot needs nobody while it is excluded, and can still go again', async () => {
+    const excluded: string[] = []
+    const { again, line } = await refusedRound({ excluded })
+    assert.deepEqual(await again(), { may_prepare_again: true })
+    excluded.push(line.operationKey)
+    assert.deepEqual(await again(), { may_prepare_again: true, needs_nobody: true })
   })
 
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {

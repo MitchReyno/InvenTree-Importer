@@ -202,7 +202,7 @@ describe('settling a search', () => {
       })),
     })
     // RES-0144 loses the MPN: A's search now finds nothing, twice over.
-    await fixture.db.pool.query('DELETE FROM fake_match_manufacturer_part WHERE pk=501')
+    await fixture.db.pool.query('DELETE FROM fake_manufacturer_part WHERE pk=501')
     for (const round of [1, 2]) {
       await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
       await settleMatch(fixture, reader)
@@ -262,7 +262,7 @@ describe('settling a search', () => {
     assert.strictEqual(openQuestion(await matchOf(fixture, capture.batch.id), a.id)!.id, before.id)
     // The Part gains its image: nothing is left to fill, so the question is asked afresh.
     await fixture.db.pool.query(
-      "UPDATE fake_match_part SET image='/media/part_images/r.png' WHERE pk=144",
+      "UPDATE fake_part SET image='/media/part_images/r.png' WHERE pk=144",
     )
     await fixture.http(`/batches/${capture.batch.id}/match/checks`, { lot_ids: [a.id] })
     await settleMatch(fixture, reader)
@@ -474,7 +474,7 @@ describe('settling a search', () => {
       attempt_id,
     })
 
-    await fixture.db.pool.query('UPDATE fake_match_part SET image=NULL WHERE pk=144')
+    await fixture.db.pool.query('UPDATE fake_part SET image=NULL WHERE pk=144')
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a.id, b.id] })
     assert.strictEqual(check.status, 202)
     await settleMatch(fixture, reader)

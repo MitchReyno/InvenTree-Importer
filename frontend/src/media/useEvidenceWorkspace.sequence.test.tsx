@@ -10,6 +10,14 @@ import { fixtureScope } from '#/test/render'
 import type { MediaClient } from './types'
 import { useEvidenceWorkspace } from './useEvidenceWorkspace'
 
+/** These files are on no lot, so deleting them changes nothing else. */
+const NO_IMPACT = {
+  lot_ids: [],
+  sole_evidence_lot_ids: [],
+  cleared_image_lot_ids: [],
+  selected_attachment_of: [],
+}
+
 const batchId = '10000000-0000-4000-8000-000000000001'
 const GROUPS = [8, 9].map((n) => `80000000-0000-4000-8000-00000000000${n}`)
 // The first four are in the batch at the start; uploads add the others.
@@ -242,7 +250,9 @@ function mediaServer() {
       apply(
         kind === 'move_many'
           ? { kind, evidence_ids: [id], group_id: [null, ...GROUPS][group]! }
-          : { kind, evidence_ids: [id] },
+          : kind === 'remove'
+            ? { kind, evidence_ids: [id], confirmed_impact: NO_IMPACT }
+            : { kind, evidence_ids: [id] },
       )
       foreign.push(revision)
     },
@@ -498,7 +508,7 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         () =>
           now().move(ids, to, revision, {
             readConfirmed: by === 'upload',
-            conflictMessage: by === 'undo' ? UNDO_REFUSED : undefined,
+            refusals: by === 'undo' ? { revision_conflict: UNDO_REFUSED } : undefined,
           }),
         changes && readable,
       )
@@ -572,12 +582,18 @@ test('a selection or Undo acts only on the batch as the operator last saw it', a
         const id = FILES[next.file]!
         if (shown.evidence.some((item) => item.id === id)) {
           server.expect(BigInt(shown.revision), next.loss)
-          await dispatched(() => now().send({ kind: 'remove', evidence_ids: [id] }))
+          await dispatched(() =>
+            now().send({ kind: 'remove', evidence_ids: [id], confirmed_impact: NO_IMPACT }),
+          )
         }
       } else if (next.kind === 'delete-selected' && picked.length) {
         server.expect(seen, next.loss)
         const revision = now().selectedRevision()!
-        const change = { kind: 'remove' as const, evidence_ids: now().selected }
+        const change = {
+          kind: 'remove' as const,
+          evidence_ids: now().selected,
+          confirmed_impact: NO_IMPACT,
+        }
         await dispatched(() => now().send(change, revision))
       } else if (next.kind === 'move-selected' && picked.length) {
         server.expect(seen, next.loss)

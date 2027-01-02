@@ -272,7 +272,7 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.deepInclude(read, { path: read.label, structural: false })
     await fake.seedMatch({ categories: [{ pk: 5001, name: 'Stores' }] })
     const { pool } = fixture.db
-    await pool.query('UPDATE fake_match_category SET parent = 5001 WHERE pk = $1', [COMPONENTS])
+    await pool.query('UPDATE fake_category SET parent = 5001 WHERE pk = $1', [COMPONENTS])
     const again = await fixture.http(`/batches/${capture.batch.id}/observations`, {
       model: 'category',
       pk: String(COMPONENTS),
@@ -337,7 +337,6 @@ describe('catalogue drafts through review, preparation and apply', () => {
   test('a designated server’s new parameter blocks its lot until InvenTree has it', async (t) => {
     const { capture, fake, ids, issues, useTemplate, prepared, sent } = await catalogueBatch(
       t,
-      'fifth',
       true,
     )
 
@@ -379,11 +378,14 @@ describe('catalogue drafts through review, preparation and apply', () => {
       const spec = { ...choice.spec, name }
       return edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
     }
-    await named('NMC<b27')
-    assert.deepEqual(
-      (await issues()).map(({ code }) => code),
-      ['part_text_unsupported'],
-    )
+    for (const name of ['NMC<b27', 'N'.repeat(101)]) {
+      await named(name)
+      assert.deepEqual(
+        (await issues()).map(({ code }) => code),
+        ['part_text_unsupported'],
+        name,
+      )
+    }
     // Sent as InvenTree stores it, so its answer is what was sent.
     await named('NMC27C256\u200e')
 
@@ -411,12 +413,5 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.strictEqual((await sent('/api/part/'))[0]!.name, 'NMC27C256')
     const [value] = await sent('/api/parameter/')
     assert.deepInclude(value, { template: '5004', data: 'Military' })
-  })
-
-  test('a /4 deployment still can’t plan a draft', async (t) => {
-    const { review } = await catalogueBatch(t, 'fourth')
-    const reviewed = await review()
-    assert.strictEqual(reviewed.status, 409, JSON.stringify(reviewed.value))
-    assert.include(JSON.stringify(reviewed.value), 'catalogue_draft_unplanned')
   })
 })

@@ -441,35 +441,6 @@ describe('designation', () => {
     }
   })
 
-  test('a target designated on the fourth effects version is refused before any request, and not moved', async () => {
-    const fixture = await designationFixture()
-    try {
-      await designate(fixture.db.pool, fixture.input(), identityServer().send)
-      // As a build before the fifth version recorded it; the row is otherwise immutable.
-      await transaction(fixture.db.pool, async (client) => {
-        await client.query('SET LOCAL session_replication_role = replica')
-        await client.query(
-          "UPDATE executor_deployment SET build='bench-effects/4', capability='inventree-effects/1'",
-        )
-      })
-      for (const activated of [true, false]) {
-        if (!activated) {
-          await rm(join(fixture.gateRoot, 'activation.json'))
-        }
-        const before = await fixture.created()
-        const server = identityServer()
-        const error = await refusal(designate(fixture.db.pool, fixture.input(), server.send))
-        assert.strictEqual(error.code, 'designation_exists')
-        assert.deepEqual(server.calls, [])
-        assert.deepEqual(await fixture.created(), before)
-      }
-      const deployments = await fixture.db.pool.query('SELECT capability FROM executor_deployment')
-      assert.deepEqual(deployments.rows, [{ capability: 'inventree-effects/1' }])
-    } finally {
-      await fixture.close()
-    }
-  })
-
   // Root ignores directory modes, so the read-only gate below can't stand in for a crash.
   const runningAsRoot = process.getuid?.() === 0
 
@@ -745,7 +716,7 @@ describe('designation', () => {
     const fixture = await designationFixture()
     try {
       const { target, context } = fixture.identity
-      const insert = (origin: string, capability: string, build = 'bench-effects/4') =>
+      const insert = (origin: string, capability: string, build = 'bench-effects/5') =>
         fixture.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
           randomUUID(),
           randomUUID(),
@@ -756,7 +727,7 @@ describe('designation', () => {
           build,
           capability,
         ])
-      await expect(insert(EXTERNAL, 'inventree-effects/1')).rejects.toThrow(
+      await expect(insert(EXTERNAL, 'inventree-effects/2')).rejects.toThrow(
         /deployment_target_profile_mismatch/,
       )
       await fixture.db.pool.query(`UPDATE target SET profile='designated-inventree' WHERE id=$1`, [
@@ -773,14 +744,14 @@ describe('designation', () => {
         'http://inventory.example',
         'http://127.0.0.1:4321',
       ]) {
-        await expect(insert(origin, 'inventree-effects/1'), origin).rejects.toThrow(
+        await expect(insert(origin, 'inventree-effects/2'), origin).rejects.toThrow(
           /deployment_origin_not_canonical/,
         )
       }
-      await expect(insert(EXTERNAL, 'inventree-effects/1', 'bench-effects/3')).rejects.toThrow(
-        /executor_deployment_designated_build/,
+      await expect(insert(EXTERNAL, 'inventree-effects/2', 'bench-effects/3')).rejects.toThrow(
+        /executor_deployment_designated_second_build/,
       )
-      await expect(insert(EXTERNAL, 'inventree-effects/1')).rejects.toThrow(
+      await expect(insert(EXTERNAL, 'inventree-effects/2')).rejects.toThrow(
         /designated_deployment_without_designation/,
       )
       // Before any deployment the profile may change; once one exists it may not.
@@ -844,7 +815,6 @@ describe('designation', () => {
         { targetId: randomUUID() },
         { contextId: randomUUID() },
         { effectsCapability: 'owned-fake-effects/5' as const },
-        { effectsCapability: 'inventree-effects/1' as const },
       ]) {
         await expect(
           bindDesignatedProfile(runner.pool, deploymentId, { ...profile, ...mismatch }),
@@ -954,7 +924,7 @@ describe('designation', () => {
     }
   })
 
-  test('an earlier effects plan is refused for a designated deployment before anything is reserved', async () => {
+  test('a plan for the owned target is refused for a designated deployment before anything is reserved', async () => {
     const fixture = await designationFixture()
     try {
       await designate(fixture.db.pool, fixture.input(), identityServer().send)
@@ -1009,7 +979,7 @@ describe('designation', () => {
           }),
         )
       // The deployment is for `inventree-effects/2`, which a plan must name to get past this check.
-      await expect(reserve(buildRealServerPlan(input, 'inventree-effects/1'))).rejects.toThrow(
+      await expect(reserve(buildRealServerPlan(input, 'owned-fake-effects/5'))).rejects.toThrow(
         /deployment_binding_mismatch/,
       )
       await expect(reserve(buildRealServerPlan(input, 'inventree-effects/2'))).rejects.toThrow(
@@ -1043,7 +1013,7 @@ describe('designation', () => {
           label: 'Bench stock',
           writer: 'intake-writer',
           stockDetails: true,
-          purchaseOrders: false,
+          purchaseOrders: true,
         },
       )
       assert.deepEqual(
@@ -1053,7 +1023,7 @@ describe('designation', () => {
           label: 'Workshop InvenTree',
           writer: 'intake-writer',
           stockDetails: true,
-          purchaseOrders: false,
+          purchaseOrders: true,
         },
       )
       const none = {
@@ -1080,15 +1050,15 @@ describe('designation', () => {
         owned.identity.context,
         'http://127.0.0.1:4999',
         'manual-owned-fake-1',
-        'bench-effects/4',
-        'owned-fake-effects/4',
+        'bench-effects/5',
+        'owned-fake-effects/5',
       ])
       assert.deepEqual(await applyTarget(owned.db.pool, deploymentId, owned.identity.target), {
         writes: 'owned_test',
         label: null,
         writer: null,
-        stockDetails: false,
-        purchaseOrders: false,
+        stockDetails: true,
+        purchaseOrders: true,
       })
     } finally {
       await local.close()

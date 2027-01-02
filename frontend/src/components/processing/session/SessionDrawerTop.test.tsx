@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import { createServerQueryClient } from '#/queries/client'
@@ -10,15 +10,21 @@ const job = {
   id: H.job,
   stage: 'research',
   attempt_id: H.attempt,
+  state: 'running',
   session_state: 'running',
 } as ProcessingJobDto
 
-function mount(read: () => Promise<SessionHistoryDto>) {
+function mount(
+  read: () => Promise<SessionHistoryDto>,
+  props: Partial<Parameters<typeof SessionDrawerTop>[0]> = {},
+) {
   render(
     <SessionDrawerTop
       batchId={H.batch}
       job={job}
       read={vi.fn(read)}
+      standing="current"
+      {...props}
       subjectLabel={(id) => (id === null ? 'Batch' : 'Lot')}
     />,
     {
@@ -149,4 +155,28 @@ test('an earlier session numbered like the shown one still counts, told apart by
 
   const header = await screen.findByRole('region', { name: 'Session details' })
   expect(within(header).getByText('1 earlier failed')).toBeVisible()
+})
+
+test('before its history lands, the header has the state Processing gives its session', async () => {
+  const waiting = () => new Promise<SessionHistoryDto>(() => undefined)
+
+  mount(waiting, { currentJob: job, attemptId: H.attempt, standing: 'updating' })
+  const header = screen.getByRole('region', { name: 'Session details' })
+  expect(header).toHaveTextContent(/Working.*Updating…$/)
+  cleanup()
+
+  mount(waiting, { currentJob: job, attemptId: H.attempt2 })
+  expect(screen.queryByRole('region', { name: 'Session details' })).toBeNull()
+})
+
+test('a cancellation Processing knows of shows over a history that still says running', async () => {
+  mount(() => Promise.resolve(history([], { attempts: [attemptHeader()] })), {
+    currentJob: { ...job, state: 'cancelled' },
+    standing: 'unavailable',
+  })
+  await screen.findByRole('link', { name: 'Open full session' })
+  const header = screen.getByRole('region', { name: 'Session details' })
+  expect(header).toHaveTextContent('Cancelled')
+  expect(header).toHaveTextContent('Status unavailable')
+  expect(header).not.toHaveTextContent('Working')
 })

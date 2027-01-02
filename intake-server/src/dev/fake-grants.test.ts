@@ -23,13 +23,13 @@ describe('fake-grants', () => {
   test('the mock changes the fake’s tables, reads its views and takes PKs from its sequences', async () => {
     const relations = [
       { name: 'fake_part', kind: 'r' },
-      { name: 'fake_listed_part', kind: 'v' },
+      { name: 'fake_listed_supplier_part', kind: 'v' },
       { name: 'fake_catalogue_pk', kind: 'S' },
     ]
 
     assert.deepEqual(await granted(relations), [
       'GRANT SELECT, INSERT, UPDATE, DELETE ON fake_part TO intake_fake',
-      'GRANT SELECT ON fake_listed_part TO intake_fake',
+      'GRANT SELECT ON fake_listed_supplier_part TO intake_fake',
       'GRANT USAGE, SELECT ON SEQUENCE fake_catalogue_pk TO intake_fake',
     ])
   })

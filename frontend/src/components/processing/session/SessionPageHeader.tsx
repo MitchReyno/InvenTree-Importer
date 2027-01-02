@@ -1,12 +1,14 @@
 import { useId } from 'react'
 import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
-import { DebugDetails, EventTime, Link, StatePill } from '#/components/ui'
+import { DebugDetails, EventTime, Link } from '#/components/ui'
 import { FAILED_SESSION_STATES } from '#/components/agents/SessionFailureDetails'
 import { RawOutputButton } from '#/components/agents/RawOutputButton'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
-import { attemptPill } from '#/header/workSegments'
 import { attemptsOldestFirst } from '#/processing/session-history'
+import type { ShownSession } from '#/processing/shown-session'
+import type { Standing } from '#/queries/standing'
+import { SessionState } from './SessionState'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Metadata = SessionHistoryDto['session']
@@ -36,29 +38,31 @@ function modelWords(attempt: Attempt) {
 export function SessionPageHeader({
   title,
   session,
+  shown,
+  standing,
   lotHref,
   rawOutput,
 }: {
   title: string
   session: Metadata
+  shown: ShownSession
+  /** How everything the header says of the session's state stands. */
+  standing: Standing
   lotHref?: string
   rawOutput?: RawOutputReader
 }) {
   const headingId = useId()
   const ordered = attemptsOldestFirst(session.attempts)
   const first = ordered[0]
-  const current =
-    session.attempts.find((attempt) => attempt.id === session.current_attempt_id) ??
-    ordered[ordered.length - 1]
+  const current = shown.attempt
   const count = session.attempts.length
-  const pill = attemptPill(current)
   // By the attempt's state alone: a retained diagnostic can sit on a running turn (a pending reap).
   const failed = FAILED_SESSION_STATES.has(current.session_state ?? '')
   return (
     <Header aria-labelledby={headingId}>
       <TitleRow>
         <h2 id={headingId}>{title}</h2>
-        <StatePill state={pill.state} label={pill.label} />
+        <SessionState facts={current} standing={standing} />
       </TitleRow>
       <Facts>
         {modelWords(current)} · {RUNS_ON[current.runs_on]} · {webWords(current)} · queued{' '}

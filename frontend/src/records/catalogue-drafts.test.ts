@@ -199,6 +199,16 @@ describe('the draft editor model', () => {
     })
   })
 
+  it('asks about a value saved after the one a pick was made over', () => {
+    const before = template('5', {})
+    const now = template('6', { units: 'ppm' })
+    const edits = editDraft(NO_DRAFT_EDITS, now, { units: 'V' }, before)
+    expect(draftConflicts(edits, batchWith([now]), now)).toEqual([{ field: 'units', now: 'ppm' }])
+    expect(
+      draftConflicts(editDraft(NO_DRAFT_EDITS, now, { units: 'V' }), batchWith([now]), now),
+    ).toEqual([])
+  })
+
   it('names a parent by its choice, and says when the chosen one has gone', () => {
     const parent = record({
       draft_id: id(50),

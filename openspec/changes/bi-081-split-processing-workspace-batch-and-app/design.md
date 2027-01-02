@@ -22,12 +22,12 @@ Nontrivial: each file mixes state owners whose timing (render order, Effect orde
 | File                      | Moves out                                                                                                                                                                                                                                           | Stays, and why                                                                                                                          |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `ProcessingWorkspace.tsx` | Plain decisions to `processing/workspace-rules.ts`: the module-level helpers, and the inner decisions `liveRead`, `freshUnavailable`, `lastingRefusal` and `nextFocusAfter`, each taking the values it reads as arguments                           | Every hook. JSX-returning helpers, callbacks that call commands (`sessionRecovery`), and DOM or `location` helpers stay in the TSX file |
-| `Batch.tsx`               | `useBatchStores`, the contiguous run of four store memos called where it was; `useSavedValuesRetry` with `SAVED_VALUES_RETRY_MS` to its own file; `manualStage` and `stageRoute` into `stage-route.ts`                                              | The saved-values state and its Effects, and the redirect Effect                                                                         |
+| `Batch.tsx`               | `useBatchStores`, the contiguous run of three store memos called where it was; `useSavedValuesRetry` with `SAVED_VALUES_RETRY_MS` to its own file; `manualStage` and `stageRoute` into `stage-route.ts`                                             | The saved-values state and its Effects, and the redirect Effect                                                                         |
 | `App.tsx`                 | `useBootstrapLifecycle` (`lifecycle/`), the contiguous run from `refetchBootstrapRef` to the derived `bootstrap`; `useFeatureClients` (`components/query/`), the contiguous memo run from `scope` to `apiClients`. Each is called where its run was | The navigation guard, debug mode, route chunks, providers and the shell                                                                 |
 
 **Dropped**, because their state and Effects are interleaved with other hooks: `useSessionDrawer`, `useAnswerFocus`, `useSavedBatch`, a redirect hook, and the queue and drawer components.
 
-`stage-route.ts` rather than `batchState.tsx`: that file draws the Batches list's state pills, which #1780 is rewriting, and a route mapping needs neither JSX nor styles.
+`stage-route.ts` rather than `batchState.tsx`: that file draws the Batches list's state pills, and a route mapping needs neither JSX nor styles.
 
 ### The bootstrap run includes the write gate and access
 
@@ -59,7 +59,7 @@ The design does not list each run's inputs, outputs, imports or line numbers: re
 
 - the run's boundaries, checked to hold no hook from outside its responsibility;
 - its free variables and the values used after it, by a trial move and `pnpm typecheck`;
-- its imports, checked to need no import from `App.tsx`, nor from a component for a hook outside `components/` (`useBatchStores` may keep importing the sharper-request store from `ExamineView`);
+- its imports, checked to need no import from `App.tsx`, nor from a component for a hook outside `components/`;
 - hook dependency lists, by `pnpm lint:frontend` (`exhaustive-deps`), compared with today's lists: lint accepts a narrower list, so a list that no longer names `writesBlocked` where it did is a stop condition;
 - the tests that reach each moved file: the closure of the runtime import graph over test entry points, plus a search for tests that launch the moved code in a process (worker, guest or CLI entry points). The obligations register records chosen evidence only, so it does not list every reaching test;
 - its obligations, from `pnpm test:obligations`, used only to decide registrations.
@@ -115,9 +115,9 @@ None: a frontend build with the same behaviour. Rollback is reverting the PR.
 
 ## Risks and open decisions
 
-- **Ordering.** The plan waited for BI-028's remaining client bundles, to avoid conflicts rather than because it needs their code. On 2027-01-01 PR-B3 had merged, and PR-B4, PR-B5 and PR-C had no branch or PR, so this change goes first and they rebase onto it.
+- **Ordering.** The plan waited for BI-028's remaining client bundles, to avoid conflicts rather than because it needs their code. Its PR-B3, PR-B4 and much of PR-B5 have merged and are taken in here. Whichever of this change and the rest lands second takes the other in.
   - BI-011 PR-E, which touched the drawer and `Batch.tsx`'s routing, has merged.
-  - \#1722 has merged. It and its unmerged follow-up edit `Batch.tsx` outside the moved lines.
+  - \#1722 has merged. It and its follow-ups edit `Batch.tsx` outside the moved lines.
   - The Batch route chunk is already split (`load-inventory-details-on-demand` task 6.2); only its measurement is left.
 - **Hidden timing.** A test may pass while a render or Effect runs once more or less. The contiguous-run rule keeps the hook list identical. The screenshot diff, request-target check and the feature suites' request counts guard the rest.
 - **Decided (Mitch, 2026-12-22):** priority Medium; one change.

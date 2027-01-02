@@ -211,7 +211,6 @@ async function main(configure: typeof processingConfig) {
       readToken: { secretsDir, target: readTarget },
       credentials: db?.credentials,
       background: db && { databaseUrl: db.url, clock },
-      orders: false,
     })
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)

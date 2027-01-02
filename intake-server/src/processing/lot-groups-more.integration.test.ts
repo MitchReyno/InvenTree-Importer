@@ -587,10 +587,11 @@ describe('lot-groups', () => {
       fixture.http(`/batches/${batchId}/processing/${lot}/inbox`, {
         idempotency_key: randomUUID(),
         text,
+        attempt_id: g1,
       })
     assert.strictEqual((await chat('While in the first session.')).status, 200)
     await requeueLot(fixture, batchId, lot)
-    assert.strictEqual((await chat('While waiting for the next.')).status, 200)
+    assert.strictEqual((await chat('While waiting for the next.')).status, 409)
     await claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
     const g2 = (await stageJobs(fixture, batchId, 'research')).find(
       (row) => row.job_id === lot,
@@ -612,14 +613,9 @@ describe('lot-groups', () => {
     const outbox = pinned.entries.filter((entry) => entry.id.startsWith('outbox:'))
     assert.ok(outbox.length > 0)
     assert.ok(outbox.every((entry) => entry.id.startsWith(`outbox:${g1}:`)))
-    // What the lot was sent while it waited belongs to the session that claimed it next.
+    // What was sent to the first session is never given to the one that claimed the lot next.
     const next = (await read(g2)).value as SessionHistoryDto
-    assert.ok(
-      next.entries.some(
-        (entry) =>
-          entry.details.kind === 'chat' && entry.details.text === 'While waiting for the next.',
-      ),
-    )
+    assert.ok(next.entries.every((entry) => entry.details.kind !== 'chat'))
     assert.strictEqual((await read(randomUUID())).status, 404)
   })
 
@@ -742,7 +738,7 @@ describe('lot-groups', () => {
       const allowed = await transaction(fixture.api.pool, (client) =>
         startFreshEligibility(client, fixture.config, [job]),
       )
-      assert.deepEqual(allowed.get(job), { allowed: true })
+      assert.deepEqual(allowed.get(job), { allowed: true, settings_revision: null })
       await replaceSession(fixture.api.pool, fixture.config, batchId, job, randomUUID(), {
         attempt_id: attempt,
         expected_revision: await revision(job),

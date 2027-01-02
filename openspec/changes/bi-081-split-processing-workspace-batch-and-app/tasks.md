@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-081-split-processing-workspace-batch-and-app` (appears in every delivering branch and commit/PR subject).
-- Related changes: `bi-028-push-agent-activity-live` (its remaining frontend bundles rebase onto this change), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (its PR-E has merged).
+- Related changes: `bi-028-push-agent-activity-live` (its remaining frontend bundles change the same files; whichever lands second takes the other in), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (archived).
 - Artifacts: [proposal](proposal.md), [design](design.md); `skip_specs: true` (behaviour-preserving refactor).
 - Reuse decision: plain functions and hooks over contiguous hook runs only (design); no new dependency.
 
@@ -57,7 +57,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-B.
 
-- Outcome: `useBatchStores` replaces the run of four store memos; `useSavedValuesRetry` lives in its own file; `manualStage` and `stageRoute` live in `stage-route.ts`.
+- Outcome: `useBatchStores` replaces the run of three store memos; `useSavedValuesRetry` lives in its own file; `manualStage` and `stageRoute` live in `stage-route.ts`.
 
 - Scope and approach: verbatim moves; the hook is called where the run was.
 

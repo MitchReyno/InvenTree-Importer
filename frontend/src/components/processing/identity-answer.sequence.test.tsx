@@ -236,7 +236,8 @@ async function run(seed: number, steps: number) {
     return change
   }
 
-  const edit: CaptureEdit = (change, revision, basis, replan) => {
+  const edit: CaptureEdit = (change, revision, given, replan) => {
+    const basis = given?.field_basis
     expect(out, 'one save at a time').toBeNull()
     out = {
       change: checked(change, basis),

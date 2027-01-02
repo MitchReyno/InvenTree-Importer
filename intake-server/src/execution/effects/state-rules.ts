@@ -1,6 +1,12 @@
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { namedCatalogueRecords, neededCatalogueCreates } from './catalogue-records.ts'
-import type { DeletedRecords, TargetModel, TargetRecord } from './deleted-records.ts'
+import {
+  goesWithOwner,
+  type DeletedRecords,
+  type LastLooks,
+  type TargetModel,
+  type TargetRecord,
+} from './deleted-records.ts'
 import {
   locationCreateKey,
   logicalEffectKey,
@@ -86,7 +92,7 @@ export function fileExpectation(
 /** The manufacturer part's datasheet a step uploads, if it is one. */
 export function datasheetStep(plan: EffectsPlan, step: { operationKey: string; kind: string }) {
   return step.kind === 'manufacturer_datasheet'
-    ? plan.manufacturerDatasheets?.find(
+    ? plan.manufacturerDatasheets.find(
         (item) => manufacturerDatasheetKey(item) === step.operationKey,
       )
     : undefined
@@ -165,7 +171,7 @@ export function writtenTo(
     const step = plan.effects.find((item) => item.operationKey === state.operationKey)
     return madeBy(states, step?.dependencies[0])
   }
-  const change = plan.existingPartChanges?.find(
+  const change = plan.existingPartChanges.find(
     (item) => existingPartChangeKey(item) === state.operationKey,
   )
   if (change) {
@@ -211,7 +217,7 @@ function orderRecords(
  * The Part a datasheet's manufacturer part is on. InvenTree deletes a manufacturer part with its
  * Part, and says so only of the Part (`company/models.py:525`).
  */
-function ownerOfTarget(
+export function ownerOfTarget(
   plan: EffectsPlan,
   state: SupportedState,
   states: readonly SupportedState[],
@@ -258,7 +264,7 @@ function alsoNamed(
     : madeBy(states, line?.locationOperationKey)
 }
 
-/** The catalogue records an effect names, each a `/5` run can prove deleted. */
+/** The catalogue records an effect names, each a run can prove deleted. */
 function catalogueNeeds(
   plan: EffectsPlan,
   state: SupportedState,
@@ -322,37 +328,28 @@ export function everyStep(plan: EffectsPlan): StepNeeds[] {
   ]
 }
 
-/** The creates a deleted record or a changed one is followed through, by plan version. */
+/** The creates a deleted record or a changed one is followed through. */
 function followedSteps(plan: EffectsPlan): StepNeeds[] {
   return [
-    ...plan.effects
-      .filter((effect) => plan.catalogue && beforeStock(effect))
-      .map((effect) => effectNeeds(plan, effect)),
+    ...plan.effects.filter(beforeStock).map((effect) => effectNeeds(plan, effect)),
     ...plan.operations.map((line) => ({
       key: line.operationKey,
-      needs: [
-        line.locationOperationKey,
-        plan.catalogue ? line.partOperationKey : null,
-        ...orderNeeds(plan, line),
-      ],
+      needs: [line.locationOperationKey, line.partOperationKey, ...orderNeeds(plan, line)],
     })),
     ...completions(plan),
   ]
 }
 
 /**
- * The effects and stock lines that will never be made because a create they wait for won't be. A
- * `/5` plan follows every such create; before it, only a stock line's new location counts. Stock
+ * The effects and stock lines that will never be made because a create they wait for won't be. Stock
  * steps aren't marked: their unconfirmed line already holds them (`dependencyUnconfirmed`).
  */
 function withoutDeletedCreates(plan: EffectsPlan, states: readonly SupportedState[]) {
-  return withDependants(followedSteps(plan), states, deletedCreates(plan, states))
+  return withDependants(followedSteps(plan), states, deletedCreates(states))
 }
 
-const deletedCreates = (plan: EffectsPlan, states: readonly SupportedState[]) =>
-  states.filter(
-    (state) => state.targetDeleted && (plan.catalogue || state.kind === 'create_location'),
-  )
+const deletedCreates = (states: readonly SupportedState[]) =>
+  states.filter((state) => state.targetDeleted)
 
 interface Earliest {
   at: number
@@ -372,7 +369,7 @@ export function deletedNeed(
   if (!targetDeleted) {
     return undefined
   }
-  const creates = new Map(deletedCreates(plan, states).map((state) => [state.operationKey, state]))
+  const creates = new Map(deletedCreates(states).map((state) => [state.operationKey, state]))
   /** The earliest create each deleted one waits for, or itself. */
   const first = new Map<string, Earliest>()
 
@@ -417,18 +414,53 @@ function withDependants(
   return reached
 }
 
-/** Whether what an effect was written to is among these deleted records. */
-function onDeletedRecord(
+/** The record an effect made that InvenTree deletes with what it was made on. */
+function ownedRecord(state: SupportedState) {
+  const made = makesRecord(state.kind) ? oneRecord(recordModel(state.kind), state) : null
+  return made && goesWithOwner(made) ? made : null
+}
+
+/** The records a run's steps made or go on that InvenTree could have deleted with their owner. */
+export function ownedRecords(plan: EffectsPlan, states: readonly SupportedState[]) {
+  return states.flatMap((state) => {
+    const on = writtenTo(plan, state, states)
+    return [ownedRecord(state), on && goesWithOwner(on) ? on : null].filter((item) => item !== null)
+  })
+}
+
+/** The deleted record that what an effect was written to, or made, has gone with. */
+function deletedParent(
   plan: EffectsPlan,
   states: readonly SupportedState[],
   state: SupportedState,
-  deleted: DeletedRecords,
-) {
+  deleted: LastLooks,
+): TargetRecord | null {
+  const target = writtenTo(plan, state, states)
+  const owner = ownerOfTarget(plan, state, states)
+  const own = ownedRecord(state)
   // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
   // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
-  return (
-    deleted.has(writtenTo(plan, state, states)) || deleted.has(ownerOfTarget(plan, state, states))
-  )
+  if (!target) {
+    return deleted.has(owner) ? owner : null
+  }
+  if (own) {
+    return deleted.goneWith(own, target)
+  }
+  if (deleted.has(target)) {
+    return target
+  }
+  return owner && deleted.goneWith(target, owner)
+}
+
+/** The Part an effect's record was moved to, when it went with that one. */
+function movedToPart(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  state: SupportedState,
+  parent: TargetRecord | null,
+) {
+  const madeOn = ownedRecord(state) && writtenTo(plan, state, states)
+  return parent && madeOn && parent.pk !== madeOn.pk ? parent.pk : null
 }
 
 /**
@@ -439,12 +471,14 @@ export function withDeletions(
   plan: EffectsPlan,
   states: readonly SupportedState[],
   state: SupportedState,
-  deleted: DeletedRecords,
+  deleted: LastLooks,
 ): SupportedState {
+  const parent = deletedParent(plan, states, state, deleted)
   return {
     ...state,
     recordDeleted: deleted.has(oneRecord(recordModel(state.kind), state)),
-    parentDeleted: onDeletedRecord(plan, states, state, deleted),
+    parentDeleted: parent !== null,
+    movedToPart: movedToPart(plan, states, state, parent),
   }
 }
 
@@ -458,10 +492,15 @@ export function withDeletedTargets(
   states: SupportedState[],
   deleted: DeletedRecords,
 ) {
+  // A run settles by what it found deleted, whatever was moved since.
+  const looks: LastLooks = {
+    has: (record) => deleted.has(record),
+    goneWith: (_, owner) => (deleted.has(owner) ? owner : null),
+  }
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
-      const parentDeleted = onDeletedRecord(plan, states, state, deleted)
+      const parentDeleted = deletedParent(plan, states, state, looks) !== null
       return parentDeleted ? { ...state, parentDeleted } : state
     }
     const needs = [
@@ -659,10 +698,9 @@ const linesSettled = (states: readonly SupportedState[]) =>
 
 /**
  * A link needs its line's create, tags, notes and stock attachments their line's create and link,
- * and a `/5` effect every catalogue create it names and every step `neededSteps` gives. Until
+ * and an effect every catalogue create it names and every step `neededSteps` gives. Until
  * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing, and nor
- * would resuming what waits for it in a `/5` plan. Before `/5`, a step whose Part isn't made yet is
- * still offered beside the Part.
+ * would resuming what waits for it.
  */
 export function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
   const held = states.filter((state) => {
@@ -690,7 +728,7 @@ export function withUnconfirmedDependencies(plan: EffectsPlan, states: Supported
   })
   const keys = new Set([
     ...held.map((state) => state.operationKey),
-    ...(plan.catalogue ? withDependants(followedSteps(plan), states, held.filter(waiting)) : []),
+    ...withDependants(followedSteps(plan), states, held.filter(waiting)),
   ])
   return states.map((state) =>
     keys.has(state.operationKey) ? { ...state, dependencyUnconfirmed: true } : state,

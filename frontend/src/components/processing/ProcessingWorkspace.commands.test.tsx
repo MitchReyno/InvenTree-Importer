@@ -613,6 +613,9 @@ test('Pause waits for a read started after the last live hint, and is checked ag
   const key = serverQueryKey(scope, 'processing', batchId)
 
   // A hint arrives: during the reconciliation delay the settled read predates it.
+  // The page polls by itself, and a poll that lands would rightly free Pause, so reads are held.
+  const reconciled = deferredRead()
+  client.read.mockReturnValue(reconciled.promise)
   act(() => registry.noteHint())
   expect(button).toHaveAttribute('aria-disabled', 'true')
   expect(button).toHaveAccessibleDescription('Updating…')
@@ -633,12 +636,14 @@ test('Pause waits for a read started after the last live hint, and is checked ag
   expect(button).toHaveAttribute('aria-disabled', 'true')
 
   // The reconciliation's own read lands, and Pause is available again.
+  reconciled.resolve(running)
   await act(async () => {
     await cache.invalidateQueries({ queryKey: key })
   })
   await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
 
   // A hint between the last render and the press is caught when pressed.
+  client.read.mockReturnValue(deferredRead().promise)
   await act(async () => {
     registry.noteHint()
     button.click()
@@ -663,11 +668,15 @@ test('Resume waits for a read started after the last live hint, and is checked a
   const button = await screen.findByRole('button', { name: 'Resume' })
   await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
 
+  // Held, so the page's own poll can't free Resume before the press.
+  const reconciled = deferredRead()
+  client.read.mockReturnValue(reconciled.promise)
   act(() => freshReads(cache).noteHint())
   expect(button).toHaveAccessibleDescription('Updating…')
   await user.click(button)
   expect(pause).not.toHaveBeenCalled()
 
+  reconciled.resolve(paused)
   await act(async () => {
     await cache.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
   })

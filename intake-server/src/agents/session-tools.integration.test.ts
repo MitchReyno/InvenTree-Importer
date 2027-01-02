@@ -559,11 +559,17 @@ describe('session-tools', () => {
       assert.deepEqual(lot.quantity, { mode: 'set', value: '19' })
 
       const chat = { idempotency_key: randomUUID(), text: 'Check the back label too.' }
-      const sent = await fixture.http(
-        `/batches/${capture.batch.id}/processing/${a.job}/inbox`,
-        chat,
-      )
-      assert.strictEqual(sent.status, 200, JSON.stringify(sent.value))
+      // A message from before pages named their session: its receipt still replays, and no more.
+      const sent = {
+        value: await submitSessionInbox(fixture.api.pool, {
+          binding: fixture.config,
+          lineageId: a.job,
+          actorId: fixture.config.actorId,
+          idempotencyKey: `chat:${chat.idempotency_key}`,
+          kind: 'chat',
+          payload: { text: chat.text },
+        }),
+      }
       const resent = await fixture.http(
         `/batches/${capture.batch.id}/processing/${a.job}/inbox`,
         chat,
@@ -675,13 +681,22 @@ describe('session-tools', () => {
       )
       assert.strictEqual(freshElsewhere.status, 409)
       assert.strictEqual((freshElsewhere.value as { code: string }).code, 'update_required')
-      const conflict = await fixture.http(chatPath, { ...chat, text: 'Changed text.' })
+      const conflict = await fixture.http(chatPath, { ...pinned, text: 'Changed text.' })
       assert.strictEqual(conflict.status, 409)
       assert.strictEqual((conflict.value as { code: string }).code, 'idempotency_conflict')
+      const unnamed = await fixture.http(chatPath, { ...chat, idempotency_key: randomUUID() })
+      assert.strictEqual((unnamed.value as { code: string }).code, 'update_required')
+      const missed = await fixture.http(`${chatPath}?receipt_only=true`, {
+        ...pinned,
+        idempotency_key: randomUUID(),
+      })
+      assert.strictEqual((missed.value as { code: string }).code, 'message_not_committed')
+      const found = await fixture.http(`${chatPath}?receipt_only=true`, pinned)
+      assert.deepEqual(found.value, sentPinned.value)
       const otherBatch = await fixture.http('/batches', { title: 'Other', note: 'Other batch.' })
       const wrong = await fixture.http(
         `/batches/${(otherBatch.value as { id: string }).id}/processing/${a.job}/inbox`,
-        chat,
+        pinned,
       )
       assert.strictEqual(wrong.status, 404)
       const wrongOutdated = await fixture.http(
@@ -1246,6 +1261,7 @@ describe('session-tools', () => {
         listed.sessions.filter((item) => item.batch_id === batchId).every((item) => item.paused),
       )
       assert.deepEqual(listed.paused_batch_ids, [batchId])
+      assert.equal(listed.batches.find((entry) => entry.batch_id === batchId)?.paused, true)
 
       assert.deepEqual(await setBatchPause(fixture.api.pool, fixture.config, batchId, false), {
         batch_id: batchId,
@@ -1258,6 +1274,7 @@ describe('session-tools', () => {
       const resumed = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.ok(resumed.sessions.every((item) => !item.paused))
       assert.deepEqual(resumed.paused_batch_ids, [])
+      assert.equal(resumed.batches.find((entry) => entry.batch_id === batchId)?.paused, false)
 
       // Pause all reaches every live batch of the account, and Resume all clears them.
       const other = await fixture.seedCapture()

@@ -32,8 +32,15 @@ export async function devMock(t: TestHooks) {
   undo.unshift(() => own.close())
   const { origin } = fixture.fake
   await fixture.fake.close()
-  const mock = await startFakeInventory(own.pool, origin)
+
+  let mock = await startFakeInventory(own.pool, origin)
   undo.unshift(() => mock.close())
+  /** Has the mock answer on another port, so a relay can take its own. */
+  const move = async (port = Number(new URL(origin).port)) => {
+    await mock.close()
+    mock = await startFakeInventory(own.pool, `http://127.0.0.1:${port}`)
+    return mock.origin
+  }
   const startAgain = () => seedMockCatalogue(own.pool)
   const binding = { targetId: fixture.identity.target, contextId: fixture.identity.context }
   const reads = inventoryTransport({
@@ -47,5 +54,5 @@ export async function devMock(t: TestHooks) {
     read: (operation) => reads.read(binding, operation),
     targetContextId: binding.contextId,
   })
-  return { fixture, catalogue, startAgain }
+  return { fixture, catalogue, startAgain, move }
 }

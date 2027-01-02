@@ -56,11 +56,11 @@ export const PreparationNode = object({
   ),
 })
 
-/** Read from the stored plan; `nodes` is null for a plan version this build cannot place. */
+/** Read from the stored plan. */
 export const PreparationTree = object({
   preparation_id: Id,
   plan_version: Type.String({ minLength: 1, maxLength: 64 }),
-  nodes: Type.Union([Type.Array(PreparationNode, { maxItems: 2000 }), Type.Null()]),
+  nodes: Type.Array(PreparationNode, { maxItems: 2000 }),
   /** The nodes show every write the plan makes; approval waits until they do. */
   complete: Type.Boolean(),
 })

@@ -6,7 +6,7 @@ import { STOCK_NOTE_TITLE, noteHtml } from '#/inventory/note-html.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { logicalEffectKey } from './effects-keys.ts'
 
-/** The steps `/4` and `/5` plans derive from each stock line; only a `/5` line has tags or notes. */
+/** The steps a plan derives from each stock line. */
 export type StockStepKind = 'link_stock_barcode' | 'stock_tags' | 'stock_note' | 'stock_attachment'
 
 export function linkEffectKey(stockOperationKey: string) {
@@ -36,8 +36,8 @@ interface StockStep {
 interface StockLine {
   operationKey: string
   barcode: string
-  tags?: readonly string[]
-  details?: { notes?: string }
+  tags: readonly string[]
+  details: { notes?: string }
 }
 
 /** The step names its tags by digest; the stock line holds them. */
@@ -96,8 +96,8 @@ export function stockSteps(
       }))
     return [
       ...(linked ? [link] : []),
-      ...(line.tags?.length ? [tagsStep(line, line.tags, after)] : []),
-      ...(line.details?.notes ? [noteStep(line, line.details.notes, after)] : []),
+      ...(line.tags.length ? [tagsStep(line, line.tags, after)] : []),
+      ...(line.details.notes ? [noteStep(line, line.details.notes, after)] : []),
       ...uploads,
     ]
   })
@@ -116,7 +116,7 @@ export function isStockStepKind(kind: string): kind is StockStepKind {
 }
 
 /**
- * Each file a `/4` or `/5` plan would upload that InvenTree 1.5.0 would refuse: stock and Part
+ * Each file a plan would upload that InvenTree would refuse: stock and Part
  * attachments, Part images, datasheets (a manufacturer part's included) and new suppliers' logos.
  * A stock attachment names its lot.
  */
@@ -139,7 +139,7 @@ export function uploadsOverServerLimit(
       fill.kind === 'datasheet' ? [{ version: fill.version, lotId: null }] : [],
     ),
     // A file that also goes on the Part is named once.
-    ...(plan.manufacturerDatasheets ?? [])
+    ...plan.manufacturerDatasheets
       .filter(
         ({ version }) =>
           !plan.partAttachments.some((item) => item.version.versionId === version.versionId),

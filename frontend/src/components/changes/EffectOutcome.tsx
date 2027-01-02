@@ -139,22 +139,23 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
   return 'the Part'
 }
 
-/** What an unsent effect needed that was deleted, or each record it could be, by its kind. */
-const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>> = {
-  supplier: 'the Part, or the manufacturer part it names,',
-  create_stock: 'its Part, or a location it needs,',
-  create_location: 'the location it was to go in',
-  create_order: 'the supplier it names',
-  create_order_line: 'the purchase order, or the supplier part it names,',
+/** What was found deleted after InvenTree confirmed an effect. */
+function deletedSince(effect: SupportedEffectResultDto) {
+  return effect.moved_to_part
+    ? `what it made was moved to Part ${effect.moved_to_part}, which`
+    : inspectionTarget(effect)
 }
 
-/** The same in a round that also follows a deleted category, template or company. */
-const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
-  ...DELETED_TARGETS,
+/** What an unsent effect needed that was deleted, or each record it could be, by its kind. */
+const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>> = {
   supplier: 'the Part, the manufacturer part it names, or a company either names,',
   parameter: 'the Part, or the parameter template it names,',
   manufacturer: 'the Part, or the company it names,',
   create_part: 'its category, or another record it needs,',
+  create_stock: 'its Part, or a location it needs,',
+  create_location: 'the location it was to go in',
+  create_order: 'the supplier it names',
+  create_order_line: 'the purchase order, or the supplier part it names,',
   create_category: 'a category above it',
   create_category_link: 'the category or parameter template it joins, or a category above it,',
   parameter_change: 'the Part, or the parameter template it names,',
@@ -162,10 +163,7 @@ const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
   parameter_fill: 'the Part, or the parameter template it names,',
 }
 
-function deletedTarget(
-  effect: SupportedEffectResultDto,
-  { partNeverMade, followsCatalogue }: { partNeverMade: boolean; followsCatalogue: boolean },
-) {
+function deletedTarget(effect: SupportedEffectResultDto, partNeverMade: boolean) {
   if (partNeverMade) {
     return effect.kind === 'create_stock'
       ? 'its Part, a location it needs, or a record its Part needs,'
@@ -180,8 +178,7 @@ function deletedTarget(
   if (isMakerFile(effect) && effect.dependencies.length > 0) {
     return `${inspectionTarget(effect)}, or another record it needs,`
   }
-  const targets = followsCatalogue ? DELETED_CATALOGUE_TARGETS : DELETED_TARGETS
-  return targets[effect.kind] ?? inspectionTarget(effect)
+  return DELETED_TARGETS[effect.kind] ?? inspectionTarget(effect)
 }
 
 /** The new record kind a create names, if it creates one the operator chose to add. */
@@ -351,8 +348,6 @@ interface Props {
   partNeverMade?: boolean
   /** It is a step on a stock line that was ruled out, so it is never sent either. */
   stockNeverAdded?: boolean
-  /** Its round also follows catalogue records, so one of those can be what was deleted. */
-  followsCatalogue?: boolean
   /** The runner is at work, so a create without a result may just be the one being sent. */
   sending?: boolean
   /** The record a change or a file is on, linked when its place in InvenTree is known. */
@@ -388,7 +383,6 @@ export function EffectOutcome({
   waitingFor = [],
   partNeverMade = false,
   stockNeverAdded = false,
-  followsCatalogue = false,
   sending = false,
   part,
   neededPart,
@@ -418,7 +412,7 @@ export function EffectOutcome({
   if (planned) {
     status = 'Planned effect · not queued'
   } else if (effect.parent_deleted) {
-    status = `InvenTree confirmed this when it was sent, but ${inspectionTarget(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
+    status = `InvenTree confirmed this when it was sent, but ${deletedSince(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
   } else if (effect.certainty === 'confirmed') {
     status = confirmedStatus(effect, record)
   } else if (hasLine && (effect.rejected || stopsAgain(effect))) {
@@ -426,7 +420,7 @@ export function EffectOutcome({
   } else if (effect.conflict) {
     status = conflictStatus(effect, effect.conflict, ending)
   } else if (effect.target_deleted) {
-    status = `${notSent}: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
+    status = `${notSent}: ${deletedTarget(effect, partNeverMade)} was deleted in InvenTree.`
   } else if (stockNeverAdded) {
     status = `${notSent}: its stock item can’t be added.`
   } else if (effect.not_sent_because) {

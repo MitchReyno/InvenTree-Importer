@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { recordAsk } from '#/test/record-ask'
 import { render } from '#/test/render'
 import { taggedCapture, taggedRecord } from '#/test/suggested-tags'
 import { ReloadContext } from '#/context'
@@ -122,7 +123,7 @@ describe('ProposedValues', () => {
     // A Part with no spec starts from all its values at once.
     expect(within(frequency).getByText(/Confirm all to start this Part/)).toBeTruthy()
     await userEvent.click(within(section).getByRole('button', { name: 'Confirm all 2' }))
-    expect(save).toHaveBeenCalledWith(proposedPart.confirm_all)
+    expect(save).toHaveBeenCalledWith(proposedPart.confirm_all, { confirms_proposed: true })
   })
 
   it('gives the agent’s reason, and says a value came from the manufacturer’s page', async () => {
@@ -402,7 +403,7 @@ describe('ProposedValues', () => {
     const mpn = screen.getByRole('listitem', { name: 'MPN: 1N4148WS-7-F' })
     expect(within(mpn).getByText(/searches InvenTree again/)).toBeTruthy()
     await userEvent.click(within(name).getByRole('button', { name: 'Use this name' }))
-    expect(save).toHaveBeenCalledWith(suggestion.confirm)
+    expect(save).toHaveBeenCalledWith(suggestion.confirm, { confirms_proposed: true })
   })
 
   it('offers each suggested tag by itself or all at once, and waits for a saved one to be read', async () => {
@@ -429,13 +430,16 @@ describe('ProposedValues', () => {
     expect(smd).not.toHaveTextContent('Your value stays')
     expect(screen.getByRole('listitem', { name: 'Tag: Timing' })).toHaveTextContent('New tag')
     await user.click(within(smd).getByRole('button', { name: 'Add this tag' }))
-    expect(save).toHaveBeenLastCalledWith(first.confirm)
+    expect(save).toHaveBeenLastCalledWith(first.confirm, { confirms_proposed: true })
 
     await user.click(screen.getByRole('button', { name: 'Add all 2 tags' }))
-    expect(save).toHaveBeenLastCalledWith({
-      ...first.confirm,
-      operation: { op: 'set_tags', tags: ['Bench', 'SMD', 'Timing'], base: ['Bench'] },
-    })
+    expect(save).toHaveBeenLastCalledWith(
+      {
+        ...first.confirm,
+        operation: { op: 'set_tags', tags: ['Bench', 'SMD', 'Timing'], base: ['Bench'] },
+      },
+      { confirms_proposed: true },
+    )
 
     // The batch has the saved tag before its records are read again.
     rerender(detail(['Bench', 'SMD']))
@@ -632,7 +636,7 @@ describe('LocationProposal', () => {
       observed_at: '2026-11-30T00:00:00.000Z',
     }
     const observe = vi.fn(async () => observed)
-    const ask = vi.fn(() => vi.fn(async () => undefined))
+    const ask = vi.fn(() => recordAsk())
     render(
       <RecordDetail
         batch={batch}

@@ -45,6 +45,7 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
     runner_status: 'fixture_only',
     batch_id: id,
     capture_revision: revision,
+    archived: false,
     jobs: [],
     cursor: { stream_id: id, sequence: revision },
   }
@@ -240,6 +241,7 @@ test('validated Processing reads expose a session proposal and refuse private fi
     runner_status: 'fixture_only',
     batch_id: id,
     capture_revision: revision,
+    archived: false,
     jobs: [job],
     cursor: { stream_id: id, sequence: revision },
   }

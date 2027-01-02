@@ -10,7 +10,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { generator } from '#test/support/continuation.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 import { STOCK_DETAILS } from '#test/support/created-part.ts'
-import { fifthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, keyHash, type Effects } from '#test/support/effects-fixture.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { partEffect } from '#test/support/part-effects.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
@@ -151,7 +151,7 @@ describe('record-files-sequence', () => {
   ]
 
   /** Every row the effects, their source and their claims hold. */
-  async function journal(f: FourthEffects) {
+  async function journal(f: Effects) {
     const parts = EFFECT_TABLES.map(
       (table) =>
         `SELECT '${table}' AS name, md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS rows FROM ${table} t`,
@@ -161,7 +161,7 @@ describe('record-files-sequence', () => {
   }
 
   /** Approves the second round, unless the first still holds the source. */
-  async function approveSecond(f: FourthEffects, world: World) {
+  async function approveSecond(f: Effects, world: World) {
     if (world.rounds.length > 1) {
       return false
     }
@@ -178,7 +178,7 @@ describe('record-files-sequence', () => {
   }
 
   /** The operator edits the first round's lot: its approved plan and what it knew stay as they were. */
-  async function reviewEdit(capture: FourthEffects['capture'], edits: number) {
+  async function reviewEdit(capture: Effects['capture'], edits: number) {
     const { batch: held } = lotStockSelections(capture.batch.stock, capture.a.id)
     await capture.edit({
       kind: 'lot',
@@ -188,12 +188,12 @@ describe('record-files-sequence', () => {
   }
 
   /** The bytes a file was kept with. */
-  async function bytesOf(f: FourthEffects, id: string) {
+  async function bytesOf(f: Effects, id: string) {
     const [stored] = await selectFileBytes(f.fixture.db.pool, id)
     return stored.fileBytes!
   }
 
-  async function land(f: FourthEffects, step: Event, world: World) {
+  async function land(f: Effects, step: Event, world: World) {
     const { fake } = f.fixture
     switch (step.kind) {
       case 'fault':
@@ -239,7 +239,7 @@ describe('record-files-sequence', () => {
   }
 
   /** The provenance files InvenTree was sent, in order, with their place among its requests. */
-  async function uploads(f: FourthEffects) {
+  async function uploads(f: Effects) {
     return (await f.fixture.fake.records()).flatMap(({ method, path, body }, at) => {
       const found =
         method === 'POST' && path === '/api/attachment/'
@@ -258,7 +258,7 @@ describe('record-files-sequence', () => {
 
   /** A file about to be sent says of each step what the journal and InvenTree say of it now. */
   async function assertTrue(
-    f: FourthEffects,
+    f: Effects,
     round: Round,
     world: World,
     latest: JournalledFile,
@@ -318,7 +318,7 @@ describe('record-files-sequence', () => {
    * - InvenTree holds a file once at most;
    * - sending files changes nothing of the effects, their source or their claims.
    */
-  async function invariants(f: FourthEffects, world: World) {
+  async function invariants(f: Effects, world: World) {
     const files = (await Promise.all(world.rounds.map((round) => round.files()))).flat()
     const texts = new Map<string, string>()
     for (const file of files) {
@@ -357,8 +357,8 @@ describe('record-files-sequence', () => {
     }
     // A second copy has another name, since the first one's is taken.
     const { rows } = await f.fixture.db.pool.query(
-      `SELECT min(filename) FROM fake_part_attachment WHERE filename LIKE 'provenance-%'
-       GROUP BY model_type, part, bytes HAVING count(*) > 1`,
+      `SELECT min(filename) FROM fake_attachment WHERE filename LIKE 'provenance-%'
+       GROUP BY model_type, model_id, bytes HAVING count(*) > 1`,
     )
     assert.deepEqual(rows, [], 'InvenTree holds a file once at most')
     if (world.sending) {
@@ -378,13 +378,13 @@ describe('record-files-sequence', () => {
     })
   }
 
-  async function recoveriesOf(f: FourthEffects, { runId }: Round) {
+  async function recoveriesOf(f: Effects, { runId }: Round) {
     const required = (await f.snapshot(runId)).state === 'recovery_required'
     return offered(await f.states(runId), required)
   }
 
   /** Whether each round is applied and has nothing to resume or attach. */
-  async function nothingLeft(f: FourthEffects, world: World) {
+  async function nothingLeft(f: Effects, world: World) {
     for (const round of world.rounds) {
       const files = await round.files()
       const latest = latestFiles(files)
@@ -398,7 +398,7 @@ describe('record-files-sequence', () => {
   }
 
   /** Whether an intent is the first round's note. */
-  async function sendsNote(f: FourthEffects, { rounds: [first] }: World, intentId?: string) {
+  async function sendsNote(f: Effects, { rounds: [first] }: World, intentId?: string) {
     const note = noteEffectKey(f.capture.a.id)
     return (await f.states(first!.runId)).some(
       (state) => state.operationKey === note && state.createIntentId === intentId,
@@ -406,7 +406,7 @@ describe('record-files-sequence', () => {
   }
 
   /** The checkpoint of one attempt, where events land by chance. */
-  function events(f: FourthEffects, world: World, random: Random | null, log: string[]) {
+  function events(f: Effects, world: World, random: Random | null, log: string[]) {
     return async (phase: string, request: string, intentId?: string) => {
       const { sending } = world
       if (!sending && phase === 'intent_committed' && (await sendsNote(f, world, intentId))) {
@@ -458,7 +458,7 @@ describe('record-files-sequence', () => {
     'value' in step ? `${step.kind}=${step.value}` : step.kind
 
   /** One attempt, whose crash or refusal is part of the sequence. */
-  async function attempt(f: FourthEffects, world: World, log: string[], work: () => Promise<void>) {
+  async function attempt(f: Effects, world: World, log: string[], work: () => Promise<void>) {
     world.stopping = false
     try {
       await work()
@@ -473,13 +473,7 @@ describe('record-files-sequence', () => {
   }
 
   /** The runner's next piece of work: a round that waits comes before files. */
-  async function turn(
-    f: FourthEffects,
-    world: World,
-    random: Random,
-    log: string[],
-    settling = false,
-  ) {
+  async function turn(f: Effects, world: World, random: Random, log: string[], settling = false) {
     const checkpoint = events(f, world, settling ? null : random, log)
     const options = { checkpoint, stopped: () => world.stopping }
     const waiting = world.rounds.find((round) => !round.applied)
@@ -548,7 +542,7 @@ describe('record-files-sequence', () => {
   }
 
   /** Applies what waits and takes every recovery offered. */
-  async function settleAll(f: FourthEffects, world: World, random: Random, log: string[]) {
+  async function settleAll(f: Effects, world: World, random: Random, log: string[]) {
     for (let left = DRAIN_TURNS; left > 0; left -= 1) {
       const open = await Promise.all(world.rounds.map((round) => recoveriesOf(f, round)))
       if (world.rounds.every((round) => round.applied) && open.every((each) => !each.length)) {
@@ -559,7 +553,7 @@ describe('record-files-sequence', () => {
   }
 
   /** Once events stop, each round settles and every record still there has its true file. */
-  async function drain(f: FourthEffects, world: World, random: Random, log: string[]) {
+  async function drain(f: Effects, world: World, random: Random, log: string[]) {
     world.focus = null
     world.stuck = null
     await f.fixture.fake.fault('')
@@ -597,7 +591,7 @@ describe('record-files-sequence', () => {
   async function sequence(seed: number) {
     const random = generator(seed)
     const log: string[] = []
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
       // A file on the Part too, so the round has two records to tell of.

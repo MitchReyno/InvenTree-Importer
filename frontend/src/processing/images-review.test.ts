@@ -76,6 +76,7 @@ function proposal(crops: ProcessingImageCropDto[], n = 1, lot = LOT): Processing
   const value: ProcessingImagesProposalDto = {
     proposal_id: id(100 + n),
     job_id: id(3),
+    attempt_id: id(4),
     lot_id: lot,
     summary: 'The packet and its label',
     created_at: '2026-11-24T00:00:00.000Z',

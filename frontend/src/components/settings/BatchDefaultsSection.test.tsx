@@ -36,6 +36,8 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
     { kind: 'supplier', pk: '7', name: 'Mouser Electronics', description: '', manufacturer: false },
   ],
   category: [],
+  manufacturer: [],
+  parameter_template: [],
 }
 
 const saved: BatchDefaultsDto = {

@@ -2,6 +2,7 @@ import { assert, test } from 'vitest'
 import type { TObject } from '@sinclair/typebox'
 import { AgentProviderCatalog } from './agent-model-catalog.ts'
 import { AgentSessionList } from './agents.ts'
+import { BatchAttention } from './attention.ts'
 import { InboxWorkflow } from './capture.ts'
 import { ConnectionStatus, HeaderWork } from './header.ts'
 import { ManualRun } from './manual.ts'
@@ -29,6 +30,7 @@ const ALWAYS_SENT: readonly (readonly [string, () => TObject, readonly string[]]
   ['a listed session', () => AgentSessionList.properties.sessions.items, ['continuation']],
   ['the session list', () => AgentSessionList, ['paused_batch_ids']],
   ['an inbox row’s workflow', () => InboxWorkflow, ['possible_duplicates']],
+  ['attention’s counts of rounds', () => BatchAttention.properties.changes, ['to_queue']],
   ['the header’s work', () => HeaderWork, ['batch_steps']],
   ['a header batch', () => HeaderWork.properties.batch_steps.items, ['match_work']],
   ['a deleted file', () => MediaRemovedEvidence, ['removed_versions']],

@@ -88,6 +88,7 @@ const snapshot: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: '8',
   runner_status: 'fixture_only',
+  archived: false,
   cursor: batch.cursor,
   jobs: [
     {
@@ -211,6 +212,7 @@ test('Processing keeps retired history but offers only active lots for new attem
 test('the batch header counts active lots only, leaving retired history out of its short summary', () => {
   render(
     <BatchHeader
+      standing="current"
       batch={batch}
       route={{ tab: 'review', view: 'lots' }}
       attention={undefined}

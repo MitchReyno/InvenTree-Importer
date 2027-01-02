@@ -27,12 +27,18 @@ export function StageRow({
   step,
   counts,
   sessions,
+  current = true,
+  statusCurrent = true,
 }: {
   batch: string
   stage: Stage
   step: StageStep
   counts: BatchCounts | undefined
   sessions: Session[]
+  /** The row's read is current, so its reason is so now; the pill and count stay without it. */
+  current?: boolean
+  /** The status line was read after the last hint about status lines. */
+  statusCurrent?: boolean
 }) {
   const count = stageCountText(stage, counts)
   const linkStep = stageLinkStep(stage, step)
@@ -65,9 +71,13 @@ export function StageRow({
           {status ? (
             <>
               {status.text} · <EventTime at={status.at} />
+              {!statusCurrent && ' · Updating…'}
             </>
-          ) : (
+          ) : // A space keeps the line's height, so the rows don't jump on each change.
+          current ? (
             stageReason(stage, step, counts)
+          ) : (
+            '\u00a0'
           )}
         </RowStatus>
       </RowLink>

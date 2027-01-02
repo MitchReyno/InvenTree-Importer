@@ -260,8 +260,8 @@ describe('server-read-optimizations', () => {
       assert.deepEqual(repeated, [], name)
       counts[name] = sent.length
     }
-    // 152, 81 and 145 when last set; asking afresh, they were 534, 593 and 639.
-    assert.isAtMost(counts.processing, 153)
+    // 154, 81 and 145 when last set; asking afresh, they were 534, 593 and 639.
+    assert.isAtMost(counts.processing, 155)
     assert.isAtMost(counts.records, 85)
     assert.isAtMost(counts.sessions, 150)
   })

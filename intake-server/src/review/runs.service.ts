@@ -8,6 +8,8 @@ import {
 import { selectPreparationReads } from './target-reads.repository.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { preparedAgain } from './round-outcomes.service.ts'
+import { asLastFound, roundLooks } from './last-look.service.ts'
+import { stepRecords } from './step-record.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
@@ -22,7 +24,7 @@ import { recordFilesRead } from './record-files-read.service.ts'
 import { roundOrder } from './purchase-order/round-order.service.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
-import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { placedStock } from '#/execution/effects/placed-stock.service.ts'
 import { deletedNeed, recordUsable } from '#/execution/effects/state-rules.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
@@ -300,7 +302,7 @@ export async function retainedPreparation(
       made?: MadeBinding
     }
   >()
-  const catalogue = plan.catalogue ?? []
+  const catalogue = plan.catalogue
   // The lot's own validation reads a manufacturer only a change names.
   const partDrafts = draftsOfParts(catalogue, plan.companies, plan.parts)
   for (const read of madeCatalogueReads(partDrafts)) {
@@ -485,8 +487,10 @@ export async function manualRunSnapshot(
   const waiting = dispatchWaiting(dispatch)
   const state = reportedRunState(journal.state, dispatch)
   const supported = await supportedStates(client, runId, preparation.plan)
+  const looks = await roundLooks(client, preparation.plan, supported)
+  const shown = asLastFound(preparation.plan, supported, looks)
   // What the real server does with a line that gives no location (`placedStock`).
-  const placed = await placedStock(client, runId, preparation.plan, supported)
+  const placed = await placedStock(client, runId, preparation.plan, shown)
   const operations = journal.operations.map((operation) => {
     const effect = preparation.preview.effects.find(
       (value) => value.lot_id === operation.operationKey,
@@ -510,13 +514,12 @@ export async function manualRunSnapshot(
   const certainties = new Set(operations.map((value) => value.certainty))
   const effectCertainty = certainties.size > 1 ? 'mixed' : (operations[0]?.certainty ?? 'none')
   const streamResult = await selectStreamHeadText(client, row.stream_id)
-  const deleted = await provenDeleted(client, runId)
   const inactive = dispatchState !== 'running' && dispatchState !== 'queued'
   const partOutputs = preparation.plan.parts.map((part) => {
-    const output = supported.find(
+    const output = shown.find(
       (item) => item.operationKey === logicalEffectKey(part.subjectId, 'create_part'),
     )
-    const priorDeleted = part.prior !== null && deleted.has({ model: 'Part', pk: part.prior.pk })
+    const priorDeleted = part.prior !== null && looks.has({ model: 'Part', pk: part.prior.pk })
     return {
       label: part.spec.name,
       operation_key: logicalEffectKey(part.subjectId, 'create_part'),
@@ -546,7 +549,8 @@ export async function manualRunSnapshot(
     plan: preparation.plan,
     states: supported,
   })
-  const supportedEffects = supported.map((item) => {
+  const records = stepRecords(preparation.plan, supported, again, looks)
+  const supportedEffects = shown.map((item) => {
     const effect = preparation.plan.effects.find(
       (effect) => effect.operationKey === item.operationKey,
     )
@@ -577,6 +581,7 @@ export async function manualRunSnapshot(
       ),
       ...(need ? { deleted_need: need.operationKey } : {}),
       ...again.get(item.operationKey),
+      ...records.get(item.operationKey),
     }
   })
   const recordFiles = await recordFilesRead(client, config, {
@@ -612,7 +617,7 @@ export async function manualRunSnapshot(
     part_attachments: preparation.preview.part_attachments,
     part_outputs: partOutputs,
     supported_effects: supportedEffects,
-    ...(recordFiles ? { record_files: recordFiles } : {}),
+    record_files: recordFiles,
     ...(order ? { round_order: order } : {}),
     cursor: { stream_id: row.stream_id, sequence: streamResult[0].head },
   }

@@ -10,7 +10,7 @@ import {
   type MediaSnapshotDto,
 } from '@invimport/contracts'
 import { captureService } from '#/capture/capture.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { imageSelections } from './image-selections/image-selections.service.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { database, transaction } from '#/db/database.ts'
@@ -334,13 +334,12 @@ describe('media-image-selection', () => {
       // A lot retired by a split keeps its history and takes no new images.
       const capture = captureService(fixture.db.pool, fixture.binding)
       const current = captureValue(await capture.read(fixture.batch.id))
-      await operatorReviewService(fixture.db.pool, {
+      await previewedCommands(fixture.db.pool, {
         ...fixture.binding,
         origin: 'http://127.0.0.1:9',
         credentialRef: 'owned-test',
       }).restructure(fixture.batch.id, randomUUID(), {
         expected_revision: current.revision,
-        preview: false,
         change: {
           kind: 'split_lot',
           lot_id: lotB,
@@ -412,6 +411,8 @@ describe('media-image-selection', () => {
         [lotC],
       )
 
+      const impact = await fixture.media.impact([removedPhoto.evidence])
+      assert.deepEqual(impact.cleared_image_lot_ids, [lotA, lotB].sort())
       const removed = await fixture.media.applied({
         kind: 'remove',
         evidence_ids: [removedPhoto.evidence],

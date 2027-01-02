@@ -65,16 +65,19 @@ describe('stale-amendments.service', () => {
     assert.strictEqual(await withoutStaleAmendments(client(), current), current)
   })
 
-  test('only a stale amendment left out on the same base was dropped', async () => {
+  test('only a stale amendment left out while its base holds was dropped', async () => {
     const before = { ...examine, amendments: [STALE, MOVED, CURRENT] }
     assert.deepEqual(await droppedBy(client(), before, { ...examine, amendments: [MOVED] }), [
       STALE,
     ])
-    assert.deepEqual(await droppedBy(client(), before, { kind: 'operator', revision: '1' }), [])
-    assert.deepEqual(
-      await droppedBy(client(), before, { kind: 'examine', proposal_id: testId('b', 9) }),
-      [],
-    )
+    // The draft says otherwise than Examine's identity does without the amendment.
+    const corrected = { kind: 'operator' as const, revision: '1', amendments: [CURRENT, MOVED] }
+    assert.deepEqual(await droppedBy(client(), before, corrected), [STALE])
+    // Whoever replaces the base tells of that.
+    const replaced = { ...before, proposal_id: STALE }
+    for (const after of [corrected, examine]) {
+      assert.deepEqual(await droppedBy(client(), replaced, after), [])
+    }
   })
 
   test('a brief lists a drop only Research was told of, under an earlier identity, with the reason told', async () => {

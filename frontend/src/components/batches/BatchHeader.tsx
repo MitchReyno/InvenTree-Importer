@@ -9,6 +9,7 @@ import {
   Button,
   IconButton,
   media,
+  StandingNote,
   SubTabs,
   Tabs,
   type TabItem,
@@ -17,6 +18,7 @@ import {
   useMediaQuery,
 } from '#/components/ui'
 import { useOutOfView } from '#/browser/useOutOfView'
+import type { Standing } from '#/queries/standing'
 import { NeedsYouPanel } from './NeedsYouPanel'
 import { useCompactStatus } from '#/context'
 
@@ -26,11 +28,15 @@ type BatchHeaderProps = {
   attention: BatchAttentionDto | undefined
   /** The attention read failed, so the header cannot say what needs the operator. */
   attentionUnavailable?: boolean
+  /** How the lots, counts and need-you items shown here stand. */
+  standing: Standing
   /** The Map's unused files, from the media read; absent while it or lot lineage is unknown. */
   unusedFiles?: number
   /** Lots retired by a split or merge stay in the snapshot; counts show active lots. */
   activeLotCount: number
   busy: boolean
+  /** The batch the page edits is archived, so the button resumes it; `batch` can be newer. */
+  archived?: boolean
   onArchive: () => void
 }
 
@@ -173,9 +179,11 @@ export function BatchHeader({
   route,
   attention,
   attentionUnavailable = false,
+  standing,
   unusedFiles,
   activeLotCount,
   busy,
+  archived = batch.archived,
   onArchive,
 }: BatchHeaderProps) {
   const input: TabCountInput = { attention, activeLotCount, unusedFiles }
@@ -208,12 +216,13 @@ export function BatchHeader({
         </BackLink>
         <TitleLine>
           <Title>{batch.title}</Title>
-          {attention && <NeedsYouPanel attention={attention} />}
+          {attention && <NeedsYouPanel attention={attention} standing={standing} />}
           {!attention && attentionUnavailable && <Pill tone="neutral">Needs you unavailable</Pill>}
+          <StandingNote standing={standing} />
           <Meta>{summary(batch, activeLotCount, attention)}</Meta>
           <Spacer />
           <Button variant="ghost" size="sm" disabled={busy} onClick={onArchive}>
-            {batch.archived ? 'Resume archived batch' : 'Archive batch'}
+            {archived ? 'Resume archived batch' : 'Archive batch'}
           </Button>
         </TitleLine>
         <TabSlot $level="primary">
@@ -239,7 +248,8 @@ export function BatchHeader({
               data-focus-key="back"
             />
             <CondensedTitle title={batch.title}>{batch.title}</CondensedTitle>
-            {attention && <NeedsYouPanel attention={attention} compact />}
+            {attention && <NeedsYouPanel attention={attention} standing={standing} compact />}
+            <StandingNote standing={standing} />
             {compactStatus}
           </CondensedRow>
           {row && (

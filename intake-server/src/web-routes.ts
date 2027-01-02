@@ -33,12 +33,7 @@ import { existingValuesReader } from '#/records/existing.ts'
 import { partHoldingsReader } from '#/records/holdings.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { registerRecords } from '#/records/routes.ts'
-import {
-  catalogueDraftsDeployed,
-  existingPartChangesDeployed,
-  stageEffectsDeployed,
-  stockDetailsDeployed,
-} from '#/review/authority.service.ts'
+import { effectsDeployed } from '#/review/authority.service.ts'
 import { orderSettings } from '#/review/purchase-order/order-settings.service.ts'
 import { registerManual } from '#/review/routes.ts'
 import type { Clock } from '#/time/clock.ts'
@@ -67,8 +62,6 @@ export interface WebParts {
   credentials: { worker: CredentialCommandClient; locks: CommandLocks } | undefined
   /** Starts the process's own polling and searching once the server is ready. */
   background: { databaseUrl: string; clock: Clock } | undefined
-  /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
-  orders: boolean
 }
 
 /** The pools the routes read through. `main.ts` says why each is its own. */
@@ -110,12 +103,16 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
 
   registerLive(app, database.projection, config, database.historyId)
   signIn?.register(app)
+  const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
+    deployed: effectsDeployed(manualConfig),
+  })
   registerCapture(app, pool, config, reads.capture, reads.catalogue, {
     ...matchCaptureHooks(processing),
     ...fieldQuestionHooks(processing),
-    ...(parts.orders ? { orderSettings: orderSettings(pool, config, reads.orders) } : {}),
+    checkProposed: readRecords.checkProposed,
+    orderSettings: orderSettings(pool, config, reads.orders),
   })
-  registerProcessing(app, pool, processing, lockCaptureForEdit)
+  registerProcessing(app, pool, processing, lockCaptureForEdit, readRecords.subjectsOf)
   registerAgents(app, pool, processing, undefined, parts.credentials)
 
   // Fixed for this process: the deployment it was started with and its designation.
@@ -153,12 +150,6 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
     registerMediaRoutes(app, pool, config, media.store, media.cropCacheDir, media.datasheets)
   }
 
-  const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
-    stageEffects: stageEffectsDeployed(manualConfig),
-    stockDetails: stockDetailsDeployed(manualConfig),
-    catalogueCreation: catalogueDraftsDeployed(manualConfig),
-    existingPartChanges: existingPartChangesDeployed(manualConfig),
-  })
   // The attention reads write no records.
   const readAttention = attentionReader(pool, manualConfig, readRecords.withProcessing)
   registerAttention(app, config, readAttention)

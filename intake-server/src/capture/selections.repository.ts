@@ -67,6 +67,26 @@ export function selectLatestSelection(
   )
 }
 
+/** The name, MPN and SKU each saved version of the Part's draft had, as typed. */
+export async function selectDraftVersions(
+  client: PoolClient,
+  batchId: string,
+  partSubjectId: string,
+) {
+  const { rows } = await client.query<{
+    name: string | null
+    mpn: string | null
+    sku: string | null
+  }>(
+    `SELECT DISTINCT value->'spec'->>'name' AS name,
+       value->'spec'->'manufacturer'->>'mpn' AS mpn, value->'spec'->'supplier'->>'sku' AS sku
+     FROM public.capture_selection
+     WHERE batch_id=$1 AND subject_id=$2 AND field='choice' AND value->>'mode'='create'`,
+    [batchId, partSubjectId],
+  )
+  return rows
+}
+
 export function insertSelection(
   client: PoolClient,
   selection: {

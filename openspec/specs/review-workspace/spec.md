@@ -72,7 +72,7 @@ Review › Map SHALL show how evidence became lots:
 - evidence on one side and lots on the other, with links between them;
 - flags for evidence used by no lot and for lots resting on a single piece of evidence;
 - direct edits: merge, split, move evidence to a lot, and create a lot from evidence;
-- a free-text instruction sent to the lot-forming agent, shown only when agent sessions exist.
+- a free-text instruction sent to the lot-forming agent, shown while the batch's Examine lead session exists and is not cancelled.
 
 Links SHALL be drawn at region level when observations exist, and at file level until then.
 
@@ -90,7 +90,7 @@ Links SHALL be drawn at region level when observations exist, and at file level 
 
 #### Scenario: Map before agent sessions
 
-- **GIVEN** a profile without agent sessions or observations
+- **GIVEN** a batch with no observations and no Examine lead session yet
 - **WHEN** the Map opens
 - **THEN** it shows file-level links and the direct edits, and no instruction field appears.
 
@@ -215,3 +215,123 @@ Review SHALL open, and dismissing a warning and saving an instruction SHALL work
 - **GIVEN** a batch of 99 lots that share one Part
 - **WHEN** the operator opens Review and dismisses a warning
 - **THEN** all the lots are shown and the dismissal is saved
+
+### Requirement: A Map alert ends once its change shows
+
+When the Map has said that a region could not be moved or marked, and the batch then shows the region where the command asked, the Map SHALL stop saying so, and SHALL NOT say it again when the region changes later.
+
+#### Scenario: The save's answer was lost
+
+- **GIVEN** the operator moved a region, the server saved it, and the answer was lost
+- **WHEN** a live update shows the region in its new lot
+- **THEN** the Map no longer says the region could not be moved
+
+#### Scenario: The command did not take effect
+
+- **GIVEN** the Map says a region could not be marked the same item as another
+- **WHEN** a live update shows the two still unmarked
+- **THEN** the Map still says so
+
+### Requirement: A same-item mark outlasts its photo
+
+Observations marked as one item SHALL still show and count as one item when the photo of any of them is deleted. Moving or marking an observation that shows SHALL NOT end the mark of one on a deleted photo: that one SHALL go along with the observation the others show as the same item as. An observation that shows SHALL stay in its lot when another is moved.
+
+#### Scenario: The other photo is deleted when the region moves
+
+- **GIVEN** region B is marked the same item as region A, and B's photo is deleted
+- **WHEN** the operator moves A to another lot, and B's photo is then restored
+- **THEN** B is in that lot and still marked the same item as A
+
+#### Scenario: The other region shows when the region moves
+
+- **GIVEN** region B is marked the same item as region A, and both show
+- **WHEN** the operator moves A to another lot
+- **THEN** B stays in its lot and is no longer marked
+
+#### Scenario: The photo of the first region is deleted
+
+- **GIVEN** regions B and C are marked the same item as region A
+- **WHEN** A's photo is deleted
+- **THEN** B and C still show as one item, and the lot counts it once
+
+### Requirement: A move says which mark it ends
+
+Wherever the operator can move an observation away from another it is marked the same item as, Review SHALL say which one, also to assistive technology at that control. This covers a move, an accepted suggestion, a new lot, the offer to finish a new lot's move that failed, and a split that sends them to different lots. The control that removes the mark SHALL tell assistive technology which one too, whenever it can be used.
+
+#### Scenario: A suggested lot for a marked region
+
+- **GIVEN** region A is marked the same item as region B, and Examine suggests another lot for A
+- **WHEN** the operator opens that lot
+- **THEN** the suggestion says A is the same item as B and that moving it ends that
+
+#### Scenario: A region with no visible pair
+
+- **GIVEN** region A is marked the same item as region B, and B's photo is deleted
+- **WHEN** the operator looks at A
+- **THEN** nothing says that moving A ends a mark
+
+#### Scenario: The mark itself is removed
+
+- **GIVEN** region A is marked the same item as region B, and both show
+- **WHEN** someone using a screen reader reaches A's "Not the same item" on the Map
+- **THEN** it is described as being about B
+
+### Requirement: An accepted suggestion says which lot it takes from
+
+When Examine suggests an observation for a lot and the observation is in another current lot, the suggestion SHALL say which lot that is and that adding it moves it, also to assistive technology at that control.
+
+#### Scenario: A suggested region was moved elsewhere
+
+- **GIVEN** Examine suggests a region for lot B, and the region was moved to lot C
+- **WHEN** the operator opens lot B
+- **THEN** the suggestion says the region is now in C and that adding it moves it to B
+
+#### Scenario: A suggested region in no lot
+
+- **GIVEN** Examine suggests a region for lot B, and the region is in no lot
+- **WHEN** the operator opens lot B
+- **THEN** the suggestion names no other lot
+
+### Requirement: Observations of one item are told apart and all in view
+
+Controls that move or mark observations SHALL give each observation a name that no other has, also when their readings are the same. The Map SHALL NOT offer to move or mark an observation while another of the same item is not drawn on it.
+
+#### Scenario: Two pairs with the same reading
+
+- **GIVEN** four regions of a lot have the same reading, and two pairs of them are each marked the same item
+- **WHEN** the operator is about to move one of them
+- **THEN** the region it is the same item as has a name that no other region has
+
+#### Scenario: A restored photo is not drawn yet
+
+- **GIVEN** region A is marked the same item as region B, whose photo was just restored
+- **WHEN** the Map has read the batch but not yet the photo
+- **THEN** A cannot be moved or marked until B is drawn
+
+### Requirement: A changed region is not moved or marked
+
+A move or a same-item mark SHALL be refused, changing nothing, when the lot of an observation it is about, or the observations shown as the same item, changed since the operator chose. Deleting or restoring a photo counts as such a change. Review SHALL say so and let the operator choose again.
+
+#### Scenario: A photo is restored between the choice and the save
+
+- **GIVEN** region B is marked the same item as region A, B's photo is deleted, and the operator has chosen a lot for A
+- **WHEN** another client restores B's photo and the operator presses Move
+- **THEN** nothing moves, B keeps its mark, and Review says the region changed and to choose again
+
+#### Scenario: A photo is restored before the region is marked
+
+- **GIVEN** the same regions, and the operator has chosen C as the same item as A
+- **WHEN** another client restores B's photo and the operator presses Mark
+- **THEN** no mark changes, and Review says to choose again
+
+#### Scenario: A photo is restored while a lot is being split
+
+- **GIVEN** region B is marked the same item as region A, B's photo is deleted, and the operator has previewed a split that gives A to a new lot
+- **WHEN** another client restores B's photo and the operator applies the split
+- **THEN** nothing is split, and Review asks which new lot each observation goes to
+
+#### Scenario: The restored region shows after the refusal
+
+- **GIVEN** a move of region A was refused because B's photo was restored
+- **WHEN** Review has read the batch again
+- **THEN** it shows B as the same item as A, and a move of A chosen then is saved

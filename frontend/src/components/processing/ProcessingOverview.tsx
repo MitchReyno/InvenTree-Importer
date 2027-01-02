@@ -4,6 +4,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
 import type { LotSteps } from '#/processing/lot-steps'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   AiMark,
@@ -13,6 +14,7 @@ import {
   ProgressSegments,
   type ProgressStep,
   HelpButton,
+  StandingNote,
 } from '#/components/ui'
 import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
@@ -28,6 +30,8 @@ type Props = {
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
   sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  /** How the session list's read stands, before it has given any rows too. */
+  sessionsStanding?: Standing
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
@@ -40,8 +44,8 @@ type Props = {
   queue?: ReactNode
   /** The batch attention read the header counts from; absent while it loads or has failed. */
   attention?: BatchAttentionDto
-  /** The attention read failed or paused, so Needs you cannot list everything. */
-  attentionUnavailable?: boolean
+  /** How the attention read stands; once it fails, Needs you cannot list everything. */
+  attentionStanding?: Standing
   /** Each live lot's Research and Images state. */
   lots: LotSteps[]
   /** When this batch's first agent session started. */
@@ -50,6 +54,8 @@ type Props = {
   lotsFormed?: { count: number; at: string }
   /** How many sessions may run at once, from the agent settings. */
   sessionLimit?: number
+  /** How the settings read behind that limit stands. */
+  limitStanding?: Standing
   /** Whether the batch's sessions are paused, and how to pause or resume them. */
   pause?: {
     paused: boolean
@@ -61,6 +67,8 @@ type Props = {
   }
   /** The batch is paused, as its read last said; its unfinished steps draw as paused. */
   paused?: boolean
+  /** How the headline, the steps and the lots stand. */
+  standing: Standing
   /** The bars stay still while the read they come from is not current. */
   still?: boolean
   onOpenSession: OpenSession
@@ -83,6 +91,15 @@ function segment(step: StepProgress, paused: boolean): ProgressStep {
   return { ...stageSegment(step.step, counts, step.lots, paused), label: step.label }
 }
 
+/** How many agents work; that none do is said only from a current read. */
+function headline(working: number, standing: Standing) {
+  if (working) {
+    return `${plural(working, 'agent')} working`
+  }
+
+  return standing === 'current' ? 'No agents working' : 'Progress'
+}
+
 /**
  * Processing at a glance, after the canvas: progress, questions and activity on the left, the
  * batch's sessions beside them. Review and Changes counts stay on their tabs.
@@ -94,17 +111,20 @@ export function ProcessingOverview({
   activity,
   queue,
   attention,
-  attentionUnavailable = false,
+  attentionStanding = 'updating',
   lots,
   matchQuestions,
   startedAt,
   lotsFormed,
   sessionLimit,
+  limitStanding = 'current',
   pause,
   paused = false,
+  standing,
   still = false,
   onOpenSession,
   sessionList,
+  sessionsStanding = 'current',
   sessionRecovery,
   sessionStatusStale,
 }: Props) {
@@ -120,9 +140,13 @@ export function ProcessingOverview({
       <Main>
         <Card aria-label="Progress">
           <TitleRow>
-            <CardTitle>
-              {working ? `${plural(working, 'agent')} working` : 'No agents working'}
-            </CardTitle>
+            <CardTitle>{headline(working, standing)}</CardTitle>
+            {/* Match's questions come from the attention read. */}
+            <StandingNote
+              standing={
+                matchQuestions > 0 ? worstStanding([standing, attentionStanding]) : standing
+              }
+            />
             <HelpButton
               label="About Processing"
               explanation="Agents work on the server. Closing this browser does not cancel saved work."
@@ -171,8 +195,9 @@ export function ProcessingOverview({
           <NeedsYouCard
             batchId={batchId}
             attention={attention}
-            unavailable={attentionUnavailable}
+            standing={attentionStanding}
             source={source}
+            sourceStanding={standing}
           />
         </Card>
 
@@ -189,7 +214,10 @@ export function ProcessingOverview({
         </Card>
       </Main>
 
-      {(sessions.length > 0 || source.sessions.length > 0 || sessionList?.more.canLoadMore) && (
+      {(sessions.length > 0 ||
+        source.sessions.length > 0 ||
+        sessionList?.more.canLoadMore ||
+        sessionsStanding === 'unavailable') && (
         <Aside>
           <Card aria-label="Agent sessions">
             <TitleRow>
@@ -197,6 +225,14 @@ export function ProcessingOverview({
                 <AiMark>Agent sessions</AiMark>
               </CardTitle>
               <Count value={sessions.length} />
+              <StandingNote
+                standing={worstStanding([
+                  // The rows are the session list's; who is working comes from Processing.
+                  standing,
+                  sessionsStanding,
+                  sessionLimit === undefined ? 'current' : limitStanding,
+                ])}
+              />
               <Muted>
                 {runningSessions} working
                 {sessionLimit !== undefined && ` · limit ${sessionLimit}`}
@@ -210,7 +246,9 @@ export function ProcessingOverview({
                 />
               )}
             </TitleRow>
-            {pause?.paused && <Muted>Paused: no session starts new work until you resume.</Muted>}
+            {pause?.paused && standing === 'current' && (
+              <Muted>Paused: no session starts new work until you resume.</Muted>
+            )}
             <SessionRows
               sessions={sessions}
               more={sessionList?.more}

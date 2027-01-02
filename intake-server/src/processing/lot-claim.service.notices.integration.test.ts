@@ -415,7 +415,7 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
     /** The same in brief. Its outputs must be those the rule on which outputs count gives. */
     followsRule: async () => {
       const shown = (await shownJobs(batch)).get(jobId)
-      // The states can differ: a lot whose media can't be used reads as superseded.
+      // The states can differ: a lot whose media isn't ready reads as superseded.
       assert.deepEqual(shown?.outputs, (await ruledJobs(batch)).get(jobId)?.outputs)
       return shown
     },
@@ -488,7 +488,10 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
     assert.deepInclude(await lot.now(), { state: 'ready', attempt: lot.failedAttempt, attempts: 1 })
     const shown = await lot.shown()
-    assert.deepInclude(shown, { state: 'ready', start_fresh: { allowed: true } })
+    assert.deepInclude(shown, {
+      state: 'ready',
+      start_fresh: { allowed: true, settings_revision: '1' },
+    })
     assert.include(shown?.proposals.map((proposal) => proposal.id) ?? [], lot.output)
 
     assert.strictEqual(await lot.startFresh(), 'accepted')
@@ -708,11 +711,13 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
     assert.deepInclude(await lot.shown(), {
       state: 'failed',
-      start_fresh: { allowed: false, reason: 'processing_input_capacity' },
+      start_fresh: { allowed: false, reason: 'processing_input_capacity', settings_revision: '1' },
     })
     assert.deepInclude(await lot.now(), { attempt: lot.failedAttempt, attempts: 1 })
     await lot.changes.shrink()
-    assert.deepInclude(await lot.shown(), { start_fresh: { allowed: true } })
+    assert.deepInclude(await lot.shown(), {
+      start_fresh: { allowed: true, settings_revision: '1' },
+    })
     assert.strictEqual(await lot.startFresh(), 'accepted')
     await lot.pass()
     assert.strictEqual((await lot.now()).state, 'queued')
@@ -738,7 +743,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     assert.includeMembers((await lot.deliver()).keys, notices)
   })
 
-  // A lot reads as superseded for as long as its media can't be used.
+  // A lot reads as superseded for as long as its media isn't ready.
   for (const [block, unblock, why, reads] of [
     ['attach', 'detach', 'its Part has a selected attachment', 'ready'],
     ['add', 'decode', 'a photo of it is still being decoded', 'superseded'],
@@ -775,7 +780,11 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       assert.deepInclude(await lot.now(), { state: 'failed', attempt: lot.failedAttempt })
       assert.deepInclude(await lot.shown(), {
         state: 'failed',
-        start_fresh: { allowed: false, reason: 'processing_input_capacity' },
+        start_fresh: {
+          allowed: false,
+          reason: 'processing_input_capacity',
+          settings_revision: '1',
+        },
       })
     })
   }
@@ -810,7 +819,9 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       attempts: 1,
     })
     assert.deepInclude(await lot.shown(), {
-      start_fresh: { allowed: false, reason: 'media_input_capacity' },
+      state: 'failed',
+      blocked_code: 'media_input_capacity',
+      start_fresh: { allowed: false, reason: 'media_input_capacity', settings_revision: null },
     })
   })
 
@@ -846,7 +857,10 @@ describe('a notice to a lot whose group finished it and then failed', () => {
 
     const { state, attempts } = await lot.now()
     assert.deepEqual([state, attempts], ['failed', 2])
-    assert.deepInclude(await lot.shown(), { state: 'failed', start_fresh: { allowed: true } })
+    assert.deepInclude(await lot.shown(), {
+      state: 'failed',
+      start_fresh: { allowed: true, settings_revision: '1' },
+    })
 
     assert.strictEqual(await lot.startFresh(), 'accepted')
     await lot.pass()
@@ -1245,9 +1259,12 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     }
     assert.notStrictEqual(settled.state, 'unclaimed', 'the lot waits for a session it can have')
     if (settled.state === 'failed' && settled.attempt) {
-      assert.deepInclude(await lot.shown(), { start_fresh: { allowed: true } })
+      assert.deepInclude(await lot.shown(), {
+        start_fresh: { allowed: true, settings_revision: '1' },
+      })
     } else if (settled.state === 'failed') {
       assert.isTrue(outgrown, 'failed with no attempt, though its inputs always fitted')
+      assert.deepInclude(await lot.shown(), { blocked_code: 'media_input_capacity' })
     }
     // With nothing new, more passes start nothing.
     await lot.pass()

@@ -50,7 +50,7 @@ function nextRound(tables: Tables, [deployment, target, context, wanted]: readon
 }
 
 /**
- * A manual `/5` run of one new stock line, applied, with its files due. Its child is the real
+ * A manual run of one new stock line, applied, with its files due. Its child is the real
  * sender on a fake InvenTree, both reading and writing the same rows.
  */
 export async function recordFilesRound({

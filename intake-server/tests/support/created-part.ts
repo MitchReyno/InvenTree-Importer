@@ -31,7 +31,7 @@ export interface CreatedPart {
   companies?: boolean
   /** Whether the run makes the stock line's location, and an unrelated company. */
   records?: boolean
-  /** What a `/5` stock line's create sends besides. */
+  /** What a stock line's create sends besides. */
   details?: StockLineDetails
 }
 
@@ -82,6 +82,7 @@ export async function createdPartPlan(
     artifactKey: randomUUID(),
     destinationKey: partDestinationKey(subject, null, part),
     version: evidence,
+    comment: null,
     prior: null,
   }
   const location = { name: `${name} drawer`, description: '', parent: PARENT_LOCATION }
@@ -132,7 +133,7 @@ export async function createdPartPlan(
   }
 }
 
-/** Every detail a `/5` stock line can carry, each stored as sent. */
+/** Every detail a stock line can carry, each stored as sent. */
 export const STOCK_DETAILS: StockLineDetails = {
   batch: '9402',
   packaging: 'Tube, sealed',

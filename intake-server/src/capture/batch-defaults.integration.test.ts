@@ -53,6 +53,8 @@ describe('batch-defaults', () => {
       ],
     ]),
     category: new Map(),
+    manufacturer: new Map(),
+    parameter_template: new Map(),
     supplier: new Map([
       [
         '7',
