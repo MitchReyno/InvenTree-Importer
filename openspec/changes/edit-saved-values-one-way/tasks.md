@@ -53,7 +53,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: The trial's first PR (#1942) has merged.
 
-- Acceptance: Every requirement of the spec delta that a Part's text can show. "Values nobody edited stay current" waits for PR-E, because Review still holds a newer batch back.
+- Acceptance: Every requirement of the spec delta that a Part's text can show. "Values nobody edited stay current" waits for PR-E, because Review's lots still hold a newer batch back.
 
 - TDD approach: The shared sequence test first, against a store that does nothing.
 
@@ -103,7 +103,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.3 Move each form, and give the Part decision a base, also when it is saved unchanged.
 
-- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), and a read that lands meanwhile doesn't end it. Typing just after a mapping was read doesn't drop the mapping (#1968).
+- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), which is the value last drawn and not the one the form was given, and a read that lands meanwhile doesn't end it. Typing just after a mapping was read doesn't drop the mapping (#1968).
 
 - [ ] 2.5 Let input that replaces nothing join the store, and move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave. Then have another question take its place meanwhile.
 

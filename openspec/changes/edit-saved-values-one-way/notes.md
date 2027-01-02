@@ -53,3 +53,8 @@
   - `kinds.ts` had two answers wrong: a note replaces nothing, and starting a Part is checked by its form.
   - Impact: the other callers of `replan` problems show them as they are, so the new words need nothing else. Searched for the old button's words and for `FieldChanged` outside the archive: none left.
 - 2027-01-02T20:28:09+11:00 Also in PR-A, asked for by the review of #1974 and not part of the plan: the `TODO(#1964)` moved to `mappingFor`, which is the line that causes it, and one sentence of `capture-reference-selection` now says a mapping that stops fitting can be settled by dropping the parameter only where the form allows it.
+- 2027-01-02T20:51:36+11:00 Review round 3 of PR-A (Claude Opus 5.6, `8cee38a83`): nothing blocking, three not. All fixed.
+  - An edit began from the value the form was given, though the field already showed a newer one, so the operator was asked about a value they had seen. It now begins from the value last drawn. The random-order test had always passed that one, so only the hook was wrong.
+  - The plan said Records keeps an older batch while something is unsaved. Only Lots and Processing do. Records and the Map follow, so what PR-C removes is the wait for Records to be read again. The approved choices don't change.
+  - The guide said only the store sends a held kind. Confirming a proposed value does too, with the value it replaces.
+  - Impact: `started` has two callers, `type` and `pick`. `pick` has no form yet, and PR-B must pass it what was drawn in the same way.

@@ -68,9 +68,9 @@ A failed read leaves settings paused and offers explicit refresh. Discarding uns
 
 An edit to a saved value belongs to the page's store, [`createEdits`](src/edits/edits.ts), and not to the form that draws it. `useBatchStores` makes one for each batch, above every remount.
 An edit holds the value chosen and the saved value it replaces. Whether the saved value changed since is worked out from those and the newest read, and never kept. One rule in the store, `settle`, says when an edit is still unsaved. No form reports or keeps that itself.
-The store compares with the newest read and not with the batch the page shows, which unsaved work elsewhere can hold at an older one.
+The store compares with the newest read and not with the batch the page shows, which can be behind: Lots and Processing keep an older one while something is unsaved.
 
-To move a form, describe its value in `src/edits/` ([`SavedValue`](src/edits/saved-value.ts)): where it is read, how typed text is parsed, and the change that saves it. Draw it with `useSavedValue`, or `SavedField` where it has its own button. Set its kind to `held` in [`kinds.ts`](src/edits/kinds.ts), which then stops any other sender, and take its file out of [the list of old ways](src/edits/old-ways.policy.test.ts).
+To move a form, describe its value in `src/edits/` ([`SavedValue`](src/edits/saved-value.ts)): where it is read, how typed text is parsed, and the change that saves it. Draw it with `useSavedValue`, or `SavedField` where it has its own button. Set its kind to `held` in [`kinds.ts`](src/edits/kinds.ts), which then stops a form sending its own edit of it, and take its file out of [the list of old ways](src/edits/old-ways.policy.test.ts).
 
 One save is on its way at a time. A save over a value that changed is refused and asked about. A save without an answer is only sent again as it was, or settled by a later read.
 Before dropping unsaved work, wait for `settled`, and drop nothing if it gives false. Part name, tags and description have moved. The rest follow in [`edit-saved-values-one-way`](../openspec/changes/edit-saved-values-one-way/design.md).

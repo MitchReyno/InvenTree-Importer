@@ -53,6 +53,25 @@ test('an edit another tab’s save ends before it is drawn is not left counted a
   expect(result.current.text).toBe('Later')
 })
 
+test('an edit starts from the saved value on screen, which the page’s batch can be behind', () => {
+  const { show, theirs } = draw()
+  const { result } = show()
+  act(() => theirs('Theirs'))
+  expect(result.current.text).toBe('Theirs')
+  act(() => result.current.type('Theirs!'))
+  expect(result.current).toMatchObject({ standing: 'edited', canSave: true })
+})
+
+test('a value that changed before it was drawn is asked about', () => {
+  const { show, theirs } = draw()
+  const { result } = show()
+  act(() => {
+    theirs('Theirs')
+    result.current.type('Mine')
+  })
+  expect(result.current).toMatchObject({ standing: 'clash', saved: 'Theirs' })
+})
+
 test('the change is named, and the page can drop it', () => {
   const { report, show } = draw()
   const { result } = show()

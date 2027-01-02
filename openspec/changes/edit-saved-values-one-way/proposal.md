@@ -107,6 +107,6 @@ The choices, each as decided:
 
 1. **When another tab changed the same value:** one notice on every form, "Saved as X since you began. **Keep mine** or **Use the saved one**". Some forms now say "Save again to replace", without showing the newer value.
 2. **When another tab changed something else in the batch:** the save goes through by itself. It is so now in Review's lots, on the Map and on Examine. Records, files and instructions refuse today, and stop refusing as they move. The batch settings ask, and would stop if their form moves in PR-I.
-3. **While something is unsaved:** the rest of the page shows the newest batch. Now Processing and Review stay on the older one. This starts in PR-E, so it waits for the next decision.
+3. **While something is unsaved:** the rest of the page shows the newest batch. Now Processing and Review's lots stay on the older one. Records and the Map already follow. This starts in PR-E, so it waits for the next decision.
 4. **A form with several values, where one changed elsewhere:** nothing is saved until the operator answers for that one.
 5. **Leaving a lot or a record with something unsaved:** the page asks, as now. The edit isn't kept for later, because one nobody can see is easy to forget.

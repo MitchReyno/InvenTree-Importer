@@ -80,7 +80,8 @@ export function useSavedValue<Value>(
 
   return {
     ...view,
-    type: (text: string) => edits.type(definition, text, shown),
+    // Over the value this drew, which is newer than `shown` while the page waits to follow a read.
+    type: (text: string) => edits.type(definition, text, view.saved),
     leave: () => edits.leave(key),
     keepMine: () => edits.keepMine(definition),
     takeSaved: () => edits.discard(key),

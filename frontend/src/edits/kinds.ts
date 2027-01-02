@@ -4,7 +4,8 @@ import type { CaptureEditDto, RecordChangeDto } from '@invimport/contracts'
  * How each kind of change is kept from replacing a value nobody was shown. A kind without an answer
  * doesn't compile, so a new one can't be missed.
  *
- * - `held`: its value is an edit in the store, and only the store sends it.
+ * - `held`: its value is an edit in the store, and no other form can send one typed or picked.
+ *   Confirming a proposed value still sends it, with the value it replaces.
  * - `form`: its form works that out. Those forms move to the store one at a time.
  * - `revision`: only the batch's revision guards it.
  * - `adds`: it replaces nothing.
@@ -56,7 +57,7 @@ type Held<Answers> = {
 
 type HeldOperation = Extract<Operation, { op: Held<typeof RECORD_OPERATIONS> }>
 
-/** A change only the store sends. */
+/** A change that saves an edit the store holds. */
 export type HeldChange = Omit<RecordChangeDto, 'operation'> & { operation: HeldOperation }
 
 /** A record's change that its own form still sends. */

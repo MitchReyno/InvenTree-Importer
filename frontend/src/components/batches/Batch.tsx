@@ -338,6 +338,7 @@ export function Batch({
 
   // Lots the Examine lead session forms appear live on Capture, Processing and Review. A screen
   // holding an unsaved draft keeps its revision, and says the batch changed.
+  // Records and the Map follow it even then, as their drafts compare each value they replace.
   const reviewing = batchRoute?.tab === 'review'
   // Only a verified GET becomes the editable snapshot; an overtaken read shown as retained data
   // doesn't. Receipts take their own acceptance path.
