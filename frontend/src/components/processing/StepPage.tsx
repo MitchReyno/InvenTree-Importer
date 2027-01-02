@@ -25,7 +25,7 @@ type Props = {
   step: WorkStep
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
-  sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  sessionList?: { rows: SourceSession[]; more: MoreSessions; standing: Standing }
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
@@ -109,7 +109,11 @@ export function StepPage({
       )}
       {(anySessions || sessionList?.more.canLoadMore) && (
         <Card aria-label="Sessions">
-          <CardTitle>Sessions</CardTitle>
+          <SessionsHead>
+            <CardTitle>Sessions</CardTitle>
+            {/* Without the list the rows are Processing's own, which the page's heading covers. */}
+            {sessionList && <StandingNote standing={sessionList.standing} />}
+          </SessionsHead>
           <SessionRows
             sessions={sessions}
             more={sessionList?.more}
@@ -127,6 +131,12 @@ export function StepPage({
     </Page>
   )
 }
+
+const SessionsHead = styled.div`
+  display: flex;
+  align-items: baseline;
+  gap: ${space[3]};
+`
 
 /** The step's own sessions, counted beside its lots; nothing when it has none. */
 function sessionCount(count: number) {

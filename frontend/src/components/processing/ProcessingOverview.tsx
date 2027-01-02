@@ -29,7 +29,7 @@ type Props = {
   batchId: string
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
-  sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  sessionList?: { rows: SourceSession[]; more: MoreSessions; standing: Standing }
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
@@ -52,6 +52,8 @@ type Props = {
   lotsFormed?: { count: number; at: string }
   /** How many sessions may run at once, from the agent settings. */
   sessionLimit?: number
+  /** How the settings read behind that limit stands. */
+  limitStanding?: Standing
   /** Whether the batch's sessions are paused, and how to pause or resume them. */
   pause?: {
     paused: boolean
@@ -113,6 +115,7 @@ export function ProcessingOverview({
   startedAt,
   lotsFormed,
   sessionLimit,
+  limitStanding = 'current',
   pause,
   paused = false,
   standing,
@@ -216,6 +219,14 @@ export function ProcessingOverview({
                 <AiMark>Agent sessions</AiMark>
               </CardTitle>
               <Count value={sessions.length} />
+              <StandingNote
+                standing={worstStanding([
+                  // The rows are the session list's; who is working comes from Processing.
+                  standing,
+                  sessionList?.standing ?? 'current',
+                  sessionLimit === undefined ? 'current' : limitStanding,
+                ])}
+              />
               <Muted>
                 {runningSessions} working
                 {sessionLimit !== undefined && ` · limit ${sessionLimit}`}

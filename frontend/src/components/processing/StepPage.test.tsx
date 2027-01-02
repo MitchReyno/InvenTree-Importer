@@ -170,6 +170,7 @@ describe('StepPage', () => {
         step="images"
         source={source}
         sessionList={{
+          standing: 'current',
           rows: [failed],
           more: {
             canLoadMore: false,

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import type { StartFreshEligibilityDto } from '@invimport/contracts'
-import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
+import type { Standing } from '#/queries/standing'
+import { FAILED_READ_RECOVERY_MS, type FreshRead } from '#/queries/useFreshRead'
 
 /**
  * How often the agent settings are read again while a display or decision depends on them, with or
@@ -29,6 +30,12 @@ export function useRecentSettings(readAt: number) {
   }, [readAt])
 
   return expired !== readAt && settingsAreRecent(readAt)
+}
+
+/** How a value from the agent settings stands: their read must be recent as well as current. */
+export function useSettingsStanding(settings: FreshRead<unknown>): Standing {
+  const recent = useRecentSettings(settings.query.dataUpdatedAt)
+  return settings.standing === 'current' && !recent ? 'updating' : settings.standing
 }
 
 /**
