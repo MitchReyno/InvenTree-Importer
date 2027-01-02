@@ -113,7 +113,7 @@ describe('effects fixtures', () => {
     const made = (await readFile(log, 'utf8')).trim().split('\n')
     const roles = made.filter((entry) => entry.startsWith('role ')).map((entry) => entry.slice(5))
     const databases = made.filter((entry) => !entry.startsWith('role '))
-    assert.deepEqual([databases.length, roles.length], [1, 4])
+    assert.deepEqual([databases.length, roles.length], [1, 3])
     const f = await effectsFixture()
     try {
       const left = await f.fixture.db.pool.query(

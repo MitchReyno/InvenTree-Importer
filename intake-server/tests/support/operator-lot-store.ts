@@ -678,6 +678,17 @@ export function operatorLotStore(
       skipsResearch = true
       return taken
     },
+    /** The operator answers Already imported, which leaves the lot where it is. */
+    leaveOut: async () => {
+      match.decideAgain()
+      if (!match.offers('already_imported')) {
+        return 'refused' as const
+      }
+      match.decide('already_imported')
+      await after()
+      return undefined
+    },
+    leftOut: match.leftOut,
     /** InvenTree's Part lacks a datasheet, which Research then looks for. */
     fillGaps: () => ontoPart('fill_gaps'),
     /** As `applyAmendment` does: one that names another part is asked about, and never merged. */

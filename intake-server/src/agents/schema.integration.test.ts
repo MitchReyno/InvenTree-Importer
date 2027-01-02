@@ -40,14 +40,13 @@ describe('the session tables', () => {
       [ids.input, job.batchId, manifest.bytes, manifest.digest],
     )
     await client.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-     VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+     VALUES($1,$2,$3,$4,'process','processing/5',$5,$6)`,
       [
         ids.command,
         fixture.identity.actor,
         fixture.identity.target,
         fixture.identity.context,
-        `processing:${ids.attempt}`,
         payload.bytes,
         payload.digest,
       ],

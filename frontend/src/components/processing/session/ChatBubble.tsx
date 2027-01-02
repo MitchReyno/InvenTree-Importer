@@ -12,6 +12,8 @@ type Props = {
   text: string
   /** When it was saved; absent until a history read holds it. */
   at?: string
+  /** The list shows the day, so the time alone is enough. */
+  clockOnly?: boolean
   /** What shows in place of the time until then: "Sending…", or its mark once saved. */
   pendingLabel?: ReactNode
   /** Whether the session has read the operator's input, and where it went if not. */
@@ -34,6 +36,7 @@ export function ChatBubble({
   author,
   text,
   at,
+  clockOnly,
   pendingLabel = 'Sending…',
   delivery,
   quote,
@@ -53,7 +56,7 @@ export function ChatBubble({
       {links}
       <Foot>
         {note && <span>{note}</span>}
-        {at ? <EventTime at={at} /> : <span>{pendingLabel}</span>}
+        {at ? <EventTime at={at} clockOnly={clockOnly} /> : <span>{pendingLabel}</span>}
         {delivery}
       </Foot>
     </Message>

@@ -1,0 +1,16 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  # Estimate: L. Three pull requests (sessions, apply, leftovers), and the apply one needs restart and sequence tests.
+  type: Maintenance
+  priority: Medium
+  size: L
+  decision: Done
+  delivery:
+    mergedImplementation: "#1985"
+    acceptance: Sessions merged in #1938 and apply in #1966. Every CI job that ran passed on 7ae92444a, the head of #1985 that merged, including the PostgreSQL, functional, backup and end-to-end tiers. The last review found nothing blocking.
+  conditions: None.
+  prerequisites: []
+  intent: The intake server keeps each session turn and apply dispatch in its
+    own tables and hands a copy to DBOS, then compares the two. Remove
+    DBOS, sessions first and apply second, and run both from the app's tables.

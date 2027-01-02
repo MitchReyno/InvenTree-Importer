@@ -607,6 +607,9 @@ describe('Added', () => {
         ...(value.kind === 'link_stock_barcode' && stockConfirmed ? { stock_item: stockPk } : {}),
         ...(targetDeleted(value) ? { target_deleted: true as const } : {}),
         ...(neverMade(value) ? { not_sent_because: 'not_made' as const } : {}),
+        ...(value.rejected || targetDeleted(value) || neverMade(value)
+          ? { wanted_by: [lotD] }
+          : {}),
         // InvenTree deletes an item with its Part (`goesOn`, `step-record.service.ts`).
         ...(value.kind === 'link_stock_barcode' && value.rejected && stockConfirmed
           ? {
@@ -1374,6 +1377,7 @@ describe('Added', () => {
       recovery_action: null,
       rejected: true as const,
       may_prepare_again: true as const,
+      wanted_by: [lotA],
     }))
     setup([
       run(5, {
@@ -1953,7 +1957,8 @@ describe('Added for a round that changes an existing Part', () => {
   const check = { found: 'differs' as const, keepable: true }
 
   it('a value kept as it is leads to Records, once its lot can be prepared again', () => {
-    const row = show({ tolerance: kept('3001') }, {}, workspace)
+    const tolerance = { ...kept('3001'), wanted_by: [PART_LOT] }
+    const row = show({ tolerance }, {}, workspace)
     expect(reason(row(VALUE))).toBe(
       'You kept #3001 as it is. This round writes nothing more to it. Preparing checks InvenTree again.',
     )

@@ -48,8 +48,6 @@ export function selectRunAuthority(client: Pool | PoolClient, runId: string) {
         command_target: commands.targetId,
         target_context_id: commands.targetContextId,
         kind: commands.kind,
-        workflow_id: commands.workflowId,
-        queue_name: commands.queueName,
       })
       .from(executorRuns)
       .innerJoin(executorApprovals, eq(executorApprovals.id, executorRuns.approvalId))
@@ -65,15 +63,6 @@ export function lockRunRow(client: PoolClient, runId: string) {
       .from(executorRuns)
       .where(eq(executorRuns.id, runId))
       .for('update'),
-  )
-}
-
-export function selectCommandRun(pool: Pool, commandId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({ id: executorRuns.id })
-      .from(executorRuns)
-      .where(eq(executorRuns.commandId, commandId)),
   )
 }
 

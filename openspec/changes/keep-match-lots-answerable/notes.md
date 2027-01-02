@@ -265,6 +265,16 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 5, before round 2:** searched for every reader of a question's `reason`, `candidates` and options in the page, of `chosen_part_pk` and of `capture_part`. The page cuts the reason to its first line and names an answer's Part from the candidates, and both are now right for the lot's own Part. `remoteCandidates` has two callers, and validation ignores which Parts are inactive, as it did. A chosen Part that is gone is no longer taken as a failed read, so the steps after it run: the search by the lot's own keys, and then the question. A failed read still makes the lot unavailable. Traced to break it: a Part that comes back after the question (Check again asks with it offered), one gone with InvenTree away (unavailable, as before), and the lot's Part found third. That one was said not to have been found, and was called active when it isn't. Both are fixed.
 
+- **2027-01-02, task 7, scope:** when Already imported stops holding: the round that claimed the lot ends without adding it, before or after the answer, with InvenTree there or away; or the photos it was answered for leave. Since round 1, also any other change after which Match would start work on a lot left out. Not in scope: a round that did add the lot, a New Part decision on a lot with no identifiers, and when a claim ends. A finding blocks if someone using Match normally can have a lot that an earlier round added asked about as if it hadn't, have a lot they left out worked on or added without answering again, be asked again with nothing changed, or be left with a lot that can't be decided.
+
+- **2027-01-02, task 7, reproduced with PostgreSQL:** both issues, by the tests added here with each rule taken out.
+
+- **2027-01-02, task 7, impact:** searched for every reader of `already_imported`, every caller of `contributionReleased`, `contributionApprovals`, `matchQuestion` and `nextStep`, and everything that builds a standing. Decide again and an amendment's question also build questions, and neither is asked because a claim ended. Validation refuses a lot left out, so nothing prepares it before Match asks. `outcome_revision` names the decision only while no question is open, so the sweep can't find a lot it has already asked about.
+
+- **2027-01-02, task 7, own attempt to break it:** traced a round that ends while the lot's search runs (that search still finds the claim, and the next sweep searches again), a question that Decide again opened before the round ended, one left held, an identity that Examine changes before the sweep, a lot on an existing Part, InvenTree away, and the same answer given to the new question. Each ends in one question. A lot left out for a round that did add it is looked at by each sweep and never searched. With none of this stored, a lot answered before this change is found too.
+
+- **2027-01-02, task 7, before round 2:** round 1's two blocking findings have one cause: only a decision in force was looked at, and asking ends that. The separate cases are now one rule on the last decision recorded (DA-9). Searched for everything that reads a standing's `recorded`: `targetsExistingPart` is for a decision onto a Part, which leaving a lot out is not. Traced: an answer given again and then checked, photos that come back, Decide again and then Check again, a held lot, an edit of a lot left out with no photos, a lot moved to an existing Part, and a draft maker InvenTree doesn't have. Leaving a lot out is now an event in `intake/operator-corrections`, with the rule as an invariant, and it passed 4,000 orders. An edit that changes the identifiers of a lot left out now asks too, where `main` started Research.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -426,3 +436,13 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced, filed as #1963: a Part moved away and back during one search isn't offered. It takes two edits within seconds.
   - Introduced, fixed: an answer for the lot's own Part didn't name it, the store offered a Part on an amendment's question, and a comment was out of date.
   - DA-8, not built: it didn't say what holds a lot until Examine has read its photos, or what confirms a New Part decision. Both are added.
+- **Task 5, round 2 (`dad28dbe2`), Claude Opus 5.6, none blocking, seven others:**
+  - Introduced, filed: Images isn't updated when a kept Part's image changes (#1972), and the lot's result and its question name its Part differently (#1973). A Part found third that becomes inactive after the answer is added to #1962.
+  - Introduced, fixed with task 7: the specs didn't say that the second found Part may lose its fill option, or that a lot a round has claimed isn't offered its Part. The proposal said the page doesn't change.
+  - DA-8, not built: it had no way on for a lot whose photos Examine never reads. Added.
+- **Task 7, round 1 (`216994cd5`), Claude Opus 5.6, two blocking, three others, all fixed:**
+  - Introduced: a lot asked about because its photos had left went to full Research when it was checked again before an answer. With a maker InvenTree has on its draft it was never asked, which is pre-existing.
+  - Pre-existing: a lot left out went to full Research when Examine read another MPN that found nothing.
+  - Introduced: the question could say that nothing was searched when something was, and didn't say what had changed.
+  - Pre-existing: a round that added the lot brought the question back when its stock's state changed.
+  - DA-8, not built: it didn't say how Match tells that Examine will never read the photos. Added.

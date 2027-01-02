@@ -174,7 +174,7 @@
     "file": "tests/operations/operations-recovery.functional.test.ts",
     "reason": "cross-area",
     "areas": ["operations", "execution", "."],
-    "why": "cases run a real DBOS run to completion, back up and restore, and assert startApply cannot repeat the remote create; then assert the web process drains, quarantines incompatible migrations and logs without secrets"
+    "why": "cases take a real run to completion, back up and restore, and assert startApply cannot repeat the remote create; then assert the web process drains, quarantines incompatible migrations and logs without secrets"
   },
   {
     "file": "tests/processing/stage-preparation.functional.test.ts",

@@ -55,7 +55,6 @@ function sampleCatalog() {
       table('public', 'capture_batch'),
       table('public', 'capture_lot'),
       table('public', 'command'),
-      table('public', 'outbox'),
       table('public', 'ui_stream'),
       table('public', 'ui_event'),
       table('public', 'processing_attempt'),
@@ -67,9 +66,6 @@ function sampleCatalog() {
       table('public', 'idempotency_record'),
       table('public', 'agent_session_raw_output'),
       table('public', 'spare_note'),
-      table('dbos', 'workflow_status'),
-      table('dbos', 'dbos_migrations'),
-      table('dbos', 'workflow_schedules'),
     ],
     foreignKeys: [
       foreignKey('public', 'capture_batch', 'public', 'operator'),
@@ -77,7 +73,6 @@ function sampleCatalog() {
       foreignKey('public', 'capture_lot', 'public', 'capture_batch'),
       foreignKey('public', 'processing_attempt', 'public', 'capture_batch'),
       foreignKey('public', 'processing_attempt', 'public', 'command'),
-      foreignKey('public', 'outbox', 'public', 'command'),
       foreignKey('public', 'ui_event', 'public', 'ui_stream'),
       foreignKey('public', 'agent_settings', 'public', 'operator'),
       foreignKey('public', 'batch_defaults', 'public', 'operator'),
@@ -92,13 +87,11 @@ test('the plan empties batches and the rows linked to them', () => {
     'public.capture_batch',
     'public.capture_lot',
     'public.command',
-    'public.outbox',
     'public.ui_stream',
     'public.ui_event',
     'public.processing_attempt',
     'public.idempotency_record',
     'public.agent_session_raw_output',
-    'dbos.workflow_status',
   ]) {
     assert.ok(plan.wipe.includes(name), name)
   }
@@ -109,8 +102,6 @@ test('the plan empties batches and the rows linked to them', () => {
     'public.deployment_designation',
     'public.schema_migration',
     'public.history_identity',
-    'dbos.dbos_migrations',
-    'dbos.workflow_schedules',
   ]) {
     assert.ok(plan.keep.includes(name), name)
     assert.equal(plan.wipe.includes(name), false, name)

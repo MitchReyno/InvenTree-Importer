@@ -21,6 +21,7 @@ import { deploymentBinding, currentReviews, type ManualConfig } from './authorit
 import { issue } from './model.ts'
 import { redactRuns } from './run-access.service.ts'
 import { batchMaterials } from './media/media-material.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
 import {
   accountsForPlan,
@@ -155,8 +156,9 @@ export function manualService(
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         const rows = await selectActivityRuns(client, config, ACTIVITY_RUNS + 1)
         const runs = []
+        const claims = claimsReader(client)
         for (const row of rows.slice(0, ACTIVITY_RUNS)) {
-          const run = await manualRunSnapshot(client, config, row.id)
+          const run = await manualRunSnapshot(client, config, row.id, claims)
           if (run.state !== 'settled_complete') {
             runs.push({ batch_id: run.batch_id, run_id: run.run_id, state: run.state })
           }
@@ -302,8 +304,9 @@ export async function manualWorkspace(
   }
   const runsResult = await selectBatchRuns(client, batchId)
   const runs: ManualWorkspaceDto['runs'] = []
+  const claims = claimsReader(client)
   for (const row of runsResult) {
-    runs.push(await manualRunSnapshot(client, config, row.id))
+    runs.push(await manualRunSnapshot(client, config, row.id, claims))
   }
   const preparationsResult = await selectUnapprovedPreparationIds(
     client,

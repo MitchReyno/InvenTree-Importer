@@ -115,7 +115,7 @@ function selectDispatchesIn(
     .select({
       id: manualDispatches.id,
       runId: manualDispatches.runId,
-      workflowId: commands.workflowId,
+      commandId: manualDispatches.commandId,
       payloadBytes: commands.payloadBytes,
     })
     .from(manualDispatches)
@@ -148,14 +148,13 @@ export function selectClaimedDispatches(client: Pool | PoolClient, config: Runne
   return executeDatabaseQuery(selectDispatchesIn(client, config, 'running'))
 }
 
-/** Joined: the state of a workflow's dispatch, as an attempt at it begins. */
-export function selectWorkflowDispatchState(client: Pool | PoolClient, workflowId: string) {
+/** The state of a command's dispatch, as an attempt at it begins. */
+export function selectAttemptedDispatchState(client: Pool | PoolClient, commandId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({ state: manualDispatches.state })
       .from(manualDispatches)
-      .innerJoin(commands, eq(commands.id, manualDispatches.commandId))
-      .where(eq(commands.workflowId, workflowId)),
+      .where(eq(manualDispatches.commandId, commandId)),
   )
 }
 
@@ -266,8 +265,8 @@ export function lockRunDispatchDecision(client: PoolClient, runId: string) {
   )
 }
 
-/** Joined: reads the dispatch of a workflow's command with the command, without locking it. */
-export function selectWorkflowDispatch(client: PoolClient, workflowId: string) {
+/** Joined: reads a command's dispatch with the command, without locking it. */
+export function selectAttemptedDispatch(client: PoolClient, commandId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
@@ -279,17 +278,15 @@ export function selectWorkflowDispatch(client: PoolClient, workflowId: string) {
         target_context_id: commands.targetContextId,
         kind: commands.kind,
         handler_version: commands.handlerVersion,
-        queue_name: commands.queueName,
-        workflow_id: commands.workflowId,
       })
       .from(manualDispatches)
       .innerJoin(commands, eq(commands.id, manualDispatches.commandId))
-      .where(eq(commands.workflowId, workflowId)),
+      .where(eq(manualDispatches.commandId, commandId)),
   )
 }
 
-/** Joined: locks the dispatch of a workflow's command and reads it with the command. */
-export function lockWorkflowDispatch(client: PoolClient, workflowId: string) {
+/** Joined: locks a command's dispatch and reads it with the command. */
+export function lockAttemptedDispatch(client: PoolClient, commandId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
@@ -301,12 +298,10 @@ export function lockWorkflowDispatch(client: PoolClient, workflowId: string) {
         target_context_id: commands.targetContextId,
         kind: commands.kind,
         handler_version: commands.handlerVersion,
-        queue_name: commands.queueName,
-        workflow_id: commands.workflowId,
       })
       .from(manualDispatches)
       .innerJoin(commands, eq(commands.id, manualDispatches.commandId))
-      .where(eq(commands.workflowId, workflowId))
+      .where(eq(manualDispatches.commandId, commandId))
       .for('update', { of: manualDispatches }),
   )
 }

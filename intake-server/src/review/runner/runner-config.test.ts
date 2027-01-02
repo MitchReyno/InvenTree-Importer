@@ -12,7 +12,6 @@ describe('runner-config', () => {
   function config(profile: Record<string, unknown>, extra: Record<string, unknown> = {}) {
     return {
       runnerDatabaseUrl: 'postgresql://runner:secret@127.0.0.1/intake_dev',
-      schedulerDatabaseUrl: 'postgresql://scheduler:secret@127.0.0.1/intake_dev',
       applyDatabaseUrl: 'postgresql://apply:secret@127.0.0.1/intake_dev',
       gateRoot: '/private/gate',
       deploymentId: DEPLOYMENT,
@@ -54,6 +53,17 @@ describe('runner-config', () => {
       contextId: CONTEXT,
       credential: 'synthetic-writer',
     })
+  })
+
+  test('a file written before the scheduler was removed is read without its URL', async () => {
+    const scheduler = { schedulerDatabaseUrl: 'postgresql://scheduler:secret@127.0.0.1/intake_dev' }
+
+    const earlier = await withConfig(config(OWNED, scheduler), readRunnerConfig)
+
+    assert.deepEqual(earlier, await withConfig(config(OWNED), readRunnerConfig))
+    await expect(withConfig(config(OWNED, { other: 'x' }), readRunnerConfig)).rejects.toThrow(
+      'invalid_manual_runner_configuration',
+    )
   })
 
   test('a designated runner is accepted for an HTTPS origin or the local stack, unbound until checked', async () => {

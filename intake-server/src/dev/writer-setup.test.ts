@@ -96,7 +96,6 @@ describe('writer-setup', () => {
       apiUrl: role('api'),
       processingUrl: role('processing'),
       mediaUrl: role('media'),
-      schedulerUrl: role('scheduler'),
       blobRoot: join(root, 'retained/blobs'),
       channelSecret: 'c'.repeat(64),
     } as DevState

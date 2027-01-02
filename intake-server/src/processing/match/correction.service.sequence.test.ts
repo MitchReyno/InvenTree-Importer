@@ -30,6 +30,7 @@ type Event =
         | 'check'
         | 'leave'
         | 'return'
+        | 'leaveOut'
     }
 
 const EVENTS: fc.Arbitrary<Event> = fc.oneof(
@@ -76,7 +77,7 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
           'edit',
         ] as const),
         'check' as const,
-        ...(['leave', 'return'] as const),
+        ...(['leave', 'return', 'leaveOut'] as const),
       ),
     }),
   },
@@ -110,6 +111,8 @@ async function run(events: readonly Event[]) {
   let kept = false
   /** An add stock decision its photos left with, for what the lot still is. */
   let chosen = false
+  /** Whether the last decision the operator gave was to leave the lot out. */
+  let out = false
 
   for (const event of events) {
     const existing = lot.onExistingPart()
@@ -198,11 +201,19 @@ async function run(events: readonly Event[]) {
         kept = false
         await lot[event.kind]()
         break
+      case 'leaveOut':
+        if ((await lot.leaveOut()) === 'refused') {
+          refused.push(event.kind)
+        } else {
+          out = true
+        }
+        break
       default: {
         if ((await lot[event.kind]()) === 'refused') {
           refused.push(event.kind)
           break
         }
+        out = false
         assert.strictEqual(lot.onExistingPart(), event.kind !== 'newPart', 'it decides the Part')
         // A draft left behind takes along what it only confirmed of Examine's identity.
         const leaves = event.kind !== 'newPart' || existing
@@ -214,6 +225,9 @@ async function run(events: readonly Event[]) {
     if (chosen && event.kind === 'settle') {
       const stays = { decision: 'add_stock', partPk: INVENTREE_PART, images: 'stock' } as const
       assert.deepEqual(lot.decision(), stays, 'the choice of its Part is kept, and its Part read')
+    }
+    if (out) {
+      assert.isTrue(lot.leftOut(), 'no work starts on a lot left out until the operator says so')
     }
     if (event.kind === 'edit' && !hadStale) {
       assert.deepEqual(await held(lot), before, 'an edit of something else changes nothing')
@@ -262,7 +276,7 @@ const plain = (kind: Exclude<Event['kind'], 'draft' | 'read' | 'examine' | 'stal
 const [empty, newPart, move] = [plain('empty'), plain('newPart'), plain('move')]
 const [unlink, edit, check] = [plain('unlink'), plain('edit'), plain('check')]
 const [addStock, fillGaps] = [plain('addStock'), plain('fillGaps')]
-const [leave, back] = [plain('leave'), plain('return')]
+const [leave, back, leaveOut] = [plain('leave'), plain('return'), plain('leaveOut')]
 /** These, each settled before the next: InvenTree has nothing, or the Part. */
 const settled = (...events: Event[]) =>
   events.flatMap((event): Event[] => [event, { kind: 'settle', finds: 'nothing' }])
@@ -305,6 +319,12 @@ const ORDERS: Record<string, Event[]> = {
   ),
   'withdrawn when the lot is taken off the draft that first only confirmed Examine': settled(
     ...[draft({ mpn: 'AA-10K' }), examine('CC-33K'), unlink],
+  ),
+  'left out, then its photos leave and it is checked': settled(
+    ...[draft({ mpn: 'AA-10K', by: 'New Maker' }), leaveOut, leave, check, leaveOut, check],
+  ),
+  'left out, then another MPN is given and it is checked': settled(
+    ...[leaveOut, corrected, check, leaveOut, check, back],
   ),
   'made when Examine reads it again as another part than its draft': settled(
     ...[draft({ mpn: 'AA-10K' }), examine('CC-33K')],

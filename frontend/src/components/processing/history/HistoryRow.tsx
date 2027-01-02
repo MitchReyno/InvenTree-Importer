@@ -18,24 +18,29 @@ export function HistoryRow({ item, context }: { item: HistoryItem; context: Hist
   switch (item.kind) {
     case 'entry':
       return <HistoryEntry entry={item.entry} context={context} />
-    case 'group':
+    case 'group': {
+      const nested = entryContext(item.entries, context)
       return (
         <HistoryDetails $input={false}>
           <summary>
             <HistoryText>{item.summary}</HistoryText>
             <HistoryTime>
-              <EventTime at={item.entries[item.entries.length - 1].at} />
+              <EventTime
+                at={item.entries[item.entries.length - 1].at}
+                clockOnly={context.daysShown}
+              />
             </HistoryTime>
           </summary>
           <Nested>
             {item.entries.map((entry) => (
               <li key={entry.id}>
-                <HistoryEntry entry={entry} context={context} />
+                <HistoryEntry entry={entry} context={nested} />
               </li>
             ))}
           </Nested>
         </HistoryDetails>
       )
+    }
     case 'elided':
       return (
         <HistoryLine $input={false}>
@@ -55,6 +60,15 @@ export function HistoryRow({ item, context }: { item: HistoryItem; context: Hist
         </HistoryLine>
       )
   }
+}
+
+/** The list shows the day of a group's latest entry only, so entries over midnight keep theirs. */
+function entryContext(entries: readonly { at: string }[], context: HistoryContext) {
+  if (!context.daysShown) {
+    return context
+  }
+  const days = new Set(entries.map(({ at }) => new Date(at).toDateString()))
+  return days.size > 1 ? { ...context, daysShown: undefined } : context
 }
 
 const Nested = styled(HistoryRows)`

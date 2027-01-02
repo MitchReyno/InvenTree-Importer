@@ -16,7 +16,6 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
         'target',
         'target_context',
         'command',
-        'outbox',
         'executor_deployment',
         'executor_source',
         'executor_guard',
@@ -124,12 +123,6 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
   }
   plan.push(...recordFileGrants(purpose))
   if (purpose === 'delivery') {
-    plan.push({
-      on: 'table',
-      privileges: ['UPDATE'],
-      objects: ['outbox'],
-      columns: ['delivery_attempts', 'acked_at', 'conflict_code'],
-    })
     return plan
   }
   plan.push(
@@ -149,7 +142,6 @@ export function executorGrantPlan(purpose: 'approval' | 'apply' | 'delivery'): G
           'executor_operation',
           'executor_cancel',
           'command',
-          'outbox',
         ],
       },
       { on: 'sequence', privileges: ['USAGE'], objects: ['executor_cancel_id_seq'] },

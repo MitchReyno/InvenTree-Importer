@@ -327,10 +327,18 @@ export const SupportedEffectResult = object({
   /** This round never made it, and a lot that needs it can be prepared and approved again. */
   may_prepare_again: Type.Optional(Type.Literal(true)),
   /**
-   * This round never made it, and nobody has anything left to do about it: it needed a record the
-   * operator kept, or every lot it could be for is excluded.
+   * This round never made it, and nobody has anything left to do about it: no lot wants it any
+   * more, it needed a record the operator kept, or each lot that wants it is excluded, or went into a
+   * later round without it or into one that asks for it itself.
    */
   needs_nobody: Type.Optional(Type.Literal(true)),
+  /**
+   * The batch's lots that still want what this step was for. Always sent for one this round never
+   * made, or whose record the operator kept or left as it was, and empty when no lot is known to.
+   * With `may_prepare_again`, only those that could take it into another round, excluded ones too.
+   * An order's step, or a supplier part with a made-up number, lists every lot it could be for.
+   */
+  wanted_by: Type.Optional(Type.Array(Id, { maxItems: 100, uniqueItems: true })),
   /**
    * The record in InvenTree this step goes on, once no round can send it. Left out while that isn't
    * known, and for a step that makes a record of its own.

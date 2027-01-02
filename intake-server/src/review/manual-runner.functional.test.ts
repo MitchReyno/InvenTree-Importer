@@ -486,14 +486,14 @@ describe('manual-runner', () => {
         assert.strictEqual(recovered.value.run_id, original.run_id)
         const command = (
           await fixture.db.pool.query(
-            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1',
+            'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1',
             [original.run_id],
           )
         ).rows[0]
         const result = await executeManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          command.workflow_id,
+          command.id,
           JSON.parse(command.payload_bytes.toString()),
         )
         // Its stock item is made; the item's barcode link is a recovery of its own.

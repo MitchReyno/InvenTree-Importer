@@ -7,6 +7,7 @@ import {
   selectEvidenceLabels,
   selectEvidenceVersion,
 } from './evidence.repository.ts'
+import { selectChosenFileDigests } from './groups.repository.ts'
 import { selectEvidencePreviews } from './previews.repository.ts'
 
 import {
@@ -52,6 +53,28 @@ export function batchVersions(client: PoolClient, batchId: string) {
 
 export function mediaBatch(client: PoolClient, batchId: string) {
   return selectMediaBatch(client, batchId)
+}
+
+/** A chosen file's bytes, and those of the original it was cut or cropped from, if it was. */
+export interface ChosenFile {
+  digest: string
+  cutFrom: string | null
+}
+
+type ChosenFileRow = Awaited<ReturnType<typeof selectChosenFileDigests>>[number]
+
+function chosenFile({ digest, sourceDigest }: ChosenFileRow): ChosenFile | null {
+  return (
+    digest && { digest: digest.toString('hex'), cutFrom: sourceDigest?.toString('hex') ?? null }
+  )
+}
+
+/** The file each Part and lot has as its attachment, by its ID; null for none. */
+export async function chosenFiles(client: PoolClient, batchId: string) {
+  const latest = await selectChosenFileDigests(client, batchId)
+  return new Map<string, ChosenFile | null>(
+    latest.map((row) => [row.subjectId, row.mode === 'selected' ? chosenFile(row) : null]),
+  )
 }
 
 /** One page of retained blobs after `after`, in digest order. */

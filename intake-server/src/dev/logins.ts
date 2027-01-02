@@ -13,8 +13,7 @@ import { WEB_CONNECTION_LIMIT } from './connection-limit.ts'
 import { grantFake } from './fake-grants.ts'
 
 /** The processes that connect as a role of their own. */
-export type LoginPurpose =
-  'api' | 'processing' | 'media' | 'runner' | 'apply' | 'scheduler' | 'fake'
+export type LoginPurpose = 'api' | 'processing' | 'media' | 'runner' | 'apply' | 'fake'
 
 const CONNECTION_LIMITS: Readonly<Record<LoginPurpose, number>> = {
   api: WEB_CONNECTION_LIMIT,
@@ -22,8 +21,6 @@ const CONNECTION_LIMITS: Readonly<Record<LoginPurpose, number>> = {
   media: 6,
   runner: 6,
   apply: 6,
-  // The runner's own pool and DBOS's share it.
-  scheduler: 12,
   fake: 4,
 }
 
@@ -51,13 +48,6 @@ export async function grantLogin(pool: Pool, name: string, purpose: LoginPurpose
     case 'apply':
       await grantManual(pool, name, purpose)
       return
-    case 'scheduler': {
-      const current = await pool.query<{ name: string }>('SELECT current_database() AS name')
-      await pool.query(
-        `GRANT CREATE ON DATABASE ${escapeIdentifier(current.rows[0]!.name)} TO ${escapeIdentifier(name)}`,
-      )
-      return
-    }
     case 'fake':
       await grantFake(pool, name)
   }

@@ -112,7 +112,7 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 #### Scenario: Personal installation with the overlays
 
-- **GIVEN** a manifest naming the coordinator, Examine writer, media worker and scheduler logins the operator created, with the runner and media overlays enabled
+- **GIVEN** a manifest naming the coordinator, Examine writer and media worker logins the operator created, with the runner and media overlays enabled
 - **WHEN** `provision` runs
 - **THEN** each named login holds its kind's privileges and role settings, `provision` reports each login's granted and extra counts, and the overlay services start
 
@@ -130,9 +130,9 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 #### Scenario: An Apply-only rollout
 
-- **GIVEN** only the Apply overlay enabled, declaring runner, writer and scheduler logins, with the scheduler login missing from the manifest
+- **GIVEN** only the Apply overlay enabled, declaring runner and writer logins, with the writer login missing from the manifest
 - **WHEN** `provision` runs
-- **THEN** it refuses naming the scheduler login, and the Apply services do not start
+- **THEN** it refuses naming the writer login, and the Apply services do not start
 
 #### Scenario: A service using an undeclared login
 
@@ -151,24 +151,6 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 - **GIVEN** a service whose database URL matches the declared endpoint and login but carries a query parameter
 - **WHEN** the service starts
 - **THEN** it refuses with `database_connection_undeclared` before connecting
-
-#### Scenario: Two scheduler logins
-
-- **GIVEN** the runner and Apply overlays declaring different scheduler logins
-- **WHEN** `provision` or the post-restore step runs
-- **THEN** it refuses with `access_scheduler_login_conflict` before any effect
-
-#### Scenario: A replaced scheduler login
-
-- **GIVEN** a retained database whose `dbos` schema scheduler login A owns, and a manifest and overlays naming scheduler login B only
-- **WHEN** `provision` runs
-- **THEN** it refuses with `access_scheduler_login_conflict` before any effect
-
-#### Scenario: A check before replacing the scheduler login
-
-- **GIVEN** a retained database whose `dbos` schema scheduler login A owns, replacement login B prepared, and a manifest and overlays naming B only
-- **WHEN** the operator runs `provision check`
-- **THEN** it reports `access_scheduler_login_conflict` and exits nonzero, as `provision` would refuse
 
 #### Scenario: A declared login on another database
 
@@ -250,15 +232,15 @@ Upgrading a retained deployment to a build with a migration SHALL need no grant 
 - **WHEN** the Apply upgrade step runs with the login named hand-managed as `manual-runner`, and again with it in the manifest
 - **THEN** the first refreshes its grants and binds after confirmation, and the second refuses with `access_login_membership_unsupported` with neither login changed
 
-### Requirement: A restored database regains migration-owned function privileges and scheduler state
+### Requirement: A restored database regains migration-owned function privileges
 
-After an archive is restored, a trusted step SHALL, once it has verified the restore as the next requirement states, set every function's `PUBLIC` EXECUTE state to the matrix's and give the one scheduler login the deployment declares for that database ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
+After an archive is restored, a trusted step SHALL, once it has verified the restore as the next requirement states, set every function's `PUBLIC` EXECUTE state to the matrix's, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
 
 #### Scenario: Archive round trip
 
 - **GIVEN** an archive of a provisioned database restored into a fresh `intake_restore_*` database
 - **WHEN** the trusted step runs and restricted logins of every kind are provisioned
-- **THEN** the catalogue equals the matrix including `PUBLIC` function state, the coordinator and the Apply runner, both connecting as that restricted scheduler login, read and update the same retained workflow state, and starting apply still fails with `apply_disabled`
+- **THEN** the catalogue equals the matrix including `PUBLIC` function state, the coordinator and the Apply runner both start as their restricted logins, and starting apply still fails with `apply_disabled`
 
 #### Scenario: The source writer login reused after a restore
 
@@ -272,12 +254,6 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 - **WHEN** `provision` runs and the coordinator starts with the new writer URL
 - **THEN** `provision` grants the login nothing, and the writer completes an Examine write
 
-#### Scenario: A supplied scheduler other than the declared one
-
-- **GIVEN** a verified restore destination, scheduler logins A and B both existing, and declarations naming A
-- **WHEN** the trusted step runs with `--scheduler B`
-- **THEN** it refuses with `access_scheduler_login_conflict` before any change, and the `dbos` owners are unchanged
-
 ### Requirement: The post-restore step verifies that the restore completed
 
 Before any change, the post-restore step SHALL verify an `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's receipt naming this archive, its blob root and the identifier the destination holds. It MUST refuse any other database, and one already provisioned, unchanged. It SHALL recheck the gate before its changes and before commit, rolling back if it sees it enabled or rebound.
@@ -286,34 +262,34 @@ Before any change, the post-restore step SHALL verify an `intake_restore_*` dest
 
 - **GIVEN** a current, unrestored source database
 - **WHEN** the trusted step runs against it
-- **THEN** it refuses before any change, and that database's function privileges and owners are unchanged
+- **THEN** it refuses before any change, and that database's function privileges are unchanged
 
 #### Scenario: A database that was never restored
 
 - **GIVEN** an `intake_restore_*` database migrated to the current build without a restore, and a valid archive bound to the disabled gate
 - **WHEN** the trusted step runs against it with that archive
-- **THEN** it refuses with `restore_identity_mismatch` before any change, and that database's function privileges and owners are unchanged
+- **THEN** it refuses with `restore_identity_mismatch` before any change, and that database's function privileges are unchanged
 
 #### Scenario: Another archive of the same store
 
 - **GIVEN** two archives of one store with the same blobs but different database rows, and a database restored from the first
 - **WHEN** the trusted step runs against it with the second archive
-- **THEN** it refuses with `access_restore_unverified` before any change, and that database's function privileges and owners are unchanged
+- **THEN** it refuses with `access_restore_unverified` before any change, and that database's function privileges are unchanged
 
 #### Scenario: Another database with this restore's evidence
 
 - **GIVEN** one archive restored into two databases, and the step pointed at the second with the first restore's archive and blob root
 - **WHEN** the trusted step runs
-- **THEN** it refuses with `access_restore_unverified` before any change, and the second database's function privileges and owners are unchanged
+- **THEN** it refuses with `access_restore_unverified` before any change, and the second database's function privileges are unchanged
 
 #### Scenario: A restore already put into service
 
 - **GIVEN** a restored database that `post-restore` repaired and `provision` then provisioned, later disabled again under the same gate binding
 - **WHEN** the trusted step runs with the original restore evidence
-- **THEN** it refuses with `access_restore_finalized` before any change, and the `dbos` owners and function privileges are unchanged
+- **THEN** it refuses with `access_restore_finalized` before any change, and the function privileges are unchanged
 
 #### Scenario: The gate changes during inspection
 
 - **GIVEN** a verified restore destination whose gate is enabled, or rebound while still disabled, after the step's first database change or before its final check
 - **WHEN** the step rechecks the gate
-- **THEN** it refuses with `externally_disabled_apply_required` for an enabled gate or `external_activation_changed` for a rebound one, rolls back, and that database's function privileges and owners are unchanged
+- **THEN** it refuses with `externally_disabled_apply_required` for an enabled gate or `external_activation_changed` for a rebound one, rolls back, and that database's function privileges are unchanged

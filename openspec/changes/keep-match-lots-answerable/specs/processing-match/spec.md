@@ -121,11 +121,92 @@ The match question SHALL offer add stock, and add stock and fill what's missing,
 - **WHEN** the match question is asked
 - **THEN** it shows the other lot as competing and offers new Part, already imported and something else, but not add stock.
 
+### Requirement: The match question
+
+A lot with candidates SHALL get one app-owned question, listed in Needs you, quoting the candidates, the keys that matched, the agents' match notes and what the Part is missing. Its options SHALL be add stock, add stock and fill what's missing (only when a fillable field is missing), new Part, already imported (leave the lot out) and something else. Research and Images for the lot SHALL NOT start while it is open. Several lots with exact matches MAY be offered as one batch question listing each.
+
+#### Scenario: Waiting for the decision
+
+- **GIVEN** a lot with an exact candidate
+- **WHEN** the match question is open
+- **THEN** Research and Images for that lot stay unstarted, and other lots continue.
+
+#### Scenario: No room to fill the second candidate
+
+- **GIVEN** a lot on RES-0144 whose identifiers find two other Parts, each without a datasheet
+- **WHEN** Match asks about it
+- **THEN** the question offers add stock to all three and filling only the first one found
+- **AND** once the lot is added to the second, Decide again offers to fill it.
+
+### Requirement: Already imported is a Match decision
+
+Already imported on an original-contribution hit SHALL be recorded on the Match decision, not as a Capture exclusion, and Review and Changes SHALL show the contribution as already approved. The answer SHALL hold until what it was given for changes. Match SHALL then ask again, say what changed, and start no work on the lot until the operator answers.
+
+#### Scenario: Answered already imported with no stock
+
+- **GIVEN** that question, where the earlier approval created no stock
+- **WHEN** the operator answers already imported
+- **THEN** the answer is recorded on the Match decision, Review shows the contribution as already approved, and the Capture exclusion guard and approval history are unchanged.
+
+#### Scenario: The round ends without adding the lot
+
+- **GIVEN** a lot answered as already imported while an earlier round claimed it
+- **WHEN** that round ends without adding it
+- **THEN** Match asks about the lot with no action from the operator, and says that the round never added it
+- **AND** an answer of already imported to that question stays, also after Check again.
+
+#### Scenario: The photos it was answered for leave
+
+- **GIVEN** a lot Examine could only describe, answered as already imported
+- **WHEN** the operator moves all its photos to another lot
+- **THEN** Match asks about the lot, says that the photos have moved away, and Check again leaves the question open.
+
+#### Scenario: What identifies a lot left out changes
+
+- **GIVEN** a lot left out as already imported
+- **WHEN** Examine reads another MPN for it, which finds nothing
+- **THEN** Match asks about it and says what changed, and no Research or Images starts
+- **AND** leaving it out again holds until something else changes.
+
+### Requirement: No outcome carries across identities
+
+When the identity core changes, settlement SHALL decide afresh among identify, unresolved, clear and a candidates question, always asking about a lot last left out. A decision SHALL carry forward only within the same identity revision. Research match notes SHALL expire when the identity revision changes, or when Capture rebinds the lot other than by an answer to its match question. The next search SHALL use the new core keys. Decisions, answers and stage starts SHALL use only unexpired notes.
+
+#### Scenario: New Part, then a new weak identity
+
+- **GIVEN** a lot decided as New Part
+- **WHEN** Examine publishes a new identity for it with no strong key
+- **THEN** Research starts in identify mode and Images waits, rather than both running in full under the earlier decision.
+
+#### Scenario: A note from an earlier identity
+
+- **GIVEN** a cleared lot whose full-mode Research note named the cross-reference TK-OLD, and whose search on it found nothing
+- **WHEN** an amendment that doesn't cite the note refines the MPN, and InvenTree now has a Part found only by TK-OLD
+- **THEN** the new identity's search leaves TK-OLD out, and no question about that Part is asked.
+
+#### Scenario: New operator identifiers
+
+- **GIVEN** an operator lot decided as add stock on its confirmed MPN
+- **WHEN** the operator confirms another MPN that finds the same Part
+- **THEN** Match asks again rather than recording the earlier decision for the new identifiers.
+
+#### Scenario: Accepting the Part a note found
+
+- **GIVEN** a match question on a Part found only by a Research note's key
+- **WHEN** the operator answers add stock, or add stock and fill what's missing
+- **THEN** the note stands, the stages that answer runs may start, and Check again searches the note's key and keeps the decision.
+
+#### Scenario: Unlinked after accepting
+
+- **GIVEN** that decision
+- **WHEN** the operator moves the lot to another Part, or off every Part
+- **THEN** the lot's stages wait, and its next search leaves the note's key out.
+
 ## ADDED Requirements
 
 ### Requirement: A question offers the Part the lot is on
 
-When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
+When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, and no import round has claimed it, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
 
 #### Scenario: Nothing to search with
 

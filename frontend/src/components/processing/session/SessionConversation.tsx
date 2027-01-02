@@ -1,13 +1,15 @@
 import styled, { css } from 'styled-components'
-import { motion } from '#/components/ui'
+import { Fragment } from 'react'
+import { EventDay, motion } from '#/components/ui'
 import {
+  dayStarts,
   railMarks,
   shownUnder,
   type RailMark,
   type ConversationFilter,
   type ConversationItem,
 } from '#/processing/session-history'
-import { color, radius, space, zIndex } from '#/theme/generated/tokens'
+import { color, radius, space, typeVar, zIndex } from '#/theme/generated/tokens'
 import type { PendingSend } from '#/processing/pending-sends'
 import { ChatBubble } from './ChatBubble'
 import { DeliveryMark } from './DeliveryMark'
@@ -44,40 +46,77 @@ export function SessionConversation({
     visible.map((index) => items[index]),
     working,
   )
+  const days = row.context.daysShown
+    ? dayStarts(visible.map((index) => items[index]))
+    : new Map<number, string>()
+  const dayAt = new Map([...days].map(([position, at]) => [visible[position], at]))
+  const sentDays = row.context.daysShown ? pendingDays(pending, [...days.values()].at(-1)) : NO_DAYS
   const marks = items.map(() => NO_MARK)
   visible.forEach((index, position) => {
-    marks[index] = visibleMarks[position]
+    // The rail breaks where a day's heading comes between two rows.
+    marks[index] = days.has(position + 1)
+      ? { ...visibleMarks[position], line: null }
+      : visibleMarks[position]
   })
 
   return (
     <List aria-label={label}>
       {items.map((item, index) => (
-        <Row
-          key={item.id}
-          hidden={!shown[index]}
-          data-rail={marks[index].action ? 'action' : undefined}
-          data-line={marks[index].line ?? undefined}
-          data-now={marks[index].now || undefined}
-          aria-current={marks[index].now ? 'step' : undefined}
-        >
-          <ConversationRow item={item} {...row} />
-        </Row>
+        <Fragment key={item.id}>
+          {dayAt.has(index) && (
+            <Day>
+              <EventDay at={dayAt.get(index)!} />
+            </Day>
+          )}
+          <Row
+            hidden={!shown[index]}
+            data-rail={marks[index].action ? 'action' : undefined}
+            data-line={marks[index].line ?? undefined}
+            data-now={marks[index].now || undefined}
+            aria-current={marks[index].now ? 'step' : undefined}
+          >
+            <ConversationRow item={item} {...row} />
+          </Row>
+        </Fragment>
       ))}
       {pending.map((send) => (
-        <Row
-          key={send.key}
-          aria-label={send.status === 'saved' ? 'Your message, saved' : 'Your message, sending'}
-        >
-          <ChatBubble
-            mine
-            author="You"
-            text={send.text}
-            pendingLabel={send.status === 'saved' ? <DeliveryMark state="sent" /> : 'Sending…'}
-          />
-        </Row>
+        <Fragment key={send.key}>
+          {sentDays.has(send.key) && (
+            <Day>
+              <EventDay at={sentDays.get(send.key)!} />
+            </Day>
+          )}
+          <Row
+            aria-label={send.status === 'saved' ? 'Your message, saved' : 'Your message, sending'}
+          >
+            <ChatBubble
+              mine
+              author="You"
+              text={send.text}
+              pendingLabel={send.status === 'saved' ? <DeliveryMark state="sent" /> : 'Sending…'}
+            />
+          </Row>
+        </Fragment>
       ))}
     </List>
   )
+}
+
+const NO_DAYS: ReadonlyMap<string, string> = new Map()
+
+// TODO(#1984): a message in flight across midnight can sit under the wrong or a repeated day.
+/** The sends that start a new local day after the last one the history named, by delivery key. */
+function pendingDays(pending: readonly PendingSend[], lastNamed: string | undefined) {
+  const starts = new Map<string, string>()
+  let day = lastNamed && new Date(lastNamed).toDateString()
+  for (const { key, sentAt } of pending) {
+    const sent = sentAt && new Date(sentAt).toDateString()
+    if (sent && sent !== day) {
+      starts.set(key, sentAt)
+      day = sent
+    }
+  }
+  return starts
 }
 
 const NO_SENDS: readonly PendingSend[] = []
@@ -107,6 +146,12 @@ const line = css`
   top: ${DOT_Y};
   /* Down to the next row's dot centre, across the gap between rows. */
   bottom: calc(-1 * (${space[3]} + ${DOT_Y}));
+`
+
+const Day = styled.li`
+  justify-self: center;
+  font-size: ${typeVar.small.size};
+  color: ${color.muted};
 `
 
 const Row = styled.li`

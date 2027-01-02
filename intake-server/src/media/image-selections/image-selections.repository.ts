@@ -13,6 +13,7 @@ export interface CurrentImageRow {
   recipe_bytes: Buffer | null
   recipe_digest: Buffer | null
   state: DecodeState | null
+  digest: Buffer | null
 }
 
 const CURRENT_IMAGE_SELECTIONS_SQL = `
@@ -30,7 +31,8 @@ const CURRENT_IMAGE_SELECTIONS_SQL = `
          d.evidence_id,
          d.recipe_bytes,
          d.recipe_digest,
-         r.state
+         r.state,
+         v.blob_digest AS digest
   FROM latest l
   LEFT JOIN public.media_image_selection_item i
     ON i.batch_id = l.batch_id AND i.selection_id = l.id
@@ -40,6 +42,8 @@ const CURRENT_IMAGE_SELECTIONS_SQL = `
     ON c.derivation_id = d.id
   LEFT JOIN public.media_decode_result r
     ON r.command_id = c.id
+  LEFT JOIN public.media_version v
+    ON v.batch_id = d.batch_id AND v.id = d.id
   ORDER BY l.subject_id, i.position`
 
 export function selectCurrentImageSelections(client: PoolClient, batchId: string) {
