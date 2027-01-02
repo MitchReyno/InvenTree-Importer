@@ -202,6 +202,7 @@ export async function reopenMatch(
                   (basis.decision === 'add_stock' || basis.decision === 'fill_gaps'))
               ? 'target_lost'
               : 'unresolved'
+        // TODO(#1987): say that an import round has the lot, and tie the answer to that round.
         const question = matchQuestion(kind, lot.label, result)
         const opened = await openMatchQuestion(client, row, question, row.settledGeneration)
         await updateMatchReopened(

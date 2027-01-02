@@ -76,6 +76,8 @@ export interface StageFacts {
   decided: DecidedTarget
   target: {
     pk: string
+    /** InvenTree marks the Part as inactive, which Changes says. */
+    inactive?: true
     image: FactState
     datasheet: FactState
     parameters: MissingParameters

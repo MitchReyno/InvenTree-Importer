@@ -13,16 +13,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                              | Prerequisites       |
-| ---- | ---------------- | -------------------------------------------------------------------- | ------------------- |
-| 1    | Behaviour        | A question no answer is accepted for is replaced                     | None                |
-| 2    | Behaviour        | An operator lot keeps its identifiers on a new Part                  | None                |
-| 3    | Behaviour        | An operator's correction stays until they withdraw it, and then goes | PR-B merged         |
-| 4    | Behaviour        | A lot that loses its photos takes none of Examine's keys             | PR-C merged         |
-| 5    | Behaviour        | A question offers the Part the lot is on                             | PR-D merged         |
-| 6    | Behaviour        | Photos alone don't ask about a decided lot again                     | PR-E merged, agreed |
-| 7    | Behaviour        | Already imported is asked about again once it no longer holds        | PR-E merged         |
-| 8    | Sync and archive | Specs synced and change archived                                     | PR-A to PR-G merged |
+| Task | Type             | Outcome                                                                      | Prerequisites       |
+| ---- | ---------------- | ---------------------------------------------------------------------------- | ------------------- |
+| 1    | Behaviour        | A question no answer is accepted for is replaced                             | None                |
+| 2    | Behaviour        | An operator lot keeps its identifiers on a new Part                          | None                |
+| 3    | Behaviour        | An operator's correction stays until they withdraw it, and then goes         | PR-B merged         |
+| 4    | Behaviour        | A lot that loses its photos takes none of Examine's keys                     | PR-C merged         |
+| 5    | Behaviour        | A question offers the Part the lot is on                                     | PR-D merged         |
+| 6    | Behaviour        | Photos alone don't ask about a decided lot again                             | PR-E merged, agreed |
+| 7    | Behaviour        | Already imported is asked about again once it no longer holds                | PR-E merged         |
+| 8    | Behaviour        | Match says when a Part it offers is inactive, and never misses the lot's own | PR-G merged         |
+| 9    | Sync and archive | Specs synced and change archived                                             | PR-A to PR-H merged |
 
 ## PR delivery map
 
@@ -35,7 +36,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | PR-E   | The lot's own Part in a question          | Task 5                  | Adds an option and takes no question away                                               | PR-D merged                   | Base `main`; branch `fix/keep-decisions-when-photos-arrive`; subject `fix(keep-match-lots-answerable): offer the Part a lot is on when Match asks about it`      | Checks in task 5, exact-head review, CI green      |
 | PR-F   | When a decision outlives new photos       | Task 6                  | It takes questions away, so it is agreed and reviewed by itself                         | PR-E merged, DA-8 agreed      | Base `main`; branch `fix/keep-decisions-until-examined`; subject `fix(keep-match-lots-answerable): keep a decision until Examine's reading contradicts it`       | Checks in task 6, exact-head review, CI green      |
 | PR-G   | How long Already imported holds           | Task 7                  | One answer, with one rule for when it lapses                                            | PR-E merged                   | Base `main`; branch `fix/reopen-already-imported`; subject `fix(keep-match-lots-answerable): ask again once Already imported no longer holds`                    | Checks in task 7, exact-head review, CI green      |
-| PR-Z   | Sync delta specs and archive the change   | Task 8                  | Closes the change once the work has merged                                              | PR-A to PR-G merged           | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`                                | Overlap check, strict validation, review, CI green |
+| PR-H   | What a question says of a Part            | Task 8                  | Four small faults in the same few functions                                             | PR-G merged                   | Base `main`; branch `fix/inactive-part-offers`; subject `fix(keep-match-lots-answerable): say when a Part Match offers is inactive`                              | Checks in task 8, exact-head review, CI green      |
+| PR-Z   | Sync delta specs and archive the change   | Task 9                  | Closes the change once the work has merged                                              | PR-A to PR-H merged           | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`                                | Overlap check, strict validation, review, CI green |
 
 ## 1. Replace a question no answer is accepted for
 
@@ -241,21 +243,51 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 7.4 Say what changed, and update the Match guide.
 
-## 8. Sync specs and archive
+## 8. Say when a Part Match offers is inactive
+
+- PR delivery: PR-H.
+
+- Outcome: the operator knows that a Part is inactive before stock goes to it (#1962), a question never misses the lot's Part (#1963), Images follows that Part's image (#1972), and a page names a Part one way (#1973).
+
+- Scope and approach: `search.service.ts`, `questions.ts`, `outcome.ts`, `settle.service.ts`, `validation.service.ts` and `read.service.ts` in `intake-server/src/processing/match/`, the preparation's tree in `intake-server/src/review/`, and the Result's words in `frontend/src/processing/match-view.ts`, as DA-7 and DA-10 say.
+
+- Prerequisites: PR-G has merged.
+
+- Acceptance: the delta scenarios of "An inactive Part is offered as one" and "A question offers the Part the lot is on".
+
+- TDD approach: a PostgreSQL case for each of the first three issues.
+
+- Verification: those cases, a preparation before and after its Part is made inactive, unit tests of the rules and words, and inactive Parts in the seeded sequence.
+
+- Risks and decisions: agreed with the coordinating session: one question is added, when a Part becomes inactive after the answer, and one option, for the lot's own inactive Part.
+
+- [x] 8.1 Check that InvenTree takes stock for an inactive Part.
+
+- [x] 8.2 Say that an offered Part is inactive, and ask once when it became so after the answer.
+
+- [x] 8.3 Say so in Changes.
+
+- [x] 8.4 Search again when the lot's Part was missed, and have Images follow its image.
+
+- [x] 8.5 Name a Part one way, and use a Result that is true of each question.
+
+- [x] 8.6 Correct DA-9's wording, found in review, and update the Match guide.
+
+## 9. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 
 - Outcome: delta specs are merged into the main specs and the change is archived.
 
-- Prerequisites: PR-A to PR-G have merged.
+- Prerequisites: PR-A to PR-H have merged.
 
 - Verification: `pnpm openspec:overlap --change keep-match-lots-answerable`, strict validation and no unchecked box.
 
-- [ ] 8.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 8.2 Run `pnpm openspec:overlap --change keep-match-lots-answerable`, then sync the delta specs into the main specs.
+- [ ] 9.2 Run `pnpm openspec:overlap --change keep-match-lots-answerable`, then sync the delta specs into the main specs.
 
-- [ ] 8.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [ ] 9.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 

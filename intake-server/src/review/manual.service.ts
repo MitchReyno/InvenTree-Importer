@@ -32,7 +32,7 @@ import {
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import { readLotBoughtAs } from './purchase-order/lot-bought-as.service.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
-import type { MatchGateDeps } from './match/match-gate.service.ts'
+import { inactiveTargets, type MatchGateDeps } from './match/match-gate.service.ts'
 import { markReviewed } from './mark-reviewed.service.ts'
 import { MAX_PREVIEW_BYTES, prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
@@ -189,9 +189,11 @@ export function manualService(
             reason: untickedReason(lot),
             part_subject_id: lot.part_subject_id,
           }))
+        const inactive = await inactiveTargets(client, row.batch_id, row.prepare_command_id)
         const names = {
           ...(await stageNames(client, row.batch_id, plan)),
           ...(await draftNames(client, config, row.batch_id, plan)),
+          inactive: (pk: string) => inactive.has(pk),
         }
         const nodes = preparationTree(plan, preview, (id) => labels.get(id), unticked, names)
         return {

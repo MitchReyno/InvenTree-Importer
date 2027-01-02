@@ -124,9 +124,9 @@ async function lotOf(
   const onPart = result?.capture_part
   const targetName =
     target?.kind === 'part'
-      ? target.part.name
+      ? (target.part.ipn ?? target.part.name)
       : onPart && onPart.pk === outcome?.targetPartPk
-        ? onPart.name
+        ? (onPart.ipn ?? onPart.name)
         : undefined
   const identity = decodeIdentity(row)
   const suggestion = identityCurrent
