@@ -24,7 +24,7 @@ Each attempt's command SHALL commit with the domain change that created it, and 
 
 ### Requirement: Sessions that can't start hold nothing back
 
-A queued session that can't start MUST NOT keep later sessions from starting. It SHALL be tried again within about a minute, or at once when it is queued again, unless its first turn belongs to another handler version.
+A queued session that can't start MUST NOT keep later sessions from starting. It SHALL be tried again within about a minute, or at once when it is queued again, unless its first turn belongs to another handler version. A session whose turn was put back before it ran SHALL be tried again at once the first time, and after a second time running within about a minute.
 
 #### Scenario: Older sessions that can't start
 

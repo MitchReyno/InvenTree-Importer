@@ -244,7 +244,7 @@ For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on 
 
 ### Requirement: Waiting does not hold capacity
 
-The number of agent sessions actively running provider turns SHALL be limited by a configurable concurrency limit. The default is 3, and it is set in Agent settings. A session that is waiting for input, paused or finished SHALL NOT count against the limit. Queued or resuming sessions SHALL start in queue order as slots free.
+The number of agent sessions actively running provider turns SHALL be limited by a configurable concurrency limit. The default is 3, and it is set in Agent settings. A session that is waiting for input, paused or finished SHALL NOT count against the limit. Queued or resuming sessions SHALL start in queue order as slots free, except that one that can't start yet SHALL NOT hold back those behind it.
 
 #### Scenario: Fourth session queues
 
@@ -1654,7 +1654,7 @@ A lot whose own inputs no session can take SHALL stay queued with no session, an
 
 ### Requirement: Lot groups are sealed when a session can start and the queue is still
 
-The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session.
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer queued sessions that could start are waiting for a slot than slots are free under the session limit. A queued session that can't start, as "Sessions that can't start hold nothing back" in processing-coordination says, SHALL NOT count, while one put back to wait for a free VM connection SHALL. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session.
 
 #### Scenario: Lots that become ready seconds apart
 
@@ -1664,7 +1664,7 @@ The claim SHALL seal a lot group only when a session queued now could take a con
 
 #### Scenario: No slot to spare
 
-- **GIVEN** every concurrency slot is held or already awaited by a queued session
+- **GIVEN** every concurrency slot is held or already awaited by a queued session that could start
 - **WHEN** lots are queued for Research
 - **THEN** they stay queued with no session until a slot is to spare.
 
@@ -2523,7 +2523,7 @@ A host inbox read, or a step of the session worker's loop that doesn't handle it
 
 #### Scenario: Failures last
 
-- **GIVEN** a dispatch or wake step of the worker's loop that has timed out on every pass, at least four times and for over a minute
+- **GIVEN** a start or wake step of the worker's loop that has timed out on every pass, at least four times and for over a minute
 - **WHEN** it times out again
 - **THEN** the worker stops with `session_agent_failed`
 

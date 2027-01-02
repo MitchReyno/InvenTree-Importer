@@ -168,7 +168,7 @@ A lot whose own inputs no session can take SHALL stay queued with no session, an
 
 ### Requirement: Lot groups are sealed when a session can start and the queue is still
 
-The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session. The same waits SHALL apply before lots join a session that is waiting for an answer or finished, and SHALL NOT apply before they join one that is already queued.
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer queued sessions that could start are waiting for a slot than slots are free under the session limit. A queued session that can't start, as "Sessions that can't start hold nothing back" in processing-coordination says, SHALL NOT count, while one put back to wait for a free VM connection SHALL. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session. The same waits SHALL apply before lots join a session that is waiting for an answer or finished, and SHALL NOT apply before they join one that is already queued.
 
 #### Scenario: Lots that become ready seconds apart
 
@@ -178,7 +178,7 @@ The claim SHALL seal a lot group only when a session queued now could take a con
 
 #### Scenario: No slot to spare
 
-- **GIVEN** every concurrency slot is held or already awaited by a queued session
+- **GIVEN** every concurrency slot is held or already awaited by a queued session that could start
 - **WHEN** lots are queued for Research and no queued session can take them
 - **THEN** they stay queued with no session until a slot is to spare.
 
