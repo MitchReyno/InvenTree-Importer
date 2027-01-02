@@ -196,6 +196,25 @@ describe('BoughtAs', () => {
     expect(screen.getByRole('button', { name: 'Save what it was bought as' })).toBeEnabled()
   })
 
+  test('an unsaved choice InvenTree no longer offers is still named, and can’t be saved', async () => {
+    const others = shown({
+      options: ['P-CT', 'P-ND'].map((number, index) => ({
+        ...shown().options[0]!,
+        choice: { pk: String(8 + index) },
+        number,
+      })),
+    })
+    const answers = [shown(), others]
+    const { revise } = view(async () => answers.shift()!)
+    await choose()
+    revise()
+    expect(await screen.findByText(/M-ND.*\(not offered now\)/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save what it was bought as' })).toBeDisabled()
+    await pickOption(userEvent.setup(), 'This lot was bought as', /P-ND/)
+    expect(screen.queryByText(/not offered now/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save what it was bought as' })).toBeEnabled()
+  })
+
   test('a lot taken off the order is read no more, and keeps an unsaved choice', async () => {
     const read = vi.fn(async () => shown())
     const { revise } = view(read)

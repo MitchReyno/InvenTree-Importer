@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { BoughtAsDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { ChoicePicker } from '#/forms'
@@ -22,6 +23,12 @@ export function BoughtAsEditor({ batch, lotId, read, ready, save, disabled, repo
   const choices = boughtAsChoices(read)
   const picked = pickedValue(read, draft.value)
   const known = picked === '' || choices.some(({ value }) => value === picked)
+  // Kept because an unsaved choice InvenTree no longer offers has no other name to show.
+  const [label, setLabel] = useState('')
+  const missing =
+    draft.dirty && !known && label
+      ? [{ value: picked, label: `${label} (not offered now)`, disabled: true }]
+      : []
 
   const confirm = () =>
     draft.save((choice, base) =>
@@ -35,12 +42,17 @@ export function BoughtAsEditor({ batch, lotId, read, ready, save, disabled, repo
         clearable
         noun="supplier parts"
         placeholder="Choose what it was bought as…"
-        choices={choices.map(({ value, label }) => ({ value, label }))}
+        choices={[
+          ...missing,
+          ...choices.map((option) => ({ value: option.value, label: option.label })),
+        ]}
         value={picked}
         disabled={disabled || busy}
-        onChange={(next) =>
-          draft.setValue(choices.find(({ value }) => value === next)?.choice ?? null)
-        }
+        onChange={(next) => {
+          const option = choices.find(({ value }) => value === next)
+          setLabel(option?.label ?? '')
+          draft.setValue(option?.choice ?? null)
+        }}
       />
       {draft.changed && (
         <FieldChanged

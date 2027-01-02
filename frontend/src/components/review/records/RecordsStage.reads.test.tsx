@@ -994,13 +994,12 @@ describe('an existing Part’s changes', () => {
 
       const read = async () => ({
         ...records,
-        revision,
-        records: projectRecords({
+        ...projectRecords({
           capture,
           processing: undefined,
           lotGroups: null,
           settings: DEFAULT_DECISION_SETTINGS,
-        }).records,
+        }),
       })
 
       return (
@@ -1045,13 +1044,12 @@ describe('an existing Part’s changes', () => {
         client={{
           read: async () => ({
             ...records,
-            revision: now.revision,
-            records: projectRecords({
+            ...projectRecords({
               capture: now,
               processing: undefined,
               lotGroups: null,
               settings: DEFAULT_DECISION_SETTINGS,
-            }).records,
+            }),
           }),
         }}
         onDirtyChange={vi.fn()}

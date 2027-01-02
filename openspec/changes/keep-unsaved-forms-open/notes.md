@@ -48,3 +48,7 @@
   - Introduced: a datasheet fetch that can't be sent again still said to try again, as a flag did in round 7. Every form's messages were searched for "again", and these were the only two.
   - Introduced: a flag's reason could still be typed once the flag couldn't be settled.
   - Introduced: the tests had an agent's value use a supplier, which an agent can't give a new Part. They use a manufacturer now.
+- 2027-01-02T13:55:09+11:00 Review round 9 (Codex, `0dcf3b325`): nothing blocking, three Low.
+  - Introduced, fixed: an unsaved choice of what a lot was bought as went blank when InvenTree no longer offered it. It is still named, and can't be saved.
+  - Introduced, fixed: two tests answered with projected records and another batch's counts.
+  - Pre-existing, filed as #1920: the focus is lost when a record's fields are disabled before the record goes.
