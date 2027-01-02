@@ -724,7 +724,32 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - **2026-12-30T22:09+11:00, PR-D review round 6 (Opus 5.6 subagent, `ff47627a7`).** Nothing blocking. Both findings were introduced by this PR.
   - The keep tests the design names for `processing-stages` and `processing-images` weren't in those flows' lists in the test register. They are now. No test has a running worker wake a session that then keeps: the integration test queues the resume itself.
   - The sequence test asks `matchGate` whether Match holds a lot, as the server does, so it can't catch a fault inside that function. Accepted: the gate has three test files of its own, and the fixed-order case must still store a whole and a patched keep.
-- **2026-12-30T22:42+11:00, the deep sequence run passed in CI on `845a7f641`.** Forty random orders from seed 1938467535, with keeps stored whole, stored patched, refused as stale and already current among them. The tooling test that counts Deep's PostgreSQL files failed in the same run and now expects nine.
+- **2026-12-30T22:42+11:00, the deep sequence run passed in CI on `845a7f641`.** Forty random orders from seed 1938467535, with keeps stored whole, stored patched, refused as stale and already current among them. The tooling test that counts Deep's PostgreSQL files failed in CI on the same commit and now expects nine.
+- **2027-01-02T14:12+11:00, the live check ran on `main` at `046a3c003` (task 12.1).** One batch of three lots (1N4148TR, LM358N, BC547B) ran in the agent VM, with `claude-haiku-5-5` for Examine, Research and Images. Two Images sessions were then restarted on `gpt-6.1-sol`. Nothing was applied to InvenTree, which was the mock.
+  - One Research session and one Images session held all three lots throughout. No correction claimed a new Research or Images session. The only other Images attempts were the two restarts asked for.
+  - Five corrections were made: two to the LM358N reading and three to regions. Some landed during Research's turn and some after Images had finished. Each time the groups holding the lot were held, then told what to decide.
+  - Holds lasted from 1 to 58 seconds. BC547B's wait for Match lasted 152 seconds, because Match was waiting for an answer from Review.
+  - Both providers kept outputs, whole and with a patch: text in `research/1`, and a whole crop view in `images/1`.
+  - Research revised LM358N's output after each identity change, and kept BC547B's twice: once with a patch to its description, and once whole since nothing it said had changed. Images revised LM358N's set twice, and kept or patched the others when only a region had moved.
+  - Images asked one question when LM358N's reading stopped matching the photo, and closed it as answered by the change once the reading was put back. No session closed a question the change hadn't settled.
+  - Holds reached Research while its turn was running. None was seen arriving just as a turn ended, so BI-072's answer for that case still rests on its own check.
+  - Publishing BC547B's identity again with the same content stored nothing and sent nothing.
+- **2027-01-02T14:12+11:00, the live check found two faults in what the server tells a session, both introduced by this change and fixed here (task 12.2).** The wording is in server code, so no pack changed and there is no migration.
+  - **A hold read together with its release was obeyed.** An idle session gets both in its next read, the hold first. Claude's Images session took the hold as still in force four times out of four, and left stale outputs undecided. Claude's Research session and Codex read it correctly. The `match` item and the same-identity decision now say that any hold on the lot is over. That is always true when one is read, since a held lot's own items wait.
+  - **The turn owed for a released lot said only that nothing was new.** The session answered that there was nothing to do. The prompt now names the released lots.
+  - Withdrawing the answered hold was considered and not done: an item already given in a read can't be taken back, so the wording would still be needed.
+  - The tests missed both because the scripted agent skips a hold that a decision follows. They now check the wording itself.
+  - Checked again on the same batch with the fix: a region correction reached the idle Images session as a hold and its release in one read, and the session previewed the new crop and kept its output with a patch. The owed turn didn't come up again live, so only tests cover its prompt.
+- **2027-01-02T14:12+11:00, one pre-existing fault found by the live check is #1921.** A refused citation doesn't say which source was at fault. Research published test outputs to find out, and one was stored and made Match ask the operator.
+- **2027-01-02T14:12+11:00, impact check before review.** `owedModes` now returns each mode's lot with its item. Its callers, found by searching for the name, are the claim, the turn's send check and `turnOwed`; the first two were changed and the last only counts. `promptedInbox` in the test support reads the new prompt. `HOLD_OVER` is used by the two places that send an item releasing a lot.
+- **2027-01-02T14:25+11:00, PR-E review round 1 (Opus 5.6, `ac726e5e5`): nothing blocking, six small findings, all introduced by this PR and fixed.**
+  - The prompt could name a lot held again between the claim and the send. Such a turn now goes back to the queue, and its next prompt is built again. No debt is spent.
+  - "You have not worked there since" was untrue for a session that had only asked a question. It now says that no output was stored, which is what the server knows.
+  - The spec named owed lots only for a turn with nothing new; the code names them on every resumed turn, and the spec and a test now do too.
+  - Task 12.1's record lacked what was closed and whether a hold came at a turn's end, and task 12.2 didn't say that no pack changed.
+  - The blank lines added between older entries are gone. The 2026-12-30T22:42 entry's "failed in the same run" was wrong: the tooling test failed in CI on the same commit, not in the Deep run.
+  - Impact: the put-back reuses the path a changed inbox count takes, for resumed group turns only. A fresh turn names no owed lots, so it still sends and only the lots it works on spend their debt.
+- **2027-01-02T14:36+11:00, PR-E review round 2 (Opus 5.6, `5abd1d8fa`): nothing blocking, three small points, all introduced by this PR and fixed.** The spec named every released lot without an output, where the code names only those still owed a turn. The integration case now checks that the turn is put back by itself. A comment lost a clause that another comment already covers.
 
 ## Open items
 

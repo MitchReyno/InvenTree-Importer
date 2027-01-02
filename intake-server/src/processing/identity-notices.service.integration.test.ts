@@ -20,6 +20,7 @@ import { inputOf, running } from '#test/support/stage-sessions.ts'
 import { recordingScheduler } from '#test/support/continuation.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { transaction } from '#/db/database.ts'
+import { HOLD_OVER } from './identity-notices.service.ts'
 import { applyPendingIdentityWork } from './match/identity-work.service.ts'
 import { identitySources, markModesContinued } from './match/modes.service.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
@@ -129,7 +130,7 @@ async function group(t: TestContext, started = true) {
 
 describe('what a group is told while its lot’s identity changes', () => {
   test('a correction holds its lot once, and the same identity again lets it go on', async (t) => {
-    const { correct, name, settle, sent, peer, membership } = await group(t)
+    const { batch, research, correct, name, settle, sent, peer, membership } = await group(t)
     await correct()
     assert.deepEqual(await sent(), ['stale hold +0'])
     await correct()
@@ -140,6 +141,16 @@ describe('what a group is told while its lot’s identity changes', () => {
 
     // Match keeps its outcome, and continues the lot's unfinished work with an item of its own.
     assert.deepEqual(await sent(), ['stale hold +0', 'identity_decision +1', 'match +1'])
+    const answers = await batch.fixture.db.pool.query<{ reason: string }>(
+      `SELECT payload->>'reason' AS reason FROM agent_session_inbox
+       WHERE session_lineage_id=$1 AND split_part(idempotency_key,':',1) IN ('identity_decision','match')
+       ORDER BY seq DESC LIMIT 2`,
+      [research.jobId],
+    )
+    for (const { reason } of answers.rows) {
+      assert.include(reason, HOLD_OVER)
+    }
+    assert.strictEqual(answers.rows.length, 2)
     assert.strictEqual(await membership(), 'active')
     assert.deepEqual(await sent(peer), [], 'the group’s other lot works on')
     // A later correction is a new hold, since the first was answered.

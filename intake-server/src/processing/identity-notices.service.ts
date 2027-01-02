@@ -38,6 +38,12 @@ type HoldCause = 'search' | 'stale'
 const HOLD_REASON =
   "This lot's identity is no longer current. Stop work on it at the end of this turn and keep working on your other lots. You will be told when it can run again, with its identity and what to decide; until then it may wait a long time, for example while Research identifies it."
 
+/**
+ * A lot's own items wait while it is held, so once one is given its hold is over. A read lists holds
+ * first, and an agent can otherwise take one given beside its answer as still in force.
+ */
+export const HOLD_OVER = 'Any hold on it is over, including one given with this item.'
+
 const DECIDE_OUTPUTS =
   'For each output listed: keep it with keep_output if it still holds, patch what the change made wrong, or publish a revised one if most of it changed.'
 const DECIDE_QUESTIONS =
@@ -266,6 +272,7 @@ async function tellSameRevision(
       fields: ['identity'],
       reason: [
         'The lot can be worked on again, with the same identifiers as before.',
+        HOLD_OVER,
         outputs.length ? '' : 'There is no output to decide on.',
         decideGuidance(changes),
       ]
