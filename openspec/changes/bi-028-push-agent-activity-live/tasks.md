@@ -317,7 +317,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
     - **PR-B5d3, the masthead:** attention counts, stage rows and occupancy lines in the masthead and its popover.
     - **PR-B5d4, Agents and Settings:** the Agents page's counts and empty message, the local-day rollover, slots held, slot limits, the model warning and the retained poll interval.
     - **PR-B5d5, sessions:** the drawer's and session page's state pill, working marker and current activity, the Raw Output dialog, and the server's activity note.
-  - **PR-B5e, catalogue and verified inputs:** picker results, existing-record lookups and Batch Defaults; revision-checked inputs bound to their verified read, and Capture's one retry scheduler.
+  - **PR-B5e, catalogue and verified inputs,** in two PRs: **PR-B5e1,** picker results, existing-record lookups and Batch Defaults; **PR-B5e2,** revision-checked inputs bound to their verified read, and Capture's one retry scheduler.
   - **PR-B5f, session history pages and briefs.**
 
 - Outcome: every renderer that presents server data as current, and every command whose eligibility depends on a read its revision doesn't fence, qualifies against its exact read: Start fresh, Delete, Match, confirming proposed values, catalogue pickers and lookups, Batch Defaults, agent settings, attention counts, the pills and working markers, session briefs and session history pages.
@@ -386,6 +386,8 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 - [x] 7.0h PR-B5d4: the Agents page, Settings' slot meter, earlier attempts and the model warning (tests, code, docs).
 
 - [x] 7.0i PR-B5d5: session drawers and pages, the Raw Output dialog and the activity feed's agent note (tests, code, docs).
+
+- [x] 7.0j PR-B5e1: catalogue pickers, existing-record lookups and Batch Defaults (tests, code, docs).
 
 - [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
 

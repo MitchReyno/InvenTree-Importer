@@ -116,6 +116,7 @@ export function CataloguePicker({
     candidates: catalogue.candidates,
     status: catalogue.status,
     search: catalogue.search,
+    check: catalogue.check,
   })
 
   const records = useMemo(() => matches.map(({ record }) => record), [matches])
@@ -194,7 +195,13 @@ export function CataloguePicker({
         getOptionValue={(option) => option.value}
         isOptionDisabled={(option) => option.disabled}
         disabled={disabled}
-        loading={catalogue.status === 'loading' || searching || isReading}
+        loading={
+          catalogue.status === 'loading' ||
+          searching ||
+          isReading ||
+          catalogue.check?.standing === 'updating'
+        }
+        check={catalogue.check}
         loadingMessage={() => `Searching ${noun}…`}
         noOptionsMessage={() =>
           unlisted

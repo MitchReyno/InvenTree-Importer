@@ -406,6 +406,11 @@ export class FreshReadRegistry {
     return adopted.startOrder > entry.displayStamp || this.#covered(entry, 'display')
   }
 
+  /** The key's last live hint, as an order: a new value means what it reads may have changed. */
+  lastHint(queryKey: QueryKey) {
+    return this.#entries.get(hashKey(queryKey))?.displayStamp ?? 0
+  }
+
   /** Whether the adopted read started after the key's command cutoff and last boundary. */
   adoptedAfterCommand(queryKey: QueryKey) {
     const entry = this.#entries.get(hashKey(queryKey))
