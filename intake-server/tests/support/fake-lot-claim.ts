@@ -543,14 +543,18 @@ export function fakeLotClaim({
       waits: outcomeWaits(outcome),
     })
   }
-  /** Examine, not the operator, said what the lot is, in this proposal. */
-  const examine = (lot: string, proposal_id: string) => {
-    const { relies_on } = examineIdentity()
+  /** Examine, not the operator, said what the lot is, in this proposal: a 1N4148, or Yageo's MPN. */
+  const examine = (lot: string, proposal_id: string, mpn?: string) => {
+    const { relies_on, candidates } = examineIdentity()
     // An identity cites its own lot's observations (`agents/tools/handlers.service.ts`).
     const sources = relies_on.sources.map((source) =>
       source.kind === 'observation_set' ? { ...source, lot_id: lot } : source,
     )
-    const given = examineIdentity({ subject_id: lot, relies_on: { ...relies_on, sources } })
+    const given = examineIdentity({
+      subject_id: lot,
+      relies_on: { ...relies_on, sources },
+      candidates: candidates.map((item) => (mpn ? { ...item, mpn, manufacturer: 'Yageo' } : item)),
+    })
     examined.set(proposal_id, Buffer.from(canonicalRecord(given)))
     const identity = { kind: 'examine', proposal_id }
     work.find('processing_match', { lot_id: lot })[0]!.identity_bytes = Buffer.from(

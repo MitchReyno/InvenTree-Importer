@@ -31,7 +31,7 @@ import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { replace } from '#test/support/continuation.ts'
 import { wake } from '#test/support/identify-lots.ts'
-import { catalogue } from '#test/support/field-figures.ts'
+import { catalogue, observeMaker } from '#test/support/field-figures.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
@@ -1033,6 +1033,36 @@ describe('identity work beside stale outputs', () => {
       }
     })
   }
+
+  test('a stale amendment whose MPN the lot’s draft confirmed leaves that MPN the operator’s, and is told', async (t) => {
+    const lot = await researched(t)
+    const { batch, batchId, fixture, lotId } = lot
+    const maker = randomUUID()
+    await observeMaker(batch, maker, '7', 'Diodes')
+    const { category, company } = await catalogue(batch)
+    const spec = {
+      ...{ name: 'Diode', category, parameters: [], supplier: null, tags: [] },
+      manufacturer: { company: { ...company, observation_id: maker, pk: '7' }, mpn: '1N4148W-7-F' },
+    }
+    await edit(fixture, batchId, { kind: 'start_part', label: 'Diode', lot_ids: [lotId], spec })
+    await lot.settle()
+    const before = decodeIdentity(await lot.row())
+    assert.deepInclude(before, { kind: 'examine', amendments: [lot.amendment] })
+
+    await staleAmendments(lot)
+    assert.deepEqual(await lot.sweep(), [lotId])
+    await lot.settle()
+    assert.deepEqual(decodeIdentity(await lot.row()), { kind: 'operator', revision: '1' })
+    assert.deepEqual(await lot.searchedKeys(), ['1N4148W-7-F'])
+    for (const lineage of [lot.job.job_id, batch.leadJob]) {
+      const told = (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1))
+      assert.deepEqual(told, [lot.amendment])
+    }
+    // Check again and the sweep leave it so.
+    assert.deepEqual(await lot.sweep(), [])
+    await checkAgain(lot, 'keep')
+    assert.deepEqual(decodeIdentity(await lot.row()), { kind: 'operator', revision: '1' })
+  })
 
   test('an amendment that goes stale while its question’s lot is searched is told once the question goes', async (t) => {
     const lot = await researched(t)

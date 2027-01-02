@@ -4,6 +4,7 @@ import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
+import { RetainedPollIntervalContext } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { AgentSessions } from './AgentSessions'
 import { debugModeController } from '#/debug/debug-mode'
@@ -309,14 +310,66 @@ test('a status hint marks status lines updating but not the totals; a session hi
 
   act(() => freshReads(cache).noteHint(() => ({ command: false, display: true })))
   expect(screen.getByText('Reading the datasheet · Updating…')).toBeInTheDocument()
-  expect(within(summary).getByText(/slots in use/)).not.toHaveTextContent('Updating…')
+  // Only the page's own mark is exactly this; it covers the totals, counts and rows.
+  expect(screen.queryByText('Updating…')).toBeNull()
 
   act(() => freshReads(cache).noteHint())
-  expect(within(summary).getByText(/slots in use/)).toHaveTextContent('· Updating…')
+  expect(screen.getByText('Updating…')).toBeVisible()
+  expect(within(summary).getByText(/slots in use/)).toBeVisible()
   await act(async () => {
     await cache.refetchQueries()
   })
   await waitFor(() => expect(screen.queryByText(/Updating…/)).toBeNull())
+})
+
+test('a list a session change has overtaken doesn’t say that nothing matches or that no slot is held', async () => {
+  vi.useRealTimers()
+  const cache = createServerQueryClient()
+  render(<AgentSessions client={client()} />, { cache })
+  const quiet = await screen.findByRole('region', { name: 'Quiet' })
+  await waitFor(() => expect(quiet).toHaveTextContent('nothing needs attention'))
+  expect(screen.getAllByText('holds no slot').length).toBeGreaterThan(0)
+
+  act(() => freshReads(cache).noteHint())
+  expect(quiet).toHaveTextContent('3 sessions')
+  expect(quiet).not.toHaveTextContent('nothing needs attention')
+  expect(screen.queryByText('holds no slot')).toBeNull()
+})
+
+test('a slot limit that can’t be read is left out of the count', async () => {
+  vi.useRealTimers()
+  const cache = createServerQueryClient()
+  const api = client()
+  render(<AgentSessions client={api} />, { cache })
+  const summary = await screen.findByRole('region', { name: 'Summary' })
+  expect(await within(summary).findByText(/^\d of \d slots in use/)).toBeVisible()
+
+  api.settings.mockRejectedValue(new Error('offline'))
+  await act(() =>
+    cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'agent-settings') }),
+  )
+  expect(await within(summary).findByText(/^\d slots in use/, {}, { timeout: 5000 })).toBeVisible()
+  expect(within(summary).getByText('Unavailable')).toBeVisible()
+})
+
+test('on a healthy live connection the list is read again only for the new day', async () => {
+  vi.useRealTimers()
+  vi.useFakeTimers({ now: new Date(2026, 10, 6, 23, 58), shouldAdvanceTime: true })
+  const api = client()
+  render(
+    <RetainedPollIntervalContext.Provider value={false}>
+      <AgentSessions client={api} />
+    </RetainedPollIntervalContext.Provider>,
+  )
+  await screen.findByRole('region', { name: 'Summary' })
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect(api.sessions).toHaveBeenCalledTimes(1)
+
+  await act(() => vi.advanceTimersByTimeAsync(70_000))
+  expect(api.sessions).toHaveBeenCalledTimes(2)
+  expect(api.sessions).toHaveBeenLastCalledWith(
+    expect.objectContaining({ day_start: new Date(2026, 10, 7).toISOString() }),
+  )
 })
 
 test('after a status hint, each row stays updating until the page that supplied it is read again', async () => {

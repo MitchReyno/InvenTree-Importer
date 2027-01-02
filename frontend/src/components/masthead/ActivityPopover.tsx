@@ -345,7 +345,7 @@ function ProcessingJob({
             key={session.attempt_id}
             session={session}
             current={current}
-            statusCurrent={statusCurrent}
+            statusCurrent={statusCurrent || !current}
           />
         ))}
         <p>Batch {batch}</p>

@@ -63,15 +63,41 @@ After a New Part decision, the identifiers of a lot the operator added stay the 
 
 - Research's findings also go when the operator gives another MPN or manufacturer than the one Research named last, such as an alias or its earlier reading. They would do no harm to the operator's values, but the search would still use Research's MPN, and ask about a Part that only it finds. A reading that goes stale takes no current one with it.
 
-- On a lot Examine ever identified the merge works as it does today, until tasks 3 and 4 (`heldKeys`). So does what Research's findings follow: they stay while the lot's search keys do, and go with any change (`searchedWith`). Keeping them longer, without the merge's protection, let an earlier reading override the operator's. What Match stores there as the operator's can be Examine's (#1325), or an MPN they withdrew from a correction (#1829), and protecting those would be worse. Match's read shows such keys as the operator's only if they name a company in InvenTree, when the lot's photos left. Research closing in on a drafted manufacturer's MPN is asked about there too, from the draft.
+- A lot Examine identified keeps its origin, and an operator's correction of it follows all these rules. While the identity is still Examine's, what the operator confirmed is on the draft alone, so the merge reads it from there (`mergedIdentityOf`).
 
-- A lot ever searched under Examine's identity keeps nothing until task 4, and behaves as it does today. When its photos leave, Match takes Examine's identifiers as the operator's (#1325), and keeping those on a new Part would make that last longer. Task 4 ends that and removes this condition, so #1324 then covers those lots too.
+- Until task 4, a lot whose photos left is the exception (`keysMayBeExamines`). What Match stores there as the operator's can be Examine's (#1325), and protecting that would be worse. So the merge works as it did before this change, and Research's findings stay while the search keys do, and go with any change (`searchedWith`). Match's read shows such keys as the operator's only if they name a company in InvenTree.
 
-An operator's correction of a lot Examine identified is task 3. It is lost in the same way (#1830), and a correction with nothing left isn't handled by one rule (#1828). It will also get the rule below about what the operator takes back (#1829).
+- Such a lot also keeps nothing on a new Part until task 4, as before. Task 4 removes this condition, so #1324 then covers those lots too.
+
+#### When a correction ends
+
+A correction is an operator identity on a lot Examine identified. `correctionNow` decides what Match searches such a lot with, for an edit, the sweep and Check again alike:
+
+| The operator's identifiers now                     | Examine's identity | Match searches                                                                             |
+| -------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------ |
+| Some, on the draft, an existing Part or a new Part | Any                | Theirs                                                                                     |
+| None                                               | Current            | Examine's, as if they had never corrected it                                               |
+| None                                               | Stale or none      | Nothing of theirs. The identity stays the operator's, Research's findings stay, Match asks |
+
+Nothing records that a correction was withdrawn. The last row used to be a state of its own, told by the digest of the last search's keys. It was searched again when Research added a key, and never when its lot moved.
+
+An edit follows the correction of every lot not on an existing Part, also when the whole draft is unset or the lot is taken off it. The sweep can't be left to find the last: Match binds a lot on its own confirmed draft as on no Part, so taking it off changes no binding. The same holds for putting it back. So whatever moves a lot, an edit or a Review command, runs the same two steps in its own transaction (`recordIdentityCorrections`, `followCorrections`). A Match decision moves lots too, but it binds the lot itself. A move changes no draft, in Review or by an edit, so each lot is then compared by itself. An edit that gives a draft another identifier still corrects every lot on it.
+
+#### When a correction begins
+
+An edit records a correction when what the draft confirms says otherwise than the merged identity, or wasn't searched. While they agree, the identity stays Examine's. Examine's side can then change with no edit: it publishes again (#1880), or an amendment the draft agreed with goes stale. So whatever would be searched as Examine's is compared with the draft first, by the same rule (`examineSearch`), for the sweep, Check again and Examine's own output. It is compared with the keys the search will really have: a match note's count only while the note stands (`keysToSearch`).
+
+Research's amendments that say nothing else than the operator stay with a correction, whether an edit, a Review command or a search begins it: Examine's identity becomes the operator's in one place (`correctionOf`). When together they do say something else, each that doesn't by itself stays. A stale one left out is told as dropped, since its base still holds and nobody else tells of it.
+
+Which identity the lot has is decided by whether names agree, as before. "Lite-On" on a draft is no correction of "Lite-On Optoelectronics". So that it still replaces nothing, the merge ends by making the operator's manufacturer the lot's, whatever Examine and Research name (`withHeldMaker`). A maker that is the same company is shown with its source, before any other Examine names.
+
+A draft that only confirmed Examine's identity holds nothing once the lot leaves it for an existing Part. If Examine then reads the lot as something else, the decision is no longer in force and Match settles the lot again, as before.
+
+Once a lot is corrected, an edit no longer corrects the others on its draft. Each is compared by itself, so one that Examine reads as the draft does keeps its decision.
 
 #### Who has an identifier after each event
 
-This table is for lots the operator added. Each cell gives whose the identifiers are afterwards, whether a New Part decision stands, and what stays of Research's findings. "Asks" means Match asks again. "Settles" means the decision goes and the new search finds no Part to ask about. A test asserts every cell.
+This table is for lots the operator added, and a correction follows the same rules. Each cell gives whose the identifiers are afterwards, whether a New Part decision stands, and what stays of Research's findings. "Asks" means Match asks again. "Settles" means the decision goes and the new search finds no Part to ask about. A test asserts every cell.
 
 | Who holds it before                   | Types a SKU as well                    | Confirms it                                 | Takes it back                               | Replaces it (3)                   | Moves the lot to another draft              | Decides again                   | Research reads a closer one                      | Research's reading goes stale |
 | ------------------------------------- | -------------------------------------- | ------------------------------------------- | ------------------------------------------- | --------------------------------- | ------------------------------------------- | ------------------------------- | ------------------------------------------------ | ----------------------------- |
@@ -88,11 +114,7 @@ This table is for lots the operator added. Each cell gives whose the identifiers
 
 Giving the draft only a name behaves as taking the identifier back does, and changing the name of a draft that gives one behaves as confirming it does. The test has both, but a name Research never read is a new search key, so the decision goes and the findings stay.
 
-Three parts of this class belong elsewhere:
-
-- **#1325 (task 4):** lots ever searched under Examine's identity. They keep nothing on a new Part, as today.
-- **#1861 (task 3):** a manufacturer the operator confirmed on the draft of a lot Examine identified. The identity is Examine's, so the merge doesn't know what the draft confirms.
-- **Task 3:** an operator's correction of a lot Examine identified. It compares every key searched, so one the operator takes back can stay theirs (#1829).
+One part of this class belongs elsewhere: lots whose photos left (#1325, task 4). They keep nothing on a new Part, as before.
 
 **Rejected:** checking before each step whether a finding would override the operator's value, instead of in the merge. Four review rounds in a row each found a step that had missed it.
 
@@ -114,9 +136,9 @@ A decision to fill what's missing doesn't stay, and Match asks again, saying why
 
 One field is added, to the request Match already stores for each search. It needs no migration, as the request is JSON and a request without it reads as before.
 
-| Field           | Meaning                                                                        | Set by                                                                                           | Cleared by                                                                  | Read by                                                  | Invariant                                                                                                 |
-| --------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `operator_keys` | The operator's own identifiers, for a revision made with Research's amendments | `operatorIdentity`, through every search it asks for, when a new revision keeps those amendments | Never. A request isn't changed, and the next revision's request replaces it | `operatorKeysOf`, by `selectRequestOf` for that revision | Every revision of an operator's identity has a request that gives their identifiers apart from Research's |
+| Field           | Meaning                                                                        | Set by                                                                                                                                                                                               | Cleared by                                                                  | Read by                                                  | Invariant                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `operator_keys` | The operator's own identifiers, for a revision made with Research's amendments | `operatorIdentity`, when a new revision keeps those amendments, and `correctionOf`, when Examine's identity becomes the operator's with some. Every search asked for with that identity carries them | Never. A request isn't changed, and the next revision's request replaces it | `operatorKeysOf`, by `selectRequestOf` for that revision | Every revision of an operator's identity has a request that gives their identifiers apart from Research's |
 
 - **Concurrency:** the sweep, answers and Check again each hold the lot's Match lock and work the rule out from a fresh read.
 - **Search in flight:** the sweep leaves the lot alone until that search settles, and the next pass acts.

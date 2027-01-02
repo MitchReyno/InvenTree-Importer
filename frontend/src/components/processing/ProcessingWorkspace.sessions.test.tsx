@@ -28,6 +28,7 @@ import {
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider } from '#/context'
@@ -93,6 +94,68 @@ test('the batch is shown paused from its own read, whatever the account-wide lis
   expect(await screen.findByRole('button', { name: 'Resume' })).toBeVisible()
 })
 
+test.each([true, false])(
+  'sessions whose list can’t be read say so, and keep any rows it gave: %s',
+  async (readOnce) => {
+    const working = sessionRow({
+      job_id: jobId,
+      attempt_id: attemptId,
+      batch_id: batchId,
+      subject_id: subjectId,
+      stage: 'images',
+      state: 'running',
+      session_state: 'running',
+      occupies_lane: true,
+      latest_status: { text: 'Reading the datasheet', at: '2026-11-06T01:00:00.000Z' },
+    })
+    const sessions = vi.fn().mockRejectedValue(new Error('offline'))
+    if (readOnce) {
+      sessions.mockResolvedValueOnce(sessionList({ sessions: [working] }))
+    }
+    const cache = createServerQueryClient()
+    render(
+      <ServerStateProvider scope={scope} client={cache}>
+        <ApiClientsProvider
+          value={{
+            agents: {
+              sessions,
+              settings: vi.fn(async () => agentSettings('1', null, { session_concurrency: 1 })),
+            },
+          }}
+        >
+          <ProcessingWorkspace
+            batch={batch}
+            client={clientFixture() as ProcessingClient}
+            view="images"
+            navigate={vi.fn()}
+            onDirtyChange={vi.fn()}
+            onSaved={vi.fn().mockResolvedValue(undefined)}
+          />
+        </ApiClientsProvider>
+      </ServerStateProvider>,
+    )
+    const head = (await screen.findByRole('heading', { name: 'Images' })).parentElement!
+    if (readOnce) {
+      await waitFor(() => expect(head).toHaveTextContent('1 session'))
+      expect(head).not.toHaveTextContent('Status unavailable')
+      // A live hint, whose reads then fail.
+      act(() => freshReads(cache).noteHint())
+      await act(() =>
+        cache.invalidateQueries({ queryKey: serverQueryKey(scope, 'agent-sessions') }),
+      )
+    }
+    await waitFor(() => expect(head).toHaveTextContent('Status unavailable'), { timeout: 5000 })
+    expect(screen.queryAllByRole('button', { name: /^Open session: Images/ })).toHaveLength(
+      readOnce ? 1 : 0,
+    )
+    // A row kept from before isn't updating: the heading says it can't be read.
+    await waitFor(() => expect(screen.queryByText(/Reading the datasheet · Updating…/)).toBeNull())
+    if (readOnce) {
+      expect(screen.getByText('Reading the datasheet')).toBeVisible()
+    }
+  },
+)
+
 /** Renders Overview with one Agents-list row for the job, then clicks it. */
 async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt_id: string }) {
   onTestFinished(() => {
@@ -115,6 +178,10 @@ async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt
                     stage: 'images',
                     state: 'failed',
                     session_state: 'failed',
+                    latest_status: {
+                      text: 'Reading the datasheet',
+                      at: '2026-11-06T01:00:00.000Z',
+                    },
                   }),
                 ],
               }),

@@ -441,7 +441,7 @@ async function applyAmendment(
     reason: 'amendment',
     asker: await workJob(client, work),
   })
-  const label = identifiedLabel(await mergedIdentityOf(client, row.lotId, amended, operator))
+  const label = identifiedLabel(await mergedIdentityOf(client, row, amended, operator, snapshot))
   return { settlement: 'merged' as const, revision: requested.identityRevision, label }
 }
 

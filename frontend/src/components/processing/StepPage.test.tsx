@@ -287,6 +287,23 @@ describe('StepPage', () => {
     expect(head.textContent.includes('No work yet')).toBe(said)
   })
 
+  it('says its session count is old when the session list can’t be read, though its states can', () => {
+    render(
+      <StepPage
+        batchId={b}
+        step="images"
+        source={source}
+        standing="current"
+        sessionsStanding="unavailable"
+        summary={{ text: '1 lot · 1 done', state: 'done' }}
+        onOpenSession={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: 'Images' }).parentElement).toHaveTextContent(
+      'Status unavailable',
+    )
+  })
+
   it('leaves the focused lot to its outputs once it has any, done or not', () => {
     render(
       <StepPage
