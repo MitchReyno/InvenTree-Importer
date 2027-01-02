@@ -58,9 +58,14 @@ describe('record-files-pass.service', () => {
     const fixture = await ownFixture()
     const { runId } = await appliedRound(fixture)
     const left = await new ExternalGate(fixture.gateRoot).claim()
+    const unreadable = () => Promise.reject(new Error('server_version_unreadable'))
+    await expect(sendFiles(fixture, { checkWriter: unreadable })).rejects.toThrow('unreadable')
+    assert.strictEqual((await read(fixture, runId)).waiting_on, 'server_version_unreadable')
 
     await expect(sendFiles(fixture)).rejects.toThrow('writer_claim_held')
-    assert.strictEqual((await read(fixture, runId)).state, 'queued')
+    const waiting = await read(fixture, runId)
+    assert.strictEqual(waiting.state, 'queued')
+    assert.notProperty(waiting, 'waiting_on', 'that reason no longer holds')
 
     await left.releaseAfterReap()
     await sendFiles(fixture)

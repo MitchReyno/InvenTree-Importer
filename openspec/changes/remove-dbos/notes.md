@@ -99,3 +99,17 @@ It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/In
 - **Order:** nothing is claimed and no file is sent before the inspection ends. Settling cancelled dispatches doesn't wait for it, and never touches a claimed one.
 - **State:** no field is added. `interrupted` gains a second reader, the pass over cancelled runs, which takes only a run's latest dispatch.
 - **Left behind:** commands still write an `outbox` row that nothing reads, and the runner's configuration still names the scheduler's URL. PR-C removes both.
+
+### Review
+
+**Round 1**, an independent reviewer on `3ca761c46`: no way found to a second write, a stuck run or an early release. Nine findings, all introduced here and all fixed.
+
+- The plan said a runner waits out a lost database. Its lock is in that database, so a restart ends it, and the next runner settles what it left. The documents now say so, and a process test covers it.
+- A refused dispatch's row was locked before the target, against the documented order.
+- `runner.md` said every settlement checks the runner's lock. The pass over cancelled runs doesn't need to, and it now says why. A few other sentences were out of date.
+- A start whose own command is damaged was said to be resumable. Only a resume's is.
+- A reason for waiting stayed on the page after the writer check passed while a left host claim still held the run back. Files had the same fault.
+- The page offered to cancel a complete round whose check was refused.
+- The kill and restart test raced a 5 s deadline under load, and could skip its last step.
+
+The sequence test makes no provenance-file events, no stop and no lock loss that the runner notices. Fixed cases in `runner-main.functional.test.ts`, `runner-lifecycle.test.ts` and the file pass's own sequence test cover those.

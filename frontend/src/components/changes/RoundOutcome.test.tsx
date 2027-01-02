@@ -265,8 +265,16 @@ test('a round the runner refused or left to be checked can be cancelled, unless 
   expect(command.mock.calls).toEqual([[run, 'cancel']])
 
   cleanup()
-  show(round({ ...stuck, operations: [line({ certainty: 'unknown' })] }))
-  expect(screen.queryByRole('button', { name: 'Request cancellation' })).toBeNull()
+  const uncancellable: Partial<ManualRunDto>[] = [
+    { ...stuck, operations: [line({ certainty: 'unknown' })] },
+    // A check of a complete round was refused; the server cancels nothing there.
+    { ...stuck, state: 'settled_complete' },
+  ]
+  for (const shown of uncancellable) {
+    show(round(shown))
+    expect(screen.queryByRole('button', { name: 'Request cancellation' })).toBeNull()
+    cleanup()
+  }
 })
 
 test('a round waiting for an answer says so on its line alone, with nothing to cancel', () => {

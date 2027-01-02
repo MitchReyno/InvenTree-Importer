@@ -375,10 +375,10 @@ export function RoundOutcome({
   writesTo,
 }: Props) {
   // While a result is outstanding, a cancellation is not known to stop what the runner is doing.
-  const stoppable = run.state === 'running' || run.dispatch_state === 'interrupted'
+  const stuck = run.state === 'recovery_required' && run.dispatch_state === 'interrupted'
   const cancellable =
     ['queued', 'stopping'].includes(run.state) ||
-    (stoppable && unknownResults(run) === 0) ||
+    ((run.state === 'running' || stuck) && unknownResults(run) === 0) ||
     activeRequest(run)
   // A cancelled check stops before its journal is settled; what it left unknown still applies.
   const warned =

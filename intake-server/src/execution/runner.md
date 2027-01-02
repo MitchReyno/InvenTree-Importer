@@ -34,7 +34,7 @@ Every exclusive batch lock is `FOR NO KEY UPDATE`. A second change to a run in o
 
 ## A dispatch that can't run
 
-An attempt that fails for a reason that won't pass, such as `manual_dispatch_binding_mismatch`, settles its dispatch (`settleFailedDispatch`), so it never holds back the next. One never claimed becomes `interrupted` with `dispatch_refused`, and nothing was sent. A claimed one is settled by the run's journal. The run then needs checking, and the operator can resume or cancel it. The reason is in the log alone (`manual_dispatch_failed`).
+An attempt that fails for a reason that won't pass, such as a resume whose stored command doesn't match its run (`manual_dispatch_binding_mismatch`), settles its dispatch (`settleFailedDispatch`), so it never holds back the next. One never claimed becomes `interrupted` with `dispatch_refused`, and nothing was sent. A claimed one is settled by the run's journal. The run then needs checking, and the operator can resume or cancel it. The reason is in the log alone (`manual_dispatch_failed`). A run whose own stored command is damaged can't be read at all, so its dispatch is settled but the run can't be resumed or cancelled. That needs the database repaired.
 
 - **The source** is released if the journal is settled, as it is after an inspection. So a refused resume of a stopped run leaves nothing locked, and a refused first start keeps its source until it is resumed or cancelled.
 - **Cancelling** ends such a run once its latest dispatch is `interrupted` and a cancellation is newer than what it selected. An older cancellation never ends a later resume.
@@ -42,7 +42,9 @@ An attempt that fails for a reason that won't pass, such as `manual_dispatch_bin
 
 ## One runner, and what an earlier one left
 
-A runner takes its deployment's lock before anything else, on a connection kept for it, and a second one refuses with `apply_runner_already_running` (`review/runner/runner-lock.ts`, `workers/process-lock.service.ts`). Each transaction that claims a dispatch, takes up a file request, or settles one of them, also checks that lock, as the session worker's [fenced writes](../agents/ARCHITECTURE.md#fenced-writes) do. A runner that loses it claims nothing more, tells its child to end at its next step, waits for it and exits with an error.
+A runner takes its deployment's lock before anything else, on a connection kept for it, and a second one refuses with `apply_runner_already_running` (`review/runner/runner-lock.ts`, `workers/process-lock.service.ts`). Each transaction that claims a dispatch, takes up a file request, or settles a claimed or refused one, also checks that lock, as the session worker's [fenced writes](../agents/ARCHITECTURE.md#fenced-writes) do. The pass over cancelled runs doesn't need to: it works under each run's decision lock and never touches a claimed dispatch. A runner that loses its lock claims nothing more, tells its child to end at its next step, waits for it, settles that dispatch if no other runner has started, and exits with an error.
+
+The lock is in the intake database, so a database restart ends the runner. Whatever starts it again, such as the operator, must do so before queued runs go on. A dispatch it couldn't settle is settled by the next runner.
 
 At its start a runner settles what an earlier one left claimed, before it takes or sends anything (`inspectClaimedDispatches`, `interruptLeftFiles`). Each settlement holds the writer's lock until it commits, so it waits, logged as `apply_writer_busy`, while an apply child may still send. A child that gets that lock later first checks that its dispatch or file request is still its own (`review/runner/still-wanted.service.ts`) and ends with `apply_superseded` if not. Keep both halves: either one alone lets a child send for a run that reads as settled.
 
@@ -50,6 +52,6 @@ At its start a runner settles what an earlier one left claimed, before it takes 
 
 A dispatch already claimed is only inspected, whatever the writer check says, and an inspection launches nothing. It releases the source if the journal is settled, since apply may have ended before its own release, and settles the dispatch `finished` for a run that is over or `interrupted` for any other. An attempt whose apply failed settles its dispatch the same way.
 The pass that settles cancelled dispatches never releases the source of a claimed one, whose apply may be starting.
-If the dispatch can't be settled after apply, the attempt logs `manual_dispatch_settle_failed`. A lost database, or a refused login for the runner's or apply's role, waits with `database_unavailable`, so the next attempt inspects the dispatch; any other fault in the attempt that launched apply settles it `interrupted`.
+If the dispatch can't be settled after apply, the attempt logs `manual_dispatch_settle_failed`. A database that fails briefly while the runner keeps its lock, or a refused login for the runner's or apply's role, waits with `database_unavailable`, so the next attempt inspects the dispatch; any other fault in the attempt that launched apply settles it `interrupted`.
 
 An attempt checks the runner's stop in its claim's transaction just before it writes the claim. A stop seen there means nothing is claimed (`runner_stopping`) and the dispatch stays queued, but a claim already under way may still commit and launch. The runner then waits for every attempt still running (`review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits.

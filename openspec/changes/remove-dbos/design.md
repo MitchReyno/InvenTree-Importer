@@ -124,17 +124,17 @@ No persisted field is added. These change:
 
 What each failure leads to:
 
-| Failure                                      | Result                                                                                                           |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| The worker dies in a turn                    | As now: the next one confirms the slot and interrupts the session                                                |
-| The worker dies between a claim and its turn | The same, since the claim recorded the turn                                                                      |
-| The runner dies before a claim               | The dispatch is still queued                                                                                     |
-| The runner dies after a claim                | The next one inspects it once the writer lock is free (D5)                                                       |
-| The runner loses its lock and notices        | It stops its child and exits (D4)                                                                                |
-| The runner loses its lock and doesn't notice | Its claims are refused, and its child ends before sending if the next runner has inspected the dispatch (D4, D5) |
-| The intake database is lost as apply ends    | The attempt waits and then inspects, as now                                                                      |
-| A second runner starts                       | It refuses                                                                                                       |
-| The app stops between a commit and a start   | Nothing to repair, since the commit is the record                                                                |
+| Failure                                      | Result                                                                                                                                                      |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The worker dies in a turn                    | As now: the next one confirms the slot and interrupts the session                                                                                           |
+| The worker dies between a claim and its turn | The same, since the claim recorded the turn                                                                                                                 |
+| The runner dies before a claim               | The dispatch is still queued                                                                                                                                |
+| The runner dies after a claim                | The next one inspects it once the writer lock is free (D5)                                                                                                  |
+| The runner loses its lock and notices        | It stops its child and exits (D4)                                                                                                                           |
+| The runner loses its lock and doesn't notice | Its claims are refused, and its child ends before sending if the next runner has inspected the dispatch (D4, D5)                                            |
+| The intake database is lost as apply ends    | The attempt waits and then inspects, if the runner keeps its lock. A database restart takes the lock with it, so the runner exits and the next one inspects |
+| A second runner starts                       | It refuses                                                                                                                                                  |
+| The app stops between a commit and a start   | Nothing to repair, since the commit is the record                                                                                                           |
 
 ## Verification strategy
 
@@ -166,6 +166,6 @@ PR-C's migration drops what nothing reads. Going back past it isn't supported.
 ## Risks and open decisions
 
 - **An apply child that never stops** keeps the writer lock, so the next runner waits before it inspects. It logs that it is waiting. Today the run would be inspected while the child may still send.
-- **The runner login's connections.** Its pool of four, the runner lock and the writer lock use all six that development allows. A deployment that sets its own limit needs the same.
+- **The runner login's connections.** The runner lock takes one of its pool's four for good, and each settlement at a start holds the writer lock on one more. The loop, the pass over cancelled runs and the file pass each use one at a time.
 - **Long claims.** Claims now run one after another in the pass. Each is one short transaction, and a pass ends its claims at the first that finds no slot.
 - **Tests that start DBOS** are many. PR-A and PR-B move only those whose loop changes, and PR-C removes the rest of the support.

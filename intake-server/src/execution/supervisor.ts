@@ -34,7 +34,7 @@ export type SupervisorInput = Omit<WorkerInput, 'claimToken' | 'recoveryIds' | '
 /** A start its supervisor called off before the child was forked. */
 export const APPLY_NOT_STARTED = 'apply_not_started'
 
-/** Scheduler handlers call this seam; only the child receives mutation credentials.
+/** The runner calls this seam; only the child receives mutation credentials.
  * The claim survives parent death. No second supervisor may steal it.
  */
 export const startApply = (input: Omit<SupervisorInput, 'recordFiles'>, halt?: AbortSignal) =>

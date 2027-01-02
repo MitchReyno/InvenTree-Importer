@@ -173,6 +173,11 @@ describe('runner-steps.service', () => {
     const dispatch = await startedDispatch(fixture)
     const next = (await steps.next())!
     const left = await new ExternalGate(fixture.gateRoot).claim()
+    // An earlier wait for the writer, whose check passes now.
+    await fixture.db.pool.query(
+      `UPDATE manual_dispatch SET safe_code='server_version_unreadable' WHERE id=$1`,
+      [dispatch.dispatchId],
+    )
 
     assert.deepEqual(await steps.attempt(next), { kind: 'waiting', reason: 'writer_claim_held' })
     assert.deepEqual(await latest(fixture, dispatch), { state: 'queued', safe_code: null })

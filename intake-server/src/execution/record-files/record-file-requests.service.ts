@@ -57,11 +57,11 @@ export async function continueFiles(
   await setOpenRequestStop(client, runId, { stopRequested: false, actorId })
 }
 
-/** Records why a queued request can't be sent for now; false when that was known already. */
+/** Records why a queued request can't be sent for now, or null; false when that was known already. */
 export async function noteWait(
   client: PoolClient,
   runId: string,
-  waitCode: string,
+  waitCode: string | null,
 ): Promise<boolean> {
   const request = await latestRequest(client, runId)
   if (request?.state !== 'queued' || request.waitCode === waitCode) {

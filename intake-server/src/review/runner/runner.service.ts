@@ -126,8 +126,8 @@ export async function settleRevokedDispatches(
 
 /**
  * Ends a run that needed checking, by a cancellation newer than what its latest dispatch selected:
- * an older one never ends a later resume. Its source is released where its journal is settled. The
- * dispatch's command isn't read, as it may be what was refused.
+ * an older one never ends a later resume. Its source is released where its journal is settled. A
+ * resume's own command isn't read, as it may be what was refused.
  */
 async function settleCancelledInterrupted(
   pool: Pool,
@@ -303,13 +303,15 @@ export async function settleFailedDispatch(
   await transaction(pool, async (client) => {
     await permit(client)
     await lockRunDispatchDecision(client, runId)
+    const [seen] = await selectDispatch(client, id)
+    if (read && (seen?.state === 'queued' || seen?.state === 'running')) {
+      // On its own connection, so what it refuses leaves this settlement whole. Before the dispatch
+      // row is locked, since it locks the target.
+      await orNull(() => work.release(config, read.authority))
+    }
     const [dispatch] = await lockDispatch(client, id)
     if (dispatch?.state !== 'queued' && dispatch?.state !== 'running') {
       return
-    }
-    if (read) {
-      // On its own connection, so what it refuses leaves this settlement whole.
-      await orNull(() => work.release(config, read.authority))
     }
     if (dispatch.state === 'queued') {
       await settleDispatch(client, { id }, 'interrupted', DISPATCH_REFUSED)
@@ -687,9 +689,11 @@ async function retainDispatch(
     return { ...retained, launch: false }
   }
   if (writerWait) {
-    // A database lost during the check is not recorded: the next attempt checks again.
-    if (isWriterWait(writerWait)) {
-      const noted = await noteDispatchWait(client, row, writerWait)
+    // A database lost during the check is not recorded: the next attempt checks again. A left host
+    // claim means the writer check passed, so its reason no longer holds.
+    if (isWriterWait(writerWait) || writerWait === 'writer_claim_held') {
+      const reason = isWriterWait(writerWait) ? writerWait : null
+      const noted = await noteDispatchWait(client, row, reason)
       if (noted.rowCount) {
         await publishManualRun(client, row.run_id)
       }

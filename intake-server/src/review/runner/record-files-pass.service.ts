@@ -155,16 +155,17 @@ export async function sendNextRecordFiles(
   if (!(await endOr(pass, runId, async () => true))) {
     return true
   }
-  if (await new ExternalGate(config.gateRoot).claimHeld()) {
-    // No child of this runner's has it now, so a dead runner left it and no child could start.
-    throw new Error('writer_claim_held')
-  }
   const accepted = await writerAccepted(pass, runId).catch(async (error: Error) => {
     if (isWriterWait(error.message)) {
       await recordWait(pass, runId, error.message)
     }
     throw error
   })
+  if (await new ExternalGate(config.gateRoot).claimHeld()) {
+    // No child of this runner's has it now, so a dead runner left it and no child could start.
+    await recordWait(pass, runId, null)
+    throw new Error('writer_claim_held')
+  }
   const taken = await endOr(pass, runId, async (client, round) => {
     if (accepted) {
       return takeUp(client, round)
@@ -180,7 +181,7 @@ export async function sendNextRecordFiles(
 }
 
 /** Tells the round's readers why its files can't be sent for now, once for each reason. */
-function recordWait(pass: RecordFilesPass, runId: string, reason: string) {
+function recordWait(pass: RecordFilesPass, runId: string, reason: string | null) {
   return endOr(pass, runId, async (client, round) => {
     await openRequest(client, round)
     if (await noteWait(client, runId, reason)) {

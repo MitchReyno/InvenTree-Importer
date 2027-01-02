@@ -343,7 +343,7 @@ export function claimDispatch(client: PoolClient, row: { id: string }, state: 'r
  * Records why a queued dispatch is waiting, only when the reason changed, so a repeated wait
  * does not bump the run's revision.
  */
-export function noteDispatchWait(client: PoolClient, row: { id: string }, reason: string) {
+export function noteDispatchWait(client: PoolClient, row: { id: string }, reason: string | null) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(manualDispatches)
@@ -352,7 +352,7 @@ export function noteDispatchWait(client: PoolClient, row: { id: string }, reason
         and(
           eq(manualDispatches.id, row.id),
           eq(manualDispatches.state, 'queued'),
-          sql`${manualDispatches.safeCode} IS DISTINCT FROM ${reason}`,
+          sql`${manualDispatches.safeCode} IS DISTINCT FROM ${reason}::text`,
         ),
       ),
   )

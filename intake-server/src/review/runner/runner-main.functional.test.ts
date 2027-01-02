@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assert, describe, expect, onTestFinished, test } from 'vitest'
 import { until } from '@invimport/test-kit/io'
-import { ExternalGate } from '#/execution/ownership.service.ts'
+import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import {
   chooseEffect,
@@ -85,6 +85,27 @@ const logged = (fixture: Process, reason: string) =>
     (output) => output.includes(reason),
   )
 
+/** The writer's lock, taken as an apply child takes it once the one before has ended. */
+async function writerOnceFree(fixture: Process) {
+  const { applyDatabaseUrl, deploymentId } = fixture.runnerConfig
+  const taken = await until(
+    'the earlier apply has ended',
+    async () => {
+      const writer = new WriterConnection(applyDatabaseUrl)
+      try {
+        await writer.acquire(deploymentId)
+        return writer
+      } catch {
+        await writer.close()
+        return null
+      }
+    },
+    (writer) => writer !== null,
+  )
+  onTestFinished(() => taken!.close())
+  return taken!
+}
+
 /** Ends the connection that holds the runner's lock. */
 async function endLockConnection(fixture: Process) {
   const ended = await fixture.db.pool.query(
@@ -107,11 +128,14 @@ describe('runner-main', () => {
       await create.asked()
 
       killed.kill('SIGKILL')
+      await create.answer()
+      // Its child keeps the writer's lock until it ends. Held here next, so the wait isn't a race.
+      const writer = await writerOnceFree(fixture)
       await startRunner()
       await logged(fixture, 'apply_writer_busy')
       assert.strictEqual(await state(fixture, dispatch), 'running', 'its apply may still send')
 
-      await create.answer()
+      await writer.close()
       await settled(fixture, dispatch)
       assert.lengthOf(await stockCreates(fixture), 1)
       assert.isTrue(hostClaimed(fixture), 'the killed runner never gave its host claim back')
@@ -120,15 +144,14 @@ describe('runner-main', () => {
       const left = (await readRun(fixture, dispatch.runId)).supported_effects!.find(
         ({ recovery_action }) => recovery_action,
       )
+      assert.isDefined(left)
       await rm(join(fixture.runnerConfig.gateRoot, 'writer'), { recursive: true })
-      if (left) {
-        await chooseEffect(fixture, dispatch.runId, left)
-        await until(
-          'the run is complete',
-          async () => (await readRun(fixture, dispatch.runId)).state,
-          (value) => value === 'settled_complete',
-        )
-      }
+      await chooseEffect(fixture, dispatch.runId, left!)
+      await until(
+        'the run is complete',
+        async () => (await readRun(fixture, dispatch.runId)).state,
+        (value) => value === 'settled_complete',
+      )
       assert.lengthOf(await stockCreates(fixture), 1)
     },
   )
@@ -164,6 +187,30 @@ describe('runner-main', () => {
       assert.isFalse(hostClaimed(fixture), 'its child ended first')
       const sent = (await fixture.fake.records()).map(({ method, path }) => `${method} ${path}`)
       assert.notInclude(sent, 'POST /api/barcode/link/', 'nothing is sent after the create')
+    },
+  )
+
+  test(
+    'a database restart during apply ends the runner, and the next one settles the run',
+    { timeout: 60_000 },
+    async () => {
+      const { fixture, startRunner } = await processes()
+      const create = await unansweredCreate(fixture)
+      const dispatch = await startedDispatch(fixture)
+      const exited = once(await startRunner(), 'exit')
+      await create.asked()
+
+      await fixture.db.pool.query(
+        'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ANY($1)',
+        [[fixture.runner.name, fixture.apply.name]],
+      )
+      await create.answer()
+
+      assert.deepEqual(await exited, [1, null])
+      assert.isFalse(hostClaimed(fixture), 'its child ended first')
+      await startRunner()
+      await settled(fixture, dispatch)
+      assert.lengthOf(await stockCreates(fixture), 1)
     },
   )
 
