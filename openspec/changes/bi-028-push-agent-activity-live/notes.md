@@ -425,7 +425,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - PR-B2b Round 11 (`gpt-6.2-sol` on `43f2ceea`, scoped to that test commit) was clean. Its one Minor, the held history response typed through an untyped mock, now uses `deferred<SessionHistoryDto>()`.
 
-- PR-B2b merged as #376 (`f8d6d121`) after CI passed on `b89f9e21`. A post-merge review of the squash commit (`gpt-6.2-sol`, at Mitch's request) found no merge loss from #338 or #375 and five Minor items, recorded as `#521` to `#525` (see open items), with `TODO(#521)` in `BriefBody.tsx`.
+- PR-B2b merged as #376 (`f8d6d121`) after CI passed on `b89f9e21`. A post-merge review of the squash commit (`gpt-6.2-sol`, at Mitch's request) found no merge loss from #338 or #375 and five Minor items, recorded as `#521` to `#525` (see open items), with #521 in `BriefBody.tsx`.
 
 - 2026-12-24: `#459`, `#460` and `#463` are fixed ahead of PR-B4, whose plan now starts from the result (design, "Built ahead of PR-B4").
   - Two rules conflicted: a named message must not reach another session, and the main spec's Start fresh scenarios give the fresh session the pending items. The coordinator chose to move unread messages only on an explicit Start fresh, from the approved specs. Mitch hasn't been asked separately.
