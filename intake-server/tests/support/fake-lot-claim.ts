@@ -137,7 +137,6 @@ export function fakeLotClaim({
       processing_match_question: [],
       processing_match_answer: [],
       command: [],
-      outbox: [],
       agent_session_lineage: [],
       ui_stream: [{ id: FAKE_STREAM, head: '7' }],
       ui_event: [],

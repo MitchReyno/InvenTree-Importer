@@ -42,7 +42,7 @@ export function runnerSteps(deps: RunnerStepsDeps): DispatchSteps<Queued> {
         attemptManualDispatch(
           pool,
           config,
-          dispatch.workflowId,
+          dispatch.commandId,
           strictJson(dispatch.payloadBytes.toString('utf8')),
           { checkWriter, stopping: lifecycle.stopping, work, fence, halt: lifecycle.halt },
         ),

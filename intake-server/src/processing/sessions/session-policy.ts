@@ -3,7 +3,6 @@
  * Only the VM profile `shared-vm-agent/4` has the web tool surface.
  */
 export const sessionHandlerVersion = 'processing/5'
-export const sessionCommandQueue = 'bench-sessions'
 export const sessionProfiles = {
   'shared-vm-agent/4': {
     instructionVersion: 'shared-vm-agent/4',

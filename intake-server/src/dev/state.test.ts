@@ -27,7 +27,6 @@ describe('state', () => {
   function mockState(root: string) {
     const runnerConfig = {
       runnerDatabaseUrl: runtime('runner'),
-      schedulerDatabaseUrl: runtime('scheduler'),
       applyDatabaseUrl: runtime('apply'),
       gateRoot: join(root, 'retained/gate'),
       deploymentId: IDS.deployment,
@@ -78,7 +77,6 @@ describe('state', () => {
       apiUrl: runtime('api'),
       processingUrl: runtime('processing'),
       mediaUrl: runtime('media'),
-      schedulerUrl: runtime('scheduler'),
       blobRoot: join(root, 'retained/blobs'),
       channelSecret: 'c'.repeat(64),
       target: {
@@ -113,6 +111,41 @@ describe('state', () => {
       await expect(parse(externalState(root, { live: mark })), String(mark)).rejects.toThrow(
         /^invalid_readonly_dev_target$/,
       )
+    }
+  })
+
+  test('an app set up before the scheduler was removed still reads, whichever InvenTree it uses', async () => {
+    const root = await namespace()
+    try {
+      const mock = mockState(root)
+      Object.assign(mock.runnerConfig, { schedulerDatabaseUrl: runtime('scheduler') })
+      const external = {
+        ...externalState(root, { live: true }),
+        schedulerUrl: runtime('scheduler'),
+      }
+      const local = {
+        ...externalState(root, { kind: 'local-inventree' }),
+        version: 3,
+        instanceId: '1'.repeat(32),
+        schedulerUrl: runtime('scheduler'),
+      }
+      local.target.origin = 'http://127.0.0.1:4320'
+      local.target.credentialRef = 'local_inventree_dev'
+
+      for (const text of [
+        await withRunner(mock),
+        JSON.stringify(external),
+        JSON.stringify(local),
+      ]) {
+        assert.deepEqual(await parseDevState(root, text), JSON.parse(text))
+      }
+      // The runner's own file and the state must still agree, that URL included.
+      delete (mock.runnerConfig as Record<string, unknown>).schedulerDatabaseUrl
+      await expect(parseDevState(root, JSON.stringify(mock))).rejects.toThrow(
+        /^dev_runner_binding_changed$/,
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
     }
   })
 

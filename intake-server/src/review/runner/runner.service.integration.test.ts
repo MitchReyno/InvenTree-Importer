@@ -736,7 +736,7 @@ describe('runner.service', () => {
         attemptManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          dispatch.workflowId,
+          dispatch.commandId,
           { changed: true },
           { checkWriter: writer('writer_identity_changed') },
         ),
@@ -760,7 +760,7 @@ describe('runner.service', () => {
       const snapshot = await executeManualDispatch(
         fixture.runner.pool,
         fixture.runnerConfig,
-        dispatch.workflowId,
+        dispatch.commandId,
         dispatch.payload,
         undefined,
         (config, runId, recoveryIds, dispatchId) => {

@@ -166,14 +166,14 @@ describe('batch-settings-journey', () => {
         await fixture.http(`/runs/${runId}/start`, { expected_run_revision: before.revision })
         const dispatch = (
           await fixture.db.pool.query(
-            'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+            'SELECT c.id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
             [runId],
           )
         ).rows[0]
         const outcome = await executeManualDispatch(
           fixture.runner.pool,
           fixture.runnerConfig,
-          dispatch.workflow_id,
+          dispatch.id,
           JSON.parse(dispatch.payload_bytes.toString('utf8')),
         )
         assert.strictEqual(outcome.state, 'settled_complete')

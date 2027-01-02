@@ -23,6 +23,7 @@ const row = (position: number, values: Partial<CurrentImageRow> = {}): CurrentIm
   recipe_bytes: recipeBytes,
   recipe_digest: sha256(recipeBytes),
   state: 'ready',
+  digest: Buffer.alloc(32, 7),
   ...values,
 })
 /** A selection with no items: one row with no item columns. */
@@ -36,6 +37,7 @@ const cleared: CurrentImageRow = {
   recipe_bytes: null,
   recipe_digest: null,
   state: null,
+  digest: null,
 }
 
 const database = (...rows: CurrentImageRow[]) =>
@@ -44,16 +46,21 @@ const database = (...rows: CurrentImageRow[]) =>
 describe('image-selections.service', () => {
   test("a lot's images are grouped in order, and a cleared lot has none", async () => {
     const [first, second] = await currentImageSelections(
-      database(row(0), row(1), cleared),
+      database(row(0), row(1, { state: null, digest: null }), cleared),
       MEDIA_BATCH,
     )
 
     assert.deepInclude(first, { lotId: LOT, revision: '3' })
     assert.deepEqual(
-      first!.images.map(({ role, position, derivationId }) => [role, position, derivationId]),
+      first!.images.map(({ role, position, derivationId, digest }) => [
+        role,
+        position,
+        derivationId,
+        digest,
+      ]),
       [
-        ['part_image', 0, testId('c', 2)],
-        ['stock_image', 1, testId('c', 3)],
+        ['part_image', 0, testId('c', 2), '07'.repeat(32)],
+        ['stock_image', 1, testId('c', 3), null],
       ],
     )
     assert.deepEqual(second, { lotId: CLEARED, revision: '4', images: [] })

@@ -13,7 +13,7 @@ import { startApply } from '#/execution/supervisor.ts'
 
 useSystemClock()
 
-describe('executor-dbos', () => {
+describe('supervisor host claim', () => {
   async function reap(child: ChildProcess) {
     if (child.exitCode !== null || child.signalCode !== null) return
     const exit = once(child, 'exit')

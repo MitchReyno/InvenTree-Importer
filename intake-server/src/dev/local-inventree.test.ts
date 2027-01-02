@@ -95,7 +95,6 @@ describe('local-inventree', () => {
         apiUrl: url('intake_api'),
         processingUrl: url('intake_processing'),
         mediaUrl: url('intake_media'),
-        schedulerUrl: url('intake_scheduler'),
         blobRoot: join(app, 'retained/blobs'),
         channelSecret: 'f'.repeat(64),
       }

@@ -10,7 +10,9 @@ import {
   ownerOfTarget,
   writtenTo,
 } from '#/execution/effects/state-rules.ts'
+import { isOfOrder } from './order-step.ts'
 import type { Again } from './round-outcomes.service.ts'
+import { madeAnywhere, type MadeDrafts } from './same-change.ts'
 
 type StepKind = SupportedEffectResultDto['kind']
 type Model = StepRecordDto['model']
@@ -112,21 +114,24 @@ const isOver = (state: SupportedState) =>
 
 /**
  * The record each step goes on that no round can send: this one is done with it, and none took it up
- * or can (`preparedAgain`). Any round of the source may be the one that found a record deleted.
+ * or can (`preparedAgain`). Any round may be the one that made the record, or found it deleted, but
+ * a step of an order goes only on what its own round made.
  */
 export function stepRecords(
   plan: EffectsPlan,
   states: readonly SupportedState[],
   again: ReadonlyMap<string, Again>,
+  made: MadeDrafts,
   looks: LastLooks,
 ): Map<string, { goes_on: StepRecordDto }> {
   const stuck = states.filter((state) => {
     const way = again.get(state.operationKey)
     return (way || isOver(state)) && !way?.may_prepare_again && !way?.prepared_again
   })
+  const everMade = madeAnywhere(plan, states, made)
   return new Map(
     stuck.flatMap((state) => {
-      const record = goesOn(plan, states, state, looks)
+      const record = goesOn(plan, isOfOrder(plan, state) ? states : everMade, state, looks)
       return record ? [[state.operationKey, { goes_on: record }] as const] : []
     }),
   )

@@ -118,7 +118,7 @@ describe('session-attempts.service', () => {
   })
 
   test('an attempt is one input, command and session, each naming the others', async () => {
-    const { client, config, find, media, snapshot, tables } = await world()
+    const { client, config, find, media, snapshot } = await world()
 
     const { attemptId, commandId, inputId } = await createSessionAttempt(
       client,
@@ -140,17 +140,13 @@ describe('session-attempts.service', () => {
       input_sha256: (input!.manifest_digest as Buffer).toString('hex'),
       command_id: commandId,
     } as object)
-    assert.deepInclude(command, { workflow_id: `processing:${attemptId}`, kind: 'process' })
+    assert.deepInclude(command, { kind: 'process' })
     assert.deepInclude(find('processing_attempt', { id: attemptId })[0], {
       command_id: commandId,
       input_id: inputId,
       state: 'queued',
     })
     assert.strictEqual(find('agent_session', { attempt_id: attemptId })[0]!.session_state, 'queued')
-    assert.deepEqual(
-      tables.outbox!.map(({ command_id }) => command_id),
-      [commandId],
-    )
   })
 
   test('an attempt that cannot be sealed leaves nothing behind', async () => {

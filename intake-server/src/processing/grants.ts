@@ -161,11 +161,10 @@ export async function grantProcessing(
     await grantCaptureInputLocks(pool, role)
     await grantMedia(pool, role, 'processing-reader')
     // Reading the owning capture projection and publishing its stream grants no selection write.
-    await pool.query(`GRANT SELECT ON operator,target,target_context,command,outbox,ui_stream,ui_event,
+    await pool.query(`GRANT SELECT ON operator,target,target_context,command,ui_stream,ui_event,
       capture_source,capture_batch,capture_subject,capture_part,capture_lot,capture_note,capture_observation,capture_selection,capture_revision,
       capture_evidence_observation,capture_lot_evidence_observation,capture_lot_retirement,capture_instruction TO ${role};
       GRANT INSERT ON ui_event TO ${role}; GRANT UPDATE(head) ON ui_stream TO ${role};
-      GRANT UPDATE(delivery_attempts,acked_at,conflict_code) ON outbox TO ${role};
       GRANT UPDATE(revision) ON capture_batch TO ${role};`)
     // PostgreSQL SELECT FOR UPDATE requires UPDATE privilege on at least one column.
     // An unchanged revision column is enough; human title/archive/selection remain denied.
@@ -249,7 +248,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT UPDATE(progress) ON agent_session TO ${role};
     -- The Examine trigger creates the lead job and sends new-evidence notices; no actor_id, so
     -- it can never write operator chat or answers.
-    GRANT INSERT ON processing_job,processing_attempt,processing_input,processing_input_page,command,outbox,agent_session,agent_session_inbox_withdrawal TO ${role};
+    GRANT INSERT ON processing_job,processing_attempt,processing_input,processing_input_page,command,agent_session,agent_session_inbox_withdrawal TO ${role};
     GRANT UPDATE(current_attempt_id) ON processing_job TO ${role};
     GRANT INSERT(id,session_lineage_id,seq,kind,payload,idempotency_key) ON agent_session_inbox TO ${role};`)
 }

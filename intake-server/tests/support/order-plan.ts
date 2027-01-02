@@ -1,12 +1,15 @@
+import { placeholderSku } from '@invimport/contracts'
 import {
   logicalEffectKey,
   partSpecDigest,
   type EffectsStockOperation,
   type RecordPrior,
 } from '#/execution/effects/effects-plan.ts'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import {
   orderManifestDigest,
   orderSpecDigest,
+  placeholderKey,
   type OrderLot,
   type OrderSpec,
   type PurchaseOrderPlan,
@@ -17,6 +20,7 @@ import {
 } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { EXISTING_PART, id, part, SCOPE, SOURCE } from './effects-run-plan.ts'
+import { supplierPartAddition } from './existing-part-changes.ts'
 
 export const ORDER_DRAFT = id(820)
 /** The supplier `part` gives its supplier part, and the Part's one there. */
@@ -109,4 +113,25 @@ export function orderPlan(
     },
     'owned-fake-effects/5',
   )
+}
+
+/**
+ * A plan of two lots of one Part, new or one InvenTree has, where only the first was bought from
+ * the order's supplier and has a made-up supplier part there.
+ */
+export function placeholderPlan(on: 'new' | 'existing') {
+  const isNew = on === 'new'
+  const sku = placeholderSku((isNew ? 'a' : 'b').repeat(64))
+  const added = supplierPartAddition({ partSubjectId: id(401), supplier: ORDER_SUPPLIER, sku })
+  const operationKey = isNew ? placeholderKey(id(401)) : existingPartChangeKey(added)
+  const lots = [orderLot(1, { supplierPart: { operationKey } })]
+  const order = orderOf({ lots, placeholders: isNew ? [{ subjectId: id(401), sku }] : [] })
+  const { plan } = orderPlan(
+    order,
+    isNew
+      ? { part: null, partOperationKey: logicalEffectKey(id(401), 'create_part') }
+      : { part: EXISTING_PART, partOperationKey: null },
+    isNew ? {} : { parts: [], existingPartChanges: [added] },
+  )
+  return { plan, operationKey, bought: lots[0]!.stockOperationKey }
 }

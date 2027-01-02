@@ -4,6 +4,7 @@ import type { RecoverySelection } from '#/execution/effects/effects-recovery.ser
 import { orderStepKey } from '#/execution/effects/purchase-order-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { effectsRun } from './effects-run.ts'
+import type { FakeExecutor } from './fake-executor.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { evidence, EXISTING_PART, id, SOURCE } from './effects-run-plan.ts'
 import { written, type Instead } from './fake-inventory.ts'
@@ -39,6 +40,7 @@ const PHOTO = {
 export async function orderRun(
   { details, photographed, ...order }: OrderRunPlan = {},
   instead?: Instead,
+  options?: FakeExecutor,
 ) {
   const { plan } = orderPlan(
     orderOf({ lots: [orderLot(2)], ...order }),
@@ -49,7 +51,7 @@ export async function orderRun(
       ...(photographed ? { evidence: [IMAGE], attachments: [PHOTO] } : {}),
     },
   )
-  const run = await effectsRun(plan, instead)
+  const run = await effectsRun(plan, instead, options)
   return {
     ...run,
     keys: {

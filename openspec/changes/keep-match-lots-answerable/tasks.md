@@ -21,7 +21,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | 4    | Behaviour        | A lot that loses its photos takes none of Examine's keys             | PR-C merged         |
 | 5    | Behaviour        | A question offers the Part the lot is on                             | PR-D merged         |
 | 6    | Behaviour        | Photos alone don't ask about a decided lot again                     | PR-E merged, agreed |
-| 7    | Sync and archive | Specs synced and change archived                                     | PR-A to PR-F merged |
+| 7    | Behaviour        | Already imported is asked about again once it no longer holds        | PR-E merged         |
+| 8    | Sync and archive | Specs synced and change archived                                     | PR-A to PR-G merged |
 
 ## PR delivery map
 
@@ -33,7 +34,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | PR-D   | What a lot keeps when its photos leave    | Task 4                  | Split from PR-B, whose rule stands alone. Review kept finding cases in the photo orders | PR-C merged                   | Base `main`; branch `fix/keep-photo-less-lots`; subject `fix(keep-match-lots-answerable): take none of Examine's identifiers when photos leave`                  | Checks in task 4, exact-head review, CI green      |
 | PR-E   | The lot's own Part in a question          | Task 5                  | Adds an option and takes no question away                                               | PR-D merged                   | Base `main`; branch `fix/keep-decisions-when-photos-arrive`; subject `fix(keep-match-lots-answerable): offer the Part a lot is on when Match asks about it`      | Checks in task 5, exact-head review, CI green      |
 | PR-F   | When a decision outlives new photos       | Task 6                  | It takes questions away, so it is agreed and reviewed by itself                         | PR-E merged, DA-8 agreed      | Base `main`; branch `fix/keep-decisions-until-examined`; subject `fix(keep-match-lots-answerable): keep a decision until Examine's reading contradicts it`       | Checks in task 6, exact-head review, CI green      |
-| PR-Z   | Sync delta specs and archive the change   | Task 7                  | Closes the change once the work has merged                                              | PR-A to PR-F merged           | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`                                | Overlap check, strict validation, review, CI green |
+| PR-G   | How long Already imported holds           | Task 7                  | One answer, with one rule for when it lapses                                            | PR-E merged                   | Base `main`; branch `fix/reopen-already-imported`; subject `fix(keep-match-lots-answerable): ask again once Already imported no longer holds`                    | Checks in task 7, exact-head review, CI green      |
+| PR-Z   | Sync delta specs and archive the change   | Task 8                  | Closes the change once the work has merged                                              | PR-A to PR-G merged           | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`                                | Overlap check, strict validation, review, CI green |
 
 ## 1. Replace a question no answer is accepted for
 
@@ -213,21 +215,47 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.4 Cover both in the seeded sequence, and update the Match guide.
 
-## 7. Sync specs and archive
+## 7. Ask again once Already imported no longer holds
+
+- PR delivery: PR-G. It doesn't wait for task 6.
+
+- Outcome: a lot left out for a round that never added it, or for photos it no longer has, is asked about (#1764, #1817).
+
+- Scope and approach: `outcome.ts`, `questions.ts`, `settle.service.ts` and the sweep in `intake-server/src/processing/match/`, as DA-9 says.
+
+- Prerequisites: PR-E has merged.
+
+- Acceptance: the delta scenarios of "Already imported is a Match decision".
+
+- TDD approach: a PostgreSQL case for each issue.
+
+- Verification: those cases, with InvenTree away too, unit tests of the rule and the words, and leaving a lot out in the seeded sequence.
+
+- Risks and decisions: Match asks where it would have started work on a lot left out, or left it out for good. No question is taken away.
+
+- [x] 7.1 Search a lot left out for a round once that round is over, and ask.
+
+- [x] 7.2 Ask about one left out for photos that have gone.
+
+- [x] 7.3 Ask about one left out whenever Match would otherwise start work on it, and cover it in the seeded sequence.
+
+- [x] 7.4 Say what changed, and update the Match guide.
+
+## 8. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 
 - Outcome: delta specs are merged into the main specs and the change is archived.
 
-- Prerequisites: PR-A to PR-F have merged.
+- Prerequisites: PR-A to PR-G have merged.
 
 - Verification: `pnpm openspec:overlap --change keep-match-lots-answerable`, strict validation and no unchecked box.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [ ] 8.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 7.2 Run `pnpm openspec:overlap --change keep-match-lots-answerable`, then sync the delta specs into the main specs.
+- [ ] 8.2 Run `pnpm openspec:overlap --change keep-match-lots-answerable`, then sync the delta specs into the main specs.
 
-- [ ] 7.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [ ] 8.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 

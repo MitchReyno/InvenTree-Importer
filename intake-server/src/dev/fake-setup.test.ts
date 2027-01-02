@@ -40,7 +40,6 @@ describe('fake-setup', () => {
       apiUrl: login('api'),
       processingUrl: login('processing'),
       mediaUrl: login('media'),
-      schedulerUrl: login('scheduler'),
       blobRoot: join(root, 'retained/blobs'),
       channelSecret: 'c'.repeat(64) as never,
     }))
@@ -65,7 +64,6 @@ describe('fake-setup', () => {
       assert.deepInclude(state.runnerConfig, {
         runnerDatabaseUrl: login('runner'),
         applyDatabaseUrl: login('apply'),
-        schedulerDatabaseUrl: login('scheduler'),
       })
       assert.strictEqual(state.fakeUrl, login('fake'))
       assert.strictEqual(close.mock.calls.length, 1)

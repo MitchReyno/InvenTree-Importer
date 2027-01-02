@@ -23,6 +23,8 @@ export interface CurrentImage {
   recipeDigest: Buffer
   /** Null while the derivation's decode command has no result. */
   state: DecodeState | null
+  /** The crop's bytes, null while it isn't made. */
+  digest: string | null
 }
 
 /** A lot's latest selection row; one with no items has cleared the lot's images. */
@@ -47,6 +49,7 @@ function currentImage(row: CurrentImageRow): CurrentImage {
     recipeBytes: row.recipe_bytes,
     recipeDigest: row.recipe_digest,
     state: row.state,
+    digest: row.digest?.toString('hex') ?? null,
   }
 }
 

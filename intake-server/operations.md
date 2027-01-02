@@ -18,7 +18,7 @@ Only a separately launched runner receives mutation capability:
 INTAKE_RUNNER_CONFIG="$OWNED_RUNNER_CONFIG" pnpm --filter @invimport/intake-server apply:manual
 ```
 
-The private owner-only JSON config names `runnerDatabaseUrl`, `schedulerDatabaseUrl`, `applyDatabaseUrl`, `gateRoot`, `deploymentId` and an owned-loopback `profile`.
+The private owner-only JSON config names `runnerDatabaseUrl`, `applyDatabaseUrl`, `gateRoot`, `deploymentId` and an owned-loopback `profile`.
 Provision distinct approval/delivery/apply roles using the reviewed grant functions, plus explicit external activation/witness state.
 Never give the web/API role the apply config, source enrollment or migration credential. Startup does not provision this authority.
 Restricted local setup and coherent archive/restore instructions follow below. Use this fixture only for local qualification.
@@ -90,21 +90,21 @@ The explicit maintenance entry point is `pnpm --filter @invimport/intake-server 
 Native PostgreSQL17-compatible `pg_dump` and `pg_restore` must be on PATH. Use only a separately allocated owned database for qualification.
 Tests use the existing owned PostgreSQL17 container's binaries under the service lease; they do not install another stack.
 
-Provide `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_SCHEDULER_DATABASE_URL`, `INTAKE_OP_GATE_ROOT`, `INTAKE_OP_ARCHIVE` and, for media/restore, `INTAKE_OP_BLOB_ROOT` through trusted private environment injection.
-No defaults, environment-file discovery or credential export is supported. App and scheduler URLs must explicitly identify the same local database, the packaged `intake` or an `intake_*` one, with injected credentials; separate scheduler topology is refused.
+Provide `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_GATE_ROOT`, `INTAKE_OP_ARCHIVE` and, for media/restore, `INTAKE_OP_BLOB_ROOT` through trusted private environment injection.
+No defaults, environment-file discovery or credential export is supported. The URL must name a local database, the packaged `intake` or an `intake_*` one, with injected credentials.
 Never put connection settings on command arguments or commit them. The archive contains a custom database dump, exact retained blobs and a versioned manifest bound to the non-secret external deployment identity; credentials, runtime config files, activation, witnesses and physical claims are excluded.
 
 Before maintenance, stop the owned runner/decoder/GC and web processes, reap every physical child and externally disable apply.
 The tool checks the private disabled activation and absence of a physical writer claim. It never disables/enables activation itself, removes a claim, reconciles a witness or restarts a shared service.
 Preserve external witnesses independently across every archive/restore.
 
-Backup acquires share locks over application and scheduler tables, uses an exported PostgreSQL snapshot and verifies every retained blob before exclusively finalizing the manifest.
+Backup acquires share locks over every table, uses an exported PostgreSQL snapshot and verifies every retained blob before exclusively finalizing the manifest.
 Referenced immutable versions and approval/command pins remain retained; no retention deletion or unpinning command is added.
 The manifest uses an explicit 2MiB strict JSON budget; HTTP and worker parsing retain the default 256KiB limit. Limits are 10,000 blobs, 8GiB total retained blob bytes, an 8GiB dump, a 120-second native-tool deadline and bounded stderr.
 A failed attempt leaves its incomplete destination for inspection; it never overwrites an existing archive or automatically cleans evidence.
 
 Restore requires a newly provisioned empty local database named `intake_restore_*` and a new private canonical blob-root path.
-It verifies manifest/version/dump/blob hashes before restore, restores app and scheduler together, rechecks database/store identity and returns `restored-quarantined`.
+It verifies manifest/version/dump/blob hashes before restore, restores the database and its blobs, rechecks database/store identity and returns `restored-quarantined`.
 Paths with symlink parents, active/stranded writer claims, incompatible versions, corrupt bytes and existing destinations are refused.
 Original archive and external evidence remain unchanged. Reprovision restricted role grants and credentials separately; the archive does not contain them.
 Restore never activates apply. It writes a new history identity in the same transaction that publishes the blobs, so a tab opened before the restore can't save into the restored database.
@@ -115,3 +115,18 @@ Preserve database/blobs/external evidence. Once unknown/new schema is present, o
 An archive keeps the sign-in tables without their rows, so everyone signs in again after a restore. It never holds `session-key` or the sign-in client secret.
 From migration `0067` (the history identity) on, take an archive just before deploying, run the migration, then provision the restricted roles' grants again (the web role needs read access to `history_identity`).
 To roll back past it, restore that archive into a fresh database and run the earlier build against it.
+An archive made before migration `0135` has the earlier `bench-intake-archive/1` format and is refused.
+
+## What DBOS left in an existing database
+
+The app no longer uses DBOS. A database it once ran on keeps a `dbos` schema, and a login that owns it. Nothing reads either, and backups include the schema until it goes.
+
+Once every process runs this build, a superuser can remove both. The last two statements name that login. It is the user in the old `INTAKE_AGENT_SCHEDULER_DATABASE_URL`, `schedulerDatabaseUrl` or `schedulerUrl`, whichever the setup had. It has no other use unless someone gave it one.
+
+```sql
+DROP SCHEMA dbos CASCADE;
+DROP OWNED BY <scheduler login>;
+DROP ROLE <scheduler login>;
+```
+
+A `schedulerDatabaseUrl` left in a runner's configuration, or a `schedulerUrl` in a development app's `app.json`, is ignored. A mock app compares its two copies of the runner's configuration, so leave both alone.

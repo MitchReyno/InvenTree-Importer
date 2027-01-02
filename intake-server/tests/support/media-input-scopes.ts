@@ -215,14 +215,13 @@ export async function insertScopeCommand(
   const payload = Buffer.from(canonical({ batchId, manifestDigest }))
   await client.query(
     `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,
-       workflow_id,queue_name,payload_bytes,payload_digest)
-     VALUES($1,$2,$3,$4,'process','owned-media-scope/1',$5,'owned-media-scope',$6,$7)`,
+       payload_bytes,payload_digest)
+     VALUES($1,$2,$3,$4,'process','owned-media-scope/1',$5,$6)`,
     [
       commandId,
       binding.actorId,
       binding.targetId,
       binding.targetContextId,
-      `owned-media-scope:${commandId}`,
       payload,
       sha256(payload),
     ],

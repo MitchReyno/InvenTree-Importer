@@ -15,20 +15,18 @@ const { resolveImport, runtimeImports } = require('./imports.cjs')
 const OWED = {
   sql: 'integration-test',
   route: 'integration-test',
-  workflow: 'integration-test',
   transport: 'integration-test',
   process: 'functional-test',
 }
 
 // A file with one of these is left out of the written-lines rule: only a real database or an
 // assembled app runs most of its lines.
-const UNMEASURED_TRIGGERS = ['sql', 'route', 'workflow']
+const UNMEASURED_TRIGGERS = ['sql', 'route']
 
 // The helpers of the intake server's `src/db/` that run a query. The register lists the rest.
 const QUERY_HELPERS = ['queryDatabase', 'executeDatabaseQuery', 'transaction']
 
 const DATABASE_DIRECTORY = 'src/db/'
-const WORKFLOW_SDK = '@dbos-inc/dbos-sdk'
 const PROCESS_MODULES = ['child_process', 'worker_threads']
 
 const isRouteModule = (file) => /^(?:.+-)?routes\.ts$/.test(basename(file))
@@ -104,7 +102,6 @@ function intakeTriggers(file, text, helpers, resolve) {
   const found = {
     sql: isRepository(file) || callsQuery(source) || importsHelper,
     route: isRouteModule(file),
-    workflow: imports([WORKFLOW_SDK]),
     process: imports(PROCESS_MODULES),
   }
   return Object.keys(OWED).filter((trigger) => found[trigger] === true)

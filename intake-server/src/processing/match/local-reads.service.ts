@@ -71,10 +71,12 @@ export async function contributionReleased(
   config: ContributionScope,
   question: { kind: MatchQuestionKindDto; lotId: string },
 ) {
-  return (
-    question.kind === 'contribution' &&
-    !(await contributionApprovals(client, config, question.lotId)).length
-  )
+  return question.kind === 'contribution' && !(await roundClaims(client, config, question.lotId))
+}
+
+/** Whether an import round claims the lot: one that is running, or that added it. */
+export async function roundClaims(client: PoolClient, config: ContributionScope, lotId: string) {
+  return (await contributionApprovals(client, config, lotId)).length > 0
 }
 
 /** What became of an approved contribution, by the run's own state of its stock create. */

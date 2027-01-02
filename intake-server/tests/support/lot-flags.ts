@@ -4,7 +4,7 @@ import { transaction } from '#/db/database.ts'
 import { previewedCommands } from './previewed-commands.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
-import type { LotFlagsDto } from '@invimport/contracts'
+import type { LotFlagsDto, RestructureDto } from '@invimport/contracts'
 
 import { snapshotOf, type BatchHttp } from './batch-routes.ts'
 import type { Batch } from './lot-pipeline.ts'
@@ -57,25 +57,42 @@ export function resolve(
 
 type ReviewConfig = Parameters<typeof previewedCommands>[1]
 
-/** The operator splits the lot in two, which retires it. */
-export async function splitLot(
-  batch: {
-    fixture: BatchHttp & { db: Pick<Batch['fixture']['db'], 'pool'>; config: ReviewConfig }
-    batchId: string
-  },
-  lotId: string,
+interface RestructuredBatch {
+  fixture: BatchHttp & { db: Pick<Batch['fixture']['db'], 'pool'>; config: ReviewConfig }
+  batchId: string
+}
+
+async function restructure(
+  { fixture, batchId }: RestructuredBatch,
+  change: RestructureDto['change'],
 ) {
-  const { fixture, batchId } = batch
-  const current = await snapshotOf(fixture, batchId)
+  const { revision } = await snapshotOf(fixture, batchId)
   return previewedCommands(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
-    expected_revision: current.revision,
-    change: {
-      kind: 'split_lot',
-      lot_id: lotId,
-      children: [
-        { label: 'Half one', quantity: '1' },
-        { label: 'Half two', quantity: '1' },
-      ],
-    },
+    expected_revision: revision,
+    change,
+  })
+}
+
+/** The operator splits the lot in two, which retires it. */
+export function splitLot(batch: RestructuredBatch, lotId: string) {
+  return restructure(batch, {
+    kind: 'split_lot',
+    lot_id: lotId,
+    children: [
+      { label: 'Half one', quantity: '1' },
+      { label: 'Half two', quantity: '1' },
+    ],
+  })
+}
+
+/** The operator merges the lots into one labelled `Merged`, which retires them. */
+export function mergeLots(batch: RestructuredBatch, lotIds: string[], partSubjectId: string) {
+  return restructure(batch, {
+    kind: 'merge_lots',
+    lot_ids: lotIds,
+    label: 'Merged',
+    quantity: '2',
+    part_subject_id: partSubjectId,
+    confirm_same_physical_contribution: true,
   })
 }
