@@ -38,6 +38,8 @@ PR-A delivers listed preview sizes, skeletons and the larger view. Only the sync
 
 - **Round 5, 2027-01-02, commit 546b3ead7 (fresh Opus 5.6 agent):** 0 blocking, 1 non-blocking, fixed. `ImagePreviewDialog` was the last holder of a failure that outlived its picture, and of a zoom that did. Every `setFailed`, `failedSrc`, `failedPreview` and `useRetriedImage` in `frontend/src` has now been checked: each is keyed by its picture or cleared on selection.
 
+- **Full CI, 2027-01-02, commit c51c85a43:** the policy tier failed because `selectFirstThumbnail` now also reads the preview's width and height, which changes its fingerprint in `table-ownership.json`. The tables, owner and removal filter are the same, so only the fingerprint was regenerated.
+
 ## Open items
 
 - `Introduced`, a worse effect of [#615](https://github.com/MitchReyno/InvenTree-Importer/issues/615): when a resize moves the viewer's rail and the size then needed fails, the viewer says the preview couldn't be loaded instead of keeping the earlier size. It offers a retry. Fixing the remount in #615 removes it, and a second copy of the rule in the viewer would bring back the fault of round 2.
