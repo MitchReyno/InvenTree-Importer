@@ -57,6 +57,6 @@ It SHALL NOT list lots as an editing surface, and it SHALL NOT repeat the Review
 
 #### Scenario: A question on its way
 
-- **GIVEN** an Overview listing only Review items, whose Needs you read is being refreshed
+- **GIVEN** an Overview whose Needs you read holds no questions, whether or not it is being refreshed
 - **WHEN** an agent's new question reaches the Processing read first
-- **THEN** Needs you lists the question, and until its own read is current it never says nothing here needs the operator.
+- **THEN** Needs you lists the question ahead of other items, and never says nothing here needs the operator while it does.

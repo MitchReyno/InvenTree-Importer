@@ -121,6 +121,9 @@ const lots: LotSteps[] = [
   },
 ]
 
+/** The same batch once its question is answered, so both reads hold none. */
+const noQuestions = { ...source, questions: [] }
+
 function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> = {}) {
   return render(
     <ProcessingOverview
@@ -159,6 +162,7 @@ describe('ProcessingOverview', () => {
 
   it('lists Processing’s own items and counts the rest by tab, so together they match the header', () => {
     overview({
+      source: noQuestions,
       attention: {
         ...attention,
         items: [
@@ -187,7 +191,7 @@ describe('ProcessingOverview', () => {
   })
 
   it('never says nothing needs the operator while another tab has items', () => {
-    overview()
+    overview({ source: noQuestions })
     const needs = screen.getByRole('region', { name: 'Needs you' })
 
     expect(needs).toHaveTextContent('Nothing here needs you.')
@@ -238,13 +242,16 @@ describe('ProcessingOverview', () => {
   })
 
   it('says nothing needs the operator only from the attention read', () => {
-    const { unmount } = overview({ attention: { ...attention, items: [] } })
+    const { unmount } = overview({
+      source: noQuestions,
+      attention: { ...attention, items: [] },
+    })
     expect(screen.getByRole('region', { name: 'Needs you' })).toHaveTextContent(
       'Nothing needs you.',
     )
     unmount()
 
-    overview({ attention: undefined, source: { ...source, questions: [] } })
+    overview({ attention: undefined, source: noQuestions })
     const needs = screen.getByRole('region', { name: 'Needs you' })
     expect(needs).toHaveTextContent('Updating…')
     expect(needs).not.toHaveTextContent(/Nothing needs you|No open questions/)

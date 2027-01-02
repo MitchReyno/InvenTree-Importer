@@ -14,6 +14,8 @@ None.
 
 - **2027-01-03T15:30+11:00, PR-A, round 3 (GPT-6.2 Sol on d98dc05a1):** Two blocking, one not, all fixed. The card said nothing here needs the operator from a list still being refreshed. The work picker named both steps, but Match can allow only one, so it is now "Queue work for chosen lots" and its help says what decides. The all-sessions link overlapped the one above it on a phone. The first is the third case of one class, so the card now has one rule: only a current and whole list says that nothing waits. A test runs it over every mix of standing, truncation and rows.
 
+- **2027-01-03T16:20+11:00, PR-A, round 4 (GPT-6.2 Sol on fa72e355b):** One blocking, pre-existing, one not, both fixed. Two current reads taken either side of a new question could hide it. `projectAttention` and `retainedJobsSource` both take every open question of the batch's jobs, so they can't differ for long, and the card now shows a question that either holds. Such a question also came after failed work; questions now lead.
+
 ## Open items
 
 None.

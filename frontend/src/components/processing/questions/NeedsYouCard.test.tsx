@@ -54,7 +54,7 @@ test('a failed read says what is missing, and never that nothing is', () => {
   expect(none).toHaveTextContent(/so Review and Changes items are not listed\.$/)
 })
 
-test('once read, the counted items replace the agents’ own', () => {
+test('a current list outranks a Processing read that is behind', () => {
   // The list reads only the items.
   const attention = { items: [] as unknown[] } as BatchAttentionDto
   const source = { questions: [question] } as unknown as ProcessingSource
@@ -64,7 +64,7 @@ test('once read, the counted items replace the agents’ own', () => {
       attention={attention}
       standing="current"
       source={source}
-      sourceStanding="current"
+      sourceStanding="updating"
     />,
   )
 
@@ -144,11 +144,14 @@ test.each(mixes)(
 
     // Only a current and whole list says that nothing waits.
     expect(/Nothing (here )?needs you/.test(container.textContent)).toBe(complete && rows === 0)
-    // A question Processing holds is never missing while the list may be behind, nor shown twice.
+    // A question in either current read is shown, once, ahead of anything else.
     const shown = screen.queryAllByRole('link', { name: /Which variant/ }).length
     const listed = items.includes(listedQuestion)
-    const early = asks && !complete && sourceStanding === 'current'
+    const early = asks && sourceStanding === 'current'
     expect(shown).toBe(listed || early ? 1 : 0)
+    if (shown) {
+      expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Which variant is this?')
+    }
     // The count beside the title is the rows below it, or absent.
     const count = container.querySelector('h2')!.nextElementSibling?.textContent
     expect(count ?? '').toBe(truncated || rows === 0 ? '' : String(rows))

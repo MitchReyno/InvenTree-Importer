@@ -52,12 +52,18 @@ export function NeedsYouCard({
     // Only a current and whole list can say that nothing waits. Any other can be missing an item.
     const complete = standing === 'current' && !attention.items_truncated
     const listed = tabRows(attention, 'processing')
-    // A question can reach the Processing read first, so any the list doesn't have yet are added.
+    // Both reads hold every open agent question, so they differ only when one is a moment behind.
+    // Neither says which, and a question shown once too long is safer than one left out.
     const early =
-      complete || sourceStanding !== 'current'
-        ? []
-        : asked.filter(({ href }) => !listed.some((row) => row.href === href))
-    const here = [...listed, ...early]
+      sourceStanding === 'current'
+        ? asked.filter(({ href }) => !listed.some((row) => row.href === href))
+        : []
+    // Only questions name their step; they lead the list.
+    const here = [
+      ...listed.filter(({ step }) => step),
+      ...early,
+      ...listed.filter(({ step }) => !step),
+    ]
     const elsewhere = OTHER_TABS.map((other) => ({
       ...other,
       rows: tabRows(attention, other.tab),
