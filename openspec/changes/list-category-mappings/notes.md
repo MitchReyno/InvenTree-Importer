@@ -11,3 +11,9 @@
   - A test fixture and the design said more than InvenTree's recording shows, and design D4 was true only of Records.
   - Pre-existing, filed as #1954: Capture's form keeps a mapping chosen for an earlier category or template.
 - 2027-01-02T17:19:02+11:00 Impact check before round 2. The filter had no other reader. The status has one place, and each of its five cases has a test but the two that say a read is under way.
+- 2027-01-02T17:29:38+11:00 Review round 2 (Claude Opus 5.6, `d7e0097ed`): nothing blocking, four points, all fixed.
+  - Introduced: a template's replacement showed "No mapping" beside a mapping InvenTree had, and didn't say so.
+  - Introduced: the template form could ask InvenTree about every category at once.
+  - Introduced: the server's README and one promised test were missing.
+  - Pre-existing, and easier to reach here: a mapping read again for another pair was still offered for its old one. The batch's latest read of it now decides, in `mappingsFor`, as it does for companies and templates.
+- 2027-01-02T17:29:38+11:00 Impact check before round 3. `mappingsFor` has three readers, found by search: this picker, the template form and `linkChoices`. All want only mappings that still hold. A choice made from an earlier read of the same pair stays listed. A read that waits behind others is bounded by their own five-second limit.

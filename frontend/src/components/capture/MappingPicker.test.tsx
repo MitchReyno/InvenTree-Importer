@@ -52,6 +52,7 @@ test('InvenTree’s mapping of the pair is listed after the batch’s own, and r
   await user.click(picker('Mapping'))
   await screen.findByRole('option', { name: OPTION })
   expect(offered()).toEqual([DRAFTED.label, OPTION])
+  expect(screen.getByText(/^InvenTree has a mapping .* Choose it from the list\.$/)).toBeVisible()
   expect(onChange).not.toHaveBeenCalled()
 
   await user.click(screen.getByRole('option', { name: OPTION }))

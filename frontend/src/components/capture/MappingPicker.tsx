@@ -27,6 +27,7 @@ export function MappingPicker({
   category,
   template,
   choices,
+  value,
   onChange,
   onReading,
   status,
@@ -58,12 +59,12 @@ export function MappingPicker({
     .filter((mapping) => mapping.template_pk === template)
     .map(({ pk }) => ({ value: `${UNREAD}${pk}`, label: `${name} (#${pk})` }))
 
-  function choose(value: string) {
-    if (value.startsWith(UNREAD)) {
-      void read('category_parameter', { pk: value.slice(UNREAD.length), name })
+  function choose(next: string) {
+    if (next.startsWith(UNREAD)) {
+      void read('category_parameter', { pk: next.slice(UNREAD.length), name })
     } else {
       cancel()
-      onChange(value)
+      onChange(next)
     }
   }
 
@@ -74,6 +75,9 @@ export function MappingPicker({
     searched = `InvenTree can’t be read, so only ${mappings ? 'mappings already loaded' : 'this batch’s mappings'} are listed.`
   } else if (unread && mappings && !found.length) {
     searched = 'InvenTree has no mapping for this template in this category.'
+  } else if (found.length && !value) {
+    searched =
+      'InvenTree has a mapping for this template in this category. Choose it from the list.'
   } else if (unread && !mappings && !disabled) {
     searched = 'Reading this category’s mappings from InvenTree…'
   }
@@ -84,6 +88,7 @@ export function MappingPicker({
         {...props}
         noun="mappings"
         choices={[...choices, ...found]}
+        value={value}
         disabled={disabled}
         onChange={choose}
         onReselect={cancel}

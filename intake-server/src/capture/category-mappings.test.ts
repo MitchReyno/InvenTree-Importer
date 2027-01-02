@@ -1,4 +1,4 @@
-import { assert, describe, expect, test } from 'vitest'
+import { assert, describe, expect, test, vi } from 'vitest'
 import { validate } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
@@ -59,5 +59,35 @@ describe('category mappings', () => {
       log.records.map((record) => [record.event, record.reason]),
       [['category_mappings_read_failed', 'over_bound']],
     )
+  })
+
+  test('a category InvenTree doesn’t have has none, though InvenTree answers with every mapping', async () => {
+    // `CategoryParameterList`, part/api.py.
+    const rows = [{ pk: '311', category: '81', template: '201' }]
+    const { read } = reading({ kind: 'found', count: 1, rows })
+    assert.deepEqual((await read('99')).mappings, [])
+  })
+
+  test('categories are read one at a time, and a failed read doesn’t stop the next', async (t) => {
+    captureLogs(t)
+    const asked: string[] = []
+    const answers: ((answer: MatchListResult<MatchCategoryParameter>) => void)[] = []
+    const list = (operation: { category: string }) => {
+      asked.push(operation.category)
+      return new Promise<MatchListResult<MatchCategoryParameter>>((resolve) =>
+        answers.push(resolve),
+      )
+    }
+    const read = categoryMappings({
+      targetContextId: CONTEXT,
+      list: list as unknown as Parameters<typeof categoryMappings>[0]['list'],
+    })
+    const [first, second] = [read('81'), read('82')]
+    await vi.waitFor(() => assert.deepEqual(asked, ['81']))
+    answers[0]({ kind: 'unavailable', reason: 'transport' })
+    await expect(first).rejects.toMatchObject({ code: 'catalogue_unavailable' })
+    await vi.waitFor(() => assert.deepEqual(asked, ['81', '82']))
+    answers[1]({ kind: 'found', count: 0, rows: [] })
+    assert.deepEqual((await second).mappings, [])
   })
 })

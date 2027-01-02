@@ -6,7 +6,7 @@
 
 ## Goals and constraints
 
-- The picker never chooses by itself, even when there is one mapping.
+- The picker never chooses by itself, even when there is one mapping. It says there is one to choose.
 - A failed read leaves the batch's own mappings choosable, and says so.
 - A read for an earlier category or template never becomes the choice for a later one.
 - InvenTree is only read.
@@ -15,7 +15,7 @@
 
 ### D1. One route lists a category's own mappings
 
-`GET /api/v1/batches/{id}/categories/{category_pk}/mappings` answers with each mapping's ID and its template's. It makes the same checks as the catalogue routes before and after the read.
+`GET /api/v1/batches/{id}/categories/{category_pk}/mappings` answers with each mapping's ID and its template's. It checks the batch and target as the catalogue routes do, before and after the read. Categories are read one at a time, because the template form can ask for many at once.
 
 Mappings of other categories are dropped on the server. That covers both a parent's, which the save would refuse, and the whole list InvenTree gives for a category it doesn't have.
 
