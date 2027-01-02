@@ -32,6 +32,8 @@ None.
 
 - **2027-01-04T00:20+11:00, PR-B, round 5 (GPT-6.2 Sol on f4cb59319):** None blocking, three not, all fixed. Focus is now handed over on the command's own answer, which replaces the tracking added in rounds 1 and 3, so a refusal of any kind leaves nothing waiting. An Examine group says "Identified" only when each of its rows does, through the shared rule. An unresolved identity that carries an MPN names it as proposed.
 
+- **2027-01-04T01:00+11:00, PR-B, round 6 (GPT-6.2 Sol on 8cb18ebf1):** None blocking. One test gave an MPN without the evidence the contract requires with it; it now has some.
+
 ## Open items
 
 - Pre-existing: #2008, a failed attention read drops a Match question from Needs you.

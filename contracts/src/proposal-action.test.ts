@@ -63,11 +63,14 @@ describe('proposalAction', () => {
       action({ schema_version: 'research-identity/1', ...fields })
 
     for (const resolution of ['resolved', 'unresolved']) {
-      assert.deepEqual(identity({ resolution, mpn: 'BC547B' }), {
-        did: 'proposed',
-        what: 'BC547B',
-        named: true,
-      })
+      assert.deepEqual(
+        identity({ resolution, mpn: 'BC547B', mpn_evidence: { confidence: 'high', sources: [] } }),
+        {
+          did: 'proposed',
+          what: 'BC547B',
+          named: true,
+        },
+      )
     }
     assert.strictEqual(identity({ resolution: 'resolved' }).did, 'checked')
     assert.strictEqual(identity({ resolution: 'unresolved' }).did, 'couldn’t confirm')
