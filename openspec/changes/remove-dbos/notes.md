@@ -159,13 +159,16 @@ The full tiers failed on tests only.
 | A create whose commit is never acknowledged isn't sent, and is unknown                    | `executor-dbos.integration.test.ts`                           | `executor.integration.test.ts`                                          |
 | An approval whose commit is never acknowledged adopts the original run                    | `executor-dbos.integration.test.ts`                           | `approve-preparation.service.integration.test.ts`, which already had it |
 | A command is delivered once, with its full payload and version                            | `delivery.service` tests, `executor-dbos.integration.test.ts` | Gone. An attempt still checks the command against its run               |
+| A recovery's workflow is named for its dispatch                                           | `recovery-command.test.ts`                                    | Gone, with the workflow ID                                              |
 | Migration `0134` settles the dispatches DBOS took                                         | `dispatches-dbos-took-migration.integration.test.ts`          | Gone. Its statements can't run again after `0135`, and it can't change  |
 
 ### Review
 
 **Round 1**, an independent reviewer on `88cdaf266`: the code, migration and grants are sound. Two blocking findings, both introduced here and fixed.
 
-- `executor-dbos.functional.test.ts` was deleted for its name. It uses nothing of DBOS, and it alone failed when a supervisor was made to steal a held claim. It is back under its subject's name, with the lost acknowledgement case.
+- `executor-dbos.functional.test.ts` was deleted for its name. It uses nothing of DBOS, and it alone, among the suites run, failed when a supervisor was made to steal a held claim. It is back under its subject's name, with the lost acknowledgement case.
 - BI-033 still counted eight role kinds.
 
 Three small corrections to guides and notes went with them.
+
+**Round 2**, the same reviewer on `7452fd1bf`: closed, nothing blocking. Every other deleted test file was compared with the table above. Two wording nits in these notes are corrected.
