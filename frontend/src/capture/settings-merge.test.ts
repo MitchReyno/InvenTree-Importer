@@ -200,6 +200,59 @@ describe('a kept edit', () => {
   })
 })
 
+describe('a permission for a supplier', () => {
+  const base = held({}, [company({}, OTHER)])
+  const mine = held({ supplier: names(OTHER) }, [company({ description: 'Mine' }, OTHER)])
+
+  const describedTo = (description: string) =>
+    held({ supplier: names(OTHER) }, [company({ description }, OTHER)])
+
+  it('ends with the record as it was first seen, though no setting named it then', () => {
+    const saved = held({}, [company({ description: 'Theirs' }, OTHER)])
+    const kept = merge(edited(base, mine), saved, ALL).draft
+    const changed = afterChange({ ...kept, values: describedTo('Mine, more') })
+    expect(changed.base.drafts).toEqual(base.drafts)
+    expect(merge(changed, saved).conflicts).toEqual(['supplier'])
+  })
+
+  it('ends for a record no longer chosen, so that choosing it again asks again', () => {
+    const saved = held({}, [company({ name: 'Theirs' }, OTHER)])
+    const kept = merge(edited(base, mine), saved, ALL).draft
+    const unchosen = afterChange({ ...kept, values: held({}, [...mine.drafts]) })
+    expect(unchosen.kept).toEqual({})
+    const again = afterChange({ ...unchosen, values: mine })
+    expect(merge(again, saved).conflicts).toEqual(['supplier'])
+  })
+
+  it('ends for one that replaced a new supplier, which is then as it was typed', () => {
+    const named = (value: Partial<Company['value']>) =>
+      held({ supplier: names(COMPANY) }, [company(value)])
+
+    const typed = company({ also_manufacturer: true })
+    const other = held({ supplier: names(OTHER) }, [typed, company({}, OTHER)])
+    const saved = held({}, [company({ description: 'Theirs' })])
+    const { draft } = merge(edited(named({}), other), saved, ALL)
+    const again = afterChange({
+      ...draft,
+      values: held({ supplier: names(COMPANY) }, [...draft.values.drafts]),
+    })
+    expect(again.values.drafts).toContainEqual(typed)
+    expect(again.base).toEqual(named({}))
+  })
+
+  it('covers the field of another client that it was given with', () => {
+    const named = (value: Partial<Company['value']>) =>
+      held({ supplier: names(COMPANY) }, [company(value)])
+
+    const saved = named({ description: 'Theirs', also_manufacturer: true })
+    const { draft } = merge(edited(named({}), named({ description: 'Mine' })), saved, ALL)
+    const titled = held({ ...draft.values.settings, title: 'Mine' }, [...draft.values.drafts])
+    const after = afterChange({ ...draft, values: titled })
+    expect(after.kept).toEqual(draft.kept)
+    expect(after.base).toEqual(saved)
+  })
+})
+
 describe('a supplier and its new record', () => {
   const named = (value: Partial<Company['value']>, absent = false) =>
     held({ supplier: names(COMPANY, absent) }, [company(value)])
@@ -534,6 +587,67 @@ describe('a confirmed save', () => {
     }
     const after = afterSave(edited(held(), values), change, saved)
     expect(after).toEqual(edited(saved, values))
+  })
+
+  it('leaves a later edit of a new supplier based on the server’s form of it', () => {
+    const named = (description: string) =>
+      held({ supplier: names(COMPANY) }, [company({ description })])
+
+    const draft = edited(named(''), named('Mine!'))
+    const change = {
+      settings: {},
+      drafts: [{ ...company({ description: 'Mine' }), base: company().value }],
+    }
+    expect(afterSave(draft, change, named('Mine.'))).toEqual(edited(named('Mine.'), draft.values))
+  })
+
+  describe('that drops a new supplier, picked again since', () => {
+    const existing = {
+      absent: false,
+      selection: {
+        mode: 'existing' as const,
+        reference: {
+          observation_id: OTHER,
+          target_context_id: SHELF,
+          model: 'company' as const,
+          pk: '7',
+        },
+      },
+    }
+    const typed = company({ also_manufacturer: true })
+    const draft = edited(
+      held({ supplier: names(COMPANY) }, [company()]),
+      held({ supplier: names(COMPANY) }, [typed]),
+    )
+    const change = {
+      settings: { supplier: { base: names(COMPANY), value: existing } },
+      drafts: [{ ...company(), base: company({ description: 'Theirs' }).value, value: null }],
+    }
+
+    it('takes another client’s edit to it in, where a Part keeps it', () => {
+      const saved = held({ supplier: existing }, [company({ description: 'Theirs' })])
+      const after = afterSave(draft, change, saved)
+      const both = company({ description: 'Theirs', also_manufacturer: true })
+      expect(after.values.drafts).toEqual([both])
+      expect(after.base).toEqual(saved)
+    })
+
+    it('leaves an edit to the same field of it for the operator to decide', () => {
+      const mine = {
+        ...draft,
+        values: held(draft.values.settings, [company({ description: 'Mine' })]),
+      }
+      const saved = held({ supplier: existing }, [company({ description: 'Theirs' })])
+      const after = afterSave(mine, change, saved)
+      expect(after.values).toEqual(mine.values)
+      expect(after.base.drafts).toEqual([company()])
+      expect(merge(after, saved).conflicts).toEqual(['supplier'])
+    })
+
+    it('bases it on nothing once it has gone, so that it is sent whole', () => {
+      const after = afterSave(draft, change, held({ supplier: existing }))
+      expect(after).toEqual(edited(held({ supplier: existing }), draft.values))
+    })
   })
 
   it('bases the instructions on the text sent', () => {

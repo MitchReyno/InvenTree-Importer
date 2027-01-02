@@ -82,6 +82,10 @@ The supplier and its new record are one setting here, and so are the location an
 
 A confirmed save settles only the settings and records it sent. After a permission ends, `base` can be older than the batch, so the rest of a supplier can hold another client's change that nobody here has seen.
 
+A new supplier that the settings no longer use stays in the batch while a Part names it, and can be picked again. Dropping one says nothing of what it holds by then, so a confirmed drop leaves its `base` as it was. While a permission names it, both copies of it stay as they are. When the permission ends, its `base` goes back with the rest, even where nothing else is left unsaved. Once nothing here names it, it is shown as saved.
+
+`settingsEdit` compares every record it is given. So the page gives it only the records its settings use.
+
 The purchase order is three settings here: which order and whether it is on, Receiving, and Lots without a number. They are sent as one.
 
 Each part of a setting is compared with what that part was taken from, before any other part is merged. Only the parts in conflict keep their earlier `base` when permission is given. Otherwise a second refusal, or the first order both clients turn on, would take an edit for no edit. Until an order has been saved there is no `base` for part of one, so it stays empty while any part is refused.
@@ -121,42 +125,43 @@ Nothing new is persisted. On the page:
 
 ### Event orders
 
-| Order                                                      | Outcome                                                                                                       |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| The batch is read before or after its review               | Instructions follow only a review at the page's revision or later                                             |
-| An edit is put back, no conflict                           | Nothing to send; the form follows the newest batch                                                            |
-| An edit is put back while its save is on its way           | The confirmed value becomes `base`, and the put-back value is sent as a new edit                              |
-| The same, for a kept edit                                  | The field shows the value Keep replaced, and that is sent                                                     |
-| A kept edit is changed before its save is answered         | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again                 |
-| A put-back or an edit during either of Keep's reads        | Put back: it follows. Edited: the conflict stays                                                              |
-| A logo chosen during either of Keep's reads                | The conflict stays, and Keep waits for the logo                                                               |
-| Another save between Keep's reads, or after them           | Refused, by the revision or by the value                                                                      |
-| Composing when Keep's reads answer                         | The conflict stays                                                                                            |
-| Composing when a newer batch or review arrives             | Nothing follows until composing ends                                                                          |
-| The page's own save confirmed while composing              | Only sent settings move, and the text stays                                                                   |
-| A settings reply lost, then others save, then Retry        | The same request gives its first answer; a waiting edit is then refused                                       |
-| The same, for instructions                                 | Nothing is saved again. The answer is the review as it is by then, and only this page's own text moves `base` |
-| Keep pressed again after its save was refused              | The edits only made here are still edits, and are sent again                                                  |
-| A logo upload confirmed while composing instructions       | Both are sent once composing ends                                                                             |
-| Both clients first turn on a purchase order                | Each of its choices that differs is a conflict                                                                |
-| A photo added elsewhere before a logo upload               | The upload reads the media revision first. One added between the two refuses it, and it sends itself again    |
-| Retry finds the request was never saved                    | It is saved, or refused as a conflict                                                                         |
-| A save refused for another reason                          | The edit stays; the next change is a new payload                                                              |
-| Connection or access lost                                  | Edits wait, and are compared when they are sent                                                               |
-| A logo upload against a record renamed elsewhere           | The logo joins the operator's record. Its save is refused, and Keep leaves the operator's name and logo       |
-| A logo upload confirmed while its record's save is waiting | It joins the record and is sent with it                                                                       |
-| The same, once the record's save was sent                  | It joins the record and is sent in the next save                                                              |
-| A new supplier dropped here and edited elsewhere           | Refused; Keep allows it                                                                                       |
-| The same, replaced by one that a Part names                | Refused; Keep allows it                                                                                       |
-| Another setting is saved while a logo waits                | The supplier and its logo are untouched                                                                       |
-| A logo chosen after Keep, before the kept save is sent     | The kept save goes as it is. If the logo joins first, permission ends and the operator is asked again         |
-| An upload is refused, or dropped                           | The supplier is as it was, and Keep is available again                                                        |
-| An upload hangs, or its answer is lost, during a conflict  | Unconfirmed after the time limit. Retry or dropping it frees Keep                                             |
-| The supplier is replaced while its logo uploads            | The logo joins the record it was chosen for, which no save sends                                              |
-| A new supplier edited here and dropped elsewhere           | A conflict; Keep brings it back with the edit                                                                 |
-| A Part's new supplier chosen here and edited elsewhere     | Compared through the record it names                                                                          |
-| A purchase order made since                                | Its settings go back to what is saved, base included                                                          |
-| Discard                                                    | `values` go back to `base`, then follow                                                                       |
+| Order                                                                             | Outcome                                                                                                       |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The batch is read before or after its review                                      | Instructions follow only a review at the page's revision or later                                             |
+| An edit is put back, no conflict                                                  | Nothing to send; the form follows the newest batch                                                            |
+| An edit is put back while its save is on its way                                  | The confirmed value becomes `base`, and the put-back value is sent as a new edit                              |
+| The same, for a kept edit                                                         | The field shows the value Keep replaced, and that is sent                                                     |
+| A kept edit is changed before its save is answered                                | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again                 |
+| A put-back or an edit during either of Keep's reads                               | Put back: it follows. Edited: the conflict stays                                                              |
+| A logo chosen during either of Keep's reads                                       | The conflict stays, and Keep waits for the logo                                                               |
+| Another save between Keep's reads, or after them                                  | Refused, by the revision or by the value                                                                      |
+| Composing when Keep's reads answer                                                | The conflict stays                                                                                            |
+| Composing when a newer batch or review arrives                                    | Nothing follows until composing ends                                                                          |
+| The page's own save confirmed while composing                                     | Only sent settings move, and the text stays                                                                   |
+| A settings reply lost, then others save, then Retry                               | The same request gives its first answer; a waiting edit is then refused                                       |
+| The same, for instructions                                                        | Nothing is saved again. The answer is the review as it is by then, and only this page's own text moves `base` |
+| Keep pressed again after its save was refused                                     | The edits only made here are still edits, and are sent again                                                  |
+| A logo upload confirmed while composing instructions                              | Both are sent once composing ends                                                                             |
+| Both clients first turn on a purchase order                                       | Each of its choices that differs is a conflict                                                                |
+| A photo added elsewhere before a logo upload                                      | The upload reads the media revision first. One added between the two refuses it, and it sends itself again    |
+| Retry finds the request was never saved                                           | It is saved, or refused as a conflict                                                                         |
+| A save refused for another reason                                                 | The edit stays; the next change is a new payload                                                              |
+| Connection or access lost                                                         | Edits wait, and are compared when they are sent                                                               |
+| A logo upload against a record renamed elsewhere                                  | The logo joins the operator's record. Its save is refused, and Keep leaves the operator's name and logo       |
+| A logo upload confirmed while its record's save is waiting                        | It joins the record and is sent with it                                                                       |
+| The same, once the record's save was sent                                         | It joins the record and is sent in the next save                                                              |
+| A new supplier dropped here and edited elsewhere                                  | Refused; Keep allows it                                                                                       |
+| The same, replaced by one that a Part names                                       | Refused; Keep allows it                                                                                       |
+| A kept choice of another supplier is undone, before or after its save is answered | The first supplier is compared with what was seen of it, and the operator is asked again                      |
+| Another setting is saved while a logo waits                                       | The supplier and its logo are untouched                                                                       |
+| A logo chosen after Keep, before the kept save is sent                            | The kept save goes as it is. If the logo joins first, permission ends and the operator is asked again         |
+| An upload is refused, or dropped                                                  | The supplier is as it was, and Keep is available again                                                        |
+| An upload hangs, or its answer is lost, during a conflict                         | Unconfirmed after the time limit. Retry or dropping it frees Keep                                             |
+| The supplier is replaced while its logo uploads                                   | The logo joins the record it was chosen for, which no save sends                                              |
+| A new supplier edited here and dropped elsewhere                                  | A conflict; Keep brings it back with the edit                                                                 |
+| A Part's new supplier chosen here and edited elsewhere                            | Compared through the record it names                                                                          |
+| A purchase order made since                                                       | Its settings go back to what is saved, base included                                                          |
+| Discard                                                                           | `values` go back to `base`, then follow                                                                       |
 
 ### Tried on paper
 

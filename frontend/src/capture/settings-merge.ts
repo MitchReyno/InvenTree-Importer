@@ -268,13 +268,18 @@ export function mergeSaved(
 }
 
 /**
- * New records no unit names, such as one a Part names, are shown and compared as saved. One no
- * longer saved stays in the values alone, and no save sends a record that no setting uses.
+ * New records that neither a unit nor a permission names, such as one a Part names, are shown and
+ * compared as saved. A permission's are still what it goes back to when it ends. One no
+ * longer saved stays in the values alone. The page sends no record that its settings don't use.
  */
 function withOtherRecords(draft: SettingsDraft, saved: Held): SettingsDraft {
-  const { values, base } = draft
-  const named = recordsNamed('supplier', values, base)
-  recordsNamed('default_location', values, base).forEach((id) => named.add(id))
+  const { values, base, kept } = draft
+  const named = new Set<string>()
+  for (const unit of ['supplier', 'default_location'] as const) {
+    const permission = kept[unit]
+    const held = permission ? [values, base, permission.before] : [values, base]
+    recordsNamed(unit, ...held).forEach((id) => named.add(id))
+  }
   const others = saved.drafts.filter(({ draft_id: id }) => !named.has(id))
   return {
     ...draft,
@@ -284,6 +289,13 @@ function withOtherRecords(draft: SettingsDraft, saved: Held): SettingsDraft {
       drafts: [...base.drafts.filter(({ draft_id: id }) => named.has(id)), ...others],
     },
   }
+}
+
+/** `base` with each new record a permission was for, and `values` no longer name, as it was before. */
+function withUnusedAsBefore(unit: Unit, { values, base }: SettingsDraft, permission: Permission) {
+  const used = recordsNamed(unit, values)
+  const unused = [...recordsNamed(unit, permission.draft)].filter((id) => !used.has(id))
+  return unused.reduce((held, id) => withRecord(held, id, recordOf(permission.before, id)), base)
 }
 
 const withPermissionEnded = (
@@ -320,7 +332,7 @@ export function afterChange(draft: SettingsDraft): SettingsDraft {
     const same = comparing(unit, values)
     const kept = without(next.kept, unit)
     if (same(values, base)) {
-      next = { ...next, kept }
+      next = { ...next, base: withUnusedAsBefore(unit, next, permission), kept }
       continue
     }
     const standing = permissionStanding(values, permission, { same })
@@ -348,12 +360,19 @@ function unitsSent({
   return sent
 }
 
-/** `into` with what a save changed, each setting and new record as `from` has it. */
+/**
+ * `into` with what a save changed, each setting and new record as `from` has it. A record it
+ * dropped that is still `saved`, because a Part names it, stays as it was: dropping one says
+ * nothing of what it holds by then.
+ */
 function withSent(
   into: Held,
-  { settings, drafts }: Pick<CaptureBatchSettingsChangeDto, 'settings' | 'drafts'>,
+  change: Pick<CaptureBatchSettingsChangeDto, 'settings' | 'drafts'>,
   from: Held,
+  saved: Held,
 ): Held {
+  const { settings } = change
+  const drafts = change.drafts.filter(({ draft_id: id, value }) => value ?? !recordOf(saved, id))
   const names = Object.keys(settings) as (keyof BatchSettings)[]
   const sent = Object.fromEntries(names.map((name) => [name, from.settings[name]]))
   return drafts.reduce((held, { draft_id: id }) => withRecord(held, id, recordOf(from, id)), {
@@ -383,10 +402,10 @@ export function afterSave(
 
   const withoutSent = (kept: SettingsDraft['kept']) => [...sent].reduce(without, kept)
 
-  const base = withSent(draft.base, change, asSent)
+  const base = withSent(draft.base, change, asSent, saved)
   const own = mergeSaved(
     { ...draft, base, kept: withoutSent(draft.kept) },
-    withSent(base, change, saved),
+    withSent(base, change, saved, saved),
     { units: SETTINGS_UNITS.filter((unit) => sent.has(unit)), permitted: sent },
   ).draft
   return mergeSaved({ ...own, kept: withoutSent(own.kept) }, saved, {
