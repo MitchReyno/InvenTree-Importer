@@ -834,6 +834,73 @@ describe('when a round stops asking for somebody', () => {
     }
   })
 
+  test('a split lot’s change asks once one half’s round failed too and that half is excluded', async (t) => {
+    const { a, change, asks, ...batch } = await stoppedChange(t, REFUSED_PRICE)
+    const { fixture, batchId } = batch
+    await splitLot(batch, a)
+    const { lots } = await snapshotOf(fixture, batchId)
+    const half = lots.find(({ label }) => label === 'Half one')!.id
+    await batch.decide(half)
+    await confirmImages(fixture, batchId, half, null, await crops(fixture, batchId, half, 1))
+    const held = { ...tolerance, data: '2%' }
+    await batch.accepted(batch.valueChange(held, '1%', { lot_id: half }))
+    await batch.price(REFUSED_PRICE, half)
+    await batch.decide(half)
+    const runId = await batch.approved(await batch.prepared([half]))
+    await batch.setValue(tolerance, '3%')
+    await batch.apply(runId)
+    await finishRound(fixture.db.pool, batch, runId)
+
+    await batch.accepted({ kind: 'lot_exclusion', lot_id: half, reason: 'Counted twice' })
+    assert.notProperty(await change(), 'prepared_again')
+    assert.notProperty(await change(), 'needs_nobody')
+    assert.isTrue(await asks())
+  })
+
+  test('a made Part’s missing maker asks once a later round failed to add it too, whatever its lot', async (t) => {
+    const fixture = await stageFixture(t, { categories: [{ pk: 81, name: 'Components' }] })
+    const company = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
+    await fixture.fake.seedCatalogue({ companies: [company] })
+    const { batchId, lots } = await draftLots(fixture)
+    const [a] = lots as [string, string]
+    await settle(fixture)
+    const [image, photo] = await crops(fixture, batchId, a, 2)
+    await confirmImages(fixture, batchId, a, image!, [photo!])
+    const page = pages(fixture, batchId, a)
+    const rounds = importRounds(fixture, {
+      prepared: (selected = [a]) => prepared(fixture, batchId, selected),
+      approve: approveOf(fixture),
+    })
+    const losing = async (maker: string) => {
+      const runId = await rounds.approved(await prepared(fixture, batchId, [a]))
+      await loseSends(fixture.db.pool, rounds, runId, (kind) =>
+        [maker, 'create_stock'].includes(kind),
+      )
+      return runId
+    }
+    const first = await losing('manufacturer')
+    const step = async (kind: string) =>
+      (await page.effects(first)).find((item) => item.kind === kind)!
+    const made = (await step('create_part')).remote_pks[0]!
+
+    await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a] })
+    await settle(fixture)
+    await answer(fixture, batchId, a, 'fill_gaps_1')
+    await edit(fixture, batchId, {
+      kind: 'confirm_company_part',
+      lot_id: a,
+      part_pk: made,
+      role: 'manufacturer',
+      choice: { company: await observe(fixture, batchId, 'company', MAKER), number: MPN },
+      base: null,
+    })
+    const second = await losing('add_manufacturer_part')
+    await edit(fixture, batchId, { kind: 'lot_exclusion', lot_id: a, reason: 'Counted twice' })
+    assert.isNull(roundNeed(await page.run(second)))
+    assert.notProperty(await step('manufacturer'), 'prepared_again')
+    assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
+  })
+
   test('a supplier part of a manufacturer part InvenTree has goes again for its own lot only', async (t) => {
     const batch = await releasedBatch(t)
     const { a, fixture, batchId, companyPart, accepted } = batch

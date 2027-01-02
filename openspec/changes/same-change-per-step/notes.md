@@ -232,6 +232,12 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Pass over the fix:** read each step in `same-change.ts` that goes by its lot. Stock, barcode, tags and note already end once a later round has the new lot, because they aren't files. Files on a Part have the Part as their place, so a new lot's round matches. Read every use of `prepared_again`. **Tried:** both halves with the photo, one with another, one choosing it again after it was added, two lots merged, and a later round that failed too and whose lot was then split. Taking the match out failed both new tests. Letting one half's round answer for the other failed the split one.
   - Left: while a split or merged lot's later round has failed, both rounds ask for its stock, tags, note and barcode. There is still something to do, and adding the lot ends both. Pre-existing.
 
+- **2027-01-02T18:58+11:00, round 31 (`a79f89cb0`, a new agent on Claude Opus 5.6), one blocking, Introduced, fixed.** A round made a new Part without its manufacturer part, a later round failed to add it to the Part as an existing one, and the lot was then excluded. Neither round asked. `main` goes on asking in the first.
+  - **Cause:** #1952 ends a step in the earlier round although the later one failed. This change recognises more later rounds as the same change, so it let more of them do that. Round 28 found the same for orders.
+  - **Fix:** `takesUp`. A later round that never made the change ends the step only where `main` would: the same operation key, for a lot the step was planned for. What is left of #1952 is then no more than on `main`.
+  - **Pass over the fix:** compared each way `sameChange` matches more than `main`: another kind once the Part is made, a fill and a change, two of the batch's Parts that are one, the same bytes uploaded again, and a round of a half only. A failed round now ends none of them. **Found and fixed:** the last one, which the review didn't list. `lotsSentFile` keeps matching a failed round, because that round judges the file by the same lots. **Tried:** the reported case and the half, in PostgreSQL. Without the rule both tests fail, and with only the key compared the half's fails.
+  - Both rounds can now ask for one change after the second failed under another key, as on `main`.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

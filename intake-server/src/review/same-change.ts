@@ -559,12 +559,15 @@ export function plannedWrite(
   }
 }
 
-/** What each step of a plan writes, its stock lines included. */
-export function plannedWrites(planned: Planned) {
+/** What each step of a plan writes, with its key, its stock lines included. */
+export function plannedWrites(planned: Planned): (PlannedWrite & { operationKey: string })[] {
   const { effects, operations } = planned.plan
   const lines = operations.map(({ operationKey }) => ({
     kind: 'create_stock' as const,
     operationKey,
   }))
-  return [...effects, ...lines].flatMap((step) => plannedWrite(planned, step) ?? [])
+  return [...effects, ...lines].flatMap((step) => {
+    const write = plannedWrite(planned, step)
+    return write ? [{ ...write, operationKey: step.operationKey }] : []
+  })
 }

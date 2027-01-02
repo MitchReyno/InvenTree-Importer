@@ -35,14 +35,7 @@ import { goesOnMade, nothingLeft, type StepLot } from './nothing-left.service.ts
 import { isOfOrder, lotsOfOrderStep, standsOnOrder } from './order-step.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
-import {
-  madeBy,
-  plannedWrite,
-  plannedWrites,
-  sameChange,
-  type MadeDrafts,
-  type PlannedWrite,
-} from './same-change.ts'
+import { madeBy, plannedWrite, plannedWrites, sameChange, type MadeDrafts } from './same-change.ts'
 import {
   everyLotOf,
   withSuccessors,
@@ -411,7 +404,7 @@ function stockAdded(plan: EffectsPlan, lots: LotsNow) {
 
 /** What each round's plan writes, worked out once for all the steps compared with it. */
 function writesByRound(made: MadeDrafts) {
-  const known = new Map<string, PlannedWrite[]>()
+  const known = new Map<string, ReturnType<typeof plannedWrites>>()
   return (claim: Claim) => {
     const writes = known.get(claim.runId) ?? plannedWrites({ ...claim, made })
     known.set(claim.runId, writes)
@@ -487,6 +480,17 @@ function laterClaims(runId: string, chains: readonly ClaimChain[]) {
     }),
   )
   return [...later.values()]
+}
+
+/**
+ * Whether a later round that plans the same change ends it in this one. One that never made it does
+ * so only for the same step of a lot it was planned for, since nobody may answer for it there.
+ */
+// TODO(#1952): even then it ends here, though nobody may answer for it there.
+function takesUp(claim: Claim, laterKey: string, operationKey: string, ofOwnLots: boolean) {
+  const later = claim.states.find((item) => item.operationKey === laterKey)
+  const isLost = !later || neverMade(later)
+  return !isLost || (ofOwnLots && laterKey === operationKey)
 }
 
 /**
@@ -675,6 +679,12 @@ export async function preparedAgain(
     const write = plannedWrite(planned, stepOf(state))
     // Any lot of this round may have taken the step along since, whether or not it wanted it.
     const later = laterClaims(runId, own ? [own, ...lots.chains] : lots.chains)
+    const needing = linesNeeding(plan, state.operationKey).flatMap(
+      (line) => lots.chainOf(line.operationKey) ?? [],
+    )
+    const ofOwnLots = new Set(
+      laterClaims(runId, own ? [own, ...needing] : needing).map((claim) => claim.runId),
+    )
     const isTaken =
       isAnswered(state) ||
       Boolean(own?.live) ||
@@ -688,7 +698,15 @@ export async function preparedAgain(
       wanting: unsent?.length ? unsent : wanting,
       others: [
         ...later
-          .filter((claim) => write && writesOf(claim).some((one) => sameChange(write, one)))
+          .filter(
+            (claim) =>
+              write &&
+              writesOf(claim).some(
+                (one) =>
+                  sameChange(write, one) &&
+                  takesUp(claim, one.operationKey, state.operationKey, ofOwnLots.has(claim.runId)),
+              ),
+          )
           .map((claim) => claim.runId),
         ...(unsent && !unsent.length ? sent.values() : []),
       ],
