@@ -4,7 +4,12 @@ x-planning:
   type: Fix
   priority: Medium
   size: M
-  decision: In progress
+  decision: Done
+  delivery:
+    mergedImplementation: "#1907"
+    acceptance: Every CI job that ran, including the PostgreSQL, functional and end-to-end
+      tiers, passed on 3faf5ac84, the head that merged, and its last review found
+      nothing.
   prerequisites: []
   conditions: None.
   intent: Another tab or session can take away what a form edits, and unsaved
