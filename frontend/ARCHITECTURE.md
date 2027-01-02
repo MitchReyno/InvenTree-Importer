@@ -67,7 +67,8 @@ A failed read leaves settings paused and offers explicit refresh. Discarding uns
 ## Who owns an edit
 
 An edit to a saved value belongs to the page's store, [`createEdits`](src/edits/edits.ts), and not to the form that draws it. `useBatchStores` makes one for each batch, above every remount.
-An edit holds the value chosen and the saved value it replaces. Whether the saved value changed since is worked out from those and the newest read, and never kept. One rule in the store, `settle`, says when an edit is still unsaved. No form reports or keeps that itself.
+An edit holds the value chosen, the saved value its field last showed, and the records still being read for it. Whether it is unsaved, and whether the saved value changed since, are worked out from those and the newest read, and never kept. No form reports or keeps them itself.
+So an operator who only typed a space is also asked when another tab changes the value. A record that was read is taken only with the token its read began with.
 The store compares with the newest read and not with the batch the page shows, which can be behind: Lots and Processing keep an older one while something is unsaved.
 
 To move a form, describe its value in `src/edits/` ([`SavedValue`](src/edits/saved-value.ts)): where it is read, how typed text is parsed, and the change that saves it. Draw it with `useSavedValue`, or `SavedField` where it has its own button. Set its kind to `held` in [`kinds.ts`](src/edits/kinds.ts), which then stops a form sending its own edit of it, and take its file out of [the list of old ways](src/edits/old-ways.policy.test.ts).

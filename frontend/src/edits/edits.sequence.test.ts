@@ -13,10 +13,10 @@ import type { SavedValue } from './saved-value'
  *
  * 1. This page replaced no saved value it had not shown.
  * 2. Nothing typed is gone unless it was saved or dropped by the operator.
- * 3. A value without an edit shows the newest read.
+ * 3. A value nobody is editing shows the newest read.
  * 4. What counts as unsaved is exactly what the operator has not saved.
- * 5. A save is offered only over a value the operator started from, chose to replace or saved
- *    here, and they are asked about any other.
+ * 5. A save is offered only over the saved value its field last showed, chose to replace or saved
+ *    here, and the operator is asked about any other, also when they only typed a space.
  * 6. A key carries one request, and a save without an answer is not followed by another.
  *
  * When the events stop, every edit can be saved.
@@ -59,21 +59,26 @@ async function run(seed: number) {
 
   const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!
 
+  // One value meets most of an order's events, as it is several on one that go wrong.
+  const most = pick(VALUES)
+
   const trace: string[] = []
   const server = createEditServer(partA, readBatch)
   const edits: Edits = createEdits()
   edits.read(server.read())
   const reads: CaptureSnapshotDto[] = [server.read()]
 
-  /** What the operator did, kept apart from the store. */
+  /** What each field shows that is the operator's, kept apart from the store. */
   const typed = new Map<string, unknown>()
   /** Fields whose text was last typed in a way of its own, and so stays until they are left. */
   const ownText = new Set<string>()
   const shown = new Map(VALUES.map((value) => [value.key, [value.read(readBatch)]]))
-  const tokens = new Map<string, number>()
-  /** The saved value each edit may replace: the one it was started from, kept over or saved here. */
-  const replaces = new Map<string, unknown>()
-  const stale: [SavedValue<unknown>, number][] = []
+  const tokens = new Map<string, number[]>()
+  /** The saved value each field last showed, and the revision it was saved at. */
+  const replaces = new Map<string, { saved: unknown; at: bigint }>()
+  /** Whose operator's value is what was last read. */
+  const done = new Set<string>()
+  const stale: (readonly [string, number])[] = []
   /** The save this page has sent, until it knows how it ended. */
   let open: { key: string; value: unknown } | null = null
   let intent: { asked: string; request: CaptureEditDto; key: string } | null = null
@@ -88,23 +93,48 @@ async function run(seed: number) {
     intent = null
   }
 
+  const replace = (key: string, saved: unknown, at = edits.latest()!.revision) =>
+    replaces.set(key, { saved, at: BigInt(at) })
+
+  function forgetTyped(key: string) {
+    typed.delete(key)
+    ownText.delete(key)
+  }
+
   /**
    * Marks as done what the page may stop showing: a value it now knows is saved. What was typed on
-   * from a save still waiting isn't, since that save may yet change what is saved.
+   * from a save still waiting isn't, since that save may yet change what is saved. Nor is text in
+   * a way of its own, until its field is left.
    */
   function noteSaved(batch: CaptureSnapshotDto) {
     for (const value of VALUES) {
-      if (open?.key === value.key && same(open.value, value.read(batch))) {
-        replaces.set(value.key, open.value)
+      const { key } = value
+      const saved = value.read(batch)
+      if (saved === undefined) {
+        // The field went, and held nothing that wasn't saved.
+        if (done.has(key)) {
+          forgetTyped(key)
+        }
+        done.delete(key)
+        continue
       }
-      const mine = typed.get(value.key)
-      if (!typed.has(value.key) || !same(mine, value.read(batch))) {
+      if (open?.key === key && same(open.value, saved)) {
+        replace(key, saved, batch.revision)
+      }
+      done.delete(key)
+      if (!typed.has(key) || !same(typed.get(key), saved)) {
         continue
       }
       // Their field holds what is saved, so what they type next is over that.
-      replaces.set(value.key, mine)
-      if (open?.key !== value.key || same(mine, open.value)) {
-        typed.delete(value.key)
+      replace(key, saved, batch.revision)
+      if (open?.key === key) {
+        if (same(saved, open.value) && !ownText.has(key)) {
+          forgetTyped(key)
+        }
+      } else if (ownText.has(key)) {
+        done.add(key)
+      } else {
+        forgetTyped(key)
       }
     }
   }
@@ -130,12 +160,15 @@ async function run(seed: number) {
       }
       if (typed.has(value.key)) {
         expect(same(seen.value, typed.get(value.key)), `${what}: typed text went`).toBe(true)
-      } else if (!picking && open?.key !== value.key && newest !== undefined) {
+      } else if (picking) {
+        const { saved } = replaces.get(value.key)!
+        expect(same(seen.value, saved), `${what}: a read changed what is shown`).toBe(true)
+      } else if (open?.key !== value.key && newest !== undefined) {
         expect(seen.value, `${what}: not the newest read`).toEqual(newest)
       }
       if (newest !== undefined && !picking) {
         const mayReplace =
-          same(replaces.get(value.key), newest) ||
+          same(replaces.get(value.key)?.saved, newest) ||
           (open?.key === value.key && same(open.value, newest))
         expect(!seen.canSave || mayReplace, `${what}: saves over what nobody chose`).toBe(true)
         expect(seen.standing === 'clash' && mayReplace, `${what}: asks for nothing`).toBe(false)
@@ -209,37 +242,57 @@ async function run(seed: number) {
       }
     },
     forget() {
-      replaces.set(open!.key, open!.value)
+      replace(open!.key, open!.value)
       settled()
     },
   }
 
   /** Runs one save to its end, and notes what it showed about the value sent. */
-  async function finish(value: SavedValue<unknown>, sent: unknown, save: () => Promise<unknown>) {
-    sending = save()
-    const outcome = await sending
+  async function finish(
+    value: SavedValue<unknown>,
+    sent: unknown,
+    save: () => Promise<CaptureSnapshotDto | false | null>,
+  ) {
+    const { key } = value
+    const answer = save()
+    sending = answer
+    const outcome = await answer
     sending = null
     if (outcome !== null) {
       settled()
     }
-    if (outcome) {
-      replaces.set(value.key, sent)
+    if (outcome && BigInt(outcome.revision) > replaces.get(key)!.at) {
+      replace(key, sent, outcome.revision)
     }
-    if (outcome && typed.has(value.key) && same(typed.get(value.key), sent)) {
-      typed.delete(value.key)
+    // What was sent is known to have been saved, whatever was saved since.
+    const landed = outcome || (outcome === false && same(replaces.get(key)!.saved, sent))
+    if (landed && !ownText.has(key) && same(typed.get(key), sent)) {
+      forgetTyped(key)
     }
     noteSaved(edits.latest()!)
   }
 
-  /**
-   * Typing or picking where nothing is unsaved starts from the newest value, unless the field
-   * still shows text typed over an earlier one.
-   */
+  /** Typing or picking in a field that holds nothing of the operator's starts from what it shows. */
   function starts(value: SavedValue<unknown>) {
-    const { text, saved } = view(value)
-    if (!edits.unsaved(value.key) && text === value.text(saved)) {
-      replaces.set(value.key, saved)
+    const { key } = value
+    if (!typed.has(key) && !tokens.has(key) && open?.key !== key) {
+      replace(key, view(value).saved)
     }
+  }
+
+  function dropped(key: string) {
+    if (open?.key !== key) {
+      forgetTyped(key)
+      const late = tokens.get(key) ?? []
+      stale.push(...late.map((token) => [key, token] as const))
+      tokens.delete(key)
+    }
+  }
+
+  function readNow() {
+    reads.push(server.read())
+    edits.read(server.read())
+    noteSaved(edits.latest()!)
   }
 
   type Event = { when: () => boolean; do: () => Promise<void> | void }
@@ -252,7 +305,13 @@ async function run(seed: number) {
         when: () => !now.gone,
         do: () => {
           // Often what is saved, as the field would show it.
-          const text = random() < 0.2 ? value.text(now.saved) : pick(TEXTS)
+          const asSaved = value.text(now.saved)
+          const text = pick([
+            asSaved,
+            `${asSaved} `,
+            `${asSaved} `,
+            ...[1, 2, 3].map(() => pick(TEXTS)),
+          ])
           const newest = value.read(edits.latest()!)
           starts(value)
           edits.type(value, text, now.saved)
@@ -261,15 +320,8 @@ async function run(seed: number) {
           if (value.text(view(value).value) !== text) {
             ownText.add(value.key)
           }
-          tokens.delete(value.key)
-          const meant = text === value.text(newest) ? newest : view(value).value
-          typed.set(value.key, meant)
-          if (same(meant, newest)) {
-            replaces.set(value.key, newest)
-            if (!mine || same(meant, open?.value)) {
-              typed.delete(value.key)
-            }
-          }
+          typed.set(value.key, text === value.text(newest) ? newest : view(value).value)
+          noteSaved(edits.latest()!)
         },
       },
       leave: {
@@ -277,34 +329,51 @@ async function run(seed: number) {
         do: () => {
           edits.leave(value.key)
           ownText.delete(value.key)
+          noteSaved(edits.latest()!)
         },
       },
+      // Two pickers of one form can each be reading a record.
       pick: {
-        when: () => !now.gone && !tokens.has(value.key),
+        when: () => !now.gone && (tokens.get(value.key)?.length ?? 0) < 2,
         do: () => {
           starts(value)
-          tokens.set(value.key, edits.pick(value, now.saved))
+          const token = edits.pick(value, now.saved)
+          tokens.set(value.key, [...(tokens.get(value.key) ?? []), token])
         },
       },
       picked: {
         when: () => tokens.has(value.key),
         do: () => {
-          const token = tokens.get(value.key)!
+          const waiting = tokens.get(value.key)!
+          const token = pick(waiting)
+          const left = waiting.filter((other) => other !== token)
           const found = random() < 0.7 ? value.parse(pick(TEXTS)) : undefined
-          tokens.delete(value.key)
-          edits.picked(value, token, found)
+          if (left.length > 0) {
+            tokens.set(value.key, left)
+          } else {
+            tokens.delete(value.key)
+          }
+
+          const give = (was: unknown) => {
+            expect(was, 'given from what its form shows').toEqual(now.value)
+            return found
+          }
+
+          edits.picked(value, token, found === undefined ? undefined : give)
           if (found !== undefined) {
+            forgetTyped(value.key)
             typed.set(value.key, found)
           }
           noteSaved(edits.latest()!)
-          stale.push([value, token])
+          stale.push([value.key, token])
         },
       },
       overtaken: {
         when: () => stale.length > 0,
         do: () => {
-          const [from, token] = pick(stale)
-          edits.picked(from, token, from.parse('Late'))
+          const [key, token] = pick(stale)
+          const from = VALUES.find((other) => other.key === key)!
+          edits.picked(from, token, () => expect.fail('a read that ended was taken'))
         },
       },
       save: {
@@ -328,7 +397,7 @@ async function run(seed: number) {
               'clash',
             )
           } else {
-            replaces.set(value.key, now.saved)
+            replace(value.key, now.saved)
           }
         },
       },
@@ -336,20 +405,14 @@ async function run(seed: number) {
         when: () => now.standing === 'clash',
         do: () => {
           edits.discard(value.key)
-          if (!mine) {
-            typed.delete(value.key)
-            tokens.delete(value.key)
-          }
+          dropped(value.key)
         },
       },
       discard: {
         when: () => edits.unsaved(value.key),
         do: () => {
           edits.discard(value.key)
-          if (!mine) {
-            typed.delete(value.key)
-            tokens.delete(value.key)
-          }
+          dropped(value.key)
         },
       },
       // The operator loads the saved values, which gives up an unanswered save.
@@ -372,6 +435,10 @@ async function run(seed: number) {
             value.label === 'Tags' && random() < 0.3 ? ['Bag, Box'] : value.parse(pick(TEXTS))
           if (!same(next, value.read(server.read()))) {
             server.other(value, next)
+            // The page is told of most changes at once.
+            if (random() < 0.7) {
+              readNow()
+            }
           }
         },
       },
@@ -389,9 +456,7 @@ async function run(seed: number) {
       readNow: {
         when: () => true,
         do: () => {
-          reads.push(server.read())
-          edits.read(server.read())
-          noteSaved(edits.latest()!)
+          readNow()
           const shows = now.sending === 'unknown' && same(open?.value, value.read(edits.latest()!))
           expect(shows && view(value).sending, 'a read answers a lost save').toBeFalsy()
         },
@@ -401,13 +466,19 @@ async function run(seed: number) {
   }
 
   async function step(prefix = '') {
-    // Half the events meet the value being saved, where the order matters most.
+    // Most events meet a value being saved or typed in, where the order matters most.
     const saving = VALUES.find(({ key }) => key === open?.key)
-    const value = saving && random() < 0.5 ? saving : pick(VALUES)
+    const typing = VALUES.find(({ key }) => ownText.has(key))
+    const value = [saving, typing, most].find((near) => near && random() < 0.5) ?? pick(VALUES)
     const possible = Object.entries(events(value)).filter(([, { when }]) => when())
-    // A save needs several events before it, so it is taken more often than chance would.
+    // A save needs several events before it, so it is taken more often than chance would. So are
+    // typing on and another client's save, where a field shows text of its own.
     const sends = possible.filter(([event]) => ['save', 'again', 'keep'].includes(event))
-    const [name, { do: take }] = pick(sends.length > 0 && random() < 0.4 ? sends : possible)
+    const meets = possible.filter(
+      ([event]) => value === typing && ['type', 'other'].includes(event),
+    )
+    const often = [sends, meets].find((some) => some.length > 0 && random() < 0.4)
+    const [name, { do: take }] = pick(often ?? possible)
     trace.push(`${prefix}${name}:${value.label}`)
     await take()
     check(name)
@@ -427,11 +498,10 @@ async function run(seed: number) {
     edits.read(server.read())
     noteSaved(edits.latest()!)
     for (const value of VALUES) {
-      const token = tokens.get(value.key)
-      if (token !== undefined) {
-        tokens.delete(value.key)
-        edits.picked(value, token, undefined)
+      for (const token of tokens.get(value.key) ?? []) {
+        edits.picked(value, token)
       }
+      tokens.delete(value.key)
       if (view(value).sending === 'unknown') {
         await finish(value, open!.value, () => edits.again(sender))
         edits.read(server.read())
@@ -442,7 +512,7 @@ async function run(seed: number) {
     for (const value of VALUES) {
       if (view(value).standing === 'clash') {
         edits.keepMine(value)
-        replaces.set(value.key, view(value).saved)
+        replace(value.key, view(value).saved)
       }
       if (edits.unsaved(value.key)) {
         const mine = view(value).value

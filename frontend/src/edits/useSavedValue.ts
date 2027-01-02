@@ -54,11 +54,12 @@ export function useSavedValue<Value>(
   }, [edits, key, label, of, report])
 
   // A field that is disabled, or goes, is never left.
+  const off = disabled || view.gone
   useEffect(() => {
-    if (disabled) {
+    if (off) {
       edits.leave(key)
     }
-  }, [disabled, edits, key])
+  }, [off, edits, key])
   useEffect(() => () => edits.leave(key), [edits, key])
 
   const sender: Sender = {
