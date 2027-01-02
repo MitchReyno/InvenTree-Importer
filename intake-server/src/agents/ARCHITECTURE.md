@@ -92,7 +92,7 @@ A queued session is the only record that a turn is owed, so nothing is delivered
 - **What it reads** (`session/session-starts.repository.ts`): sessions of its actor, target and context, of a profile it runs, with a current attempt, that aren't archived, paused or held by Match. A first turn must also have been queued by this handler version. Otherwise it never starts, and its job shows `worker_version_conflict`.
 - **First turns** check the retained command's version, account, attempt and exact bytes before the claim (`requireSessionCommand`).
 - **No free slot** ends the pass's claims. The next pass tries again, so a freed slot is taken within about half a second.
-- **A session that can't start** is set aside for a minute, in memory, so it holds nothing back. Queued again, it is tried at once. A turn put back before it ran, as when every VM connection is busy, waits out the minute from its claim.
+- **A session that can't start** is set aside for a minute, in memory, so it holds nothing back. Queued again, it is tried at once. A turn put back before it ran is tried once more at once, as a note may have landed while it started. Put back twice running, as when every VM connection is busy, it waits a minute, and still counts as waiting for a slot.
 - **A brief database failure** ends the pass and sets nobody aside, unless the same session fails so twice running.
 - **A claim or turn that throws** is logged once as `session_start_retrying`, with its attempt and step, until a turn of that session ends normally.
 

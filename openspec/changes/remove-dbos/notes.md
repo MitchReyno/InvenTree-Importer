@@ -16,9 +16,13 @@ Documents only. Each round's fixes were checked against the deltas, the state ta
 
 ### Surprises
 
-- **A turn put back before it ran.** The plan set aside only claims that failed. A turn that finds every VM connection busy is claimed, then put back with its old turn count, so the new loop would have claimed it again every half second and published an event each time. The pass now recognises the unchanged turn count and waits out the minute, as DBOS's one wake a minute did (design D2).
+- **A turn put back before it ran.** The plan set aside only claims that failed. A turn that finds every VM connection busy is claimed, then put back with its old turn count, so the new loop would have claimed it again every half second and published an event each time. The pass now tries it once more at once, then waits a minute (design D2).
 - **A locked row.** A brief database failure ends the pass, so one session whose own row stays locked would have held back every other. Failing so twice running sets it aside (design D2).
 - **A test that proved less than it said.** "A resumed lead session starts ahead of older queued per-lot sessions" never queued its lead, because the lead had nothing to answer. It now sends a message first.
+
+### Departures
+
+- **The sequence test uses an in-memory queue, not a database.** Hundreds of sequences against PostgreSQL would take minutes. The queue follows the real claim's order of checks, and one database test runs the real steps through a pass.
 
 ### Where each old rule went
 
@@ -39,3 +43,16 @@ Documents only. Each round's fixes were checked against the deltas, the state ta
 - **Order:** a pass wakes idle sessions and then starts queued ones, so an answer is read within one pass. Instructions are relayed before both.
 - **State:** the three maps in `sessionStarts` are in the design's table or explained beside it. Each entry ends by time, by a claim or with the process.
 - **Left behind:** session commands still write an `outbox` row that nothing reads, and setup still makes the scheduler login. PR-C removes both.
+
+### Review
+
+**Round 1**, an independent reviewer on `3f6fc6ce8`: nothing blocking, seven minor findings, all introduced here and all fixed.
+
+- The sequence test missed a reversed claim order and a second turn for a session still cleaning up. It now checks both, models a restart, archived sessions and withdrawn resumes, and catches both mutations.
+- The plan said that test used a database. Corrected, with a database test added.
+- A locked session held the others back for two passes, not one. Now one.
+- A note landing as a turn started delayed it by up to a minute. It is now tried again at once.
+- A session put back stopped counting as waiting for a slot, so lots were claimed early. It counts again.
+- Two comments still named the wake sweep's scan.
+
+It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/InvenTree-Importer/issues/1941): a queued session that no worker can start still reads as about to start.

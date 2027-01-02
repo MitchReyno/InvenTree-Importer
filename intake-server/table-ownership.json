@@ -2165,7 +2165,7 @@
         "processing_job": "processing"
       },
       "constants": ["processingAttempts", "processingJobs"],
-      "reason": "Reads whether the wake sweep's queued scan would take each attempt past Match, using Match's held-attempt predicate over its session, attempt and job."
+      "reason": "Reads whether the start pass's scan would take each attempt past Match, using Match's held-attempt predicate over its session, attempt and job."
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",

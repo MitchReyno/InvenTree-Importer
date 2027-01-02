@@ -13,7 +13,7 @@ import {
   START_SCAN_LIMIT,
   type StartSteps,
 } from './session-starts.service.ts'
-import type { TurnClaim } from './turn/turn-claim.service.ts'
+import { isStartedTurn, type TurnClaim } from './turn/turn-claim.service.ts'
 
 /** What stops a queued session from starting, until something changes it. */
 type Trouble = 'none' | 'held' | 'broken' | 'locked' | 'busy'
@@ -25,8 +25,11 @@ interface Session {
   queuedSince: Date
   turnCount: bigint
   paused: boolean
+  archived: boolean
+  /** What it was queued again for is gone. */
+  withdrawn: boolean
   trouble: Trouble
-  /** Ends the turn it is running. */
+  /** Ends the turn it is running, and after a requeue the clean-up that follows. */
   end?: (ending: Ending) => void
 }
 
@@ -37,11 +40,16 @@ const statementTimeout = () => Object.assign(new Error('canceling statement'), {
 
 /**
  * The queue and its claims, as the worker's own steps treat them:
- * - `read` gives queued sessions that aren't paused or set aside, in the order of `claimOrder`, up
- *   to the limit (`selectStartableSessions`, `session-starts.repository.ts`).
- * - `claim` reads the session again (`claimTurn`, `turn/turn-claim.service.ts`). A cancelled one is
- *   settled, a paused one and one Match holds stay queued, and damaged input throws. It takes a
- *   slot only after those, and without a free one gives undefined. A started turn is counted.
+ * - `read` gives queued sessions that aren't paused, archived or set aside, in the order of
+ *   `claimOrder`, up to the limit (`selectStartableSessions`, `session-starts.repository.ts`).
+ * - `claim` reads the session again, and checks it in the order `claimTurn` does
+ *   (`turn/turn-claim.service.ts`): archived and paused ones stay queued, damaged input throws, a
+ *   cancelled one is settled, one Match holds waits, and a withdrawn resume goes back to idle. Only
+ *   then does it take a slot, and without a free one gives undefined. A started turn is counted.
+ * - a turn that queues its session again does so as it settles, before its clean-up ends
+ *   (`runSessionTurn`, `session-runner.service.ts`).
+ * - a worker that stops leaves its turns to the next one, which settles them before it starts any
+ *   (`session-worker-main.ts`).
  * - a turn put back before it ran (`requeueUnstartedTurn`, `session-runner.service.ts`) is queued
  *   anew with the count it had before its claim.
  */
@@ -53,7 +61,14 @@ function world(limit: number) {
     /** Runs before each claim's transaction, where another process's change can land. */
     beforeClaim: null as (() => void) | null,
     databaseDown: false,
+    /** Which worker is running, counting restarts. */
+    worker: 0,
+    /** Rules broken inside a step, where a thrown assertion would be taken for a failed claim. */
+    faults: [] as string[],
+    /** What the last pass read, in order. */
+    read: [] as string[],
     claims: [] as {
+      worker: number
       session: Session
       queuedSince: number
       turnCount: bigint
@@ -79,6 +94,8 @@ function world(limit: number) {
       queuedSince: new Date(0),
       turnCount: 0n,
       paused: false,
+      archived: false,
+      withdrawn: false,
       trouble: 'none',
       ...options,
     }
@@ -88,12 +105,21 @@ function world(limit: number) {
   }
 
   const clock = manualClock()
-  const turns = drivingTurns()
+  let turns = drivingTurns()
   const worker = new AbortController()
 
   function claimed(session: Session): TurnClaim {
     if (state.databaseDown || session.trouble === 'locked') {
       throw statementTimeout()
+    }
+    if (session.archived) {
+      return 'archived'
+    }
+    if (session.paused) {
+      return 'paused'
+    }
+    if (session.trouble === 'broken') {
+      throw new Error('agent_input_invalid')
     }
     if (session.state === 'cancelled') {
       return 'cancelled'
@@ -101,19 +127,20 @@ function world(limit: number) {
     if (session.state !== 'queued') {
       throw new Error('session_not_queued')
     }
-    if (session.paused) {
-      return 'paused'
-    }
     if (session.trouble === 'held') {
       return 'waiting'
     }
-    if (session.trouble === 'broken') {
-      throw new Error('agent_input_invalid')
+    if (session.withdrawn) {
+      session.withdrawn = false
+      session.state = 'finished'
+      return ['idle', 'finished']
     }
     if (running().length >= state.limit) {
       return undefined
     }
-    assert.isTrue(turns.drivingAttemptIds().has(session.attemptId), 'claimed before it is tracked')
+    if (!turns.drivingAttemptIds().has(session.attemptId)) {
+      state.faults.push(`${session.attemptId} was claimed before it was tracked`)
+    }
     session.state = 'running'
     session.turnCount += 1n
     return { turnCount: session.turnCount } as TurnClaim
@@ -127,22 +154,29 @@ function world(limit: number) {
       const skipped = new Set(
         aside.map((each) => `${each.attemptId}@${each.queuedSince.getTime()}`),
       )
-      return sessions
+      const read = sessions
         .filter(
           (session) =>
             session.state === 'queued' &&
             !session.paused &&
+            !session.archived &&
             !skipped.has(`${session.attemptId}@${session.queuedSince.getTime()}`),
         )
         .sort(order)
         .slice(0, START_SCAN_LIMIT)
         .map(({ attemptId, queuedSince, turnCount }) => ({ attemptId, queuedSince, turnCount }))
+      state.read = read.map((session) => session.attemptId)
+      return read
     },
     async claim({ attemptId }) {
+      if (turns.drivingAttemptIds().has(attemptId)) {
+        state.faults.push(`${attemptId} was claimed while its turn was still driven`)
+      }
       state.beforeClaim?.()
       await setImmediate()
       const session = sessions.find((each) => each.attemptId === attemptId)!
       const record = {
+        worker: state.worker,
         session,
         queuedSince: session.queuedSince.getTime(),
         turnCount: session.turnCount,
@@ -151,12 +185,19 @@ function world(limit: number) {
       }
       state.claims.push(record)
       const result = claimed(session)
-      record.outcome = result === undefined ? 'full' : typeof result === 'string' ? result : 'turn'
+      record.outcome =
+        result === undefined
+          ? 'full'
+          : Array.isArray(result)
+            ? 'idle'
+            : typeof result === 'string'
+              ? result
+              : 'turn'
       return result
     },
     async drive(attemptId, claim) {
       const result = await claim
-      if (typeof result !== 'object') {
+      if (!isStartedTurn(result)) {
         return 'queued'
       }
       const session = sessions.find((each) => each.attemptId === attemptId)!
@@ -171,6 +212,10 @@ function world(limit: number) {
       session.end = undefined
       if (how === 'requeue') {
         queue(session)
+        const cleanedUp = deferred<void>()
+        session.end = () => cleanedUp.resolve()
+        await cleanedUp.promise
+        session.end = undefined
       } else if (session.state === 'running') {
         session.state = 'finished'
       }
@@ -180,8 +225,25 @@ function world(limit: number) {
       return 'finished'
     },
   }
-  const starts = sessionStarts(steps, turns, worker.signal)
-  return { add, clock, queue, running, sessions, starts, state, turns, worker }
+  let current = sessionStarts(steps, turns, worker.signal)
+  const starts: typeof current = {
+    aside: () => current.aside(),
+    pass: () => current.pass(),
+  }
+
+  function restart() {
+    for (const session of sessions) {
+      session.end = undefined
+      if (session.state === 'running') {
+        session.state = 'finished'
+      }
+    }
+    state.worker += 1
+    turns = drivingTurns()
+    current = sessionStarts(steps, turns, worker.signal)
+  }
+
+  return { add, clock, queue, restart, running, sessions, starts, state, worker }
 }
 
 describe('session-starts', () => {
@@ -258,7 +320,7 @@ describe('session-starts', () => {
     assert.deepEqual(ids(running()), ids([session]))
   })
 
-  test('a turn put back before it ran is not claimed again for a minute', async (t) => {
+  test('a turn put back before it ran is tried once more at once, then after a minute', async (t) => {
     const { add, clock, running, starts, state } = world(1)
     useClock(t, clock.clock)
     const busy = add({ trouble: 'busy' })
@@ -267,7 +329,8 @@ describe('session-starts', () => {
       await starts.pass()
       await setImmediate()
     }
-    assert.strictEqual(state.claims.length, 1)
+    assert.strictEqual(state.claims.length, 2)
+    assert.deepEqual(starts.aside(), [], 'it still waits for a slot')
 
     busy.trouble = 'none'
     clock.advance(SET_ASIDE_MS)
@@ -308,9 +371,8 @@ describe('session-starts', () => {
     const next = add()
 
     await starts.pass()
+    assert.isEmpty(running())
     await starts.pass()
-    await starts.pass()
-
     assert.deepEqual(ids(running()), ids([next]))
   })
 
@@ -392,7 +454,16 @@ describe('session-starts', () => {
       trouble: fc.constantFrom<Trouble>('none', 'none', 'held', 'broken', 'locked', 'busy'),
     }),
     fc.record({
-      kind: fc.constantFrom('pause', 'resume', 'cancel', 'answer', 'mend'),
+      kind: fc.constantFrom(
+        'pause',
+        'resume',
+        'archive',
+        'unarchive',
+        'cancel',
+        'answer',
+        'withdraw',
+        'mend',
+      ),
       at: fc.nat(20),
     }),
     fc.record({
@@ -405,6 +476,7 @@ describe('session-starts', () => {
     fc.record({ kind: fc.constant('wait' as const), ms: fc.constantFrom(500, 5_000, 60_000) }),
   )
   const turnOfEvents = fc.record({
+    restart: fc.nat(7).map((draw) => draw === 7),
     before: fc.array(event, { maxLength: 3 }),
     /** One entry for each claim of the pass, landing before it commits. */
     between: fc.array(fc.array(event, { maxLength: 2 }), { maxLength: 4 }),
@@ -444,6 +516,10 @@ describe('session-starts', () => {
             }
             if (step.kind === 'pause' || step.kind === 'resume') {
               session.paused = step.kind === 'pause'
+            } else if (step.kind === 'archive' || step.kind === 'unarchive') {
+              session.archived = step.kind === 'archive'
+            } else if (step.kind === 'withdraw') {
+              session.withdrawn = session.state === 'queued' && session.turnCount > 0n
             } else if (step.kind === 'mend') {
               session.trouble = 'none'
             } else if (step.kind === 'cancel' && session.state === 'queued') {
@@ -464,33 +540,48 @@ describe('session-starts', () => {
             at.state.beforeClaim = null
             await setImmediate()
             const made = at.state.claims.slice(from)
+            assert.deepEqual(at.state.faults, [])
+            const claimed = new Set(made.map(({ session }) => session.attemptId))
+            assert.deepEqual(
+              made.map(({ session }) => session.attemptId),
+              at.state.read.filter((attemptId) => claimed.has(attemptId)),
+              'claimed out of order',
+            )
             const full = made.findIndex(({ outcome }) => outcome === 'full')
             assert.isTrue(full === -1 || full === made.length - 1, 'a claim followed a full one')
           }
 
-          for (const { before, between } of rounds) {
+          for (const { restart, before, between } of rounds) {
+            if (restart) {
+              at.restart()
+            }
             before.forEach(apply)
             await setImmediate()
             await pass(between)
           }
 
-          // A session that couldn't start, or was put back, is claimed again only after its minute.
+          // A session that couldn't start is claimed again only after its minute. One put back is
+          // started once more within it.
           const { claims } = at.state
           claims.forEach((claim, index) => {
-            const later = claims
+            const again = claims
               .slice(index + 1)
-              .find(
+              .filter(
                 (next) =>
+                  next.worker === claim.worker &&
                   next.session === claim.session &&
                   next.at - claim.at < SET_ASIDE_MS &&
                   (claim.outcome === 'waiting'
                     ? next.queuedSince === claim.queuedSince
-                    : next.turnCount === claim.turnCount),
+                    : next.outcome === 'turn' && next.turnCount === claim.turnCount),
               )
-            assert.isFalse(
-              ['waiting', 'turn'].includes(claim.outcome) && later !== undefined,
-              `${claim.session.attemptId} was tried again within its minute`,
-            )
+            if (claim.outcome === 'waiting' || claim.outcome === 'turn') {
+              assert.isAtMost(
+                again.length,
+                claim.outcome === 'turn' ? 1 : 0,
+                `${claim.session.attemptId} was tried again within its minute`,
+              )
+            }
           })
 
           // Once the trouble ends, every session that may run does.
@@ -498,12 +589,16 @@ describe('session-starts', () => {
           at.state.limit = Math.max(1, at.state.limit)
           const due = at.sessions.filter((session) => session.state === 'queued')
           for (const session of due) {
-            session.trouble = 'none'
-            session.paused = false
+            Object.assign(session, {
+              trouble: 'none',
+              paused: false,
+              archived: false,
+              withdrawn: false,
+            })
           }
           const started = new Set<Session>()
           for (let round = 0; round <= at.sessions.length + 2; round += 1) {
-            at.running().forEach((session) => session.end?.('finish'))
+            at.sessions.forEach((session) => session.end?.('finish'))
             await setImmediate()
             at.clock.advance(SET_ASIDE_MS)
             await pass([])

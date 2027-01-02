@@ -74,9 +74,9 @@ export function sessionStarts(
   signal: AbortSignal,
 ) {
   /** Sessions that couldn't start, until when. Only in memory: a restart tries them once more. */
-  const aside = new Map<string, QueuedEntry & { until: number }>()
-  /** Each attempt's last started turn, by the turn count it was claimed at, for a minute. */
-  const lastStarted = new Map<string, { turnCount: bigint; until: number }>()
+  const aside = new Map<string, QueuedEntry & { until: number; putBack: boolean }>()
+  /** Each attempt's last started turn for a minute: its turn count, and how often it started there. */
+  const lastStarted = new Map<string, { turnCount: bigint; times: number; until: number }>()
   /** Sessions whose last claim met a brief database failure. */
   const interrupted = new Set<string>()
   const failures = keyedFailureRun({
@@ -86,9 +86,13 @@ export function sessionStarts(
 
   const keyOf = (entry: QueuedEntry) => `${entry.attemptId}:${entry.queuedSince.getTime()}`
 
-  function setAside({ attemptId, queuedSince }: QueuedEntry, until = clock.now() + SET_ASIDE_MS) {
+  function setAside(
+    { attemptId, queuedSince }: QueuedEntry,
+    until = clock.now() + SET_ASIDE_MS,
+    putBack = false,
+  ) {
     const key = keyOf({ attemptId, queuedSince })
-    aside.set(key, { attemptId, queuedSince, until })
+    aside.set(key, { attemptId, queuedSince, until, putBack })
     interrupted.delete(key)
   }
 
@@ -98,16 +102,17 @@ export function sessionStarts(
   }
 
   /**
-   * Whether the session's last turn was put back before it ran, which leaves its turn count as it
-   * was. It waits out its minute, or a busy VM would have it claimed again every pass.
+   * Whether the session's turn was put back before it ran, twice running: the turn count is as it
+   * was. Once may be a note landing as it started, so it is tried again at once. A busy VM would
+   * put it back every pass, so after the second it waits a minute.
    */
   function putBack(session: StartableSession) {
     forgetPast(lastStarted)
     const last = lastStarted.get(session.attemptId)
-    if (last?.turnCount !== session.turnCount) {
+    if (last?.turnCount !== session.turnCount || last.times < 2) {
       return false
     }
-    setAside(session, last.until)
+    setAside(session, last.until, true)
     return true
   }
 
@@ -133,9 +138,9 @@ export function sessionStarts(
     const key = keyOf(session)
     if (interrupted.has(key)) {
       setAside(session)
-    } else {
-      interrupted.add(key)
+      return true
     }
+    interrupted.add(key)
     return false
   }
 
@@ -164,8 +169,10 @@ export function sessionStarts(
     }
     started = isStartedTurn(claimed)
     if (started) {
+      const last = lastStarted.get(attemptId)
       lastStarted.set(attemptId, {
         turnCount: session.turnCount,
+        times: last?.turnCount === session.turnCount ? last.times + 1 : 1,
         until: clock.now() + SET_ASIDE_MS,
       })
     } else if (claimed === 'waiting') {
@@ -177,8 +184,11 @@ export function sessionStarts(
   }
 
   return {
-    /** The sessions set aside now. */
-    aside: currentAside,
+    /**
+     * The sessions that can't start now. One put back is left out: it only waits for room, so it
+     * still counts as waiting for a slot.
+     */
+    aside: () => currentAside().filter((entry) => !entry.putBack),
 
     async pass() {
       const sessions = await steps.read(currentAside())
