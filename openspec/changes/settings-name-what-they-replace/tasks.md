@@ -16,16 +16,18 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | Task | Type             | Outcome                                                                     | Prerequisites         |
 | ---- | ---------------- | --------------------------------------------------------------------------- | --------------------- |
 | 1    | Fix              | The server refuses a setting or instruction whose base isn't saved any more | None                  |
-| 2    | Fix              | The page sends only what changed, and Keep permits one draft over one value | 1                     |
-| 3    | Sync and archive | Specs synced and change archived                                            | Every other PR merged |
+| 2    | Fix              | One merge decides what follows, what stays and what needs permission        | 1                     |
+| 3    | Fix              | The page sends only what changed, and Keep permits one draft over one value | 2                     |
+| 4    | Sync and archive | Specs synced and change archived                                            | Every other PR merged |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                         | Prerequisites and merge order | Base, branch and subject                                                                                                                                  | Verification and merge gates                                                                                                |
-| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | The server refuses a setting or instruction saved over a newer one                                                        | 1                       | A strict contract changes on both sides at once; the page otherwise behaves as before | None                          | Base `main`; branch `fix/settings-name-what-they-replace-server`; subject `fix(settings-name-what-they-replace): refuse a setting saved over a newer one` | Independent review of the exact head, CI green                                                                              |
-| PR-B   | Keep permits one draft over one value, and everything else follows (#1676, #1694, #1929)                                  | 2                       | The page's own logic, reviewed alone                                                  | PR-A merged                   | Base `main`; branch `fix/settings-name-what-they-replace`; subject `fix(settings-name-what-they-replace): keep only what the operator changed`            | Independent review of the exact head, CI green                                                                              |
-| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 3                       | Closes the change once all delivered work has merged                                  | PR-B merged                   | Base `main`; branch `docs/settings-name-what-they-replace-archive`; subject `docs(settings-name-what-they-replace): sync specs and archive`               | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                                  | Prerequisites and merge order | Base, branch and subject                                                                                                                                  | Verification and merge gates                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | The server refuses a setting or instruction saved over a newer one                                                        | 1                       | A strict contract changes on both sides at once; the page otherwise behaves as before          | None                          | Base `main`; branch `fix/settings-name-what-they-replace-server`; subject `fix(settings-name-what-they-replace): refuse a setting saved over a newer one` | Independent review of the exact head, CI green                                                                              |
+| PR-B   | The rule for an edit's standing and a permission, and the merge of two clients' settings                                  | 2                       | Pure functions that nothing calls yet, so the rule is reviewed before the page that follows it | PR-A merged                   | Base `main`; branch `fix/settings-name-what-they-replace-standing`; subject `feat(settings-name-what-they-replace): decide what each edit may replace`    | Independent review of the exact head, CI green                                                                              |
+| PR-C   | Keep permits one draft over one value, and everything else follows (#1676, #1694, #1929)                                  | 3                       | The page's own logic, reviewed alone                                                           | PR-B merged                   | Base `main`; branch `fix/settings-name-what-they-replace`; subject `fix(settings-name-what-they-replace): keep only what the operator changed`            | Independent review of the exact head, CI green                                                                              |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 4                       | Closes the change once all delivered work has merged                                           | PR-C merged                   | Base `main`; branch `docs/settings-name-what-they-replace-archive`; subject `docs(settings-name-what-they-replace): sync specs and archive`               | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 ## 1. The server compares each setting
 
@@ -37,7 +39,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: None.
 
-- Acceptance: the first two requirements of the spec delta.
+- Acceptance: the server's comparison in the first requirement of the spec delta, and the instructions requirement. Its scenario "Another client changed a different setting" comes with task 3.
 
 - TDD approach: PostgreSQL cases that save over a newer value, failing before the comparison exists.
 
@@ -55,17 +57,39 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.5 Send the new edits from the page with the batch's values as bases, and the instructions with the text they were typed over. RED then GREEN: old instructions are refused over newer ones.
 
-## 2. The page names what each edit was made from
+## 2. One merge decides what each edit may replace
 
 - PR delivery: PR-B.
 
-- Outcome: one merge decides what follows, what stays and what needs permission.
+- Outcome: pure functions say how an edit stands, how long a permission lasts, and what the form holds after a newer save, an edit or its own save.
 
-- Scope and approach: `settings-model.ts`, a new merge module, `save-queue.ts`, `BatchSettingsPanel.tsx`, `InstructionField.tsx`, `InstructionForm.tsx` and their ports. Keep edits to `Batch.tsx` and Processing small.
+- Scope and approach: `contracts/src/replaced-value.ts` and a new `frontend/src/capture/settings-merge.ts`. Nothing calls the merge until task 3.
 
 - Prerequisites: task 1.
 
-- Acceptance: all three requirements of the spec delta.
+- Acceptance: none of the spec delta alone. Task 3 makes it visible.
+
+- TDD approach: unit tests of each setting with each side changed, and of each rule in [the design](design.md#the-page-holds-what-each-setting-was-taken-from).
+
+- Verification: both unit files, both typechecks, `pnpm contracts:check` and `pnpm lint:unused`.
+
+- Risks and decisions: the order of events is tested with the page, in task 3.
+
+- [x] 2.1 Say how a value stands against what is saved, and what a permission still covers.
+
+- [x] 2.2 Merge the two clients' settings, one setting at a time.
+
+## 3. The page names what each edit was made from
+
+- PR delivery: PR-C.
+
+- Outcome: the page sends only what changed, and Keep permits one draft over one value.
+
+- Scope and approach: `settings-model.ts`, `save-queue.ts`, `BatchSettingsPanel.tsx`, `InstructionField.tsx`, `InstructionForm.tsx` and their ports. Keep edits to `Batch.tsx` and Processing small.
+
+- Prerequisites: task 2.
+
+- Acceptance: every requirement of the spec delta.
 
 - TDD approach: a failing regression for #1676 and for #1694 first.
 
@@ -73,15 +97,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the seeded test's server cites the server code it follows.
 
-- [ ] 2.1 RED: reproduce #1676 and #1694 in the panel's tests.
+- [ ] 3.1 RED: reproduce #1676 and #1694 in the panel's tests.
 
-- [ ] 2.2 GREEN: the merge, the queue, the panel and the other instruction forms.
+- [ ] 3.2 GREEN: the queue, the panel and the other instruction forms.
 
-- [ ] 2.3 Add the seeded sequence test of two clients, and the cases in the design's list of event orders.
+- [ ] 3.3 Add the seeded sequence test of two clients, and the cases in the design's list of event orders.
 
-- [ ] 2.4 RED then GREEN: a second logo survives the refusal of an unconfirmed first (#1929).
+- [ ] 3.4 RED then GREEN: a second logo survives the refusal of an unconfirmed first (#1929).
 
-## 3. Sync specs and archive
+## 4. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 
@@ -91,11 +115,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change settings-name-what-they-replace`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [ ] 4.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 3.2 Run `pnpm openspec:overlap --change settings-name-what-they-replace`, then sync the delta specs into the main specs.
+- [ ] 4.2 Run `pnpm openspec:overlap --change settings-name-what-they-replace`, then sync the delta specs into the main specs.
 
-- [ ] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [ ] 4.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

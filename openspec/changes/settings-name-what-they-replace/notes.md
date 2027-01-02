@@ -14,7 +14,7 @@
 
 - 2027-01-02T15:05+11:00, task 1: the rule moved to `contracts/src/replaced-value.ts`, which knows nothing about settings. Behaviour is the same. PR-A holds only what the server asks, whether a save may replace what is saved. How a form's value stands and what a permission allows come with the page, their only caller.
 
-- 2027-01-02T15:30+11:00, plan: notes on task 2 arrive with PR-B, which holds that work.
+- 2027-01-02T15:30+11:00, plan: notes on the page arrive with PR-C, which holds that work.
 
 - 2027-01-02T15:30+11:00, task 1.5: a save works out what it replaces as it is sent, from the batch at the queue's revision (`standsOn`). A settings draft can wait behind another save, so what it was queued from can be out of date. A retry repeats the change kept with its key.
 
@@ -24,9 +24,13 @@
 
 - 2027-01-02T15:30+11:00, task 1.5: [#1935](https://github.com/MitchReyno/InvenTree-Importer/issues/1935), [#1930](https://github.com/MitchReyno/InvenTree-Importer/issues/1930) (both introduced by #1925) and #1929 (`Pre-existing`, from #87) have their `TODO` markers here. `Pre-existing` for this change.
 
+- 2027-01-02T17:54+11:00, plan: the page's work is split again. PR-B is now the merge alone, and the page is PR-C. `valueStanding` and `permissionStanding` are its first commit, so `edit-saved-values-one-way` can take them early.
+
+- 2027-01-02T17:54+11:00, task 2: random forms put through the merge found one fault. With no order saved before, accepting one of the order's choices took the whole saved order as `base`, a refused choice included, so the next comparison saw no conflict. `Introduced`, and fixed here.
+
 ## Review rounds
 
-- 2027-01-02T14:09+11:00, round 1, `gpt-6.3-astra` on 235b05e9a, before the split: 3 blocking, 3 not. All fixed. Two are about what PR-A holds, and PR-B's notes have the rest.
+- 2027-01-02T14:09+11:00, round 1, `gpt-6.3-astra` on 235b05e9a, before the split: 3 blocking, 3 not. All fixed. Two are about what PR-A holds, and PR-C's notes have the rest.
   - `Introduced`: the server took a new record the settings start using without its base. It now refuses it, as it did for one they stop using.
   - The design said an instruction retry gives its first answer. It gives the review as it is by then.
 - 2027-01-02T15:05+11:00: from the next round on, a fresh Claude Opus 5.6 reviews instead of `gpt-6.3-astra`.
@@ -37,7 +41,7 @@
   - `Introduced`, blocking: **Keep my edits** pressed twice could change what a lost save replaced, so its retry was another request. A second press is ignored, and a save is kept whole with its key.
   - `Introduced`, found while fixing that: the read after a refused stock default could also change a later save whose answer was lost. Keeping the save whole covers it.
   - `Introduced`: two comments said only that the queue freezes a payload, and one fixture was misformatted. Both fixed.
-  - `Pre-existing`: after Keep, a setting put back to its first value can be taken for no change. PR-B fixes it with #1694, because its queue holds no saved values.
+  - `Pre-existing`: after Keep, a setting put back to its first value can be taken for no change. PR-C fixes it with #1694, because its queue holds no saved values.
   - `Introduced`, accepted in the design's risks: Processing and the evidence groups can only discard after a conflict.
 - 2027-01-02T16:25+11:00, impact check before round 2. Listed again everything that sets `standsOn`, `stockBase` or a lane's saved value. Only settings and the logo add to a payload as they send, and both are now kept by key. An instruction's base can't move while its answer is missing. Tried a review from before this page's own save, a second Keep, and a refusal's read that answers after a later save was lost.
   - Found: a first fix for the instructions let that older review replace text just saved here. The rule above has no such case, and a test covers it.
@@ -46,6 +50,7 @@
   - `Introduced`: the tests' stand-in for the server took stock defaults without comparing their base. It now compares them as the server does.
 - 2027-01-02T16:55+11:00, rule shared by both rounds: **Keep changes only what the next new request replaces.** Twice it moved a value that something else read too, a retry and then a put-back. Listed every reader since. `standsOn` and `keptOver` are read only when a request is first sent, and the request is then kept by its key. Keep no longer touches the queue's saved values.
 - 2027-01-02T17:40+11:00, PR-A round 3, a fresh Claude Opus 5.6 on 491b63f4f: nothing blocking, 5 smaller.
-  - `Pre-existing`, left for PR-B under #1676: instructions put back while the conflict waits, or while Keep reads, are still sent over the newer ones by Keep. The queue keeps any draft during a conflict. PR-B needs a regression for both moments.
+  - `Pre-existing`, left for PR-C under #1676: instructions put back while the conflict waits, or while Keep reads, are still sent over the newer ones by Keep. The queue keeps any draft during a conflict. PR-C needs a regression for both moments.
   - `Introduced`, all fixed: two guides named the wrong scope or owner, the tests' stand-in for the server gave unchanged records a new version, and some panel tests showed a review at a revision the page would never pass.
-- 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are in a commit of their own, from `main`, so that `edit-saved-values-one-way` can take them before PR-B is ready.
+- 2027-01-02T17:58+11:00, impact check before PR-B's first round. Nothing imports the merge yet, and the two new functions in contracts change nothing for the server. Tried to break the merge with 20,000 random sets of forms: nothing edited here is lost, nothing in conflict moves, what isn't edited follows, and a permission ends when its draft is put back or a later value is saved.
+  - Found: the purchase order fault above. Six rules also had no test that failed without them, and have one now.

@@ -16,14 +16,15 @@ The fault is that the page's judgment of what is newest decides what is written.
 
 ## Decisions and alternatives
 
-### Two PRs, server first
+### Three PRs, server first
 
 The contract is strict, so the server and the page change their requests together. The page's own logic can follow.
 
 1. **The server compares.** The contract, the server, and a small change to the page: each setting is sent with the value of the batch its save was going to replace anyway. Settings then save and conflict as they do today. Instructions are sent with the text they were typed over, so the server refuses old ones over newer ones. Keep still allows whatever the form holds once its read answers.
-2. **The page merges.** What the operator didn't change follows, and Keep permits one draft over one value. This closes #1676 and #1694.
+2. **The merge.** Pure functions that say what follows, what stays and what needs permission. Nothing calls them yet.
+3. **The page uses it.** What the operator didn't change follows, and Keep permits one draft over one value. This closes #1676 and #1694.
 
-No old shape is read at any point. Each is safe alone: the first can only refuse more than today, and the second sends the same requests with fewer settings in them.
+No old shape is read at any point. Each is safe alone: the first can only refuse more than today, the second changes nothing an operator sees, and the third sends the same requests with fewer settings in them.
 
 ### The rule is in one place
 
@@ -78,7 +79,7 @@ The supplier and its new record are one setting here, and so are the location an
 
 The purchase order is three settings here: which order and whether it is on, Receiving, and Lots without a number. They are sent as one.
 
-Each part of a setting is compared with what that part was taken from, before any other part is merged. Only the parts in conflict keep their earlier `base` when permission is given. Otherwise a second refusal, or the first order both clients turn on, would take an edit for no edit.
+Each part of a setting is compared with what that part was taken from, before any other part is merged. Only the parts in conflict keep their earlier `base` when permission is given. Otherwise a second refusal, or the first order both clients turn on, would take an edit for no edit. Until an order has been saved there is no `base` for part of one, so it stays empty while any part is refused.
 
 ### Keep my edits
 
