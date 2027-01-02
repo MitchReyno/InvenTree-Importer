@@ -13,6 +13,7 @@ import {
   renderGaining,
   supplier,
   template,
+  withRemapped,
 } from '#/test/inventree-picks'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id } from '#/test/records-stage'
@@ -272,4 +273,36 @@ test('the form is told of a read until the last of two ends', async () => {
   expect(onReading).toHaveBeenLastCalledWith(true)
   await act(async () => reads['700'].resolve(observationOf(mouser, batch)))
   expect(onReading).toHaveBeenLastCalledWith(false)
+})
+
+test('only mappings for the category and template are offered, and one for another can’t be saved', async () => {
+  const { Form, submit } = partForm()
+  const { user, change } = renderGaining((shown) => <Form shown={shown} />, { batch })
+
+  const offered = async () => {
+    await user.click(picker('Category parameter mapping'))
+    const options = listedOptions()
+    await user.keyboard('{Escape}')
+    return options
+  }
+
+  await user.type(screen.getByRole('textbox', { name: 'New Part name' }), 'R')
+  await pickOption(user, 'Existing category', /^Resistors/)
+  await press('Add mapped parameter')
+  await user.type(screen.getByRole('textbox', { name: 'Parameter value' }), 'Film')
+  await pickOption(user, 'Parameter template', /^Composition/)
+  expect(await offered()).toEqual(['Not chosen', 'Category 81 / template 201'])
+  await pickOption(user, 'Category parameter mapping', 'Category 81 / template 201')
+
+  await pickOption(user, 'Parameter template', /^Resistor type/)
+  expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
+  await press('Save')
+  expect(submit).not.toHaveBeenCalled()
+  expect(screen.getByText(/^Choose a mapping for this category and template\./)).toBeVisible()
+
+  await pickOption(user, 'Category parameter mapping', 'Category 81 / template 202')
+  expect(screen.queryByRole('alert')).toBeNull()
+  change((now) => withRemapped(now, '311', '299'))
+  await press('Save')
+  expect(submit).not.toHaveBeenCalled()
 })

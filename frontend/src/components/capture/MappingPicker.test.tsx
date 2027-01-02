@@ -81,12 +81,11 @@ test('a pair InvenTree doesn’t map says so', async () => {
 
 test('a mapping the batch read for another pair doesn’t hide it', async () => {
   const before = mappingObservation({ ...own, template: '402' }, batch)
-  const choices = [{ value: before.id, label: 'Category 81 / template 402 (#501)' }]
   const held = { ...batch, observations: [...batch.observations, before] }
-  const { user } = show({ choices }, { batch: held })
+  const { user } = show({ choices: [] }, { batch: held })
   await user.click(picker('Mapping'))
   await screen.findByRole('option', { name: OPTION })
-  expect(offered()).toEqual([choices[0].label, OPTION])
+  expect(offered()).toEqual([OPTION])
 })
 
 test('a mapping already loaded stays listed when InvenTree can’t be read again', async () => {
@@ -183,4 +182,10 @@ test('a read for an earlier pair ends with its picker', async () => {
   expect(onReading.mock.calls).toEqual([[true], [false]])
   await act(async () => slow.resolve(mappingObservation(own, batch)))
   expect(onChange).not.toHaveBeenCalled()
+})
+
+test('a choice that isn’t for the pair any more says so, and InvenTree’s is offered instead', async () => {
+  show({ value: id(906) })
+  expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
+  expect(await screen.findByText(/Choose it from the list\.$/)).toBeVisible()
 })

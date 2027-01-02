@@ -88,6 +88,19 @@ export const mappingObservation = (
   mapping: { kind: 'category_parameter', category_id: category, template_id: template },
 })
 
+/** The batch once it reads the mapping again, after InvenTree gave it another template. */
+export function withRemapped(batch: CaptureSnapshotDto, pk: string, template: string) {
+  const before = batch.observations.find(
+    (item) => item.model === 'category_parameter' && item.pk === pk,
+  )
+  if (before?.mapping?.kind !== 'category_parameter') {
+    throw new Error(`the batch has read no mapping #${pk}`)
+  }
+  const category = before.mapping.category_id
+  const read = mappingObservation({ pk, category, template }, batch)
+  return { ...batch, observations: [...batch.observations, { ...read, id: id(Number(pk) + 3000) }] }
+}
+
 /** A read that stays out, as on a slow connection. */
 export const unanswered: CaptureObserve = () => new Promise(() => {})
 

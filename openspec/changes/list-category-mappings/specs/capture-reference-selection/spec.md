@@ -4,7 +4,7 @@
 
 ### Requirement: Mapping pickers list InvenTree's mappings
 
-Where a form asks for the mapping between a category and a parameter template, the picker SHALL list InvenTree's mapping for the two when both are chosen and the batch has read none. It SHALL leave out mappings of parent categories, which a Part in the category can't use. It SHALL NOT choose one by itself.
+Where a form asks for the mapping between a category and a parameter template, the picker SHALL list InvenTree's mapping for the two when both are chosen and the batch has read none. It SHALL list no mapping of another category or template. That includes those of parent categories, which a Part in the category can't use. It SHALL NOT choose one by itself.
 
 #### Scenario: Adding a parameter in a new batch
 
@@ -23,6 +23,22 @@ Where a form asks for the mapping between a category and a parameter template, t
 - **GIVEN** a form that offers a mapping drafted in this batch
 - **WHEN** InvenTree's mappings can't be read
 - **THEN** the picker says so, and the drafted one can still be chosen
+
+### Requirement: A mapping that stops fitting holds the save
+
+A form SHALL save a chosen mapping only while the batch's latest read of it maps the chosen category and template. Otherwise the picker SHALL say so, and the form SHALL NOT save until the operator chooses again or removes what needed the mapping.
+
+#### Scenario: Mapping read again for another template
+
+- **GIVEN** the "Use another template" form with a mapping chosen for each category
+- **WHEN** the batch reads one of those mappings again, and InvenTree has since given it another template
+- **THEN** its picker says it no longer fits, and the form can't be saved until another choice is made there
+
+#### Scenario: Moving a Part to another category
+
+- **GIVEN** a Part with one parameter, and InvenTree maps the new category to the parameter's template
+- **WHEN** the operator chooses the category under "Move to category" in a batch that has read no mappings
+- **THEN** the mapping is listed for the parameter, and the move can be saved once it is picked and read
 
 ### Requirement: A chosen mapping is read into the batch
 

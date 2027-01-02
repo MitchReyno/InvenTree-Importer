@@ -6,14 +6,7 @@ import {
   specReferenceLabel,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import {
-  mappingsFor,
-  observed,
-  partName,
-  partTemplates,
-  referenceTo,
-  specOf,
-} from '#/records/model'
+import { mappingsFor, partName, partTemplates, referenceTo, specOf } from '#/records/model'
 import { useReadCount } from '#/capture/useReadCount'
 import { Small } from '#/components/ui'
 import { MappingPicker } from '#/components/capture/MappingPicker'
@@ -94,22 +87,24 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   ]
   const templates = partTemplates(batch).filter((item) => item.pk !== pk)
   const template = templates.find((item) => item.id === draft.template)
-  const mappingObservations = observed(batch, 'category_parameter')
+  const mapped = categories.map(([category, label]) => {
+    const choices = template ? mappingsFor(batch, category, template.pk) : []
+    const value = draft.mappings[category] ?? ''
+    return { category, label, choices, value, chosen: choices.find((item) => item.id === value) }
+  })
+  const outdated = mapped.some(({ value, chosen }) => value && !chosen)
 
   function submit() {
     if (!template) {
       return
     }
-    const chosen = Object.values(draft.mappings)
-      .map((idValue) => mappingObservations.find((item) => item.id === idValue))
-      .filter((item) => item !== undefined)
     void send({
       kind: 'record',
       target,
       operation: {
         op: 'map_template',
         template: referenceTo(template),
-        category_mappings: chosen.map(referenceTo),
+        category_mappings: mapped.flatMap(({ chosen }) => (chosen ? [referenceTo(chosen)] : [])),
         exclude_parts: [...new Set([...draft.exclude, ...leftOut])],
         base_parts: seen,
       },
@@ -132,7 +127,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
-        categories.map(([category, label]) => (
+        mapped.map(({ category, label, choices, value }) => (
           <MappingPicker
             key={`${category}:${template.pk}`}
             batch={batch}
@@ -142,16 +137,21 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
             placeholder="Choose a mapping…"
             choices={[
               { value: '', label: `No mapping in ${label}` },
-              ...mappingsFor(batch, category, template.pk).map((item) => ({
+              ...choices.map((item) => ({
                 value: item.id,
                 label: item.label,
               })),
             ]}
-            value={draft.mappings[category] ?? ''}
+            value={value}
             disabled={disabled || busy || readingTemplate}
             onReading={onReading}
-            onChange={(value) =>
-              amend((now) => ({ ...now, mappings: { ...now.mappings, [category]: value } }))
+            onChange={(next) =>
+              // A read can end after another template is chosen.
+              amend((now) =>
+                now.template === draft.template
+                  ? { ...now, mappings: { ...now.mappings, [category]: next } }
+                  : now,
+              )
             }
           />
         ))}
@@ -197,7 +197,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         </Small>
       )}
       <SaveRow
-        disabled={disabled || reading || !template || joined.length > 0}
+        disabled={disabled || reading || !template || outdated || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

@@ -68,7 +68,7 @@ describe('category mappings', () => {
     assert.deepEqual((await read('99')).mappings, [])
   })
 
-  test('categories are read one at a time, and a failed read doesn’t stop the next', async (t) => {
+  test('two are read at a time, and neither a failed nor a slow read holds up the rest', async (t) => {
     captureLogs(t)
     const asked: string[] = []
     const answers: ((answer: MatchListResult<MatchCategoryParameter>) => void)[] = []
@@ -82,12 +82,30 @@ describe('category mappings', () => {
       targetContextId: CONTEXT,
       list: list as unknown as Parameters<typeof categoryMappings>[0]['list'],
     })
-    const [first, second] = [read('81'), read('82')]
-    await vi.waitFor(() => assert.deepEqual(asked, ['81']))
-    answers[0]({ kind: 'unavailable', reason: 'transport' })
-    await expect(first).rejects.toMatchObject({ code: 'catalogue_unavailable' })
+    const none: MatchListResult<MatchCategoryParameter> = { kind: 'found', count: 0, rows: [] }
+    const slow = read('81')
+    const failing = read('82')
+    const waiting = [read('83'), read('83'), read('84')]
     await vi.waitFor(() => assert.deepEqual(asked, ['81', '82']))
-    answers[1]({ kind: 'found', count: 0, rows: [] })
-    assert.deepEqual((await second).mappings, [])
+
+    answers[1]({ kind: 'unavailable', reason: 'transport' })
+    await expect(failing).rejects.toMatchObject({ code: 'catalogue_unavailable' })
+    await vi.waitFor(() => assert.deepEqual(asked, ['81', '82', '83']))
+    // One under way may have missed a change, so a new request isn't given its answer.
+    const again = read('83')
+    answers[2](none)
+    await vi.waitFor(() => assert.deepEqual(asked, ['81', '82', '83', '84']))
+    answers[3](none)
+    await vi.waitFor(() => assert.deepEqual(asked, ['81', '82', '83', '84', '83']))
+    answers[4](none)
+    for (const { mappings } of await Promise.all([...waiting, again])) {
+      assert.deepEqual(mappings, [])
+    }
+
+    const retried = read('82')
+    await vi.waitFor(() => assert.strictEqual(asked.at(-1), '82'))
+    answers[5](none)
+    answers[0](none)
+    await Promise.all([slow, retried])
   })
 })

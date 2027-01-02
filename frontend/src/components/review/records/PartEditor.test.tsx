@@ -12,7 +12,14 @@ import { deferred } from '#/test/deferred'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { batch, chooses, partA, readBatch, ref } from '#/test/records-stage'
 import { category } from '#/components/capture/fixtures/category-catalogue'
-import { observationOf, renderGaining, unanswered } from '#/test/inventree-picks'
+import {
+  mappingObservation,
+  observationOf,
+  readId,
+  renderGaining,
+  unanswered,
+  withRemapped,
+} from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { PartEditor } from './PartEditor'
@@ -434,4 +441,61 @@ test('a move refused before it was sent is asked about once someone else makes i
   saved(movedElsewhere)
   expect(moved()).toHaveTextContent('now Capacitors')
   expect(button('Save category')).toBeDisabled()
+})
+
+/** Part A's editor over a batch that gains what is read into it. */
+function moving(given: Omit<Parameters<typeof renderGaining>[1], 'batch'>, start = batch) {
+  const save = vi.fn<Save>(async () => true)
+  const view = renderGaining(
+    (shown) => (
+      <PartEditor
+        dropped={false}
+        recordTitle={NO_TITLE}
+        batch={shown}
+        partId={partA}
+        spec={specOf(shown, partA)!}
+        save={save}
+        disabled={false}
+        reportFor={() => vi.fn()}
+      />
+    ),
+    { batch: start, ...given },
+  )
+  return { ...view, save }
+}
+
+test('a move’s mappings are found in InvenTree, and it waits while one is read', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const found = { pk: '501', category: '82', template: '201' }
+  const unmapped = {
+    ...batch,
+    observations: batch.observations.filter(
+      ({ id: read }) => read !== ref(907, 'category_parameter').observation_id,
+    ),
+  }
+  const { user, save } = moving({ mappings: [found], read: () => slow.promise }, unmapped)
+  await moveToCapacitors()
+  await pickOption(user, mapping('Composition'), 'Category 82 / template 201 (#501)')
+  expect(button('Save category')).toBeDisabled()
+  await act(async () => slow.resolve(mappingObservation(found, batch)))
+  await press('Save category')
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: {
+      parameter_mappings: [
+        { template_pk: '201', category_mapping: { observation_id: readId('501'), pk: '501' } },
+      ],
+    },
+  })
+})
+
+test('a mapping read again for another template holds the move until it is replaced or dropped', async () => {
+  const { user, change } = moving({})
+  await moveToCapacitors()
+  await pickOption(user, mapping('Composition'), 'Category 82 / template 201')
+  expect(button('Save category')).toBeEnabled()
+  change((now) => withRemapped(now, '312', '299'))
+  expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
+  expect(button('Save category')).toBeDisabled()
+  await user.click(screen.getByRole('checkbox', { name: 'Drop Composition' }))
+  expect(button('Save category')).toBeEnabled()
 })

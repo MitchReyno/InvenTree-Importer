@@ -17,6 +17,7 @@ import {
   renderGaining,
   template,
   unanswered,
+  withRemapped,
 } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
@@ -363,5 +364,28 @@ test('a mapping’s read that ends first doesn’t end the wait for a template',
   await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
   await act(async () => slow.resolve(mappingObservation(mapping, start)))
   expect(pickerText('Mapping in this category')).toBe('Category 81 / template 202')
+  expect(button('Add parameter')).toBeDisabled()
+})
+
+test('a mapping read again for another template can’t be added with', async () => {
+  const { user, change } = renderGaining(
+    (next) => (
+      <NewParameter
+        batch={next}
+        partId={partA}
+        spec={specIn(next)}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch: holding([composition]) },
+  )
+  await pickOption(user, 'Add a parameter', 'Resistor type')
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
+  await user.type(screen.getByRole('textbox', { name: 'Value' }), 'Film')
+  expect(button('Add parameter')).toBeEnabled()
+  change((now) => withRemapped(now, '311', '299'))
+  expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
   expect(button('Add parameter')).toBeDisabled()
 })

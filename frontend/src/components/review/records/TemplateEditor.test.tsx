@@ -14,6 +14,7 @@ import {
   renderGaining,
   template,
   unanswered,
+  withRemapped,
 } from '#/test/inventree-picks'
 import { listedOptions, picker, pickerText, pickOption, searchAndPick } from '#/test/picker'
 import { nextCapture } from '@invimport/contracts/testing'
@@ -289,4 +290,60 @@ test('mappings found in InvenTree are kept when two reads land together', async 
 
   const sent = save.mock.calls[0][0] as { operation: { category_mappings: { pk: string }[] } }
   expect(sent.operation.category_mappings.map(({ pk }) => pk)).toEqual(['501', '502'])
+})
+
+test('a mapping read again for another template holds the save until one is chosen', async () => {
+  const { save, update } = show()
+  await pickOption(user(), 'Use another template', 'Resistor type')
+  await pickOption(user(), 'Mapping in Resistors', 'Category 81 / template 202')
+  await pickOption(user(), 'Mapping in Capacitors', 'Category 82 / template 202')
+  expect(saveButton()).toBeEnabled()
+  update(withRemapped(batch, '311', '299'))
+  expect(screen.getByRole('alert')).toHaveTextContent('isn’t for this category and template now')
+  expect(saveButton()).toBeDisabled()
+
+  await pickOption(user(), 'Mapping in Resistors', 'No mapping in Resistors')
+  expect(screen.queryByRole('alert')).toBeNull()
+  await userEvent.click(leaveOut('Carbon film resistor'))
+  await userEvent.click(saveButton())
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: { category_mappings: [ref(908, 'category_parameter')], exclude_parts: [partA] },
+  })
+})
+
+test('a mapping’s read that ends with a new template’s never becomes its mapping', async () => {
+  const mapping = { pk: '501', category: '81', template: '700' }
+  const [tolerance, rating] = [template('700', 'Tolerance'), template('701', 'Rating')]
+  const slow = {
+    '501': deferred<CaptureObservationDto>(),
+    '701': deferred<CaptureObservationDto>(),
+  }
+  const { user } = renderGaining(
+    (shown) => (
+      <TemplateEditor
+        batch={shown}
+        pk={COMPOSITION}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: readBatch,
+      inventree: [tolerance, rating],
+      mappings: [mapping],
+      read: async (_model, pk) =>
+        pk === '700' ? observationOf(tolerance, readBatch) : slow[pk as keyof typeof slow].promise,
+    },
+  )
+  await searchAndPick(user, 'Use another template', 'toler', /Tolerance/)
+  await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 700 (#501)')
+  await searchAndPick(user, 'Use another template', 'rating', /Rating/)
+  await act(async () => {
+    slow['701'].resolve(observationOf(rating, readBatch))
+    slow['501'].resolve(mappingObservation(mapping, readBatch))
+  })
+  expect(pickerText('Use another template')).toMatch(/^Rating/)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(saveButton()).toBeEnabled()
 })

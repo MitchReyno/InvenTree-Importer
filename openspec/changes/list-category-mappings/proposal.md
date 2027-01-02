@@ -2,26 +2,27 @@
 
 ## Problem and intended outcome
 
-InvenTree lets a Part use a parameter template only when its category is mapped to that template. Three forms ask for that mapping and list only those the batch has read. In a new batch the list is empty until the operator looks up the mapping's ID in InvenTree and reads it by hand, even though the category and template beside it can now be searched by name.
+InvenTree lets a Part use a parameter template only when its category is mapped to that template. Four forms ask for that mapping and list only those the batch has read. In a new batch the list is empty until the operator looks up the mapping's ID in InvenTree and reads it by hand, even though the category and template beside it can now be searched by name.
 
 After this change each form finds the mapping in InvenTree once its category and template are chosen, and reads it into the batch when picked.
 
 ## Change identity and linked items
 
 - Canonical change name: `list-category-mappings`.
-- Fixes #1849.
-- Related changes: `search-inventree-companies-and-templates` and `search-inventree-from-bulk-record-forms` gave the pickers beside these ones their search, and left mappings out. `edit-saved-values-one-way` later moves the three forms onto one way of saving. It keeps their pickers.
+- Fixes #1849 and #1954.
+- Related changes: `search-inventree-companies-and-templates` and `search-inventree-from-bulk-record-forms` gave the pickers beside these ones their search, and left mappings out. `edit-saved-values-one-way` later moves the Records forms onto one way of saving. It keeps their pickers.
 
 ## Current behavior and evidence
 
-- `NewParameter`, `TemplateEditor` and `PartCreationFields` list `mappingsFor(batch, …)` or the batch's observed mappings.
+- `NewParameter`, `TemplateEditor` and `PartEditor`'s "Move to category" list `mappingsFor(batch, …)`. `PartCreationFields` lists every mapping the batch has read, whatever it maps, and keeps a choice when its category or template changes (#1954).
+- A mapping can be read again after InvenTree gives it another category or template. The batch keeps both reads, and a form that looks its choice up among all of them saves the old one.
 - InvenTree can't search mappings by name, so the catalogue routes don't serve them.
 - Match already reads a category's mappings in one bounded request (`list_category_parameters`). InvenTree answers it with the mappings of parent categories too, and with every mapping there is for a category it doesn't have.
 - The server accepts only a mapping of the Part's own category (`contracts/src/records.ts`), so a parent's can't be used.
 
 ## Scope and non-goals
 
-In scope: a route that lists one category's own mappings, and a picker that uses it in the three forms.
+In scope: a route that lists one category's own mappings, and a picker that uses it in the four forms. A chosen mapping that no longer fits its category and template holds the save in each.
 
 Not in scope:
 

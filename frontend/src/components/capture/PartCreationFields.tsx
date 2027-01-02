@@ -1,6 +1,7 @@
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { Controller, useFieldArray, useWatch } from 'react-hook-form'
 import {
+  referenceKey,
   specReferenceLabel,
   supplierDrafts,
   type CaptureObservationDto,
@@ -14,7 +15,7 @@ import { MappingPicker } from './MappingPicker'
 import { MappingReader } from './MappingReader'
 import { RecordPicker } from './RecordPicker'
 import { useReadCount } from '#/capture/useReadCount'
-import { heldPk } from '#/records/catalogue-options'
+import { chosenRecord, existingPk, linkChoices } from '#/records/catalogue-drafts'
 import { isCompanyFor, isPartTemplate } from '#/records/model'
 import type { CaptureObserve } from '#/capture/types'
 
@@ -62,7 +63,7 @@ export function PartCreationFields({
 }: Props) {
   const parameters = useFieldArray({ control, name: 'parameters' })
   const onPickerReading = useReadCount(onReading)
-  const category = heldPk(batch, useWatch({ control, name: 'categoryId' })) ?? ''
+  const category = chosenRecord(batch, 'category', useWatch({ control, name: 'categoryId' }))
   const mapped = useWatch({ control, name: 'parameters' })
 
   return (
@@ -95,7 +96,8 @@ export function PartCreationFields({
         )}
       />
       {parameters.fields.map((parameter, index) => {
-        const template = heldPk(batch, mapped[index]?.templateId ?? '') ?? ''
+        const template = chosenRecord(batch, 'parameter_template', mapped[index]?.templateId ?? '')
+        const mappings = category && template ? linkChoices(batch, category, template) : []
         return (
           <Field key={parameter.id}>
             <Controller
@@ -127,21 +129,22 @@ export function PartCreationFields({
             <Controller
               name={`parameters.${index}.mappingId`}
               control={control}
-              rules={{ required: 'Choose a mapping.' }}
+              rules={{
+                required: 'Choose a mapping.',
+                validate: (value) =>
+                  mappings.some((mapping) => mapping.value === value) ||
+                  'Choose a mapping for this category and template.',
+              }}
               render={({ field, fieldState }) => (
                 <MappingPicker
-                  key={`${category}:${template}`}
+                  key={`${category && referenceKey(category)}:${template && referenceKey(template)}`}
                   batch={batch}
-                  category={category}
-                  template={template}
+                  category={category ? existingPk(category) : ''}
+                  template={template ? existingPk(template) : ''}
                   label="Category parameter mapping"
                   clearable
                   placeholder="Choose a mapping…"
-                  // TODO(#1954): lists and keeps mappings of other categories and templates.
-                  choices={[
-                    ...observed(batch, (item) => item.model === 'category_parameter'),
-                    ...drafted(batch, 'category_parameter'),
-                  ]}
+                  choices={mappings.map(({ value, label }) => ({ value, label }))}
                   value={field.value}
                   disabled={disabled}
                   status={fieldState.error?.message}

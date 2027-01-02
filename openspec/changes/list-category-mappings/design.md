@@ -2,12 +2,13 @@
 
 ## Context and grounding
 
-[The proposal](proposal.md) has the evidence. The server half is one read that Match already makes. The page half is one picker in three forms.
+[The proposal](proposal.md) has the evidence. The server half is one read that Match already makes. The page half is one picker in four forms.
 
 ## Goals and constraints
 
 - The picker never chooses by itself, even when there is one mapping. It says there is one to choose.
 - A failed read leaves the batch's own mappings choosable, and says so.
+- A form never saves a mapping it doesn't list for the category and template, and says when a choice stops being listed.
 - A read for an earlier category or template never becomes the choice for a later one.
 - InvenTree is only read.
 
@@ -15,7 +16,7 @@
 
 ### D1. One route lists a category's own mappings
 
-`GET /api/v1/batches/{id}/categories/{category_pk}/mappings` answers with each mapping's ID and its template's. It checks the batch and target as the catalogue routes do, before and after the read. Categories are read one at a time, because the template form can ask for many at once.
+`GET /api/v1/batches/{id}/categories/{category_pk}/mappings` answers with each mapping's ID and its template's. It checks the batch and target as the catalogue routes do, before and after the read. The template form can ask for many categories at once, so two are read at a time. Those waiting are held once per category, which bounds them by the categories asked for. A failed or slow read doesn't hold up the next one. A read under way isn't shared with a later request, since it may have missed a change.
 
 Mappings of other categories are dropped on the server. That covers both a parent's, which the save would refuse, and the whole list InvenTree gives for a category it doesn't have.
 
@@ -35,9 +36,15 @@ The picker is keyed by the pair, so a change of category or template ends a read
 
 ### D4. Reads in one form don't end each other
 
-In Records, the template form can read two mappings at once, and both forms can read a template beside one. Capture's form is closed during any read. `useReadCount` tells the form of the first start and the last end. Each choice is added to the draft as it then is, so two that land together are both kept.
+In Records, the template and move forms can read two mappings at once, and each form can read a template or category beside one. Capture's form is closed during any read. `useReadCount` tells the form of the first start and the last end. Each choice is added to the draft as it then is, so two that land together are both kept.
 
-In Records the mapping picker is closed only while the template is being read, because the template decides what it lists.
+In Records the mapping picker is closed only while the template or category above it is being read, because that decides what it lists. A mapping's read that ends with a newer template's or category's is left out of the draft.
+
+### D5. One lookup decides what is listed and what is saved
+
+Each form looks its choice up in the list its picker shows: `linkChoices`, or `mappingsFor` in the template form, which takes no drafts. Both go by the batch's latest read of a mapping. A choice that isn't in that list stays in the draft, the picker says it no longer fits, and the save waits until the operator chooses again. In "Move to category", dropping the parameter also settles it.
+
+Rejected: clearing the choice. The operator wouldn't know it had gone.
 
 ## State, authority and failure behavior
 

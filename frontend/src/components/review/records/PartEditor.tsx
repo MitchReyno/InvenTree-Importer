@@ -6,13 +6,15 @@ import {
   type RecordChangeDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
-import type { RefObject } from 'react'
+import { useState, type RefObject } from 'react'
 import { Banner, Button, Link, Small } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
-import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
+import { MappingPicker } from '#/components/capture/MappingPicker'
+import { useReadCount } from '#/capture/useReadCount'
+import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
-import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
+import { categoryChoices, existingPk, linkChoices } from '#/records/catalogue-drafts'
 import { useLastShown } from '#/records/useLastShown'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
@@ -309,7 +311,6 @@ function TextField({
 }
 
 /** Parameters by `referenceKey` of their template: `pk:<pk>` or `draft:<id>`. */
-type Template = CapturePartSpecDto['parameters'][number]['template']
 
 /** The PKs or draft IDs among dropped parameter keys (`pk:<pk>` or `draft:<id>`). */
 function droppedKeys(drop: readonly string[], prefix: 'pk:' | 'draft:') {
@@ -371,7 +372,12 @@ function CategoryField({
     (item) => referenceKey(item.reference) !== current,
   )
   const category = categories.find((item) => item.value === draft.category)
-  const [shown, onReading] = useShownAtPick(spec.category, setReading)
+  const [readingCategory, setReadingCategory] = useState(false)
+  const onReading = useReadCount(setReading)
+  const [shown, onCategory] = useShownAtPick(spec.category, (now) => {
+    setReadingCategory(now)
+    onReading(now)
+  })
   const from = draft.from ?? shown
   const moved =
     !busy &&
@@ -387,17 +393,21 @@ function CategoryField({
         return read !== undefined && read.value !== parameter.value
       })
 
-  const linksFor = (template: Template) =>
-    category ? linkChoices(batch, category.reference, template) : []
+  const linked = spec.parameters.map((parameter) => {
+    const key = referenceKey(parameter.template)
+    const links = category ? linkChoices(batch, category.reference, parameter.template) : []
+    const value = draft.mappings[key] ?? ''
+    const link = links.find((item) => item.value === value)
+    return { parameter, key, links, value, link, dropped: key in draft.drop }
+  })
+  const outdated = linked.some(({ value, link, dropped }) => value && !link && !dropped)
 
   function submit() {
     if (!category) {
       return
     }
-    const mappings = spec.parameters.flatMap((parameter) => {
-      const key = referenceKey(parameter.template)
-      const link = linksFor(parameter.template).find((item) => item.value === draft.mappings[key])
-      if (!link || key in draft.drop) {
+    const mappings = linked.flatMap(({ parameter, link, dropped }) => {
+      if (!link || dropped) {
         return []
       }
       const template = parameter.template
@@ -445,7 +455,7 @@ function CategoryField({
         exclude={spec.category}
         value={draft.category}
         disabled={disabled || busy}
-        onReading={onReading}
+        onReading={onCategory}
         onChange={(value) =>
           setDraft(
             value ? { category: value, mappings: {}, drop: {}, from, sent: draft.sent } : NO_MOVE,
@@ -462,25 +472,29 @@ function CategoryField({
         />
       )}
       {category &&
-        spec.parameters.map((parameter) => {
+        linked.map(({ parameter, key, links, value, dropped }) => {
           const name = templateLabel(batch, parameter)
-          const key = referenceKey(parameter.template)
-          const dropped = key in draft.drop
           return (
             <div key={key}>
-              <ChoicePicker
+              <MappingPicker
+                key={`${existingPk(category.reference)}:${existingPk(parameter.template)}`}
+                batch={batch}
+                category={existingPk(category.reference)}
+                template={existingPk(parameter.template)}
                 label={`${name} in ${category.label}`}
                 clearable
-                noun="mappings"
                 placeholder="Choose a mapping…"
-                choices={linksFor(parameter.template).map(({ value, label }) => ({ value, label }))}
-                value={draft.mappings[key] ?? ''}
-                disabled={disabled || busy || reading || dropped}
-                onChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    mappings: { ...draft.mappings, [key]: value },
-                  })
+                choices={links.map((link) => ({ value: link.value, label: link.label }))}
+                value={value}
+                disabled={disabled || busy || readingCategory || dropped}
+                onReading={onReading}
+                onChange={(next) =>
+                  // A read can end after another category is chosen.
+                  amend((now) =>
+                    now.category === draft.category
+                      ? { ...now, mappings: { ...now.mappings, [key]: next } }
+                      : now,
+                  )
                 }
               />
               <CheckboxLabel>
@@ -513,7 +527,9 @@ function CategoryField({
         })}
       <SaveRow
         label="Save category"
-        disabled={disabled || reading || !category || moved || droppedChanged.length > 0}
+        disabled={
+          disabled || reading || !category || moved || outdated || droppedChanged.length > 0
+        }
         busy={busy}
         problem={problem}
         retry={retry}

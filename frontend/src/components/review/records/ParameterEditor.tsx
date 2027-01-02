@@ -7,7 +7,7 @@ import {
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
-import { linkChoices, templateChoices } from '#/records/catalogue-drafts'
+import { existingPk, linkChoices, templateChoices } from '#/records/catalogue-drafts'
 import { Button } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
@@ -30,10 +30,6 @@ type Props = {
 }
 
 const trimmed = (value: string) => value.trim()
-
-/** InvenTree's ID of a record, or empty for one this batch drafts. */
-const existingPk = (reference: { pk: string } | { draft_id: string }) =>
-  'pk' in reference ? reference.pk : ''
 
 /** What a parameter is called, by its template. */
 export const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
@@ -230,7 +226,10 @@ export function NewParameter({
             value={draft.mapping}
             disabled={disabled || busy || readingTemplate}
             onReading={onReading}
-            onChange={(value) => amend((now) => ({ ...now, mapping: value }))}
+            onChange={(value) =>
+              // A read can end after another template is chosen.
+              amend((now) => (now.template === draft.template ? { ...now, mapping: value } : now))
+            }
           />
           <Label>
             Value

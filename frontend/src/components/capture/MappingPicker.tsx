@@ -13,7 +13,10 @@ type Props = Omit<CataloguePickerProps, 'fixed'> & {
   /** InvenTree's IDs of the pair to map; empty for one not chosen, or new in this batch. */
   category: string
   template: string
-  /** The batch's own that can be the answer: observations by ID, and drafts as `draft:<id>`. */
+  /**
+   * The batch's own for the pair: observations by ID, and drafts as `draft:<id>`. A form saves the
+   * choice only while it is one of these, since a later read can show it mapping another pair.
+   */
   choices: readonly PickerChoice[]
   onChange: (value: string) => void
 }
@@ -54,6 +57,7 @@ export function MappingPicker({
     onReading,
   })
 
+  const outdated = Boolean(value) && !choices.some((choice) => choice.value === value)
   const name = `Category ${category} / template ${template}`
   const found = (unread ? (mappings ?? []) : [])
     .filter((mapping) => mapping.template_pk === template)
@@ -75,7 +79,7 @@ export function MappingPicker({
     searched = `InvenTree can’t be read, so only ${mappings ? 'mappings already loaded' : 'this batch’s mappings'} are listed.`
   } else if (unread && mappings && !found.length) {
     searched = 'InvenTree has no mapping for this template in this category.'
-  } else if (found.length && !value) {
+  } else if (found.length && (!value || outdated)) {
     searched =
       'InvenTree has a mapping for this template in this category. Choose it from the list.'
   } else if (unread && !mappings && !disabled) {
@@ -94,6 +98,11 @@ export function MappingPicker({
         onReselect={cancel}
         status={[status, searched].filter(Boolean).join(' ')}
       />
+      {outdated && (
+        <Small role="alert">
+          The mapping chosen before isn’t for this category and template now. Choose again to save.
+        </Small>
+      )}
       {problem && <Small role="alert">{problem}</Small>}
     </>
   )

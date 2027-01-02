@@ -5,15 +5,19 @@ import { fail } from './model.ts'
 
 export type CategoryMappingsRead = (category: string) => Promise<CategoryMappingsDto>
 
+const MAX_CONCURRENT_READS = 2
+
 /**
  * Reads the parameter templates InvenTree maps to a category. InvenTree also lists the mappings of
  * its parents, and every mapping there is for a category it doesn't have, so only the category's
- * own are kept. Categories are read one at a time, since a form can ask for many at once.
+ * own are kept. A form can ask for many categories at once, so a few are read at a time, and those
+ * who ask for one still waiting share its read.
  */
 export function categoryMappings(
   match: Pick<PartReader, 'list' | 'targetContextId'>,
 ): CategoryMappingsRead {
-  let earlier: Promise<unknown> = Promise.resolve()
+  const waiting = new Map<string, { reading: Promise<CategoryMappingsDto>; start: () => void }>()
+  let running = 0
 
   async function read(category: string): Promise<CategoryMappingsDto> {
     const listed = await match.list({ kind: 'list_category_parameters', category })
@@ -35,10 +39,34 @@ export function categoryMappings(
     }
   }
 
+  function startNext() {
+    const [next] = waiting
+    if (next && running < MAX_CONCURRENT_READS) {
+      waiting.delete(next[0])
+      running += 1
+      next[1].start()
+    }
+  }
+
   return (category) => {
-    const reading = earlier.then(() => read(category))
-    // A failed read is its own caller's to handle, and doesn't stop the next.
-    earlier = reading.catch(() => undefined)
+    const asked = waiting.get(category)
+    if (asked) {
+      return asked.reading
+    }
+
+    let start = () => {}
+
+    const turn = new Promise<void>((resolve) => {
+      start = resolve
+    })
+    const reading = turn
+      .then(() => read(category))
+      .finally(() => {
+        running -= 1
+        startNext()
+      })
+    waiting.set(category, { reading, start })
+    startNext()
     return reading
   }
 }

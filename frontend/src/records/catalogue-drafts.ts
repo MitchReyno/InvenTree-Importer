@@ -123,6 +123,22 @@ export function templateChoices(
   ]
 }
 
+/** InvenTree's ID of a record, or empty for one this batch drafts. */
+export const existingPk = (reference: { pk: string } | { draft_id: string }) =>
+  'pk' in reference ? reference.pk : ''
+
+/** What a picker's choice of category or template stands for, if the batch still has it. */
+export function chosenRecord<K extends 'category' | 'parameter_template'>(
+  batch: CaptureSnapshotDto,
+  kind: K,
+  choice: string,
+) {
+  const read = observed(batch, kind).find((item) => item.id === choice)
+  return read
+    ? referenceTo(read)
+    : draftChoices(batch, kind).find((item) => item.value === choice)?.reference
+}
+
 /**
  * The links that put `template` in `category`: observed mappings when both exist in InvenTree,
  * and the batch's link drafts that pair the two.

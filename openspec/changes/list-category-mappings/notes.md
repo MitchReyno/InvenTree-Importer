@@ -17,3 +17,12 @@
   - Introduced: the server's README and one promised test were missing.
   - Pre-existing, and easier to reach here: a mapping read again for another pair was still offered for its old one. The batch's latest read of it now decides, in `mappingsFor`, as it does for companies and templates.
 - 2027-01-02T17:29:38+11:00 Impact check before round 3. `mappingsFor` has three readers, found by search: this picker, the template form and `linkChoices`. All want only mappings that still hold. A choice made from an earlier read of the same pair stays listed. A read that waits behind others is bounded by their own five-second limit.
+- 2027-01-02T17:47:57+11:00 Review round 3 (Claude Opus 5.6, `6b06e21cb`): nothing blocking, four points.
+  - Introduced, and the same class as a point in round 2: the template form looked its choices up among every mapping read, so it saved one its picker no longer listed. The coordinator chose the rule in D5. Every form now follows it.
+  - Pre-existing, the same gap as #1849: "Move to category" listed only mappings the batch had read. Added here with the coordinator's agreement, and to #1849.
+  - Introduced: the one-at-a-time queue could grow, and a slow read held up the rest. Two now run at once, with one waiting read per category.
+  - Introduced: the PR text was out of date.
+- 2027-01-02T17:47:57+11:00 Impact check before round 4. Readers of a chosen mapping, found by searching for `category_mapping`, `mappingId`, `mappingsFor` and `linkChoices`:
+  - `NewParameter`, `TemplateEditor`, "Move to category" and Capture's Part form choose one. All four now save only what their picker lists. Capture's did not, which was #1954, so that is fixed here too.
+  - `ParameterEditor`, `ParameterMatrix` and the draft planner in `catalogue-drafts.ts` send back a mapping the Part already has, or a drafted one. None of them chooses one.
+  - A refused save's retry only loads current values. It doesn't send the earlier choice again.

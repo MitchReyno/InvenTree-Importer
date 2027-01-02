@@ -16,14 +16,14 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | Task | Type                | Outcome                                 | Prerequisites |
 | ---- | ------------------- | --------------------------------------- | ------------- |
 | 1    | Server and contract | A route lists a category's own mappings | None          |
-| 2    | Frontend            | The three forms list them               | 1             |
+| 2    | Frontend            | The four forms list them                | 1             |
 | 3    | Sync and archive    | Specs synced and change archived        | PR-A merged   |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                        | Prerequisites and merge order | Base, branch and subject                                                                                                                               | Verification and merge gates                                                                                                |
 | ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | This plan, the route and the picker. Fixes #1849                                                                          | 1, 2                    | The route has no other user, and is small            | None                          | Base `main`; branch `fix/list-category-mappings`; subject `fix(list-category-mappings): list InvenTree's category mappings in the forms that need one` | The checks named below, demo video, review, full tiers in CI                                                                |
+| PR-A   | This plan, the route and the picker. Fixes #1849 and #1954                                                                | 1, 2                    | The route has no other user, and is small            | None                          | Base `main`; branch `fix/list-category-mappings`; subject `fix(list-category-mappings): list InvenTree's category mappings in the forms that need one` | The checks named below, demo video, review, full tiers in CI                                                                |
 | PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 3                       | Closes the change once all delivered work has merged | PR-A merged                   | Base `main`; branch `docs/list-category-mappings-archive`; subject `docs(list-category-mappings): sync specs and archive`                              | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 ## 1. A route for a category's mappings
@@ -54,7 +54,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a mapping can be picked in a batch that has read none.
 
-- Scope and approach: design D2 to D4. `MappingPicker.tsx`, `CataloguePicker.tsx`, `ParameterEditor.tsx`, `TemplateEditor.tsx`, `PartCreationFields.tsx` and the new hooks they use.
+- Scope and approach: design D2 to D5. `MappingPicker.tsx`, `CataloguePicker.tsx`, `ParameterEditor.tsx`, `TemplateEditor.tsx`, `PartEditor.tsx`, `PartCreationFields.tsx` and the new hooks they use.
 
 - Prerequisites: task 1.
 
@@ -68,9 +68,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.1 Move the read of a picked record out of `CataloguePicker`, with no change to what it does.
 
-- [x] 2.2 RED then GREEN: add the picker and use it in the three forms.
+- [x] 2.2 RED then GREEN: add the picker and use it in the four forms.
 
-- [x] 2.3 Check by keyboard in a headless browser, record the demo and time the changed tests.
+- [x] 2.3 RED then GREEN: save only a mapping the picker lists, and hold the save when a choice stops fitting.
+
+- [x] 2.4 Check by keyboard in a headless browser, record the demo and time the changed tests.
 
 ## 3. Sync specs and archive
 
