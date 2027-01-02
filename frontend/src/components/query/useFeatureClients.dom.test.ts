@@ -29,7 +29,7 @@ test('without a token there is no client to send through, and no scope before bo
   expect(Object.values(none.apiClients).every((client) => client === undefined)).toBe(true)
 })
 
-test('a configured bootstrap gives every feature its client, and media only where it is enabled', () => {
+test('a configured bootstrap gives every feature a client for its own reads, and media only where it is enabled', async () => {
   const plain = mount(bootstrapReply()).result.current
   expect(plain.scope).toEqual({
     origin: location.origin,
@@ -38,25 +38,36 @@ test('a configured bootstrap gives every feature its client, and media only wher
     targetContextId: bootstrapReply().target_context_id,
     historyId: fixtureHistory,
   })
-  const features = {
-    agents: expect.any(Object),
-    attention: expect.any(Object),
-    batchDefaults: expect.any(Object),
-    catalogue: expect.any(Object),
-    operator: expect.any(Object),
-    processing: expect.any(Object),
-    records: expect.any(Object),
-  }
-  expect(plain).toMatchObject({
-    client: { read: expect.any(Function), listIdentities: expect.any(Function) },
-    agents: expect.any(Object),
-    manual: expect.any(Object),
-    header: expect.any(Object),
-  })
-  expect(plain.apiClients).toEqual({ ...features, media: undefined })
+  expect(plain.apiClients.media).toBeUndefined()
 
-  const withMedia = mount(bootstrapReply({ media_enabled: true })).result.current
-  expect(withMedia.apiClients).toEqual({ ...features, media: expect.any(Object) })
+  const { result, transport } = mount(bootstrapReply({ media_enabled: true }))
+  const { client, agents, manual, header, apiClients } = result.current
+  const id = '10000000-0000-4000-8000-000000000001'
+  const batch = `/api/v1/batches/${id}`
+  const reads: [string, () => Promise<unknown>][] = [
+    // The inbox's list replaces Capture's.
+    ['/api/v1/inbox', () => client!.list()],
+    ['/api/v1/inbox/identities', () => client!.listIdentities()],
+    [batch, () => client!.read(id)],
+    ['/api/v1/agent-settings', () => agents!.settings()],
+    [`${batch}/manual`, () => manual!.workspace(id)],
+    ['/api/v1/connection-status', () => header!.connection()],
+    ['/api/v1/agent-settings', () => apiClients.agents!.settings()],
+    [`${batch}/attention`, () => apiClients.attention!.read(id)],
+    ['/api/v1/batch-defaults', () => apiClients.batchDefaults!.read()],
+    [`${batch}/catalogue/category`, () => apiClients.catalogue!.search(id, 'category', 'resistor')],
+    [`${batch}/media`, () => apiClients.media!.snapshot(id)],
+    [`${batch}/operator-review`, () => apiClients.operator!.read(id)],
+    [`${batch}/processing`, () => apiClients.processing!.read(id)],
+    [`${batch}/records`, () => apiClients.records!.read(id)],
+  ]
+  for (const [path, read] of reads) {
+    transport.mockClear()
+    await expect(read(), path).rejects.toThrow()
+    expect(transport.mock.calls.map(([input]) => new URL(new Request(input).url).pathname)).toEqual(
+      [path],
+    )
+  }
 })
 
 test('clients are kept while nothing changes, and those of an earlier history can no longer send', async () => {
