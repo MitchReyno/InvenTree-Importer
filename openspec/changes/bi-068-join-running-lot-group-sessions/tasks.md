@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-068-join-running-lot-group-sessions` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/), which comes first; [`join-lots-mid-turn`](../join-lots-mid-turn/), which follows.
+- Related changes: [`revalidate-stale-lots-in-session`](../archive/2027-01-02-revalidate-stale-lots-in-session/), which comes first; [`join-lots-mid-turn`](../join-lots-mid-turn/), which follows.
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the [delta spec](specs/processing-agent-sessions/spec.md).
 - Reuse decision: no package. The claim, the opening's lot sections, the wake sweep and the failed-group sweep are extended.
 

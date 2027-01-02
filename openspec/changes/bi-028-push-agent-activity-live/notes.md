@@ -830,3 +830,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - The read that ends an outage can start before the page notices the outage, as when a replacement runs past the 10 s limit. Ready to add and Added then missed its values. It is now told by being another verified read than the last one before the outage, not by when it started.
     - The retries stopped while another browser tab was in front. Capture's failed read keeps its interval there; ordinary polls still wait for a return.
     - Impact check: searched every caller of `useFreshRead` (only Capture sets the new option) and every use of the removed hook. Adversarial pass: an overtaken read landing first, a paused read resuming on the old one, a second outage after the first, and an outage with nothing verified before it.
+  - Round 2 (`3d94f99bf`, the whole diff): one blocking and one minor, both pre-existing, both fixed.
+    - A press in the moment a newer read lands sends nothing, as before, and now says so.
+    - The session snapshot could store a read a hint overtook, as it took the query's data with the verified read's flag. Review, Processing and Records now store `verifiedData` with its own order, and `useFreshRead` no longer offers the field that let the two be mixed.
+    - Impact check: searched every `useSnapshotWriter` and every command gate in `ManualWorkspace`. Adversarial pass: a press while the read is failed or paused; the message after the next press, and after a change of tab; a snapshot after an equal reread, which must renew its age.

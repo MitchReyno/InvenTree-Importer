@@ -85,8 +85,6 @@ export interface FreshRead<T> {
   verified: boolean
   /** Verified, and not failed or paused. Commands that carry a revision gate on this. */
   commandsReady: boolean
-  /** Identifies the verified read shown; it changes with each new one, even of equal data. */
-  verifiedRead?: number
   /**
    * The start order of the last network read made since this observer mounted. Unlike `verified`, a
    * later failure keeps it, so it says what the page has learned, not what a command may rely on.
@@ -232,7 +230,6 @@ export function useFreshRead<T>({
     restored: query.data === undefined && restored !== undefined,
     phase,
     verified,
-    verifiedRead: verified ? renderedRead : undefined,
     lastRead: readSinceMount ? lastRead : undefined,
     // A control dispatches from what it shows, so it waits while a retained read is on screen.
     commandsReady: verified && !failed && registry.showsVerified(queryKey),

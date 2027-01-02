@@ -191,8 +191,8 @@ export function ManualWorkspace({
   useSnapshotWriter(
     'review-workspace',
     batch.id,
-    workspaceFresh.verified ? workspaceQuery.data : undefined,
-    workspaceFresh.verifiedRead,
+    workspaceFresh.verifiedData,
+    workspaceFresh.verifiedOrder,
   )
   // The verified read, so a command sends what is shown: a later read a hint overtook waits for its
   // replacement rather than taking the screen and holding the commands back.
@@ -327,13 +327,21 @@ export function ManualWorkspace({
     })
   }
 
-  /** The gate checked again when a command is sent, so a render made before a newer read can't send. */
-  function commandsReadyNow() {
-    return !displayOnly && workspaceFresh.verifiedDataReadyNow()
+  /**
+   * The gate checked again when a command is sent, so a render made before a newer read can't send;
+   * the press then says so rather than doing nothing.
+   */
+  function readyToSend() {
+    const ready = !displayOnly && workspaceFresh.verifiedDataReadyNow()
+    if (!ready) {
+      setError('Nothing was sent, as this page was just being updated. Check it, then try again.')
+    }
+
+    return ready
   }
 
   function reviewLots(ids: string[]) {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     void perform('Retaining exact review…', async () => {
@@ -383,7 +391,7 @@ export function ManualWorkspace({
   }
 
   function prepareLots(lotIds: string[], choices: OrderChoices) {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     void perform('Reading the fixed target and preparing selected effects…', async () => {
@@ -412,7 +420,7 @@ export function ManualWorkspace({
   }
 
   function approve() {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     if (!displayedPreview) {
@@ -454,7 +462,7 @@ export function ManualWorkspace({
   }
 
   function command(run: ManualRunDto, action: RunAction, selection?: RunRecoverySelection) {
-    if (!commandsReadyNow()) {
+    if (!readyToSend()) {
       return
     }
     void perform('Retaining original-run command…', async () => {
