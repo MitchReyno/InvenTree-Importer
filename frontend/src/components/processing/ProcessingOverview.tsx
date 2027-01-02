@@ -5,7 +5,7 @@ import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
 import type { LotSteps } from '#/processing/lot-steps'
 import { worstStanding, type Standing } from '#/queries/standing'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
+import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   AiMark,
   linkTouchArea,
@@ -14,6 +14,7 @@ import {
   type ProgressStep,
   HelpButton,
   StandingNote,
+  media,
 } from '#/components/ui'
 import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
@@ -129,9 +130,6 @@ export function ProcessingOverview({
     source.sessions.length > 0 ||
     sessionList?.more.canLoadMore ||
     sessionsStanding === 'unavailable'
-  const needsHere = attention?.items_truncated
-    ? 0
-    : (attention?.items.filter((item) => item.tab === 'processing').length ?? 0)
 
   return (
     <Page>
@@ -179,10 +177,6 @@ export function ProcessingOverview({
       <Columns>
         <Main>
           <Card aria-label="Needs you">
-            <TitleRow>
-              <CardTitle>Needs you</CardTitle>
-              {needsHere > 0 && <Count value={needsHere} />}
-            </TitleRow>
             <NeedsYouCard
               batchId={batchId}
               attention={attention}
@@ -319,4 +313,10 @@ const SmallLink = styled.a`
   ${type.small}
   color: ${color.accent};
   ${linkTouchArea}
+  /* Its touch area is its own row, clear of the session link above. */
+  ${media.compact} {
+    display: inline-flex;
+    align-items: center;
+    min-height: ${size.touch};
+  }
 `

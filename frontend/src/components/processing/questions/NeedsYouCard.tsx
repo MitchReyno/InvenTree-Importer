@@ -4,9 +4,9 @@ import { batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource } from '#/processing/source'
 import { worstStanding, type Standing } from '#/queries/standing'
 import { size, space } from '#/theme/generated/tokens'
-import { Link, media, NeedsYou, StandingNote } from '#/components/ui'
+import { Count, Link, media, NeedsYou, StandingNote } from '#/components/ui'
 import { tabRows } from '#/components/batches/NeedsYouList'
-import { Muted, STEP_LABEL } from '#/components/processing/ProcessingParts'
+import { CardTitle, Muted, STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 const OTHER_TABS = [
   { tab: 'review', title: 'Review' },
@@ -34,11 +34,30 @@ export function NeedsYouCard({
   /** How the Processing read behind `source` stands. */
   sourceStanding: Standing
 }) {
+  // The Processing read's own agent questions, oldest first.
+  const asked = source.questions.map((question) => ({
+    id: question.id,
+    step: STEP_LABEL[question.step],
+    title: question.title,
+    kind: question.kind,
+    assumption: [question.subject, question.assumption].filter(Boolean).join(' · '),
+    href: batchHref(batchId, {
+      tab: 'processing',
+      step: question.step,
+      questionId: question.id,
+    }),
+  }))
+
   if (attention) {
-    if (attention.items.length === 0 && standing !== 'current') {
-      return <StandingNote standing={standing} />
-    }
-    const here = tabRows(attention, 'processing')
+    // Only a current and whole list can say that nothing waits. Any other can be missing an item.
+    const complete = standing === 'current' && !attention.items_truncated
+    const listed = tabRows(attention, 'processing')
+    // A question can reach the Processing read first, so any the list doesn't have yet are added.
+    const early =
+      complete || sourceStanding !== 'current'
+        ? []
+        : asked.filter(({ href }) => !listed.some((row) => row.href === href))
+    const here = [...listed, ...early]
     const elsewhere = OTHER_TABS.map((other) => ({
       ...other,
       rows: tabRows(attention, other.tab),
@@ -46,10 +65,10 @@ export function NeedsYouCard({
 
     return (
       <>
+        <Heading count={attention.items_truncated ? 0 : here.length} />
         <StandingNote standing={standing} />
         <Inset>{here.length > 0 && <NeedsYou items={here} />}</Inset>
-        {/* A cut-off list can leave out any tab's items, so it claims no total and no empty tab. */}
-        {here.length === 0 && !attention.items_truncated && (
+        {here.length === 0 && complete && (
           <Muted>{elsewhere.length > 0 ? 'Nothing here needs you.' : 'Nothing needs you.'}</Muted>
         )}
         {elsewhere.map(({ tab, title, rows }) => (
@@ -77,31 +96,39 @@ export function NeedsYouCard({
   // Without the counts' read the list is still to be completed, even when its questions are current.
   const listed = unavailable ? sourceStanding : worstStanding([sourceStanding, 'updating'])
   if (source.questions.length === 0) {
-    return partial || <StandingNote standing={listed} />
+    return (
+      <>
+        <Heading />
+        {partial || <StandingNote standing={listed} />}
+      </>
+    )
   }
 
-  // The Processing read's own agent questions, oldest first.
   return (
     <>
+      <Heading />
       {partial}
       <StandingNote standing={listed} />
-      <NeedsYou
-        items={source.questions.map((question) => ({
-          id: question.id,
-          step: STEP_LABEL[question.step],
-          title: question.title,
-          kind: question.kind,
-          assumption: [question.subject, question.assumption].filter(Boolean).join(' · '),
-          href: batchHref(batchId, {
-            tab: 'processing',
-            step: question.step,
-            questionId: question.id,
-          }),
-        }))}
-      />
+      <NeedsYou items={asked} />
     </>
   )
 }
+
+/** The card's title, with how many rows it lists when that is all of them. */
+function Heading({ count = 0 }: { count?: number }) {
+  return (
+    <Title>
+      <CardTitle>Needs you</CardTitle>
+      {count > 0 && <Count value={count} />}
+    </Title>
+  )
+}
+
+const Title = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${space[4]};
+`
 
 /** The list's rows carry the popover's inset; in a card they sit on its padding. */
 const Inset = styled.div`

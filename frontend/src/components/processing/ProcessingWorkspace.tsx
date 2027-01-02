@@ -1272,7 +1272,7 @@ export function ProcessingWorkspace({
       : undefined
   const queue = snapshot && (
     <details>
-      <Summary>Run Research and Images on chosen lots</Summary>
+      <Summary>Queue work for chosen lots</Summary>
       <Selection
         disabled={archived}
         aria-label="Select saved subjects for a new processing attempt"
@@ -1318,7 +1318,7 @@ export function ProcessingWorkspace({
         </Button>
         <HelpButton
           label="About new attempts"
-          explanation="A new attempt keeps the values you saved and the results of earlier attempts."
+          explanation="Match’s decision for a lot sets whether Research, Images or both can run. A new attempt keeps the values you saved and the results of earlier attempts."
         />
       </QueueActions>
     </details>

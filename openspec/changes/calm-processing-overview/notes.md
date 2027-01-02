@@ -12,6 +12,8 @@ None.
 
 - **2027-01-03T14:40+11:00, PR-A, round 2 (GPT-6.2 Sol on 512c4afd1):** Two blocking, one not, all fixed. The renamed work picker promised one step and can queue two, so it names both. A cut-off list said "Showing the first 200" on a card that shows fewer. This is round 1's class again: text taken from a batch-wide response for a card that shows part of it. The rule is now that the card says a number only for a complete list, and only for rows it counts itself; each of its five texts was checked against that. On a phone, "Full session" overlapped the row above it.
 
+- **2027-01-03T15:30+11:00, PR-A, round 3 (GPT-6.2 Sol on d98dc05a1):** Two blocking, one not, all fixed. The card said nothing here needs the operator from a list still being refreshed. The work picker named both steps, but Match can allow only one, so it is now "Queue work for chosen lots" and its help says what decides. The all-sessions link overlapped the one above it on a phone. The first is the third case of one class, so the card now has one rule: only a current and whole list says that nothing waits. A test runs it over every mix of standing, truncation and rows.
+
 ## Open items
 
 None.

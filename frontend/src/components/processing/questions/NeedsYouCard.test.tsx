@@ -68,29 +68,92 @@ test('once read, the counted items replace the agents’ own', () => {
     />,
   )
 
-  expect(container).toHaveTextContent(/^Nothing needs you\.$/)
+  expect(container).toHaveTextContent(/^Needs youNothing needs you\.$/)
 })
 
 test('a read under way says it is updating', () => {
-  expect(show([])).toHaveTextContent(/^Updating…$/)
+  expect(show([])).toHaveTextContent(/^Needs youUpdating…$/)
 })
 
 test('the agents’ own questions say the rest of the list is still to come', () => {
-  expect(show([question])).toHaveTextContent(/^Updating…/)
+  expect(show([question])).toHaveTextContent(/^Needs youUpdating…/)
   expect(show([question], 'unavailable', 'unavailable')).toHaveTextContent('Status unavailable')
 })
 
-test('a list being read again says so, and never that nothing needs you', () => {
-  const attention = { items: [] as unknown[] } as BatchAttentionDto
-  const source = { questions: [question] } as unknown as ProcessingSource
-  const { container } = render(
-    <NeedsYouCard
-      batchId={H.batch}
-      attention={attention}
-      standing="updating"
-      source={source}
-      sourceStanding="current"
-    />,
-  )
-  expect(container).toHaveTextContent(/^Updating…$/)
-})
+type Item = BatchAttentionDto['items'][number]
+
+const reviewItem: Item = {
+  key: 'decision:r1',
+  group: 'decision',
+  tab: 'review',
+  title: 'Choose the 1N4148 part',
+  detail: null,
+  route: `${H.batch}/review/records/part/r1`,
+}
+const failedJob: Item = {
+  key: 'failed:j1',
+  group: 'failed_job',
+  tab: 'processing',
+  title: 'Images failed for Packet C',
+  detail: null,
+  route: `${H.batch}/processing/images`,
+}
+const listedQuestion: Item = {
+  key: `question:${H.question}`,
+  group: 'question',
+  tab: 'processing',
+  title: 'Which variant is this?',
+  detail: null,
+  route: `${H.batch}/processing/research/${H.question}`,
+}
+
+const STANDINGS: Standing[] = ['current', 'updating', 'unavailable']
+const LISTS: [string, Item[]][] = [
+  ['nothing', []],
+  ['Review only', [reviewItem]],
+  ['a failed job', [failedJob]],
+  ['the question', [listedQuestion]],
+  ['a failed job and Review', [failedJob, reviewItem]],
+]
+const mixes = LISTS.flatMap(([name, items]) =>
+  STANDINGS.flatMap((standing) =>
+    STANDINGS.flatMap((sourceStanding) =>
+      [false, true].flatMap((truncated) =>
+        [false, true].map((asks) => ({ name, items, standing, sourceStanding, truncated, asks })),
+      ),
+    ),
+  ),
+)
+
+test.each(mixes)(
+  'lists $name, read $standing, Processing $sourceStanding, cut off $truncated, asked $asks: claims only what it can',
+  ({ items, standing, sourceStanding, truncated, asks }) => {
+    const attention = { items, items_truncated: truncated } as BatchAttentionDto
+    const source = { questions: asks ? [question] : [] } as unknown as ProcessingSource
+    const { container } = render(
+      <NeedsYouCard
+        batchId={H.batch}
+        attention={attention}
+        standing={standing}
+        source={source}
+        sourceStanding={sourceStanding}
+      />,
+    )
+    const rows = screen.queryAllByRole('listitem').length
+    const complete = standing === 'current' && !truncated
+
+    // Only a current and whole list says that nothing waits.
+    expect(/Nothing (here )?needs you/.test(container.textContent)).toBe(complete && rows === 0)
+    // A question Processing holds is never missing while the list may be behind, nor shown twice.
+    const shown = screen.queryAllByRole('link', { name: /Which variant/ }).length
+    const listed = items.includes(listedQuestion)
+    const early = asks && !complete && sourceStanding === 'current'
+    expect(shown).toBe(listed || early ? 1 : 0)
+    // The count beside the title is the rows below it, or absent.
+    const count = container.querySelector('h2')!.nextElementSibling?.textContent
+    expect(count ?? '').toBe(truncated || rows === 0 ? '' : String(rows))
+    expect(/\d+ (more )?in Review/.test(container.textContent)).toBe(
+      items.includes(reviewItem) && !truncated,
+    )
+  },
+)
