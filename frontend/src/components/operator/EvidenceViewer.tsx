@@ -94,15 +94,6 @@ interface ZoomState {
 
 const AT_FIT: ZoomState = { shown: 1, atStart: true, settled: 1 }
 
-/** The request level of the last source that loaded, for one page and retry (design D6). */
-interface LoadedLevel {
-  level: number
-  /** The source the browser decoded, which a failed upgrade falls back to. */
-  src: string
-  /** An upgrade past it failed, so the image stays on `src`. */
-  capped: boolean
-}
-
 function firstPage(evidence: MediaEvidenceDto, versionId?: string): Selection | null {
   const version = versionId
     ? evidence.versions.find((item) => item.id === versionId)
@@ -193,8 +184,6 @@ export function EvidenceViewer({
     railPlacement = beside ? 'beside' : 'below'
   }
   const contentKey = page ? `${page.preview_id}:${loadAttempt}` : ''
-  // A new page or retry starts with no level loaded, even on a page that loaded before.
-  const [loadedLevel, setLoaded] = useKeyedState<LoadedLevel | null>(contentKey, null)
   // Each mount of the stage, and of its picture, starts at Fit, so its zoom does too, even on a
   // page it showed before.
   const stageContent = fit && !failed ? { width: fit.width, height: fit.height } : null
@@ -203,9 +192,7 @@ export function EvidenceViewer({
     AT_FIT,
   )
   // The browser picks its source by the settled zoom's step, so a zoom refetches once it ends.
-  const requested = loadedLevel?.capped
-    ? Math.min(requestZoom(zoom.settled), loadedLevel.level)
-    : requestZoom(zoom.settled)
+  const requested = requestZoom(zoom.settled)
 
   function showZoom(shown: number, atStart: boolean) {
     setZoom((current) => ({ ...current, shown, atStart }))
@@ -213,22 +200,6 @@ export function EvidenceViewer({
 
   function settleZoom(settled: number) {
     setZoom((current) => ({ ...current, settled }))
-  }
-
-  function handleLoad(event: React.SyntheticEvent<HTMLImageElement>) {
-    const image = event.currentTarget
-    const src = image.currentSrc || image.src
-    setLoaded((current) => (current?.capped ? current : { level: requested, src, capped: false }))
-  }
-
-  function handleError() {
-    // An upgrade that fails keeps the image that loaded; only a page that never loaded, or whose
-    // kept image fails too, fails.
-    if (loadedLevel && !loadedLevel.capped && page) {
-      setLoaded(() => ({ ...loadedLevel, capped: true }))
-    } else if (page) {
-      setFailedPreview(page.preview_id)
-    }
   }
 
   useEffect(() => {
@@ -387,19 +358,16 @@ export function EvidenceViewer({
                       style={{ width: fit.width, height: fit.height }}
                       decoding="async"
                       draggable={false}
-                      {...(loadedLevel?.capped
-                        ? { src: loadedLevel.src }
-                        : needsFullResolution(page, fit.width, requested, density)
-                          ? fullPreview(batchId, page)
-                          : previewImage(
-                              batchId,
-                              page,
-                              'viewer',
-                              fit.width ? `${Math.ceil(fit.width * requested)}px` : undefined,
-                            ))}
+                      {...(needsFullResolution(page, fit.width, requested, density)
+                        ? fullPreview(batchId, page)
+                        : previewImage(
+                            batchId,
+                            page,
+                            'viewer',
+                            fit.width ? `${Math.ceil(fit.width * requested)}px` : undefined,
+                          ))}
                       alt={`${labels.versions.get(version.id) ?? source.label} · page ${documentPage(version, page.page)}`}
-                      onLoad={handleLoad}
-                      onError={handleError}
+                      onError={() => setFailedPreview(page.preview_id)}
                     />
                   )}
                 </ViewerStage>

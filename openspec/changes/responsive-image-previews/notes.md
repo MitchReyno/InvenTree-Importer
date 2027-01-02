@@ -26,7 +26,9 @@ PR-A delivers listed preview sizes, skeletons and the larger view. Only the sync
 
 - **Round 1, 2027-01-02, commit 365e2f7a9 (fresh Opus 5.6 agent):** 0 blocking, 8 non-blocking, all fixed. Kept sizes no longer remount the image, question pictures keep a loaded size as the other viewers do, every surface that opens larger has a test, `sizes` covers narrow screens, and the delta and contracts guide are complete.
 
-- **Impact of the fixes:** `pictureKey` is read only by `LoadingImage`. The rule "keep the loaded size when a sharper one fails" applies to every zooming view: `EvidenceViewer`, `ImagePreviewDialog` and `useRetriedImage` (question pictures and crops). `FigureWholePage` keeps one `sizes` value at every zoom, so it never changes size.
+- **Round 2, 2027-01-02, commit fa724551c (fresh Opus 5.6 agent):** 0 blocking, 3 non-blocking. Two were new cases of a class round 1 found: a loaded picture lost when another size of it fails. The rule was written separately in `EvidenceViewer`, `ImagePreviewDialog` and `useRetriedImage`, each with its own gaps.
+
+- **Design change after round 2:** `LoadingImage` now owns that rule, so it holds for every image, and the three copies are gone. It also covers images that don't zoom, such as the Continue card's. `onError` now means that nothing of the picture can be shown.
 
 ## Open items
 

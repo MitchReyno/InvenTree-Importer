@@ -1,4 +1,4 @@
-import { useRef, useState, type SyntheticEvent } from 'react'
+import { useRef, useState } from 'react'
 import styled from 'styled-components'
 import type { ImageAttributes } from '#/media/images'
 import { fittedStage, type Size } from '#/media/photo-frame'
@@ -30,23 +30,13 @@ export function ImagePreviewDialog({ image, alt, onClose }: ImagePreviewDialogPr
   const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 })
   const [shown, setShown] = useState(ZOOM_RANGE.min)
   const [settled, setSettled] = useState(ZOOM_RANGE.min)
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
-  // `kept`: a sharper size failed, so the image stays on the one that loaded.
-  const [outcome, setOutcome] = useState<'kept' | 'failed' | null>(null)
+  const [failed, setFailed] = useState(false)
   const content = pixelBox(
     fittedStage(stageSize, image.width / image.height, image.width * MAX_FIT_ENLARGEMENT),
   )
   const sized = content && {
     ...image,
     sizes: `${Math.ceil(content.width * requestZoom(settled))}px`,
-  }
-
-  function handleLoad(event: SyntheticEvent<HTMLImageElement>) {
-    setLoadedSrc(event.currentTarget.currentSrc || event.currentTarget.src)
-  }
-
-  function handleError() {
-    setOutcome(loadedSrc !== null && outcome === null ? 'kept' : 'failed')
   }
 
   return (
@@ -61,23 +51,22 @@ export function ImagePreviewDialog({ image, alt, onClose }: ImagePreviewDialogPr
           levels={ZOOM_LEVELS}
           content={content}
           contentKey={image.src}
-          disabled={outcome === 'failed'}
+          disabled={failed}
           onResize={setStageSize}
           onZoom={setShown}
           onSettle={setSettled}
         >
-          {sized && outcome !== 'failed' && (
+          {sized && !failed && (
             <Picture
-              {...(outcome === 'kept' && loadedSrc !== null ? { src: loadedSrc } : sized)}
+              {...sized}
               alt={alt}
               draggable={false}
               decoding="async"
-              onLoad={handleLoad}
-              onError={handleError}
+              onError={() => setFailed(true)}
             />
           )}
         </Stage>
-        {outcome === 'failed' ? (
+        {failed ? (
           <Unavailable role="alert">The image couldn’t be loaded.</Unavailable>
         ) : (
           <ZoomTools stage={stage} shown={shown} settled={settled} max={ZOOM_RANGE.max} />

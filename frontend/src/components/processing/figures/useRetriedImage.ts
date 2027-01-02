@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { retriedImage, type ImageAttributes } from '#/media/images'
 
-type LoadAttempt = {
-  src: string
-  retries: number
-  failed: boolean
-  /** The size that loaded last, and whether a sharper one failed, so that one is kept. */
-  loaded?: string
-  kept?: boolean
-}
+type LoadAttempt = { src: string; retries: number; failed: boolean }
 
 /** A picture that fails to load is tried again this many times, each a little later. */
 const MAX_LOAD_RETRIES = 3
@@ -31,10 +24,6 @@ export function useRetriedImage(image: ImageAttributes, onLoaded?: () => void) {
   useEffect(() => () => clearTimeout(retryTimer.current), [])
 
   function handleError() {
-    if (attempt.loaded && !attempt.kept) {
-      setLoading({ ...attempt, kept: true })
-      return
-    }
     const failed = attempt.retries >= MAX_LOAD_RETRIES
     const delayMs = failed ? SLOW_RETRY_DELAY_MS : LOAD_RETRY_DELAY_MS * (attempt.retries + 1)
     setLoading({ ...attempt, failed })
@@ -45,18 +34,15 @@ export function useRetriedImage(image: ImageAttributes, onLoaded?: () => void) {
     )
   }
 
-  function handleLoad({ currentTarget }: { currentTarget: { currentSrc: string } }) {
+  function handleLoad() {
     onLoaded?.()
-    setLoading({ ...attempt, failed: false, loaded: currentTarget.currentSrc || undefined })
+    if (attempt.failed) {
+      setLoading({ ...attempt, failed: false })
+    }
   }
 
-  const { width, height } = image
-
   return {
-    shown:
-      attempt.kept && attempt.loaded
-        ? { src: attempt.loaded, width, height }
-        : retriedImage(image, attempt.retries),
+    shown: retriedImage(image, attempt.retries),
     failed: attempt.failed,
     handleError,
     handleLoad,
