@@ -64,11 +64,17 @@ function editSetsPart(change: CaptureEditDto['change'], lot: Lot) {
   return change.kind === 'add_lot'
 }
 
+/** Whether an edit names this lot or its Part subject, as adding another lot doesn't. */
+function editsLotsPart(change: CaptureEditDto['change'], lot: Lot) {
+  return change.kind !== 'add_lot' && editSetsPart(change, lot)
+}
+
 /**
  * Whether this edit is the operator choosing an existing Part for the lot: it sets the lot's Part
  * or its Part subject's choice, and Capture's binding now differs from the one Match recorded, or
- * Match is asking about the lot or hasn't seen it. Any other edit records nothing, so a pending
- * search (Check again, say) settles as requested and a decision Match recorded stays.
+ * Match is asking about the lot and the edit is this lot's, or Match hasn't seen it. Any other edit
+ * records nothing, so a pending search (Check again, say) settles as requested and a decision Match
+ * recorded stays.
  */
 export async function choiceChanged(
   client: PoolClient,
@@ -84,7 +90,7 @@ export async function choiceChanged(
   }
   const binding = await currentBinding(client, row.lotId)
   return (
-    row.state === 'question' ||
+    (row.state === 'question' && editsLotsPart(change, lot)) ||
     binding.part_subject_id !== row.binding.part_subject_id ||
     binding.part_pk !== row.binding.part_pk
   )

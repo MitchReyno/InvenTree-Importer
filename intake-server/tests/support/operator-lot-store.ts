@@ -90,10 +90,7 @@ const MARKING: CaptureSnapshotDto['evidence_observations'][number] = {
   lot_id: LOT,
   suggested_lot_ids: [],
 }
-const EXAMINED_LOT = {
-  evidence_observation_ids: [MARKING.id],
-  observation_set_version: '1',
-}
+const EXAMINED_LOT = { evidence_observation_ids: [MARKING.id] }
 const PART = { label: 'RES-0144', reference: observed(7, 'part', '144') }
 const [source] = examineIdentity().sources
 const examinedBy = examineIdentity().candidates[0]!.sources
@@ -137,6 +134,8 @@ export function operatorLotStore(
 ) {
   const byExamine = examined === 'now'
   let photos = byExamine
+  /** How often its photos left or came back, which each give its observations a new version. */
+  let moves = 0
   /** Examine's latest identity of the lot, by proposal. */
   let stable: string | undefined
   const requests: (MatchRequest & { core_keys?: MatchKeyDto[] })[] = []
@@ -183,7 +182,7 @@ export function operatorLotStore(
       lots: [
         captureLot({
           ...{ id: LOT, part_subject_id: part },
-          ...(photos ? EXAMINED_LOT : {}),
+          ...(photos ? { ...EXAMINED_LOT, observation_set_version: `${moves + 1}` } : {}),
         }),
       ],
       evidence_observations: photos ? [MARKING] : [],
@@ -207,7 +206,7 @@ export function operatorLotStore(
 
   /** Built once for each content: checking a snapshot is a large part of a step. */
   const snapshot = () => {
-    const content = JSON.stringify([parts, part, [...makers], photos])
+    const content = JSON.stringify([parts, part, [...makers], photos, moves])
     const shown = snapshots.get(content) ?? build()
     snapshots.set(content, shown)
     return shown
@@ -247,6 +246,13 @@ export function operatorLotStore(
     {
       match: 'SELECT public.processing_match_binding($1)',
       reply: () => [{ binding: binding() }],
+    },
+    {
+      match: /^select .* from "processing_match_outcome"/,
+      reply: () => {
+        const outcome = byExamine ? match.outcomeRow() : undefined
+        return outcome ? [Object.values(outcome)] : []
+      },
     },
     // `selectStableLotIdentity`
     {
@@ -573,21 +579,26 @@ export function operatorLotStore(
       }
       await follow()
     },
-    /** `lotRegrouped`: its photos leave for another lot, or come back, and the sweep follows. */
+    /** Its photos leave for another lot, or come back: an edit (`moveRegion`, `lotRegrouped`). */
     photos: async (here: boolean) => {
       photos = here
+      moves += 1
       if (stable) {
         stale.add(stable)
       }
-      await sweep()
+      await followExamine()
     },
     hasPhotos: () => photos,
-    /** Whether a search under way is for the lot as it was before its photos left or came back. */
-    outdated: () => row!.binding.operator === photos,
-    /** The decision in force once its search settles, if any. */
+    /** The decision in force once its search settles, if any, with its Part and Images' work. */
     decision: () => {
-      const basis = match.standing()?.outcome.basis
-      return basis?.kind === 'decision' ? basis.decision : undefined
+      const standing = match.standing()
+      const basis = standing?.outcome.basis
+      return basis?.kind === 'decision'
+        ? {
+            ...{ decision: basis.decision, partPk: standing!.targetPartPk },
+            images: standing!.outcome.images.mode,
+          }
+        : undefined
     },
     /** As `onLeadIdentity` does: Examine identifies the lot, unless a correction of it stands. */
     examine: async (mpn: string, manufacturer = 'Yageo', alias?: string) => {
@@ -595,7 +606,7 @@ export function operatorLotStore(
         subject_id: LOT,
         relies_on: {
           fields: ['identity'],
-          sources: [source!, { kind: 'observation_set', lot_id: LOT, version: '1' }],
+          sources: [source!, { kind: 'observation_set', lot_id: LOT, version: `${moves + 1}` }],
         },
         ...(alias
           ? {

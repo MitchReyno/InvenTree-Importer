@@ -128,7 +128,8 @@ When a lot the operator added loses the photos Examine identified it from, and i
 - **GIVEN** a lot Examine identified, decided as fill what's missing on an existing Part
 - **WHEN** the operator moves all its photos to another lot
 - **THEN** Match asks about the lot and says why
-- **AND** taking the lot off the Part and choosing the Part again decides it as add stock.
+- **AND** taking the lot off the Part and choosing the Part again decides it as add stock
+- **AND** adding another lot to the batch leaves the question open.
 
 #### Scenario: Being decided again when the photos left
 

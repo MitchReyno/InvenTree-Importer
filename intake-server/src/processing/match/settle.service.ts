@@ -21,6 +21,7 @@ import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
+  chosenImages,
   coveredOf,
   IDENTIFY_MODES,
   nextStep,
@@ -575,22 +576,14 @@ export async function settleInTransaction(
     case 'keep': {
       const kept = (await currentOutcome(client, row))!
       let outcome = kept.outcome
-      const image = result.chosenPartImage
-      if (
-        standing.outcome?.chosen &&
-        image &&
-        image.pk === kept.targetPartPk &&
-        (outcome.images.mode !== 'stock' || outcome.images.part_image === image.present)
-      ) {
+      const images = chosenImages(standing, result.chosenPartImage)
+      if (images) {
         outcome = await recordOutcome(client, row, {
           basis: kept.outcome.basis,
-          modes: {
-            research: kept.outcome.research,
-            images: { stage: 'images', mode: 'stock', part_image: !image.present },
-          },
+          modes: { research: kept.outcome.research, images },
           covered: kept.covered,
           generation: kept.generation,
-          targetPartPk: image.pk,
+          targetPartPk: kept.targetPartPk ?? undefined,
         })
         outcomeRevision = BigInt(outcome.revision)
       }

@@ -1,13 +1,10 @@
-import type {
-  MatchIdentityDto,
-  MatchKeyDto,
-  MatchOutcomeDto,
-  MatchQuestionKindDto,
-} from '@invimport/contracts'
+import type { MatchIdentityDto, MatchOutcomeDto, MatchQuestionKindDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { sha256 } from '#/digest.ts'
 import { CHOSEN_MODES } from '#/processing/match/choice.service.ts'
 import { searchable } from '#/processing/match/keys.ts'
 import {
+  chosenImages,
   coveredOf,
   decisionModes,
   IDENTIFY_MODES,
@@ -30,6 +27,7 @@ import {
   type MatchRequest,
   type MatchRow,
 } from '#/processing/match/state.service.ts'
+import type { processingMatchOutcomes } from '#/processing/match/schema.ts'
 import { LOT, matchResult, partCandidate } from './match-results.ts'
 
 /** What InvenTree gives a search: nothing, its one Part, or that Part since its image went. */
@@ -67,7 +65,13 @@ const coreOf = ({ notes: _notes, ...core }: MatchIdentityDto) => canonicalRecord
 export function examinedLotMatch(lot: Kept) {
   /** The latest outcome, and the identity revision and keys it is pinned to. */
   let recorded:
-    (Outcome & { revision: bigint; keys: string; binding: MatchRow['binding'] }) | undefined
+    | (Outcome & {
+        revision: bigint
+        keys: string
+        binding: MatchRow['binding']
+        generation: bigint
+      })
+    | undefined
   /** The open question: an amendment's keeps the binding it was asked under. */
   let question:
     | {
@@ -108,27 +112,33 @@ export function examinedLotMatch(lot: Kept) {
     targetPartPk: string | null = null,
     chosen = false,
   ) => {
-    const { searchGeneration, settledGeneration } = lot.row()
+    const { searchGeneration, settledGeneration, outcomeRevision } = lot.row()
     // `recordOperatorChoice` decides for the search it asks for, before that settles.
     const generation = chosen ? searchGeneration : settledGeneration
     question = undefined
     recorded = {
-      ...{ outcome: outcomeRecord(LOT, 1n, basis, modes), covered, targetPartPk, chosen },
+      ...{
+        outcome: outcomeRecord(LOT, outcomeRevision + 1n, basis, modes),
+        covered,
+        targetPartPk,
+        chosen,
+      },
       revision: lot.row().identityRevision,
       keys: digestOf(requestAt(generation)),
-      binding: lot.row().binding,
+      ...{ binding: lot.row().binding, generation },
     }
-    lot.change({ state: STATES[basis.kind] })
+    lot.change({ state: STATES[basis.kind], outcomeRevision: outcomeRevision + 1n })
   }
 
   const open = (kind: MatchQuestionKindDto) => {
-    const { settledGeneration } = lot.row()
+    const { settledGeneration, outcomeRevision } = lot.row()
     const content = matchQuestion(kind, 'A resistor', found!)
     // `askedByAmendment`, which Decide again finds too.
     const amendment = requestAt(settledGeneration).reason === 'amendment_question'
     const { binding } = lot.row()
     question = { content, generation: settledGeneration, amendment, binding }
-    lot.change({ state: 'question' })
+    // Opening one advances the revision without an outcome.
+    lot.change({ state: 'question', outcomeRevision: outcomeRevision + 1n })
   }
 
   /** `standingOf` */
@@ -155,11 +165,16 @@ export function examinedLotMatch(lot: Kept) {
     }
   }
 
-  const resultOf = (keys: readonly MatchKeyDto[], finds: Finds): MatchResult => {
+  /** `matchSearch`: the operator's chosen Part is read first, and for their choice nothing else. */
+  const resultOf = (
+    { keys, reason, chosen_part_pk: pk }: MatchRequest,
+    finds: Finds,
+  ): MatchResult => {
     const key = keys.find((item) => searchable([item]))
     const has_image = finds !== 'changed'
+    const chose = reason === 'operator_choice'
     const candidate =
-      key && finds !== 'nothing'
+      key && !chose && finds !== 'nothing'
         ? partCandidate({
             part: { pk: lot.partPk, name: 'RES-0144', has_image },
             matched_by: [{ key, reason: key.kind === 'sku' ? 'sku' : 'mpn_and_manufacturer' }],
@@ -171,11 +186,23 @@ export function examinedLotMatch(lot: Kept) {
         : undefined
     return matchResult({
       generation: lot.row().searchGeneration.toString(),
-      searched: key ? 'remote' : 'local_only',
+      searched: key || chose ? 'remote' : 'local_only',
       keys: [...keys],
       candidates: candidate ? [candidate] : [],
       verdict: candidate ? 'exact' : 'none',
+      ...(pk ? { chosenPartImage: { pk, present: has_image } } : {}),
     })
+  }
+
+  /** A kept choice is recorded again when its Part's detail changes what Images does. */
+  const keepImages = (images: MatchOutcomeDto['images'] | undefined) => {
+    if (images) {
+      const { outcome: kept } = recorded!
+      const outcomeRevision = lot.row().outcomeRevision + 1n
+      const modes = { research: kept.research, images }
+      recorded = { ...recorded!, outcome: outcomeRecord(LOT, outcomeRevision, kept.basis, modes) }
+      lot.change({ outcomeRevision })
+    }
   }
 
   /** `answerRefusal`: whether an open question takes an answer now. */
@@ -224,8 +251,9 @@ export function examinedLotMatch(lot: Kept) {
         return
       }
       const { searchGeneration } = lot.row()
-      const result = resultOf(requestAt(searchGeneration).keys, finds)
-      const step = nextStep(result, standing())
+      const result = resultOf(requestAt(searchGeneration), finds)
+      const stood = standing()
+      const step = nextStep(result, stood)
       found = result
       lot.change({ settledGeneration: searchGeneration })
       known = lot.row().identityRevision
@@ -243,9 +271,26 @@ export function examinedLotMatch(lot: Kept) {
         case 'keep':
           // `reconcileOutcomeStages`: Research goes on for the lot's Part now, or starts again.
           recorded = { ...recorded!, binding: lot.row().binding }
+          keepImages(chosenImages(stood, result.chosenPartImage))
           lot.change({ state: STATES[recorded.outcome.basis.kind] })
           break
         default:
+      }
+    },
+    /** `selectCurrentOutcome`, as stored: none while a question is open. */
+    outcomeRow: (): typeof processingMatchOutcomes.$inferSelect | undefined => {
+      if (question || !recorded) {
+        return undefined
+      }
+      const outcomeBytes = Buffer.from(canonicalRecord(recorded.outcome))
+      return {
+        ...{ lotId: LOT, revision: lot.row().outcomeRevision, generation: recorded.generation },
+        ...{ outcomeBytes, outcomeDigest: sha256(outcomeBytes) },
+        targetPartPk: recorded.targetPartPk,
+        ...{ coveredBytes: Buffer.from(recorded.covered), questionId: null },
+        identityRevision: recorded.revision,
+        keysDigest: Buffer.from(recorded.keys, 'hex'),
+        recordedAt: new Date(0),
       }
     },
     /** The decision in force for the latest search request (`standingOutcome`). */
@@ -259,13 +304,13 @@ export function examinedLotMatch(lot: Kept) {
     askOfAmendment: (kind: 'conflict' | 'unresolved') => {
       const { searchGeneration } = lot.row()
       // `settleWithoutReads`, whatever the keys.
-      const { keys } = requestAt(searchGeneration)
+      const asked = requestAt(searchGeneration)
       const note = {
         stage: 'research' as const,
         kind: 'relation' as const,
         text: 'Read the marking.',
       }
-      found = { ...resultOf(keys, 'nothing'), searched: 'local_only', notes: [note] }
+      found = { ...resultOf(asked, 'nothing'), searched: 'local_only', notes: [note] }
       lot.change({ settledGeneration: searchGeneration })
       open(kind)
     },

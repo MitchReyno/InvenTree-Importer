@@ -89,6 +89,9 @@ const held = async (lot: ReturnType<typeof operatorLotStore>) => ({
   own: await lot.own(),
 })
 
+/** InvenTree's Part, which the store's lots can be on. */
+const INVENTREE_PART = '144'
+
 async function run(events: readonly Event[]) {
   const lot = operatorLotStore(undefined, 'now')
   await lot.examine(MPNS[0]!)
@@ -105,12 +108,13 @@ async function run(events: readonly Event[]) {
   const gave = new Map<string | null, string[]>()
   /** Whether a New Part decision's draft has yet to be given one, so those before it stand. */
   let kept = false
+  /** An add stock decision its photos left with, for what the lot still is. */
+  let chosen = false
 
   for (const event of events) {
     const existing = lot.onExistingPart()
     const before = await held(lot)
     const hadStale = lot.hasStale()
-    const wasOutdated = lot.outdated()
     switch (event.kind) {
       case 'draft':
       case 'empty': {
@@ -149,12 +153,13 @@ async function run(events: readonly Event[]) {
         if (lot.hasPhotos() === (event.kind === 'return')) {
           continue
         }
-        const decided = lot.goesOn() && existing ? lot.decision() : undefined
-        const examined = before.identity.kind === 'examine'
+        const decided = existing ? lot.decision()?.decision : undefined
         await lot.photos(event.kind === 'return')
-        if (examined && decided && !lot.outdated()) {
+        if (before.identity.kind === 'examine' && decided) {
+          const now = lot.decision()?.decision
           const stays = decided === 'add_stock' ? decided : undefined
-          assert.strictEqual(lot.decision(), stays, 'only add stock outlives the photos')
+          assert.strictEqual(now, stays, 'only add stock outlives the photos')
+          chosen = stays !== undefined
         }
         break
       }
@@ -205,7 +210,12 @@ async function run(events: readonly Event[]) {
         kept = event.kind === 'newPart' && (existing || kept)
       }
     }
-    if (event.kind === 'edit' && !hadStale && !wasOutdated) {
+    chosen &&= ['leave', 'return', 'edit', 'check', 'settle'].includes(event.kind)
+    if (chosen && event.kind === 'settle') {
+      const stays = { decision: 'add_stock', partPk: INVENTREE_PART, images: 'stock' } as const
+      assert.deepEqual(lot.decision(), stays, 'the choice of its Part is kept, and its Part read')
+    }
+    if (event.kind === 'edit' && !hadStale) {
       assert.deepEqual(await held(lot), before, 'an edit of something else changes nothing')
     }
     if (before.identity.kind === 'operator' && given.length) {
@@ -233,7 +243,7 @@ async function run(events: readonly Event[]) {
     assert.isTrue(lot.goesOn(), 'its question takes an answer, or something else moves it on')
     kinds.push(lot.identity().kind)
     assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
-    if (!lot.hasStale() && !lot.outdated()) {
+    if (!lot.hasStale()) {
       assert.isFalse(await lot.follow(), 'nor does an edit of something else')
     }
   }

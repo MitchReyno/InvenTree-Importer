@@ -229,13 +229,16 @@ export async function requestSearch(client: PoolClient, input: SearchInput) {
     ['research', 'images'],
   )
   const generation = rows.rows[0].generation
-  // Rechecks retain a chosen Part only while Capture still binds the lot to that decision.
+  // Rechecks retain a chosen Part only while Capture still has the lot on it. Photos that leave or
+  // come back change the binding, and not that.
   let chosenPartPk = input.chosenPartPk
-  if (!chosenPartPk && existing?.binding.operator && existing.binding.part_pk) {
+  if (!chosenPartPk && input.identity.kind === 'operator' && existing?.binding.part_pk) {
     const outcome = await currentOutcome(client, existing)
+    const binding = await currentBinding(client, input.lotId)
     if (
       outcome?.targetPartPk === existing.binding.part_pk &&
-      sameBinding(existing.binding, await currentBinding(client, input.lotId))
+      binding.part_pk === existing.binding.part_pk &&
+      binding.part_subject_id === existing.binding.part_subject_id
     ) {
       const origin = await selectRequestBytes(client, input.lotId, outcome.generation.toString())
       if (

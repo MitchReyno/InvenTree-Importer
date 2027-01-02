@@ -244,6 +244,8 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 4, own attempt to break it:** tried each decision before the photos leave (none, add stock, fill, Already imported, held, being decided again), a second Check again after, Examine reading something else first, a correction on a draft, an existing Part and a new Part, photos back with another reading, and the lot taken off its Part and put back with and without a sweep between. The last found a fault: with no sweep between, choosing the same Part again changed no binding, so the question stayed. Choosing a Part now answers an open question. The sequence ran 4,000 orders five times with new seeds, and found only a fault in its own check. Each rule was then removed in turn. Keeping a fill as well passed at first, so four orders with photos now always run.
 
+- **2027-01-02, task 4, before round 2, impact and own attempt to break it:** `editSetsPart` is read only by `choiceChanged`, and is true for every lot when one is added. Its other use needs a changed binding, which adding a lot never gives another. `requestSearch` is the only place that carries a chosen Part to a later search. It now asks for the same Part and an identity of the operator's, so one Examine publishes carries none, as before. The store now keeps the outcome as the server stores it, so the real code reads it, and the rule for Images is one function both use. Each new rule was removed in turn and a test failed each time. The sequence passed 4,000 orders three times.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -390,3 +392,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: the session that read a manufacturer wasn't told when the operator confirmed another. The merge already had the operator's manufacturer in its place, so nothing was seen to differ. Three existing PostgreSQL tests fail on it. They weren't in the local set, and CI hadn't run on the draft.
   - Introduced, tests only: Examine's lot in the store had no observation, and the sequence didn't check that a correction keeps the findings that agree.
   - Introduced, documentation: the table of stored fields left out a setter of `operator_keys`.
+- **Task 4, round 1 (`94401fb86`), Codex, one blocking, four others, all fixed:**
+  - Introduced: adding another lot answered an open question of every lot on an existing Part as add stock. The new condition trusted a check that is true for all lots when one is added.
+  - Introduced: when InvenTree was away as the photos left, and they came back before Examine published, the chosen Part was never read and Images waited for ever.
+  - Introduced, tests only: the store moved photos without the edit's hook and kept one observation-set version, and the sequence didn't check that a kept choice survives its search.

@@ -74,6 +74,12 @@ describe('a lot the operator added that Examine identified and its photos then l
     return {
       ...{ batch, fixture, batchId, added, examined, now, settled, open, answered, ask },
       photosLeave: () => moveTo(first.lot.id),
+      photosReturn: () => moveTo(added.id),
+      settledWithoutInvenTree: async () => {
+        await requestDriftedSearches(fixture.api.pool, fixture.config)
+        await settleMatch(fixture, undefined)
+        return now()
+      },
       decide: async (option: string) => {
         const { status, value } = await answered(option)
         assert.strictEqual(status, 200, JSON.stringify(value))
@@ -164,6 +170,31 @@ describe('a lot the operator added that Examine identified and its photos then l
       assert.isUndefined(await lot.open())
     })
   }
+
+  test('stays asked about when another lot is added', async (t) => {
+    const lot = await examinedOwnLot(t, LEDS)
+    await lot.settled()
+    await lot.decide('fill_gaps_1')
+    await lot.photosLeave()
+    await lot.settled()
+    const question = await lot.open()
+    const other = { kind: 'add_lot', label: 'Resistors', note: '', part_subject_id: null } as const
+    await edit(lot.fixture, lot.batchId, other)
+    assert.strictEqual((await lot.settled()).state, 'question')
+    assert.deepEqual(await lot.open(), question)
+  })
+
+  test('has its chosen Part read once its photos come back, when InvenTree was away', async (t) => {
+    const lot = await examinedOwnLot(t, LEDS)
+    await lot.settled()
+    await lot.decide('add_stock_1')
+    await lot.photosLeave()
+    assert.strictEqual((await lot.settledWithoutInvenTree()).state, 'unavailable')
+    await lot.photosReturn()
+    const back = await lot.settled()
+    assert.deepEqual(back.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
+    assert.strictEqual(back.outcome?.images.mode, 'stock')
+  })
 
   test('takes New Part as the answer about a fill', async (t) => {
     const lot = await examinedOwnLot(t, LEDS)
