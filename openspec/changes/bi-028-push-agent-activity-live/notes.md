@@ -839,3 +839,9 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 4 (`e3b6ab1cf`, round 3's fix alone): one blocking, introduced. A toast's polite region is added with its message in it, which some screen readers don't announce, where the alert before it was. A refused press now shows its toast as an alert. Ordinary confirmations have the same weakness, which predates this: #1934, Low.
     - Adversarial pass: a second refusal, which is a new toast and so announced again; a confirmation after it, which is a status again; the Undo toast in `MediaWorkspace`, unchanged.
   - Round 5 (`7eb5f3974`, round 4's fix alone): one minor, introduced. The alert toast also set `aria-live`, which can make VoiceOver on iOS say it twice. The role alone now announces it.
+  - Round 6 (`1ca0c97c2`, round 5's fix alone): nothing. Merged as #1926 (`17291af49`).
+- PR-B5f1 decisions:
+  - A history page sends `bottom_cursor` and `page_full`, which the client has accepted since PR-A. An empty page ends where it was asked from, so a reader can look below it again. `page_full` is always sent, so its absence still means an older server.
+  - The server only adds fields every client already decodes, so the client level stays as it is.
+  - Suppressing the activity note of a cancelled, superseded or cancelling attempt was already done (`sessionJobs` in `activity.service.ts`) and tested, so nothing is left of that item.
+  - Impact check: searched every caller of `readSessionHistory` and every use of the two fields. Adversarial pass: a session with no rows; an empty page below the last; a page of exactly 200 rows with nothing older; a late row below a page's end; equal times across both streams; one session's pages and a whole job's.
