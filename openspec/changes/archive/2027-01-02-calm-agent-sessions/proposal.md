@@ -9,7 +9,7 @@ The operator should see at a glance what an agent did, what it needs from them a
 ## Change identity and linked items
 
 - Canonical change name: `calm-agent-sessions`.
-- Related changes: [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md) changes how the same history is read and refreshed. This change alters only how it is titled, grouped and shown.
+- Related changes: [bi-028-push-agent-activity-live](../../bi-028-push-agent-activity-live/proposal.md) changes how the same history is read and refreshed. This change alters only how it is titled, grouped and shown.
 - The Records, Review, Processing, Capture and Changes designs from the same audit are separate changes.
 
 ## Current behavior and evidence
