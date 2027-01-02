@@ -10,7 +10,13 @@ export type LaneStatus = 'saved' | 'pending' | 'saving' | 'invalid' | 'rejected'
 export type QueueBlock = 'conflict' | 'unconfirmed' | 'no_access'
 
 export interface LaneSpec<P, R> {
-  send: (payload: P, expectedRevision: string, key: string) => Promise<R>
+  /** One that reads before it writes asks `stillWanted` in between: the form may have gone. */
+  send: (
+    payload: P,
+    expectedRevision: string,
+    key: string,
+    stillWanted: () => boolean,
+  ) => Promise<R>
   /** The batch revision that the acknowledged command produced from the expected revision. */
   revisionOf: (result: R, expectedRevision: string) => string
   onAcknowledged?: (result: R, payload: P) => void
@@ -416,7 +422,10 @@ export class SaveQueue {
     const generation = this.generation
     this.inflight = request
     this.changed()
-    lane.spec.send(request.payload, request.revision, request.key).then(
+
+    const stillWanted = () => generation === this.generation
+
+    lane.spec.send(request.payload, request.revision, request.key, stillWanted).then(
       (result) => {
         if (generation !== this.generation) {
           return

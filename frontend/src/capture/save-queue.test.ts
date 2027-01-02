@@ -269,6 +269,29 @@ test('a disposed queue never dispatches, even when reconnected or retried', asyn
   expect(sent).toEqual([])
 })
 
+test('a send still preparing can tell that its queue was disposed or reset', async () => {
+  for (const end of ['dispose', 'reset'] as const) {
+    const q = new SaveQueue({ revision: '1' })
+
+    let wanted = () => false
+
+    const send: LaneSpec<string, never>['send'] = (_payload, _revision, _key, stillWanted) => {
+      wanted = stillWanted
+      return new Promise(() => undefined)
+    }
+
+    q.register('logo', { send, revisionOf: (_result, revision) => revision }, '')
+    q.update('logo', 'file', { immediate: true })
+    expect(wanted()).toBe(true)
+    if (end === 'dispose') {
+      q.dispose()
+    } else {
+      q.reset('2', {})
+    }
+    expect(wanted()).toBe(false)
+  }
+})
+
 test('a refused one-shot draft can be discarded so it no longer holds the queue dirty', async () => {
   const q = queue()
   q.update('settings', 'b', { immediate: true })
