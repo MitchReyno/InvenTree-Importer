@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { EventTime, eventTimeText, eventTimeTitle } from './EventTime'
+import { eventClockText, EventTime, eventTimeText, eventTimeTitle } from './EventTime'
 
 // Local times, so the day labels hold in any time zone the tests run in.
 const monday = new Date(2026, 10, 23, 9, 0).getTime()
@@ -66,4 +66,13 @@ describe('EventTime', () => {
 
     expect(screen.getByText('sometime')).not.toHaveAttribute('title')
   })
+})
+
+it('the clock alone keeps the full date in its title', () => {
+  const late = at(2026, 11, 6, 21, 9)
+  const { container } = render(<EventTime at={late} now={monday} clockOnly />)
+  const time = container.querySelector('time')!
+
+  expect(time.textContent).toBe(eventClockText(late))
+  expect(time.title).toBe(eventTimeTitle(late))
 })

@@ -34,6 +34,8 @@ None.
 
 - **2027-01-02T22:45+11:00, PR-B, round 4 (GPT-6.2 Sol on 08f55d3bf):** One blocking finding and one not, both from this change. Processing can report an end before the history refresh lands, so an empty page could say nothing was recorded. It now says so only when the history itself lists the attempt as ended, and otherwise that the history is still updating. Groups worked out their days once per entry, and now once per group and only where days show. Impact: the page joins two reads, so each claim was checked against the read it needs: working, waiting to start and the waiting line need only Processing, and nothing recorded needs the history.
 
+- **2027-01-02T23:10+11:00, PR-B, round 5 (GPT-6.2 Sol on 5eb464ad3):** One blocking finding and one not, both from this change. The line for a history behind Processing said it was still updating, which is untrue once its refresh fails. It now says what the session did hasn't loaded yet, which holds either way, and the header says when a refresh failed. A clock-only time no longer formats its date first. Impact: the other empty lines claim nothing about the history's refresh.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

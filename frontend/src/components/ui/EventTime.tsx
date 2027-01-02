@@ -81,9 +81,9 @@ export function EventTime({
   clockOnly?: boolean
 }) {
   const clock = useMinute()
-  const dated = eventTimeText(at, now ?? clock)
-  const today = clockToday && dated?.startsWith(TODAY)
-  const text = today || clockOnly ? eventClockText(at) : dated
+  const dated = clockOnly ? null : eventTimeText(at, now ?? clock)
+  const timeAlone = clockOnly || (clockToday && dated?.startsWith(TODAY))
+  const text = timeAlone ? eventClockText(at) : dated
   const title = eventTimeTitle(at)
 
   return (
