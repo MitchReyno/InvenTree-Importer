@@ -11,4 +11,6 @@ export type CatalogueCheck = {
   /** Epoch milliseconds. */
   at: number
   standing: Standing
+  /** The last live hint about these records; a search answered before it may be out of date. */
+  hint?: number
 }

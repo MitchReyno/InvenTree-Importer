@@ -360,3 +360,18 @@ test('a save in another tab shows within 45 s, unless the form holds a choice', 
   await act(() => vi.advanceTimersByTimeAsync(SETTINGS_VERIFY_MS))
   expect(screen.queryByText(/A third’s/)).toBeNull()
 })
+
+test('a save reads the defaults again, so the form soon says they are current', async () => {
+  const api = await renderDefaults()
+  const reads = api.batchDefaults.read.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: 'No supplier' }))
+  api.batchDefaults.read.mockResolvedValue({
+    revision: '4',
+    location: null,
+    supplier: null,
+  } as BatchDefaultsDto)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(api.batchDefaults.read.mock.calls.length).toBeGreaterThan(reads))
+  await waitFor(() => expect(screen.queryByText('Updating…')).toBeNull())
+  expect(screen.getByText(/^Last checked at/)).toBeVisible()
+})

@@ -169,8 +169,11 @@ function ExistingValues({
   if (entry.status !== 'found') {
     return (
       <>
-        {(check === undefined || check.standing === 'current') && (
+        {!closed && (check === undefined || check.standing === 'current') && (
           <Banner tone="bad">This record was not found in InvenTree.</Banner>
+        )}
+        {closed && (
+          <Banner tone="warn">This record was not in InvenTree when it was last checked.</Banner>
         )}
         {lastChecked}
       </>

@@ -57,6 +57,10 @@ export function BatchDefaultsForm({
   // Until the first edit the form shows the latest load.
   const [edit, setEdit] = useState<{ base: BatchDefaultsDto; draft: Draft } | null>(null)
   const draft = edit?.draft ?? draftOf(loaded)
+  // What a saved record means for new batches holds only while it is known to be what is saved.
+  const savedNow =
+    (!check || check.standing === 'current') &&
+    (edit === null || edit.base.revision === loaded.revision)
   const [state, setState] = useState<SaveState | keyof typeof REFUSED>('idle')
   const busy = state === 'saving' || state === 'reloading'
 
@@ -164,6 +168,7 @@ export function BatchDefaultsForm({
         help="Where new stock goes unless a lot says otherwise. An existing InvenTree location."
         clearLabel="No default location"
         value={draft.location}
+        savedNow={savedNow}
         busy={busy}
         onChoose={choose}
       />
@@ -174,6 +179,7 @@ export function BatchDefaultsForm({
         help="Leave empty for salvage and bench batches. An existing InvenTree company."
         clearLabel="No supplier"
         value={draft.supplier}
+        savedNow={savedNow}
         busy={busy}
         onChoose={choose}
       />

@@ -13,7 +13,7 @@ import {
   type RecordTypeDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
+import { FAILED_READ_RECOVERY_MS, recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useRetainedPollInterval, useServerScope, useWriteGate, useWritesBlocked } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
@@ -163,6 +163,10 @@ function existingChunkQueryKey(
   return serverQueryKey(scope, 'records-existing-lookup', batchId, revision, chunk.join('\0'))
 }
 
+/** A lookup answers for a record InvenTree couldn't be read for, which is retried as a failure is. */
+const holdsUnread = (lookup: RecordExistingValuesDto | undefined) =>
+  lookup?.records.some(({ status }) => status === 'unavailable') === true
+
 function isRevisionConflict(error: unknown): boolean {
   return (
     error instanceof IntakeRequestError &&
@@ -286,7 +290,9 @@ export function useExistingValues(
         queryClient,
         chunkQueryKeys[index],
         baseLookupEnabled && index <= settledPrefix,
-        CATALOGUE_CHECK_MS,
+        holdsUnread(queryClient.getQueryData(chunkQueryKeys[index]))
+          ? FAILED_READ_RECOVERY_MS
+          : CATALOGUE_CHECK_MS,
       ),
       staleTime: CATALOGUE_CHECK_MS,
       retry: false,
@@ -389,7 +395,10 @@ export function useExistingValues(
         if (!seenRecords.has(record.key)) {
           seenRecords.add(record.key)
           mergedRecords.push(record)
-          checks.set(record.key, { at: query.dataUpdatedAt, standing: chunkStandings[index] })
+          checks.set(record.key, {
+            at: query.dataUpdatedAt,
+            standing: record.status === 'unavailable' ? 'unavailable' : chunkStandings[index],
+          })
         }
       }
     } else if (baseLookupEnabled) {

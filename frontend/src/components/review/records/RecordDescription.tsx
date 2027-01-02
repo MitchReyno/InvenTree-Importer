@@ -60,8 +60,11 @@ function existingDescription(
       if (entry.status === 'not_found' && check && check.standing !== 'current') {
         return { kind: 'pending' }
       }
-      const reason =
-        entry.status === 'not_found' ? 'This record wasn’t found in InvenTree.' : NOT_READ
+      const gone =
+        'closed' in query && query.closed
+          ? 'This record wasn’t in InvenTree when it was last checked.'
+          : 'This record wasn’t found in InvenTree.'
+      const reason = entry.status === 'not_found' ? gone : NOT_READ
 
       return { kind: 'missing', reason }
     }

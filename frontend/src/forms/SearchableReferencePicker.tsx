@@ -82,7 +82,7 @@ export function SearchableReferencePicker({
     candidates,
     status,
     search,
-    checkedAt: check?.at,
+    check,
   })
 
   const options = useMemo<Option[]>(() => {

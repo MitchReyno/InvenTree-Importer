@@ -303,6 +303,38 @@ test('a shown record is looked up again each minute, and after a failure, and sa
   await waitFor(() => expect(check()?.standing).toBe('current'))
 })
 
+test('a record InvenTree couldn’t be read for is looked up again as soon as a failure is', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+
+  const answer = (status: 'found' | 'unavailable'): RecordExistingValuesDto => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: [
+      { key: 'location:1', status: 'found', fields: [] },
+      status === 'found'
+        ? { key: 'location:2', status, fields: [] }
+        : { key: 'location:2', status },
+    ],
+  })
+
+  const existingLookup = vi
+    .fn<NonNullable<RecordsClient['existingLookup']>>(async () => answer('found'))
+    .mockResolvedValueOnce(answer('unavailable'))
+  const keys = ['location:1', 'location:2']
+  const { result } = renderHook(
+    () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    { wrapper: makeWrapper() },
+  )
+
+  const standings = () => keys.map((key) => result.current.checks?.get(key)?.standing)
+
+  await waitFor(() => expect(standings()).toEqual(['current', 'unavailable']))
+  await act(() => vi.advanceTimersByTimeAsync(FAILED_READ_RECOVERY_MS))
+  await waitFor(() => expect(standings()).toEqual(['current', 'current']))
+  expect(existingLookup).toHaveBeenCalledTimes(2)
+})
+
 test('a 409 revision_conflict stops later chunks, discards partial details, and refreshes projection', async () => {
   const keys = Array.from({ length: 60 }, (_, index) => `location:${index + 1}`)
   const onConflict = vi.fn()

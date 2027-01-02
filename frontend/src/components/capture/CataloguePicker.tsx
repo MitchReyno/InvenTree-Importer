@@ -116,7 +116,7 @@ export function CataloguePicker({
     candidates: catalogue.candidates,
     status: catalogue.status,
     search: catalogue.search,
-    checkedAt: catalogue.check?.at,
+    check: catalogue.check,
   })
 
   const records = useMemo(() => matches.map(({ record }) => record), [matches])

@@ -9,8 +9,13 @@ import type { Draft } from './BatchDefaultsForm'
 const NOUN = { location: 'location', supplier: 'supplier' } as const
 
 /** A saved record InvenTree didn't name; the picker adds its number. */
-const unnamed = (record: BatchDefaultRecordDto) =>
-  record.status === 'not_found' ? 'Not found' : 'Not checked'
+function unnamed(field: keyof Draft, record: BatchDefaultRecordDto, savedNow: boolean) {
+  if (record.status !== 'not_found') {
+    return 'Not checked'
+  }
+
+  return savedNow ? 'Not found' : `Saved ${NOUN[field]}`
+}
 
 /** What Settings knows about a saved record that isn't usable now. */
 function recordNote(field: keyof Draft, record: BatchDefaultRecordDto | null) {
@@ -31,6 +36,7 @@ export function BatchDefaultRow({
   help,
   clearLabel,
   value,
+  savedNow,
   busy,
   onChoose,
 }: {
@@ -40,12 +46,14 @@ export function BatchDefaultRow({
   help: string
   clearLabel: string
   value: BatchDefaultRecordDto | null
+  /** The saved defaults this came with are known to be the ones saved now. */
+  savedNow: boolean
   busy: boolean
   onChoose: (field: keyof Draft, record: BatchDefaultRecordDto | null) => void
 }) {
   const { catalogue: client } = useApiClients()
   const catalogue = useCatalogue(client, null, model, !busy)
-  const note = recordNote(field, value)
+  const note = savedNow || value?.status !== 'not_found' ? recordNote(field, value) : null
 
   return (
     <SettingRow label={label} help={help}>
@@ -53,7 +61,9 @@ export function BatchDefaultRow({
         <SearchableReferencePicker
           label={label}
           noun={`${NOUN[field]}s`}
-          value={value ? { pk: value.pk, label: value.label ?? unnamed(value) } : null}
+          value={
+            value ? { pk: value.pk, label: value.label ?? unnamed(field, value, savedNow) } : null
+          }
           candidates={catalogue.candidates}
           coverage={catalogue.coverage}
           status={catalogue.status}

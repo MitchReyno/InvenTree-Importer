@@ -30,6 +30,7 @@ export function BatchDefaultsSection({
     refetchInterval: SETTINGS_VERIFY_MS,
   })
   const saved = fresh.query
+  const check = { at: saved.dataUpdatedAt, standing: fresh.standing }
 
   // The form opens only once a read has succeeded this visit, never on cached defaults; a later
   // failed refresh keeps it, and its choice, open.
@@ -54,6 +55,8 @@ export function BatchDefaultsSection({
     void queryClient
       .cancelQueries({ queryKey: key })
       .then(() => queryClient.setQueryData(key, confirmed))
+      // A write to the cache proves nothing about the next read, so the defaults are read again.
+      .then(() => queryClient.invalidateQueries({ queryKey: key, exact: true }))
     return confirmed
   }
 
@@ -84,6 +87,7 @@ export function BatchDefaultsSection({
           <BatchDefaultsForm
             client={batchDefaults}
             loaded={cached}
+            check={check}
             onLoaded={adopt}
             onDirtyChange={onDirtyChange}
           />
@@ -93,7 +97,7 @@ export function BatchDefaultsSection({
         <BatchDefaultsForm
           client={batchDefaults}
           loaded={loaded}
-          check={{ at: saved.dataUpdatedAt, standing: fresh.standing }}
+          check={check}
           onLoaded={adopt}
           onDirtyChange={onDirtyChange}
         />

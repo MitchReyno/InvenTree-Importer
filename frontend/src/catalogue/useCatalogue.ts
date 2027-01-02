@@ -112,7 +112,14 @@ export function useCatalogue(
 
   // Only an open menu shows these records, and only it has them read again.
   const check: CatalogueCheck | undefined =
-    queryEnabled && candidates.data ? { at: candidates.dataUpdatedAt, standing } : undefined
+    queryEnabled && candidates.data
+      ? {
+          at: candidates.dataUpdatedAt,
+          standing,
+          // Read on each render: `useRecoveryInterval` renders again on a hint.
+          hint: freshReads(queryClient).lastHint(queryKey),
+        }
+      : undefined
 
   return {
     candidates: candidates.data?.candidates ?? [],
