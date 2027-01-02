@@ -7,7 +7,7 @@
 - Artifacts: [`proposal.md`](proposal.md), [`design.md`](design.md), and the deltas for [`approval-preparation`](specs/approval-preparation/spec.md), [`changes-commit`](specs/changes-commit/spec.md) and [`review-workspace`](specs/review-workspace/spec.md).
 - Reuse decision: take preparation's own rules out as one pure function. No new package.
 
-Nothing here starts until the owner has read the plan. Recommended answers to the [open decisions](proposal.md#open-decisions-and-assumptions) are assumed below. A different answer changes only the task named there.
+The owner approved tasks 1 to 4 (PR-A to PR-D) on 2027-01-03, and chose the recommended answer to each of the [decisions](proposal.md#open-decisions-and-assumptions). Tasks 5 to 8 (PR-E to PR-H) aren't approved yet. Stop after PR-D and report to the owner.
 
 ## Completion and commit ordering
 
@@ -63,7 +63,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - [ ] 1.1 Confirm that the current code still behaves as #1952 says.
 
-- [ ] 1.2 RED: add the three examples, and the sequence test's rule that a step nobody made or answered for is always asked for by a round. Add a later round that had only some of the lots and kept the record as found: that must not answer for a lot it never had.
+- [ ] 1.2 RED: add the three examples, and the sequence test's rule that a step nobody made or answered for is always asked for by a round. Add a later round that had only some of the lots and kept the record as found: that must not answer for a lot it never had. Add an answer given by hand in the later round, one taken back, and one given before the earlier round's lot chose the value again. Add a later round that sent a split lot's file for one half and lost it.
 
 - [ ] 1.3 GREEN: work the later rounds out newest first, and end a step by DR-6's rule.
 
@@ -225,7 +225,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Verification: an integration test for the answer, and a feature test for the lot and the round. Flow: `apply-run`.
 
-- Risks and decisions: Until #1702, adding the file in InvenTree by hand doesn't end it. The page says what does.
+- Risks and decisions: Adding the file in InvenTree by hand doesn't end it unless the operator can say so. #1702 keeps such an answer for a step of a round, and this file has none. Decide here whether to keep one for it. The page says what ends it.
 
 - [ ] 7.1 RED: add every scenario, both for images included, and one for a lot's own photo. Where several rounds each had the last say for a lot of one Part, only the newest asks.
 

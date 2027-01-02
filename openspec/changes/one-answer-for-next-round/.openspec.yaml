@@ -4,8 +4,8 @@ x-planning:
   type: Maintenance
   priority: High
   size: XL
-  decision: Proposed
+  decision: Planned
   prerequisites: []
-  conditions: The owner reads the plan before any code is written. PR-A fixes lost work (#1952), needs nothing else here and can be approved alone. PR-D, PR-E, PR-G and PR-H each need the owner's answer to one open decision in the proposal.
+  conditions: The owner approved PR-A to PR-D on 2027-01-03 and chose the recommended answer to all five decisions in the proposal. PR-E to PR-H aren't approved yet, so work stops after PR-D.
   intent: Lots, Ready to add, the Batches page and Added each work out for themselves what preparing a lot would do, and disagree with preparation and with each other. Make one function decide it, and have them all ask it.
   evidence: "Known issues #1437, #1492, #1842, #1859, #1874, #1951, #1952 and #1988, all still open after #1827."

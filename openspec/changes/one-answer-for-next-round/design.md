@@ -21,7 +21,7 @@ Preparation and approval are the truth the rest are compared with: `prepare-sele
 | 3  | The count: `attention/projection.ts`                                                       | How many lots are ready to add                          | 1 and 2                                                      | As 2. Still counts a lot that preparing has just stopped (#1437)                                                                                                                               |
 | 4  | Ready to add: `readyLotIds` in `frontend/src/changes/model.ts`, and `ManualWorkspace.tsx`  | Which lots can be ticked                                | 2. The last stopped preparation is only in the page's memory | As 2. Reloading the page forgets why preparing stopped                                                                                                                                         |
 | 5  | Batches: `inbox/projection.service.ts`                                                     | How many lots are ready or blocked                      | 1                                                            | A third rule for ready: it counts warnings, and not the deployment                                                                                                                             |
-| 6  | Mark reviewed: `review/mark-reviewed.service.ts`                                           | Whether a lot may be marked                             | Preparation's first check (`checkedSelection`)               | Doesn't know about images or datasheets. Whether it should is an open decision                                                                                                                 |
+| 6  | Mark reviewed: `review/mark-reviewed.service.ts`                                           | Whether a lot may be marked                             | Preparation's first check (`checkedSelection`)               | Doesn't know about images or datasheets. It doesn't have to (the third decision)                                                                                                               |
 | 7  | Lots page: `frontend/src/operator/review-model.ts`                                         | Filters, and which lots can be selected                 | 1                                                            | As 1                                                                                                                                                                                           |
 | 8  | Still wanted: `review/wanted-by.service.ts`, `same-change.ts`                              | Which lots still want a step a round didn't make        | The lots' choices                                            | Its own rules for files. Counts a picture cropped from a PDF as bringing the PDF (#1859). Says nothing of a file chosen later (#1842)                                                          |
 | 9  | Offers: `wouldSend` in `wanted-by.service.ts`, `lotsToSend` in `round-outcomes.service.ts` | Whether preparing again would send it                   | The lots' choices                                            | Doesn't know Match's answer, which manufacturer part InvenTree has, or what other lots' rounds made. Never offers for a split lot (#1874)                                                      |
@@ -39,7 +39,7 @@ Places 1 to 11 and 16 move to the function. That takes in the helpers each uses:
 
 Two more stay because they answer something else. `nothing-left.service.ts` says whether anybody can still do anything about a step, from who wants it and what its round made. `step-record.service.ts` says which record a step done by hand goes on. Pages that only show whether a lot was reviewed, such as `LotStatusChips.tsx`, aren't in the table.
 
-Related, and also left: `ContinueCard.tsx` and `batchState.tsx` show place 5's count, and `latestInboxRound` speaks only of a batch's last round (#1706).
+Related, and also left: `ContinueCard.tsx` and `batchState.tsx` show place 5's count, and `latestInboxRound` speaks only of a batch's last round. #1706 is fixed apart from this plan, and changes none of it.
 
 ## Goals and constraints
 
@@ -123,7 +123,7 @@ Five rules follow for the pages:
 2. **Not known never ends a round's step.** The round keeps asking.
 3. **An old read never takes the tick away.** Each fact carries where it came from, and the function marks a `Stop` as resting on Match's last search when any fact behind it did. Such a lot leaves the count, but it stays listed, can be ticked and says when InvenTree was last checked. Preparing it finds out. Nobody keeps a list of these stops. Today they would be a missing image or datasheet, a datasheet that is there already, and a fill that is no longer missing. Stops that rest only on the app's own facts do take the tick away, because preparing would say the same.
 4. **What a round made since the search counts over the search.** When a lot's round gave the Part its image, the next lot of that Part needs none, whatever Match last saw. Preparation learns it from InvenTree, and the pages learn it from the round's journal.
-5. **InvenTree having something never ends a round's step by itself.** The step isn't offered again, and the round keeps asking, as now. Somebody may have set the value by hand, and only #1702 will let them say so.
+5. **InvenTree having something never ends a round's step by itself.** The step isn't offered again, and the round keeps asking, as now. Somebody may have set the value by hand, and the operator says so on the round ([Answering a step to do by hand](../../specs/changes-commit/spec.md)).
 
 Which manufacturer part a step goes on needs care, because Match's search keeps only the company and number of each one a Part has (`part_identities`), and whether that is all of them. The function compares what the lot chose with the one in the round's own plan, then with what rounds made since, then with that list. If they differ, the step is `left_out`. Only when none of the three says is it `not_known`.
 
@@ -227,12 +227,13 @@ Today the last later round that planned the same change ends the earlier round's
 The new rule looks at the later rounds from the newest back. The first of these to hold ends the earlier step:
 
 - it made the change, or its result isn't known yet;
-- the operator answered for it there, by keeping a record as it was found. That answers for every step of that round which needed the record;
+- the operator kept a record there as it was found. That answers for every step of that round which needed the record, but not for a lot that round never had;
+- the operator answered for the step there by hand, and the same answer given in the earlier round would count: no lot that isn't excluded can send the earlier step again, and no lot that wants it has chosen it again since;
 - it still asks for the step itself, or a still later round took the step up from it.
 
 A later round that never made the change must also have been doing the same step for a lot the earlier step was for, as now.
 
-If none holds, the earlier round's step is judged by its own lots and records, as if there were no later round. The same rule goes for an order's steps.
+If none holds, the earlier round's step is judged by its own lots and records, as if there were no later round. The same rule goes for an order's steps, and for each half of a split lot whose stock file a later round sends.
 
 Each round's answer now depends on later ones, so they are worked out newest first and kept for the length of one read. Nothing is stored.
 
@@ -244,7 +245,7 @@ Rejected: letting a later round count the records that earlier rounds made. The 
 
 - **A line, or a made-up supplier part,** is wanted by its lot while that lot's next round would put it on this order.
 - **The step that makes the order,** and everything else on an order that was never made, is wanted while a lot is still to go on the order. With no such lot, nobody is needed.
-- **The note, issue and completion of an order that InvenTree has or may have** belong to the order, not to a lot. Each ends when any round of the batch made it, or when a round has read the order as cancelled, lost, returned or deleted (`hasEnded`, and a read that finds it gone). Reading it as issued or complete also ends the issue, and reading it as complete ends the completion. Neither says anything of the note. All three end when the operator left the order as it is and no lot is still to go on it, which is the recommended answer to the fourth open decision. Until then they ask.
+- **The note, issue and completion of an order that InvenTree has or may have** belong to the order, not to a lot. Each ends when any round of the batch made it, or when a round has read the order as cancelled, lost, returned or deleted (`hasEnded`, and a read that finds it gone). Reading it as issued or complete also ends the issue, and reading it as complete ends the completion. Neither says anything of the note. All three end when the operator left the order as it is and no lot is still to go on it, which is what the owner chose in the fourth decision. Until then they ask.
 - **They are offered again** only while some lot's next round would go on the order.
 
 What the order looks like comes from what a round last read (`round-order.service.ts`). If InvenTree has or may have the order and no round has read it, it isn't known, and the step keeps asking.
@@ -270,7 +271,7 @@ A preparation that is stopped before it reads InvenTree keeps nothing. Everythin
 
 Only a reason that names the lot, or its Part, takes it out of the count. One that stopped the whole round, such as InvenTree not answering, is shown above the list and changes no count. Otherwise one outage would empty it.
 
-The lot stays in the list and can be ticked. The count leaves it out. This is the recommended answer to the second open decision.
+The lot stays in the list and can be ticked. The count leaves it out. The owner chose this in the second decision.
 
 Ticking and preparing it again is the only way to find out that something was fixed in InvenTree, so the page says that.
 
@@ -286,9 +287,9 @@ It is shown on the lot and on the last round that had the lot, with its name and
 
 A round that made everything it was approved for can now ask only for such a file. `roundNeed` and `attention/projection.ts` need a word of their own for that, since saying something wasn't made would be wrong.
 
-It stops when a round has sent those bytes to that Part or lot, when the file is cleared, or when the one already sent is chosen again. Until #1702 is built, nothing can record that it was added by hand.
+It stops when a round has sent those bytes to that Part or lot, when the file is cleared, or when the one already sent is chosen again. An answer by hand is kept for a step of a round, and such a file has none, so PR-G decides whether to keep one for it.
 
-This is the recommended answer to the first open decision. Values need no such rule, because Records already says it for them (place 13).
+The owner chose this in the first decision. Values need no such rule, because Records already says it for them (place 13).
 
 ### DR-10. Keeping the pages cheap
 
@@ -379,7 +380,7 @@ Core flows touched:
 - Each PR can be reverted alone, newest first. Nothing it leaves behind depends on it.
 - Guides to correct as each part lands: `intake-server/ARCHITECTURE.md` (operator review, and exact approval), `intake-server/src/execution/claims.md` (how a later round counts) and `frontend/ARCHITECTURE.md` (Changes). The new folder gets a short README with DR-2's table and DR-5's.
 
-## Risks and open decisions
+## Risks and limits
 
 | Risk                                                                  | What limits it                                                                                                                                   |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -393,8 +394,8 @@ Core flows touched:
 
 Limits this plan accepts:
 
-- The rest of #1988 stays open: a lot moved to another Part, a batch whose supplier changed, and split lots asked for twice. The supplier one needs #1702.
+- The rest of #1988 stays open: a lot moved to another Part, a batch whose supplier changed, and split lots asked for twice.
 - A page can be wrong about InvenTree until Match next searches for the lot, which Check again in Match asks for. Preparing reads InvenTree afresh, but the pages learn from it only what stopped it (DR-8). Neither keeps a lot from being ticked.
-- \#1842's file can only be ended by clearing it or choosing the sent one, until #1702.
+- \#1842's file can only be ended by clearing it or choosing the sent one, unless PR-G lets the operator answer for it.
 
-Open decisions are in the [proposal](proposal.md#open-decisions-and-assumptions).
+The owner's decisions are in the [proposal](proposal.md#open-decisions-and-assumptions). PR-E to PR-H still need approval.

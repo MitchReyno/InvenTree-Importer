@@ -41,8 +41,8 @@ Not in scope:
 
 - What is written to InvenTree, or when. Plans stay byte for byte the same.
 - Reading InvenTree from a page. Lists go by what was last read.
-- A round that sends only files for a lot already added (option A of the first open decision).
-- Recording that a step was done by hand (#1702).
+- A round that sends only files for a lot already added (option A of the first decision).
+- Recording that a step was done by hand. #1702 added that for a step a round has. A file with no step is left to PR-G.
 - Splitting up `materialize` (#1225), or Records' own wording.
 - The Python importer.
 
@@ -75,7 +75,7 @@ None.
 
 - `changes-commit`: what every page says of a lot's next round, which rounds still ask, what Ready to add counts, and files chosen after a lot was added.
 - `review-workspace`: what Lots says would stop a lot, and what it says of a lot a round has.
-- `approval-preparation`: which stops hold review, and which hold only preparation and approval. This follows the recommended answer to the third open decision.
+- `approval-preparation`: which stops hold review, and which hold only preparation and approval. This follows the answer chosen in the third decision.
 
 ## Impact and dependencies
 
@@ -88,22 +88,24 @@ None.
 
 ## Open decisions and assumptions
 
-These are for the owner. The plan is written for the recommended answer to each. Each choice holds up only the PR it names.
+None is open. On 2027-01-03 the owner chose the recommended answer to all five, as marked below, and approved PR-A to PR-D. **PR-E to PR-H aren't approved yet.** Work stops after PR-D so that the owner can decide on them.
+
+Each choice belongs to the PR it names.
 
 1. **A file chosen after its lot was added (#1842, PR-G).** No round can send it today.
    - **A.** Let a round send only files for a lot that is already added. This does the work for the operator. It needs its own plan, because approval, claims and the executor all expect a round to add stock.
-   - **B (recommended).** Say it on the lot and on its round in Added, with the file's name and where to add it in InvenTree, and keep the round asking. Records already does this for a value confirmed after the lot was added. Until #1702 is built, the only way to end it is to clear the file or choose the earlier one again. So B is better with #1702 next.
+   - **B (chosen).** Say it on the lot and on its round in Added, with the file's name and where to add it in InvenTree, and keep the round asking. Records already does this for a value confirmed after the lot was added. The file can be cleared, or the earlier one chosen again. #1702 lets the operator say that a step was done by hand, and PR-G can let them say it of the file too.
    - A can still follow B.
 2. **A lot that preparing stopped (#1437, PR-E).**
-   - **A (recommended).** It stays in Ready to add, where it can be ticked and prepared again, under what stopped it and when. The count leaves it out until the lot changes or preparing it works.
+   - **A (chosen).** It stays in Ready to add, where it can be ticked and prepared again, under what stopped it and when. The count leaves it out until the lot changes or preparing it works.
    - **B.** Count it, and rename the count to lots to prepare.
    - It can't simply leave the list, because fixing something in InvenTree changes nothing here. The operator would have no way to try again.
 3. **Marking a lot reviewed while its image or datasheet is still to be chosen (#1492, PR-D).**
-   - **A (recommended).** Allow it. Lots says what is missing, and Ready to add leaves the lot out until it is chosen. Review is about the facts on the lot, and refusing would stop people who review first and choose images later.
+   - **A (chosen).** Allow it. Lots says what is missing, and Ready to add leaves the lot out until it is chosen. Review is about the facts on the lot, and refusing would stop people who review first and choose images later.
    - **B.** Refuse it, as for a missing quantity.
 4. **An order the operator left as it is (#1951, PR-H).**
-   - **A (recommended).** Its note, issue and completion stop being asked for once no lot is still to go on it. The operator has already said to leave it.
+   - **A (chosen).** Its note, issue and completion stop being asked for once no lot is still to go on it. The operator has already said to leave it.
    - **B.** Keep asking until InvenTree shows that the order is complete or cancelled. Only a round reads the order, so with no lot left that could be never.
-5. **When PR-A ships.** Recommended: first, and before the rest is decided. It is the only one of these where work that still has to be done disappears.
+5. **When PR-A ships.** Chosen: first, and before the rest is decided. It is the only one of these where work that still has to be done disappears.
 
 Assumed: a batch has at most 100 Parts and lots together, as the contracts limit it.
