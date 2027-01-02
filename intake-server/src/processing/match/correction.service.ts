@@ -125,9 +125,7 @@ export async function confirmsMergedIdentity(
 
 /**
  * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
- * Part or the empty draft of a New Part decision, those the correction was searched with. A lot last
- * searched without evidence corrected nothing: its keys may be ones Examine gave before the
- * evidence left it.
+ * Part or the empty draft of a New Part decision, those the correction was searched with.
  */
 async function correctionKeys(
   client: PoolClient,
@@ -140,10 +138,7 @@ async function correctionKeys(
     part?.choice.mode === 'set'
       ? await operatorKeysOf(client, row.lotId, decodeIdentity(row))
       : await keptIdentifiers(client, snapshot, lot, row)
-  if (held) {
-    return row.binding.operator ? [] : held.filter(namesCompany)
-  }
-  return confirmedIdentifiers(snapshot, lot)
+  return held ? held.filter(namesCompany) : confirmedIdentifiers(snapshot, lot)
 }
 
 /** Whether an Examine lot's identity is an operator correction that still stands. */
