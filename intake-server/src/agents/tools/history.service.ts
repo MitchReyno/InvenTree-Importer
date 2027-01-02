@@ -339,6 +339,24 @@ function positionOf(row: HistoryRow): HistoryPosition {
 }
 
 /**
+ * Where a page ends, whether or not older rows remain, so a reader can look again below it for one
+ * that commits late. An empty page ends where it was asked from. The page is counted in stored
+ * rows, since one proposal can show as several entries.
+ */
+export function pageEnd(
+  page: readonly HistoryRow[],
+  askedFrom: string | undefined,
+): Pick<SessionHistoryDto, 'bottom_cursor' | 'page_full'> {
+  const oldest = page.at(-1)
+  const bottom = oldest ? encodeHistoryCursor(positionOf(oldest)) : askedFrom
+
+  return {
+    ...(bottom === undefined ? {} : { bottom_cursor: bottom }),
+    page_full: page.length === SESSION_HISTORY_PAGE_SIZE,
+  }
+}
+
+/**
  * A job's session history: the newest page without `before`, the next older page with it. The
  * page, its cursor and the session metadata come from one repeatable-read snapshot, scoped to
  * the batch and the caller's account.
@@ -401,6 +419,7 @@ export async function readSessionHistory(
       entries,
       ...(briefs.length > 0 ? { briefs } : {}),
       ...(olderRemain && oldest ? { before: encodeHistoryCursor(positionOf(oldest)) } : {}),
+      ...pageEnd(page, options.before),
       // Read in the same snapshot as the rows, so a client can tell which hints it covers.
       stream_cursor: snapshot.cursor,
     }
