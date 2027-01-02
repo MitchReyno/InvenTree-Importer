@@ -6,10 +6,11 @@ import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
+import { linkedBatch } from '#test/support/linked-batch.ts'
 import { loseSends } from '#test/support/losing-rounds.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
 import { crash, Crash, once } from '#test/support/order-effects.ts'
-import { orderedSettings, orderSetting } from '#test/support/order-settings.ts'
+import { orderSetting } from '#test/support/order-settings.ts'
 import { orderedBatch } from '#test/support/ordered-batch.ts'
 import { importRounds } from '#test/support/rounds.ts'
 
@@ -221,37 +222,17 @@ async function placeholderRound(t: TestContext) {
   }
 }
 
-/** Lot A is received on the order, and lot B has no part number, so it is only linked to it. */
+/** The rounds of `linkedBatch`, and what the page says of a round's step. */
 async function linkedRound(t: TestContext) {
-  const batch = await catalogueBatch(t)
-  const { capture, edit, fixture } = batch
-  await fixture.fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', false)
-  const supplier = { ...PART_144.supplier, is_manufacturer: false, is_supplier: true }
-  await fixture.fake.seedCatalogue({ companies: [supplier] })
-  const company = await observe(fixture, capture.batch.id, 'company', String(supplier.pk))
-  /** Gives a lot's new Part a number from the supplier, so the lot gets a line. */
-  const numbered = async (lotId: string, sku: string) => {
-    const { part_subject_id: id } = capture.batch.lots.find((lot) => lot.id === lotId)!
-    const { choice } = capture.batch.parts.find((part) => part.id === id)!
-    assert(choice?.mode === 'create')
-    const spec = { ...choice.spec, supplier: { company, sku } }
-    await edit({ kind: 'part', id: id!, choice: { mode: 'create', spec } })
-  }
-  await numbered(capture.a.id, 'M-256')
-  const drawer = await observe(fixture, capture.batch.id, 'location', '43')
-  const purchaseOrder = orderSetting()
-  const noted = (order: string | null) =>
-    edit({
-      ...orderedSettings(company, purchaseOrder),
-      default_location: { mode: 'set' as const, value: drawer },
-      notes: { batch: null, order },
-    })
+  const batch = await linkedBatch(t)
+  const { edit, fixture, settings } = batch
+  const noted = (order: string | null) => edit(settings(order))
   await noted('Two bags')
   const step = async (runId: string, kind: string) => {
     const { value } = await fixture.http(`/runs/${runId}`)
     return (value as ManualRunDto).supported_effects!.find((item) => item.kind === kind)!
   }
-  return { ...batch, ...importRounds(fixture, batch), noted, numbered, step }
+  return { ...batch, ...importRounds(fixture, batch), noted, step }
 }
 
 describe('a lot only linked to its order', () => {

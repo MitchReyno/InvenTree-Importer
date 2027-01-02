@@ -1,11 +1,8 @@
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { ManualRunDto } from '@invimport/contracts'
-import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import { neverMade, resumable } from '#/execution/effects/state-rules.ts'
-import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
+import { neverMade } from '#/execution/effects/state-rules.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { lastAnswer, onceWaited } from '#test/support/create-answers.ts'
-import { loseSend } from '#test/support/losing-rounds.ts'
+import { loseOrderSends, loseSends } from '#test/support/losing-rounds.ts'
 import { orderedBatch } from '#test/support/ordered-batch.ts'
 import { importRounds } from '#test/support/rounds.ts'
 
@@ -29,39 +26,9 @@ async function orderedRounds(t: TestContext) {
   await batch.accepted({ ...batch.ordered(), notes: { batch: null, order: 'Two bags' } })
   const rounds = importRounds(fixture, batch)
 
-  const checked = new Set<string>()
-  const chosen = (states: SupportedState[]) => {
-    const unknown = states.find(({ certainty }) => certainty === 'unknown')
-    if (!unknown) {
-      const next = states.find(resumable)
-      return next && { key: next.operationKey, choice: 'resume_effect' as const }
-    }
-    const context = { inactive: true, recoveryRequired: true }
-    const { recovery_action: offered } = supportedEffectResultState(unknown, context, states)
-    const answer = lastAnswer(unknown)
-    const choice =
-      (offered === 'verify_effect' && checked.has(unknown.operationKey)) || !offered
-        ? answer
-        : offered
-    checked.add(unknown.operationKey)
-    return { key: unknown.operationKey, choice: choice ?? offered! }
-  }
   /** Applies a round to its end, with every send of `kind` lost before InvenTree has it. */
   const losing = (runId: string, kind: Kind) =>
-    onceWaited(async () => {
-      const lost = (state: SupportedState) => state.kind === kind
-      await loseSend(fixture.db.pool, rounds, runId, lost)
-      for (let tries = 0; tries < 24; tries += 1) {
-        const states = await rounds.states(runId)
-        const next = chosen(states)
-        if (!next) {
-          return states
-        }
-        const recoveryIds = [await rounds.recover(runId, next.key, next.choice)]
-        await loseSend(fixture.db.pool, rounds, runId, lost, recoveryIds)
-      }
-      return assert.fail('the round ends')
-    })
+    loseOrderSends(fixture.db.pool, rounds, runId, (state) => state.kind === kind)
   const again = async (runId: string, fact: 'may_prepare_again' | 'prepared_again') => {
     const { status, value } = await fixture.http(`/runs/${runId}`)
     assert.strictEqual(status, 200)
@@ -123,5 +90,34 @@ describe('what each step of an order does after its round is over', () => {
     const [first, second] = runs as [string, string]
     assert.isTrue((await again(first, 'prepared_again')).complete_order)
     assert.isFalse((await again(second, 'prepared_again')).complete_order)
+  })
+
+  test('a made-up supplier part isn’t offered once the round’s other lot has it', async (t) => {
+    const batch = await orderedBatch(t, [])
+    const { a, b, accepted, fixture, ordered, prepared } = batch
+    await batch.fake.setOrderSetting('PURCHASEORDER_AUTO_COMPLETE', false)
+    await accepted(ordered({ missing_sku: 'placeholder' }))
+    const inherit = { mode: 'inherit' } as const
+    const supplierOf = (supplier: { mode: 'clear' | 'inherit' }) => {
+      const context = { supplier, purchase_date: inherit, tags: inherit }
+      return accepted({ kind: 'lot', id: b, context })
+    }
+    await supplierOf({ mode: 'clear' })
+    const rounds = importRounds(fixture, batch)
+    const runId = await rounds.approved(await prepared([a, b]))
+    const lost = ['add_supplier_part', 'create_stock']
+    await loseSends(fixture.db.pool, rounds, runId, (kind) => lost.includes(kind))
+    const made = async () => {
+      const { value } = await fixture.http(`/runs/${runId}`)
+      const steps = (value as ManualRunDto).supported_effects!
+      return steps.find(({ kind }) => kind === 'add_supplier_part')!
+    }
+    assert.deepInclude(await made(), { wanted_by: [a], may_prepare_again: true })
+
+    await supplierOf(inherit)
+    await rounds.round([b])
+    const step = await made()
+    assert.notProperty(step, 'may_prepare_again')
+    assert.strictEqual(step.prepared_again?.round_number, '2')
   })
 })

@@ -43,6 +43,7 @@ import {
 } from './same-change.ts'
 import {
   everyLotOf,
+  withSuccessors,
   readChoices,
   saidSince,
   wantedBy,
@@ -360,6 +361,8 @@ interface LotsNow {
   excluded: ReadonlySet<string>
   choices: Choices
   chainOf: (lotId: string) => ClaimChain | undefined
+  /** The claims on all of these lots. */
+  chains: readonly ClaimChain[]
   /** Every round that had any of these lots, or a new Part of this round's plan. */
   rounds: readonly Claim[]
 }
@@ -368,15 +371,14 @@ async function readLotsNow(
   client: PoolClient,
   claims: ClaimsReader,
   run: OwnRound,
-  steps: readonly SupportedState[],
 ): Promise<LotsNow> {
   const { batchId, plan } = run
   const [successors, excludedRows] = await allAnswered([
     lotSuccessors(client, batchId),
     excludedLots(client, batchId),
   ])
-  const ids = steps.flatMap((state) => everyLotOf(run, neededKey(plan, state), successors))
-  const lotIds = [...new Set(ids)]
+  const ownLots = plan.operations.map((line) => line.operationKey)
+  const lotIds = withSuccessors(ownLots, successors)
   const keys = new Map([
     ...(successors.size ? await contributionKeys(client, batchId) : []),
     ...plan.operations.map((line) => [line.operationKey, line.contributionKey] as const),
@@ -394,6 +396,7 @@ async function readLotsNow(
     excluded: new Set(excludedRows.map((row) => row.lot_id)),
     choices: await readChoices(client, batchId, lotIds),
     chainOf: (lotId) => chains.get(keys.get(lotId) ?? ''),
+    chains: [...chains.values()],
     rounds: [...chains.values(), ...parts.values()].flatMap((chain) => chain.claims as Claim[]),
   }
 }
@@ -580,7 +583,7 @@ export async function preparedAgain(
   if (!steps.length) {
     return { steps: new Map(), made: new Map() }
   }
-  const lots = await readLotsNow(client, claims, run, steps)
+  const lots = await readLotsNow(client, claims, run)
   const drafts = await madeDrafts(claims, run, lots)
   const made = madeBy([run, ...lots.rounds], drafts)
   const planned = { ...run, made }
@@ -600,9 +603,9 @@ export async function preparedAgain(
     const key = neededKey(plan, state)
     const wanting = wantedBy(planned, key, lots.choices, lots.successors)
     const own = await ownClaims(claims, plan, state)
-    const ofLots = everyLotOf(run, key, lots.successors).flatMap((id) => lots.chainOf(id) ?? [])
     const write = plannedWrite(planned, stepOf(state))
-    const later = laterClaims(runId, own ? [own, ...ofLots] : ofLots)
+    // Any lot of this round may have taken the step along since, whether or not it wanted it.
+    const later = laterClaims(runId, own ? [own, ...lots.chains] : lots.chains)
     const isTaken =
       isAnswered(state) ||
       Boolean(own?.live) ||

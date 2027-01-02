@@ -364,18 +364,24 @@ export function wantedBy(
   return wanting.length || asked.some(({ isKnown }) => isKnown) ? wanting : null
 }
 
+/** These lots, and every lot they went into since. */
+export function withSuccessors(lotIds: readonly string[], successors: Successors) {
+  // A set takes in what is added while it is read, so this follows each lot once.
+  const lots = new Set(lotIds)
+  for (const lot of lots) {
+    successors.get(lot)?.forEach((next) => lots.add(next))
+  }
+  return [...lots]
+}
+
 /** The lots a round's step was planned for, and every lot they went into since. */
 export function everyLotOf(
   { plan }: Pick<Planned, 'plan'>,
   operationKey: string,
   successors: Successors,
 ) {
-  // A set takes in what is added while it is read, so this follows each lot once.
-  const lots = new Set(linesNeeding(plan, operationKey).map((line) => line.operationKey))
-  for (const lot of lots) {
-    successors.get(lot)?.forEach((next) => lots.add(next))
-  }
-  return [...lots]
+  const lotIds = linesNeeding(plan, operationKey).map((line) => line.operationKey)
+  return withSuccessors(lotIds, successors)
 }
 
 /** Whether a lot said so since `approvedAt`, so a round approved then doesn't answer for it. */

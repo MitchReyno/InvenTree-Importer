@@ -202,6 +202,16 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - Not blocking: each round on the activity page read the batch's earlier rounds anew. The three reads that go through many rounds now share one `claimsReader`, as preparation does.
   - **Pass over the fixes:** searched `git grep -n "manualRunSnapshot(\|preparedAgain(" -- intake-server/src` and every reader of `wanted_by`. Each loop is in one transaction, which the reader needs. **Tried:** a received, a linked and a later third lot on one order. Putting the first defect back failed that test.
 
+- **2027-01-02T14:15+11:00, round 27 (`45ed720dc`, same reviewer), one blocking, Introduced by round 23's fix, fixed.** A made-up supplier part was offered again although the round's other lot, off the order at first, had since gone in with it.
+  - **The shared cause of rounds 23 to 27:** one set of lots answered both who wants a step and which later rounds may have taken it up. Each time the first was made right, the second moved with it. They are now separate. `linesNeeding` says who wants a step. Later rounds are looked for among all of this round's lots, and for an order's issue and completion among all the batch's. A wider search can't match a round wrongly, because a plan counts only for the same operation key, file or change.
+  - **Pass over the fix:** searched `git grep -n "everyLotOf\|linesNeeding\|laterClaims\|chainOf" -- intake-server/src`. `everyLotOf` now serves only who wants a step and who can send it. **Tried:** the reported case in PostgreSQL. Putting the defect back failed that test.
+  - Later reviews are by Claude Opus 5.6, each by a new agent, as the owner asked.
+
+- **2027-01-02T16:12+11:00, a seeded test of an order's steps (`wanted-by.service.orders.integration.test.ts`), instead of another case by case fix.** After each event it checks who wants a step and which later round took it up as two questions, and that no step still to be done goes quiet. Its events are lots that leave the order and come back, changed settings, lost sends and replies, and later rounds of any of the batch's lots. Three seeds run in CI, opening with the cases of rounds 25 to 27.
+  - **Pass over it:** 24 seeds passed. Putting back the defects of rounds 25 and 27 each failed a CI seed, and so did letting a step end for nobody too early. Three seeds reached the two-minute limit on a busy machine and passed alone in about a minute, so a case has five minutes.
+  - **Against main's rule** in the same 24 seeds and 901 comparisons, main's offers were wrong 171 times and these 152, and each of the 152 is one main makes too. Most are for a lot that has left the order, now listed in DR-4.
+  - The first version claimed too much twice: a lot counts only for steps planned for it, and a lot preparation refuses sends nothing for now.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.
