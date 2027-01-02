@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
@@ -75,7 +75,11 @@ test('a save refused because the batch moved on is planned again while the locat
   const [change, , , replan] = edit.mock.lastCall!
   expect(replan!({ ...batch, revision: '9' })).toEqual({ change })
   const moved = { group_id: 'g', version: '2', location: { mode: 'clear' as const } }
-  expect(replan!({ ...batch, group_locations: [moved] })).toEqual({
-    problem: 'This group’s location changed meanwhile. Discard your change to see it.',
+  expect(screen.getByRole('button', { name: 'Retry group location' })).toBeVisible()
+  act(() => {
+    expect(replan!({ ...batch, group_locations: [moved] })).toHaveProperty('problem')
   })
+  // Sending it again would only be refused again.
+  expect(screen.queryByRole('button', { name: 'Retry group location' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Discard group location change' })).toBeVisible()
 })

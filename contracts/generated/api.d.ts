@@ -10240,6 +10240,7 @@ export interface components {
             description: string;
             ipn: string;
             active: boolean;
+            virtual: boolean;
         };
         CatalogueRecord: components["schemas"]["CatalogueLocation"] | components["schemas"]["CatalogueSupplier"] | components["schemas"]["CatalogueCategory"] | components["schemas"]["CatalogueManufacturer"] | components["schemas"]["CatalogueParameterTemplate"] | components["schemas"]["CataloguePart"];
         CatalogueCoverage: {

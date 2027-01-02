@@ -122,11 +122,12 @@ function decodeTemplate(common: Common, row: Record<string, unknown>): Catalogue
 }
 
 function decodePart(common: Common, row: Record<string, unknown>): CatalogueRecordDto {
-  if (typeof row.active !== 'boolean') {
+  const { active, virtual } = row
+  if (typeof active !== 'boolean' || typeof virtual !== 'boolean') {
     invalid()
   }
   const ipn = boundedText(row.IPN, { required: false })
-  return { kind: 'part', ...common, ipn, active: row.active }
+  return { kind: 'part', ...common, ipn, active, virtual }
 }
 
 /** A row as its record, or null for one without the role or use the model asks for. */

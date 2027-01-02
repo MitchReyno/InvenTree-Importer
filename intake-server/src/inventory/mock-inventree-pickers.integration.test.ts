@@ -329,6 +329,7 @@ describe('mock-inventree-pickers', () => {
         status: 'found',
         record: {
           kind: 'part',
+          virtual: false,
           pk: '132',
           name: 'BC547B',
           description: '',

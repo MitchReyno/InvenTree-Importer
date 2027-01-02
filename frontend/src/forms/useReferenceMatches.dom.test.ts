@@ -81,6 +81,7 @@ test('a Part InvenTree finds by its part number is offered last, and a number st
     description: '',
     ipn: '',
     active: true,
+    virtual: false,
   })
 
   const byNumber = part('3', 'Fast diode')
@@ -104,6 +105,17 @@ test('what InvenTree finds by something not shown comes before near spellings it
   ask({ input: 'in', candidates })
   await settle()
   expect(found()).toEqual(['5'])
+})
+
+test('a number also finds a loaded Part by its whole IPN when the search fails', async () => {
+  const part = { ...category('3', 'Relay'), kind: 'part' as const, ipn: '100234', active: true }
+  const candidates = [{ ...part, virtual: false }, category('4', '100234-A')]
+  const { found, ask } = matching(async () => Promise.reject(new Error('unavailable')), {
+    candidates,
+  })
+  ask({ input: '100234', candidates })
+  await settle()
+  expect(found()).toEqual(['4', '3'])
 })
 
 test('a failed search is told apart from one that found nothing', async () => {

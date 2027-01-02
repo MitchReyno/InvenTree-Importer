@@ -228,7 +228,9 @@ export async function matchRows(
   rows: Json[],
 ): Promise<Json[]> {
   if (path === '/api/part/') {
-    return rows.map(fullPart)
+    const held = await client.query<{ pk: string }>('SELECT pk FROM fake_virtual_part')
+    const virtual = new Set(held.rows.map(({ pk }) => pk))
+    return rows.map((row) => ({ ...fullPart(row), virtual: virtual.has(String(row.pk)) }))
   }
   const partDetail = flag(query, 'part_detail', path === '/api/stock/')
   const parts = partDetail

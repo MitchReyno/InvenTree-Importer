@@ -87,11 +87,19 @@ export function SearchableReferencePicker({
 
   const options = useMemo<Option[]>(() => {
     const query = input.trim()
-    const list: Option[] = matches.map((match) => ({ kind: 'record', ...match }))
-    if (onCreate && query && !/^\d+$/.test(query)) {
-      list.push({ kind: 'create', name: query })
+    const listed: Option[] = matches.map((match) => ({ kind: 'record', ...match }))
+    if (!onCreate || !query || /^\d+$/.test(query)) {
+      return listed
     }
-    return list
+
+    // A record that shows nothing of what was typed doesn't take the highlight from the new one.
+    const unseen = (option: Option) => option.kind === 'record' && option.tier === 'unseen'
+
+    return [
+      ...listed.filter((option) => !unseen(option)),
+      { kind: 'create', name: query },
+      ...listed.filter(unseen),
+    ]
   }, [input, matches, onCreate])
 
   // A search InvenTree answered stands, even where the list loaded beside it failed.

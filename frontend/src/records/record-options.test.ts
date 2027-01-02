@@ -109,6 +109,10 @@ it('a location goes by its path too, and a Part by its IPN and whether it is in 
   expect(labels([stockedPart('7', 'BC547', 'TR-9'), stockedPart('8', 'BC548', '', false)])).toEqual(
     ['BC547 · TR-9 (#7)', 'BC548 · inactive (#8)'],
   )
+  const license = { ...stockedPart('9', 'Firmware'), virtual: true }
+  expect(unreadRecords(partBatch, [], [license], [])).toMatchObject([
+    { label: 'Firmware · virtual (#9)', disabled: true },
+  ])
   const [transistor] = unreadRecords(partBatch, [], [stockedPart('7', 'BC547', 'TR-9')], [])
   expect(transistor.known).toEqual([{ name: 'BC547' }, { name: 'TR-9' }])
 

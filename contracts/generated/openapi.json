@@ -23275,7 +23275,8 @@
           "name",
           "description",
           "ipn",
-          "active"
+          "active",
+          "virtual"
         ],
         "properties": {
           "kind": {
@@ -23301,6 +23302,9 @@
             "type": "string"
           },
           "active": {
+            "type": "boolean"
+          },
+          "virtual": {
             "type": "boolean"
           }
         }

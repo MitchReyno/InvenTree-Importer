@@ -263,11 +263,12 @@ describe('catalogue', () => {
     validate('CatalogueCandidates', await catalogue.candidates('parameter_template'))
   })
 
-  test('a Part search keeps its IPN and whether it is in use, and a typed ID is read exactly', async () => {
+  test('a Part search keeps its IPN, and whether it is in use or virtual, and a typed ID is read exactly', async () => {
     const lists: ListOperation[] = []
     const reads: ReadOperation[] = []
     // A list row and a read hold these fields alike (`part_search.json`, `part_read.json`).
-    const part = { pk: 29, name: 'BC547', description: 'NPN', IPN: 'TR-9', active: true }
+    const flags = { active: true, virtual: false }
+    const part = { pk: 29, name: 'BC547', description: 'NPN', IPN: 'TR-9', ...flags }
     const catalogue = reader(
       async (operation) => {
         lists.push(operation)
@@ -288,14 +289,16 @@ describe('catalogue', () => {
       name: 'BC547',
       description: 'NPN',
       ipn: 'TR-9',
-      active: true,
+      ...flags,
     }
     assert.deepEqual(found.results, [record, { ...record, pk: '30', ipn: '', active: false }])
     assert.deepEqual(found.exact_id, { status: 'found', record })
     validate('CatalogueCandidates', await catalogue.candidates('part'))
-    await expect(
-      reader(async () => page([{ ...part, active: undefined }])).search('part', 'x'),
-    ).rejects.toThrow(/catalogue_unavailable/)
+    for (const missing of ['active', 'virtual']) {
+      await expect(
+        reader(async () => page([{ ...part, [missing]: undefined }])).search('part', 'x'),
+      ).rejects.toThrow(/catalogue_unavailable/)
+    }
   })
 
   test('a record the picker can’t use is not found by ID, and makes a list that holds it unavailable', async () => {

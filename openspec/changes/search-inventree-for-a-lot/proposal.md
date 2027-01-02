@@ -44,11 +44,12 @@ None.
 
 ### Modified capabilities
 
+- `capture-records`
 - `capture-reference-selection`
 
 ## Impact and dependencies
 
-One more model on two read-only routes. The client level doesn't change, because nothing is saved differently. No stored state.
+One more model on two read-only routes. The client level doesn't change, because nothing is saved differently. A location's observation also stores its path, which needs migration 0136.
 
 ## Open decisions and assumptions
 

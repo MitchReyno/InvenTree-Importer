@@ -13,8 +13,11 @@ export type PickerSearch = (
   absent?: string
 }>
 
-/** An InvenTree record a picker offers; `detail` marks one found by the exact ID typed. */
-export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'detail' }
+/**
+ * An InvenTree record a picker offers. `detail` marks one found by the exact ID typed, and `unseen`
+ * one InvenTree matched by something its record here doesn't hold.
+ */
+export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'detail' | 'unseen' }
 
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -154,9 +157,10 @@ export function useReferenceMatches({ input, candidates, status, search, check }
     const results = current?.results ?? []
     // A number typed for other kinds is an ID, and nothing else is offered in its place.
     const byId = /^\d+$/.test(query)
-    const others = results.filter(
-      ({ kind, pk }) => merged.has(pk) && !shown.has(pk) && (kind === 'part' || !byId),
-    )
+    const coded = candidates.filter((record) => record.kind === 'part' && record.ipn === query)
+    const others = [
+      ...new Map([...coded, ...results].map((record) => [record.pk, record])).values(),
+    ].filter(({ kind, pk }) => merged.has(pk) && !shown.has(pk) && (kind === 'part' || !byId))
     const answers = new Set(results.map(({ pk }) => pk))
 
     const guessed = ({ record, tier }: (typeof ranked)[number]) =>
@@ -170,7 +174,7 @@ export function useReferenceMatches({ input, candidates, status, search, check }
     return [
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
       ...ranked.filter((match) => !guessed(match)).map(asMatch),
-      ...others.map((record) => ({ record, tier: 'fuzzy' as const })),
+      ...others.map((record) => ({ record, tier: 'unseen' as const })),
       ...ranked.filter(guessed).map(asMatch),
     ]
   }, [candidates, query, current, absent])

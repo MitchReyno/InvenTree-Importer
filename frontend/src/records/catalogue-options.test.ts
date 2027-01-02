@@ -73,4 +73,10 @@ describe('matchingGroups', () => {
       ['a'],
     ])
   })
+
+  it('leads with the record of the ID typed, not one whose name is that number', () => {
+    const drawers = [option('a', '12', '5006')]
+    const groups = matchingGroups(drawers, [option('b', 'Shelf', '12')], [], '12')
+    expect(groups[0].options.map(({ value }) => value)).toEqual(['b'])
+  })
 })

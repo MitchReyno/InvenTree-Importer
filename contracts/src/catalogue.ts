@@ -72,6 +72,8 @@ export const CataloguePart = object({
   /** Empty for a Part without one. */
   ipn: Type.String({ maxLength: 2048 }),
   active: Type.Boolean(),
+  /** One that InvenTree keeps no stock of. */
+  virtual: Type.Boolean(),
 })
 export const CatalogueCategory = object({
   kind: Type.Literal('category'),

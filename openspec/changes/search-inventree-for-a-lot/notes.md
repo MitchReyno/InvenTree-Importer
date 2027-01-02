@@ -17,3 +17,11 @@
   - The task table held cells of another table.
 - 2027-01-03T01:17:37+11:00 Impact check and attempts to break the fixes, before round 2. Every insert of an observation was found by search: all three pass a path. Every reader of `path` was too: category labels, the agents' vocabulary, which has no locations, and the repository. Effects read only the label and mapping, so a moved location makes no plan stale.
   - Tried: two held locations of one name with InvenTree off, a location moved since its read, a top-level one, a two-letter code, a near spelling beside a real match, a held near spelling, and a group whose location changed during the read.
+- 2027-01-03T01:45:01+11:00 Round 2, by Claude Opus 5.6 on 724cf470f: nothing blocking, six others, all `Introduced` and fixed here.
+  - A held record whose name or IPN is a number led the record with that ID. The ID now leads.
+  - A loaded Part's numeric IPN wasn't found when the search failed.
+  - In the default pickers, a record showing nothing of the typed name took the highlight from the new one. It is now listed after it.
+  - A virtual Part was offered with nothing to mark it. InvenTree refuses stock of one (`StockItem.clean`, `stock/models.py` in 1.5.0), so it is shown and can't be chosen. One read by its ID still can, which is #2015, `Pre-existing`.
+  - The plan said nothing is stored. It now names the migration and both deltas.
+  - "Retry" stayed after a group's location was changed elsewhere, and could only be refused. It is now hidden.
+- 2027-01-03T01:45:01+11:00 Impact check and attempts to break the fixes, before round 3. Both pickers that use `useReferenceMatches`, every reader of a match's tier and every maker of a `CataloguePart` were found by search. Tried: an ID that is also a held name, a number in a description, which still finds nothing, an IPN that is also an ID, and a virtual Part as the only match, where Enter does nothing.

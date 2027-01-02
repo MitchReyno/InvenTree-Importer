@@ -4,7 +4,7 @@
 
 ### Requirement: A lot's pickers search InvenTree
 
-The pickers for a lot's own location and supplier, the existing Part its proposal reuses, and the location for a Part's lots or an evidence group SHALL search the configured InvenTree by name or exact ID, within the bounds of the other pickers. A location SHALL be shown with its path, also once the batch holds it. A Part SHALL be shown with its IPN and whether it is inactive, where InvenTree's record of it is loaded. The batch's own records SHALL stay on offer when InvenTree can't be searched.
+The pickers for a lot's own location and supplier, the existing Part its proposal reuses, and the location for a Part's lots or an evidence group SHALL search the configured InvenTree by name or exact ID, within the bounds of the other pickers. A location SHALL be shown with its path, also once the batch holds it. A Part SHALL be shown with its IPN and whether it is inactive or virtual, where InvenTree's record of it is loaded. A virtual Part found in InvenTree SHALL NOT be choosable, since InvenTree keeps no stock of one. The batch's own records SHALL stay on offer when InvenTree can't be searched.
 
 #### Scenario: Location for a lot in a new batch
 

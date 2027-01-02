@@ -21,11 +21,11 @@
 
 InvenTree matches records by fields this page doesn't get, such as a Part's MPN, a location's tags or a company's website. Ranking by what is shown would drop them. They are listed after those whose own text matches, and before near spellings InvenTree didn't find.
 
-A number typed for anything but a Part still finds only its ID and names that hold it, so no other record takes the place of an ID.
+A number typed for anything but a Part still finds only its ID and names that hold it, so no other record takes the place of an ID. The record with that ID leads any other whose name or IPN is the number.
 
 ### D3. What tells records of one name apart
 
-A location shows its path, and a Part its IPN and whether it is inactive.
+A location shows its path, and a Part its IPN and whether it is inactive or virtual.
 
 That must last once the batch has read them, when only the batch's own copy is listed. A location's observation now keeps its path, as a category's does. A Part's IPN and state come from the loaded list or the search, so they are missing only while InvenTree can't be searched or for a Part beyond the loaded list. Keeping them too would need more columns for little.
 
@@ -49,7 +49,7 @@ One stored field gains a model:
 - **Component:** each picker finds and gives a record the batch didn't hold, and the lot's form waits for it.
 - **Browser:** the pickers by keyboard in a headless browser against the mock, in an isolated setup.
 
-Core flows touched: None. What is stored and how it is saved don't change.
+Core flows touched: None. A location's observation stores its path, which is only shown.
 
 ## Migration, rollout and recovery
 

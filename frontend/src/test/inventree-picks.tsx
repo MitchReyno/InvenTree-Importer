@@ -51,7 +51,15 @@ export const place = (pk: string, path: string): CatalogueRecordDto => ({
 })
 
 export const stockedPart = (pk: string, name: string, ipn = '', active = true) =>
-  ({ kind: 'part', pk, name, description: '', ipn, active }) satisfies CatalogueRecordDto
+  ({
+    kind: 'part',
+    pk,
+    name,
+    description: '',
+    ipn,
+    active,
+    virtual: false,
+  }) satisfies CatalogueRecordDto
 
 /** The ID the batch gives a record read by `observationOf`. */
 export const readId = (pk: string) => id(Number(pk) + 2000)

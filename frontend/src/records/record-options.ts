@@ -94,7 +94,8 @@ export function unreadRecords(
       known: namesOf(record),
       label: recordLabel({ label: record.name, pk: record.pk }, details(record)),
       pk: record.pk,
-      disabled: false,
+      // InvenTree keeps no stock of a virtual Part.
+      disabled: record.kind === 'part' && record.virtual,
       record,
     }))
 }
@@ -124,7 +125,11 @@ function details(record: CatalogueRecordDto): string[] {
     return placeDetails({ label: record.name, path: record.path ?? undefined })
   }
   if (record.kind === 'part') {
-    return [...(record.ipn ? [record.ipn] : []), ...(record.active ? [] : ['inactive'])]
+    return [
+      ...(record.ipn ? [record.ipn] : []),
+      ...(record.active ? [] : ['inactive']),
+      ...(record.virtual ? ['virtual'] : []),
+    ]
   }
   return []
 }
@@ -135,6 +140,7 @@ export function unfitRecord(kind: RecordKind, observation: CaptureObservationDto
     return isPartTemplate(observation) ? null : 'can’t be used for Parts now'
   }
   // TODO(#1537): a location that holds only other locations can't take stock, and is offered.
+  // TODO(#2015): a Part read by its ID can be virtual, which the read doesn't keep.
   if (kind === 'location' || kind === 'part') {
     return null
   }

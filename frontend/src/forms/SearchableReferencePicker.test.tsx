@@ -192,6 +192,20 @@ test('create opens a draft for the typed name instead of selecting or creating a
   expect(onChange).not.toHaveBeenCalled()
 })
 
+test('a record that shows nothing of the typed name is listed after the new one', async () => {
+  const user = userEvent.setup()
+
+  const search: PickerSearch = async () => ({ results: [supplier('9', 'Rockby')], exact: null })
+
+  const { input } = picker({ search, onCreate: vi.fn() })
+  await user.type(input, 'acme')
+  await screen.findByRole('option', { name: /Rockby/ })
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'New “acme”',
+    'Rockby · #9',
+  ])
+})
+
 test('disabled picker cannot open and explains why', async () => {
   const user = userEvent.setup({ pointerEventsCheck: 0 })
   picker({ disabled: true, disabledReason: 'No supplier is selected.' })

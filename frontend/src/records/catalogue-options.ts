@@ -64,7 +64,7 @@ const byCloseness = (left: Closeness, right: Closeness) => left[0] - right[0] ||
 function closeness({ known, pk }: CatalogueOption, typed: string): Closeness {
   const text = normalizeReferenceText(typed)
   return pk === text
-    ? [0, 0]
+    ? [-1, 0]
     : known.map((named) => nameCloseness(named, text)).sort(byCloseness)[0]
 }
 
