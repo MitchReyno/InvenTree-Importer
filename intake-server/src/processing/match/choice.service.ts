@@ -8,7 +8,7 @@ import type {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { confirmsMergedIdentity } from './correction.service.ts'
-import { operatorLot } from './keys.ts'
+import { operatorLot, selectedPartPk } from './keys.ts'
 import { coveredOf, type MatchStanding } from './outcome.ts'
 import { closeQuestion, recordOutcome, skippedStages, tellOutcome } from './settle.service.ts'
 import {
@@ -41,16 +41,7 @@ export function chosenPartPk(
   lot: Lot,
   config: ProcessingConfig,
 ): string | undefined {
-  if (!operatorLot(lot)) {
-    return undefined
-  }
-  const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
-  if (part?.choice.mode !== 'set' || part.choice.value.model !== 'part') {
-    return undefined
-  }
-  return part.choice.value.target_context_id === config.targetContextId
-    ? part.choice.value.pk
-    : undefined
+  return operatorLot(lot) ? selectedPartPk(snapshot, lot, config.targetContextId) : undefined
 }
 
 /** Whether an edit sets this lot's Part, or the existing Part its Part subject selects. */

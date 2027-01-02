@@ -66,9 +66,12 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **2027-01-02, task 2:** the half of #1829 about lots the operator added is back in it. Rounds 10 and 11 both came from Match holding an MPN the operator had withdrawn, so #1324 does need that rule. The half about corrections stays in task 3.
 
 - **2027-01-02, task 3:** #1861 joined it. The merge now reads a draft's identifiers while the identity is Examine's, so the same rule covers it.
+
 - **2027-01-02, the delta follows `revalidate-stale-lots-in-session`.** That change archived first and changed the last scenario of "A lot waits until it is matched without its stale amendment": finished Research stays finished and is told of the drop. This change's copy of the scenario now says the same, so its sync won't undo it.
 
 - **2027-01-02, task 4:** #1909 joined it, as it breaks the same promise in the same place: the merge ended by keeping only the operator's manufacturer. #1899 and #1910 are faults of the store its sequence uses.
+
+- **2027-01-02, tasks 5 and 6:** #1936 and #1948 were planned as one change. They are now two. Offering the lot's Part takes no question away, so it goes first. Keeping a decision when photos arrive does, so it waits for the operator's agreement (DA-8).
 
 ## Unexpected challenges
 
@@ -249,6 +252,19 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 4, before round 3, impact and own attempt to break it:** `target_lost` is asked by settlement and Decide again, for lots with and without photos. Wording chosen by whether the lot has photos was tried first and dropped: a question without an amendment is kept under another binding, so it would be wrong once the photos moved. `correctionNow` was the only place that gave no identifiers without asking what Match holds. On a draft it still gives none, as a name there is no identifier. An existing Part's identity with a name alone now has the same content, so nothing is searched in a loop. The new case fails without the fix.
 
+- **2027-01-02, task 5, scope:** the questions Match's own search asks of a lot that is on an existing Part, the add stock answer for that Part, and its validation. The Part can change or be cleared in Capture, and be deleted or made inactive in InvenTree, before the question, before the answer and after it. Not in scope: whether photos alone should ask (#1948, task 6), a question an amendment opened, which makes no search, and a question about an earlier round (#1764). A finding blocks if someone using Match normally can have stock added to a Part they didn't choose, lose an option or a decision they have on `main`, be asked again with nothing changed, or be left with a lot that can't be decided or prepared.
+
+- **2027-01-02, task 5, reproduced on `main` (`7e5883dc6`) with PostgreSQL:**
+  - \#1936: Examine read only a description, the operator put the lot on a Part, and Examine published again. Match asked with no way to add stock.
+  - The same for a lot they had named and put on a Part first, when Examine then read a description or an MPN InvenTree doesn't have. When it read another Part's MPN, only that Part was offered.
+  - \#1948: a lot with an MPN, on a Part, was asked about as soon as it got photos, and so was a New Part answer on a lot with only a name.
+
+- **2027-01-02, task 5, impact:** searched for every caller of `questionOptions`, `matchQuestion`, `coveredOf`, `questionCoveredOf`, `decisionModes`, `standingOf` and `latestOutcome`, and every reader of a result's `candidates`. Settlement, Decide again and an amendment's question build questions. Only the last has no search, and is as before. The API lists a question's fields by name, so `capture_part` stays in the server. The page shows the options and the reason's first line only, so what is said of the lot's Part comes first there, and it names the Part of a given answer from the option. It offers a batch answer only when the first option is the found Part. `operatorsChoice` replaces asking why the decision's search was made, and is true of the same decisions as before, since only those covered nothing. `fillTargetOf` is for a fill, which this never is. `locationProposalOf` finds no candidate, so Review proposes no location, as for a Part chosen in Capture.
+
+- **2027-01-02, task 5, own attempt to break it:** tried another target context whose Part has the same number, two subjects in the batch for one Part, a question kept from before the field existed, a Part found third, two found Parts that both offer a fill (seven options, where a step takes six), a batch answer, a Part lost before and after the answer, and InvenTree away. Each of these has a rule in DA-7 or a test. Found on the way: a lot put on a Part with no name first keeps its decision when Examine reads only a description, as on `main`, because neither identity has anything to search with.
+
+- **2027-01-02, task 5, before round 2:** searched for every reader of a question's `reason`, `candidates` and options in the page, of `chosen_part_pk` and of `capture_part`. The page cuts the reason to its first line and names an answer's Part from the candidates, and both are now right for the lot's own Part. `remoteCandidates` has two callers, and validation ignores which Parts are inactive, as it did. A chosen Part that is gone is no longer taken as a failed read, so the steps after it run: the search by the lot's own keys, and then the question. A failed read still makes the lot unavailable. Traced to break it: a Part that comes back after the question (Check again asks with it offered), one gone with InvenTree away (unavailable, as before), and the lot's Part found third. That one was said not to have been found, and was called active when it isn't. Both are fixed.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -403,3 +419,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: the new words of the lost Part's question told the operator of a lot with photos to choose the Part again, which decides nothing there.
   - Introduced: an operator's choice of a Part was asked about again when a lot they had only named first got photos.
   - Pre-existing, filed as #1936: a lot with photos and nothing to search with can't be added to an existing Part.
+- **Task 5, round 1 (`3dabb5792`), Claude Opus 5.6, two blocking, seven others:**
+  - Introduced, fixed: the page dropped the line that says the lot is on a Part and why Match asks, when other Parts were found.
+  - Introduced, fixed: preparation told the operator of a lot without photos to check again once its chosen Part was gone, which only ended as if InvenTree couldn't be read. That ending is pre-existing, and fixed with it.
+  - Introduced, fixed: a Part found third was always taken as active. Pre-existing, filed as #1962: one the search offers can be inactive without saying so.
+  - Introduced, filed as #1963: a Part moved away and back during one search isn't offered. It takes two edits within seconds.
+  - Introduced, fixed: an answer for the lot's own Part didn't name it, the store offered a Part on an amendment's question, and a comment was out of date.
+  - DA-8, not built: it didn't say what holds a lot until Examine has read its photos, or what confirms a New Part decision. Both are added.

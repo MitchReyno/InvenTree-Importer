@@ -589,6 +589,8 @@ export function operatorLotStore(
       await followExamine()
     },
     hasPhotos: () => photos,
+    /** Whether a question of Match's own search takes an answer, and offers the Part the lot is on. */
+    offersItsPart: () => match.asksOfAmendment() || !match.asks() || match.offers('add_stock'),
     /** The decision in force once its search settles, if any, with its Part and Images' work. */
     decision: () => {
       const standing = match.standing()

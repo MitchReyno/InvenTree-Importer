@@ -14,7 +14,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { searchable } from './keys.ts'
 import { contributionApprovals, type ContributionApproval } from './local-reads.service.ts'
 import { identityPartsCurrent, identityWorkPending } from './modes.service.ts'
-import { decidedTarget, outcomeTarget, type MatchResult } from './outcome.ts'
+import { decidedTarget, operatorsChoice, outcomeTarget, type MatchResult } from './outcome.ts'
 import { decodeQuestionContent } from './stored-question.ts'
 import { decodeMatchResult } from './stored-result.ts'
 import { contributionHitOf, remoteCandidates } from './search.service.ts'
@@ -63,6 +63,8 @@ export interface ValidationStanding {
   madePartPk: string | null
   /** The outcome is the operator's choice of their lot's existing Part, decided with no search. */
   chosen?: boolean
+  /** The operator chose the target over what a search found, which a repeat search can't find. */
+  own?: boolean
 }
 
 /** Why pass 3 can't run for a lot: it is blocked without searching, and Match is left as it is. */
@@ -268,6 +270,7 @@ export async function validationStanding(
       decided: target,
       madePartPk: resolved.kind === 'prior' ? resolved.pk : null,
       chosen: decided ? decodeRequest(decided.requestBytes).reason === 'operator_choice' : false,
+      own: outcomeTarget(outcome) !== null && operatorsChoice(outcome),
     },
   }
 }
@@ -278,10 +281,10 @@ export interface ValidationSearch {
   /** The Parts and lots the rerun search found; none when nothing strong could be searched. */
   candidates: MatchCandidateDto[] | 'unavailable' | 'not_searched'
   /**
-   * For the operator's choice of an existing Part, that Part's detail read instead of a search:
+   * For the operator's choice of an existing Part, that Part's detail read, which no search finds:
    * whether it still exists and has an image, which the plan needs.
    */
-  chosenPart?: { pk: string; has_image: boolean } | 'not_found' | 'unavailable'
+  chosenPart?: { pk: string; has_image: boolean; active: boolean } | 'not_found' | 'unavailable'
   /** The import reference lookup in this app's retained contribution history: a local result. */
   approvals: ContributionApproval[]
   contribution?: MatchContributionHitDto
@@ -299,13 +302,17 @@ export async function validationSearch(
   config: ProcessingConfig,
   reader: MatchReader | undefined,
   standing: Pick<ValidationStanding, 'lotId' | 'request' | 'targetPartPk'> &
-    Partial<Pick<ValidationStanding, 'chosen'>>,
+    Partial<Pick<ValidationStanding, 'chosen' | 'own'>>,
   deadline: number,
 ): Promise<ValidationSearch> {
   if (standing.chosen && typeof standing.targetPartPk === 'string') {
     return chosenPartValidation(pool, config, reader, standing.lotId, standing.targetPartPk)
   }
   const strong = searchable(standing.request.keys)
+  const chosenPart =
+    standing.own && standing.targetPartPk !== null
+      ? await chosenPartRead(reader, standing.targetPartPk)
+      : undefined
   let candidates: ValidationSearch['candidates'] = 'not_searched'
   if (strong) {
     const found = reader
@@ -321,8 +328,9 @@ export async function validationSearch(
   )
   const contribution = await contributionHitOf(approvals, reader)
   return {
-    kind: strong ? 'search' : 'no_searchable_key',
+    kind: strong ? 'search' : chosenPart ? 'operator_choice' : 'no_searchable_key',
     candidates,
+    ...(chosenPart ? { chosenPart } : {}),
     approvals,
     ...(contribution ? { contribution } : {}),
   }
@@ -338,7 +346,7 @@ async function chosenPartRead(
   }
   const read = await reader.part(pk)
   if (read.kind === 'found') {
-    return { pk: read.value.pk, has_image: read.value.has_image }
+    return { pk: read.value.pk, has_image: read.value.has_image, active: read.value.active }
   }
   return read.kind === 'not_found' ? 'not_found' : 'unavailable'
 }
@@ -374,6 +382,7 @@ export type ValidationFinding =
   | { kind: 'part_not_covered'; part_pk: string; name: string }
   | { kind: 'stock_not_covered'; part_pk: string; stock_pk: string }
   | { kind: 'target_not_found'; part_pk: string }
+  | { kind: 'target_inactive'; part_pk: string }
   | { kind: 'contribution'; hit: MatchContributionHitDto }
   | { kind: 'unavailable' }
   | { kind: 'unsearchable' }
@@ -385,10 +394,14 @@ export type ValidationFinding =
  * Part the outcome didn't cover, a covered Part's stock that is new or whose quantity changed,
  * an add-stock target no longer found, or an approval of the lot's original contribution blocks.
  * Only a new Part decision may be validated without a strong key, besides the operator's choice
- * of an existing Part, which blocks only when that Part can't be read or is gone.
+ * of an existing Part. That blocks when the Part can't be read or is gone, and for a lot with photos
+ * also when it is inactive.
  */
 export function validationFindings(
-  standing: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered' | 'madePartPk'>,
+  standing: Pick<
+    ValidationStanding,
+    'outcome' | 'targetPartPk' | 'covered' | 'madePartPk' | 'own' | 'chosen'
+  >,
   found: Pick<ValidationSearch, 'candidates' | 'contribution' | 'chosenPart'>,
 ): ValidationFinding[] {
   const findings: ValidationFinding[] = []
@@ -400,11 +413,22 @@ export function validationFindings(
       findings.push({ kind: 'unavailable' })
     } else if (found.chosenPart === 'not_found' && standing.targetPartPk !== null) {
       findings.push({ kind: 'target_not_found', part_pk: standing.targetPartPk })
+    } else if (
+      typeof found.chosenPart === 'object' &&
+      !found.chosenPart.active &&
+      !standing.chosen
+    ) {
+      // Their choice for a lot with no photos takes any Part that can be read.
+      findings.push({ kind: 'target_inactive', part_pk: found.chosenPart.pk })
     }
-    return findings
+    if (found.candidates === 'not_searched') {
+      return findings
+    }
   }
   if (found.candidates === 'unavailable') {
-    findings.push({ kind: 'unavailable' })
+    if (found.chosenPart !== 'unavailable') {
+      findings.push({ kind: 'unavailable' })
+    }
     return findings
   }
   if (found.candidates === 'not_searched') {
@@ -417,7 +441,8 @@ export function validationFindings(
   const parts = found.candidates.filter((candidate) => candidate.kind === 'part')
   for (const candidate of parts) {
     const covered = standing.covered.get(candidate.part.pk)
-    if (!covered && candidate.part.pk !== standing.madePartPk) {
+    const known = [standing.madePartPk, standing.own ? standing.targetPartPk : null]
+    if (!covered && !known.includes(candidate.part.pk)) {
       findings.push({
         kind: 'part_not_covered',
         part_pk: candidate.part.pk,
@@ -435,7 +460,11 @@ export function validationFindings(
     }
   }
   const target = standing.targetPartPk
-  if (target !== null && !parts.some((candidate) => candidate.part.pk === target)) {
+  if (
+    target !== null &&
+    !found.chosenPart &&
+    !parts.some((candidate) => candidate.part.pk === target)
+  ) {
     findings.push({ kind: 'target_not_found', part_pk: target })
   }
   return findings
