@@ -1,20 +1,21 @@
 import styled from 'styled-components'
 import type { AgentSessionListDto } from '@invimport/contracts'
-import { Link, Small } from '#/components/ui'
+import { Link, Small, StandingNote } from '#/components/ui'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { space, typeVar } from '#/theme/generated/tokens'
 
 type SlotMeterProps = {
   list: AgentSessionListDto | undefined
-  failed: boolean
+  /** How the list read behind the counts stands. */
+  standing: Standing
   /** The saved limit, which the server applies; an unsaved stepper value isn't in force yet. */
   limit: number
-  /** False while a session change is newer than the list read; status traffic leaves it true. */
-  current?: boolean
+  limitStanding: Standing
 }
 
 /** "3 of 3 in use · 1 queued", from the agent sessions list, with a link to it. */
-export function SlotMeter({ list, failed, limit, current = true }: SlotMeterProps) {
-  if (failed) {
+export function SlotMeter({ list, standing, limit, limitStanding }: SlotMeterProps) {
+  if (standing === 'unavailable') {
     return <Small>Slot use unavailable.</Small>
   }
   if (!list) {
@@ -23,13 +24,20 @@ export function SlotMeter({ list, failed, limit, current = true }: SlotMeterProp
   // Counted by the server across every session, whatever page or filter a list shows.
   const inUse = list.totals.slots_in_use
   const queued = list.totals.queued
-  const counted =
-    queued > 0 ? `${inUse} of ${limit} in use · ${queued} queued` : `${inUse} of ${limit} in use`
-  const use = current ? counted : `${counted} · Updating…`
+  // A limit that can't be read is left out, rather than shown as the one in force.
+  const used =
+    limitStanding === 'unavailable'
+      ? `${inUse} in use · limit unavailable`
+      : `${inUse} of ${limit} in use`
 
   return (
-    <Meter aria-busy={!current}>
-      <span>{use}</span>
+    <Meter>
+      <span>{queued > 0 ? `${used} · ${queued} queued` : used}</span>
+      <StandingNote
+        standing={
+          limitStanding === 'unavailable' ? standing : worstStanding([standing, limitStanding])
+        }
+      />
       <Link href="#agents">See sessions</Link>
     </Meter>
   )

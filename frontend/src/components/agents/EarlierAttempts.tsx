@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import { EventTime, Link, Small, WORK_STATE } from '#/components/ui'
+import { EventTime, Link, Small, StandingNote, WORK_STATE } from '#/components/ui'
 import { workState } from '#/header/workSegments'
 import {
   earlierAttemptsLabel,
@@ -7,6 +7,7 @@ import {
   NEEDS_RECOVERY,
   type EarlierAttempt,
 } from '#/agents/session-list'
+import type { Standing } from '#/queries/standing'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
@@ -14,6 +15,8 @@ type Props = {
   count: number
   /** Newest first; absent until read. */
   attempts?: readonly EarlierAttempt[]
+  /** How the read behind `attempts` stands, when the page around it doesn't say. */
+  standing?: Standing
   /** Why the attempts aren't shown yet. */
   status?: 'loading' | 'failed'
   /** Called when the list first opens, so a reader can load it then. */
@@ -67,6 +70,7 @@ export function EarlierAttempts({
   count,
   attempts,
   status,
+  standing = 'current',
   onOpen,
   onToggle,
   brief = false,
@@ -99,6 +103,7 @@ export function EarlierAttempts({
       <summary>{label}</summary>
       {status === 'loading' && <Small role="status">Loading earlier attempts…</Small>}
       {status === 'failed' && <Small role="alert">Earlier attempts couldn’t be loaded.</Small>}
+      {attempts && attempts.length > 0 && <StandingNote standing={standing} />}
       {attempts && attempts.length > 0 && (
         <Attempts aria-label="Earlier attempts">
           {attempts.map((attempt) => (

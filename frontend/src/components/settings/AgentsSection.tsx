@@ -33,7 +33,7 @@ import { PROVIDERS } from './agents/provider-form'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { sessionListKey } from '#/agents/session-list'
 import { invalidateStartFreshReads } from '#/processing/start-fresh'
-import { SETTINGS_VERIFY_MS } from '#/processing/useSettingsCatchUp'
+import { SETTINGS_VERIFY_MS, useSettingsStanding } from '#/processing/useSettingsCatchUp'
 
 const DESCRIPTIONS_LEAD =
   'How agents write the free-text fields InvenTree shows. Existing records keep their text unless you change it in Review.'
@@ -82,6 +82,7 @@ export function AgentsSection({
     refetchInterval: metered ? SETTINGS_VERIFY_MS : false,
   })
   const settings = settingsFresh.query
+  const settingsStanding = useSettingsStanding(settingsFresh)
   // Given the settings on screen, cached ones too, so it hands out no status older than them.
   const providerStatus = useProviderStatus(client, settings.data?.revision)
   // Forms open only once a read has succeeded this visit, never on cached settings after a
@@ -108,7 +109,7 @@ export function AgentsSection({
     queryKey: sessionListKey(scope, ALL_SESSIONS),
     queryFn: () => client.sessions(ALL_SESSIONS),
     enabled: sessionsVisible,
-    refetchInterval: sessionsVisible ? (poll === false ? 10000 : poll) : false,
+    refetchInterval: sessionsVisible ? poll : false,
   })
   const sessions = sessionsFresh.query
   // Pause all sends no revision, so it waits for a list read started after the last live hint.
@@ -194,9 +195,9 @@ export function AgentsSection({
       slots={
         <SlotMeter
           list={sessions.data}
-          failed={sessions.isError}
+          standing={sessionsFresh.standing}
           limit={limit}
-          current={sessionsFresh.nonStatusCurrent}
+          limitStanding={settingsStanding}
         />
       }
       pause={

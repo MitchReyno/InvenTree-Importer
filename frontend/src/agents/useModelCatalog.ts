@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient, type Query } from '@tanstack/react-query'
+import { hashKey, useQuery, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query'
 import type {
   AgentModelCatalogDto,
   AgentModelCatalogRefreshDto,
@@ -9,8 +9,9 @@ import type {
 } from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
+import type { Standing } from '#/queries/standing'
 import { READ_NOT_STARTED, requestProblem } from '#/components/agents/credential-failure'
-import { catalogBusy, catalogViews } from './model-catalog'
+import { catalogBusy, catalogViews, listStanding } from './model-catalog'
 import { useRefusals } from './useRefusals'
 
 /** How often the list is read while a read runs or it is from an earlier sign-in, at first. */
@@ -116,6 +117,12 @@ function usePassed(since: number | null, ms: number) {
 /** Each provider's current authentication, so a list read for another one is never trusted. */
 export type CatalogAuthentication = Record<AgentProviderId, Authentication>
 
+type CatalogOptions = {
+  enabled?: boolean
+  /** The saved sign-in methods, when the caller knows them: a list for another is read again. */
+  authentication?: CatalogAuthentication
+}
+
 /**
  * Each provider's model list, shared by Settings › Agents and Processing. It is read each second
  * for 30 s while a read runs or the list is from an earlier sign-in, then every 30 s while that
@@ -124,7 +131,7 @@ export type CatalogAuthentication = Record<AgentProviderId, Authentication>
  */
 export function useModelCatalog(
   client: ModelCatalogSource | undefined,
-  { enabled = true }: { enabled?: boolean } = {},
+  { enabled = true, authentication }: CatalogOptions = {},
 ) {
   const scope = useServerScope()
   const queryClient = useQueryClient()
@@ -150,6 +157,21 @@ export function useModelCatalog(
     refetchOnWindowFocus: true,
   })
   const current = query.status === 'success' && query.fetchStatus !== 'paused'
+  const held = query.data?.catalog
+
+  const otherSignIn = (provider: AgentProviderId) =>
+    held !== undefined &&
+    authentication !== undefined &&
+    held[provider].authentication !== authentication[provider]
+
+  const unmatched = enabled && (otherSignIn('claude') || otherSignIn('codex'))
+  const keyHash = hashKey(queryKey)
+  // A sign-in changed elsewhere: its list is read at once, not at the next poll.
+  useEffect(() => {
+    if (unmatched) {
+      void queryClient.invalidateQueries({ queryKey: JSON.parse(keyHash) as QueryKey })
+    }
+  }, [unmatched, queryClient, keyHash])
   const [asked, setAsked] = useState(NONE_ASKED)
   // A read started over is given its own 10 s before it may be started over again.
   const [askedAt, setAskedAt] = useState(NEVER)
@@ -225,6 +247,20 @@ export function useModelCatalog(
           codex: refusals.said('codex'),
         },
       }),
+    /**
+     * How the provider's list stands for the saved sign-in methods. Before the first answer there
+     * is nothing to qualify, so it counts as current.
+     */
+    standingOf: (provider: AgentProviderId): Standing => {
+      if (query.isPending && query.fetchStatus !== 'paused') {
+        return 'current'
+      }
+      if (!current) {
+        return 'unavailable'
+      }
+
+      return listStanding(catalogViews(held, true, authentication)[provider])
+    },
     refresh,
     signInsSaved,
   }

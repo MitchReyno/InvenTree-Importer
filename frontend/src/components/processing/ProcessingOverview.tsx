@@ -30,6 +30,8 @@ type Props = {
   source: ProcessingSource
   /** The batch's session list, one row per session with its earlier attempts, when read. */
   sessionList?: { rows: SourceSession[]; more: MoreSessions }
+  /** How the session list's read stands, before it has given any rows too. */
+  sessionsStanding?: Standing
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
   /** Jobs whose shown status line was read before the last status hint. */
@@ -52,6 +54,8 @@ type Props = {
   lotsFormed?: { count: number; at: string }
   /** How many sessions may run at once, from the agent settings. */
   sessionLimit?: number
+  /** How the settings read behind that limit stands. */
+  limitStanding?: Standing
   /** Whether the batch's sessions are paused, and how to pause or resume them. */
   pause?: {
     paused: boolean
@@ -113,12 +117,14 @@ export function ProcessingOverview({
   startedAt,
   lotsFormed,
   sessionLimit,
+  limitStanding = 'current',
   pause,
   paused = false,
   standing,
   still = false,
   onOpenSession,
   sessionList,
+  sessionsStanding = 'current',
   sessionRecovery,
   sessionStatusStale,
 }: Props) {
@@ -208,7 +214,10 @@ export function ProcessingOverview({
         </Card>
       </Main>
 
-      {(sessions.length > 0 || source.sessions.length > 0 || sessionList?.more.canLoadMore) && (
+      {(sessions.length > 0 ||
+        source.sessions.length > 0 ||
+        sessionList?.more.canLoadMore ||
+        sessionsStanding === 'unavailable') && (
         <Aside>
           <Card aria-label="Agent sessions">
             <TitleRow>
@@ -216,6 +225,14 @@ export function ProcessingOverview({
                 <AiMark>Agent sessions</AiMark>
               </CardTitle>
               <Count value={sessions.length} />
+              <StandingNote
+                standing={worstStanding([
+                  // The rows are the session list's; who is working comes from Processing.
+                  standing,
+                  sessionsStanding,
+                  sessionLimit === undefined ? 'current' : limitStanding,
+                ])}
+              />
               <Muted>
                 {runningSessions} working
                 {sessionLimit !== undefined && ` · limit ${sessionLimit}`}
@@ -229,7 +246,9 @@ export function ProcessingOverview({
                 />
               )}
             </TitleRow>
-            {pause?.paused && <Muted>Paused: no session starts new work until you resume.</Muted>}
+            {pause?.paused && standing === 'current' && (
+              <Muted>Paused: no session starts new work until you resume.</Muted>
+            )}
             <SessionRows
               sessions={sessions}
               more={sessionList?.more}
