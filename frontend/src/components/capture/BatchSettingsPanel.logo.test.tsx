@@ -61,7 +61,8 @@ async function supplierWithLogo(props: Parameters<typeof Host>[0]) {
 
 /** What the refusal reads, then what Keep my edits reads, each answered by the test. */
 function twoReads() {
-  const [refusal, keep] = [deferred<CaptureSnapshotDto>(), deferred<CaptureSnapshotDto>()]
+  const refusal = deferred<CaptureSnapshotDto>()
+  const keep = deferred<CaptureSnapshotDto>()
   const read = vi
     .fn<() => Promise<CaptureSnapshotDto>>()
     .mockReturnValueOnce(refusal.promise)
