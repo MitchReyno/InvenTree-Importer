@@ -2,9 +2,8 @@ import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from './Button'
 import { Pill } from './Pill'
-import { VisuallyHidden } from './VisuallyHidden'
 
-/** A tone marker in place of the step chip: its glyph shows, its word is read. */
+/** A tone marker in place of the step chip. */
 export type NeedsYouMark = { tone: 'warn' | 'bad'; glyph: string; word: string }
 
 export type NeedsYouItem = {
@@ -41,7 +40,7 @@ export function NeedsYou({ items, onChoose }: { items: NeedsYouItem[]; onChoose?
           {item.mark && (
             <Mark>
               <Pill tone={item.mark.tone} glyph={item.mark.glyph}>
-                <VisuallyHidden>{item.mark.word}</VisuallyHidden>
+                {item.mark.word}
               </Pill>
             </Mark>
           )}

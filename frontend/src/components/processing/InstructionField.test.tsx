@@ -1,5 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { expect, test, vi } from 'vitest'
@@ -139,3 +139,17 @@ test('a draft stays guarded while the saved instructions become unreadable', asy
   expect(field()).toHaveValue('One two')
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })
+
+test.each(['Discard changes', 'Save instructions'])(
+  'the focus %s held returns to the field once the button goes',
+  async (name) => {
+    const user = userEvent.setup()
+    const { field } = renderField('One')
+    await user.type(field(), ' two')
+    screen.getByRole('button', { name }).focus()
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => expect(screen.queryByRole('button', { name })).toBeNull())
+    expect(field()).toHaveFocus()
+  },
+)
