@@ -18,8 +18,8 @@ type Props<View> = {
   view: View | null
   /** Which thing `view` is of, where another can take its place in the same record. */
   subject?: string
-  /** What changed when `view` is null, as a sentence. */
-  why: string
+  /** What changed when `view` is null, as a sentence, from what the form is still drawn with. */
+  why: string | ((shown: View) => string)
   disabled: boolean
   report: (dirty: boolean) => void
   /** The record itself is gone, and its own notice says so. */
@@ -48,7 +48,9 @@ export function KeptForm<View extends object>({
   }
   return (
     <Whole key={drawn} ref={ref}>
-      {closed && !dropped && <KeptNotice why={why} onDiscard={discard} />}
+      {closed && !dropped && (
+        <KeptNotice why={typeof why === 'string' ? why : why(shown)} onDiscard={discard} />
+      )}
       {/* No reload makes a closed form's work savable, so none is offered for a refused save. */}
       <ReloadContext.Provider value={closed ? undefined : reload}>
         {children(shown, { disabled: disabled || closed, closed, reportFor })}

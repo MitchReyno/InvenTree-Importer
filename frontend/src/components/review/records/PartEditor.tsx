@@ -170,7 +170,7 @@ export function PartEditor({
             <KeptForm
               key={key}
               view={current ? { batch, parameter: row } : null}
-              why={`${templateLabel(batch, row)} was removed from this Part.`}
+              why={(shown) => `${templateLabel(shown.batch, row)} was removed from this Part.`}
               disabled={disabled}
               report={reportFor(`parameter:${key}`)}
               dropped={dropped}

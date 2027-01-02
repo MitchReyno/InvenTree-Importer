@@ -644,7 +644,7 @@ export function RecordDetail({
           made={record.state === 'exists'}
         />
       )}
-      {target?.kind === 'part' && spec && record.draft_offers && (
+      {!dropped && target?.kind === 'part' && spec && record.draft_offers && (
         <DraftOffers
           batch={batch}
           partId={target.part_subject_id}

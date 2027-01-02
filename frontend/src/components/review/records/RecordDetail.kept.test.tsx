@@ -529,6 +529,45 @@ describe('a parameter on its Part', () => {
     return choice.mode === 'create' ? choice.spec : undefined!
   }
 
+  it('keeps its name in the notice once its drafted template has gone too', async () => {
+    const template = { draft_id: id(952), kind: 'parameter_template' as const }
+    const link = { draft_id: id(953), kind: 'category_parameter' as const }
+    const named = nextCapture(readBatch, { events: 2, batch: 2 }, (read) => {
+      const made = {
+        version: '1',
+        actor_id: read.actor_id,
+        created_at: '2026-12-11T00:00:00.000Z',
+      }
+      const value = { name: 'Body size', units: null, choices: [], checkbox: false }
+      const { category } = spec(read)
+      return {
+        ...read,
+        catalogue_drafts: [
+          { ...template, value, ...made },
+          { ...link, value: { category, template }, ...made },
+        ],
+      }
+    })
+    const drafted = { template, category_mapping: link, value: '0805' }
+    const using = chooses(named, partA, {
+      mode: 'create',
+      spec: { ...spec(named), parameters: [drafted] },
+    })
+    const unused = chooses(using, partA, {
+      mode: 'create',
+      spec: { ...spec(using), parameters: [] },
+    })
+    const retiredToo = nextCapture(unused, { events: 2, batch: 2 }, (read) => ({
+      ...read,
+      catalogue_drafts: [],
+    }))
+    const { show } = open({ before: same(`part:${partA}`, using) })
+    await userEvent.type(screen.getByLabelText('Body size'), ' in')
+    show(same(`part:${partA}`, unused))
+    show(same(`part:${partA}`, retiredToo))
+    expect(notice(/Body size was removed from this Part\./)).toHaveLength(1)
+  })
+
   const removed = chooses(readBatch, partA, {
     mode: 'create',
     spec: { ...spec(readBatch), parameters: [] },

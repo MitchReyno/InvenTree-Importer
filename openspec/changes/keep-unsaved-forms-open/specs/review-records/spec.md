@@ -22,6 +22,12 @@ Work the operator can still save in the record's other forms SHALL NOT be affect
 - **THEN** the first form stays, and the second goes
 - **AND** with no unsaved work at all the record goes, and the focus, if it was in it, goes to the list of records
 
+#### Scenario: A question on a field of a record that is gone
+
+- **GIVEN** a record kept for unsaved work in one form, with a question on one of its fields
+- **WHEN** nothing is typed in the question
+- **THEN** the question stays with the record, and can't be answered from it
+
 #### Scenario: The lot is retired
 
 - **GIVEN** unsaved stock details of a lot
