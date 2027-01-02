@@ -267,19 +267,29 @@ it('shows a pushed line at once, a lot’s first included, and drops them all wh
   expect(result.current.lots.size).toBe(0)
 })
 
-it('leaves out a lot cancelled from a group whose session goes on, and follows one awaiting a photo', async () => {
+it('leaves out lots that left a group whose session goes on, and follows one awaiting a photo', async () => {
   const cache = createServerQueryClient()
 
-  const member = (id: string, state: string) => ({
+  const member = (id: string, state: string, departed: boolean) => ({
     ...job(id, 'research', id, 'Comparing both lots', '2026-11-06T01:00:00.000Z'),
     attempt_id: 'shared',
     state,
+    continuation: {
+      action: departed ? 'none' : 'running',
+      needs: [],
+      ...(departed ? { lot: { standing: 'departed', via: null } } : {}),
+    },
     latest_status: { text: 'Comparing both lots', at: '2026-11-06T01:00:00.000Z', seq: '4' },
   })
 
-  const read = vi
-    .fn()
-    .mockResolvedValue({ jobs: [member('l1', 'cancelled'), member('l2', 'superseded')] })
+  const read = vi.fn().mockResolvedValue({
+    jobs: [
+      member('l1', 'cancelled', true),
+      // Match skipped its Research: it reads as the lot awaiting a photo does, but for its standing.
+      member('l3', 'superseded', true),
+      member('l2', 'superseded', false),
+    ],
+  })
   const client = { read, history: vi.fn() } as unknown as ProcessingClient
   const { result } = renderHook(() => useSessionStatuses(client, 'b', '4'), {
     wrapper: liveWrapper(cache),
@@ -298,9 +308,10 @@ it('drops its statuses when a refresh outlasts its deadline, though it is still 
   const read = vi.fn().mockResolvedValueOnce({ jobs: [lead] })
   read.mockReturnValue(new Promise(() => {}))
   const client = { read, history: vi.fn() } as unknown as ProcessingClient
-  const { result } = renderHook(() => useSessionStatuses(client, 'b', '4'), {
-    wrapper: liveWrapper(cache),
-  })
+  const { result, rerender } = renderHook(
+    ({ revision }) => useSessionStatuses(client, 'b', revision),
+    { initialProps: { revision: '4' }, wrapper: liveWrapper(cache) },
+  )
   await waitFor(() => expect(result.current.lead).toBe('Sorting reels'))
   act(() => {
     freshReads(cache).noteHint()
@@ -310,5 +321,9 @@ it('drops its statuses when a refresh outlasts its deadline, though it is still 
 
   await act(() => vi.advanceTimersByTimeAsync(60_000))
   expect(result.current.leadState).toBe('unavailable')
+  expect(result.current.lead).toBeUndefined()
+
+  // A new capture revision's read doesn't bring the old line back while it is out.
+  rerender({ revision: '5' })
   expect(result.current.lead).toBeUndefined()
 })
