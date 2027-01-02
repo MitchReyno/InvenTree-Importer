@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 import styled from 'styled-components'
+import { ReloadContext, useRecordReload } from '#/context'
 import { useFocusOnLeaving } from '#/navigation/focus-after'
 import { KeptNotice } from './KeptNotice'
 import { useKeptForm } from './useKeptForm'
@@ -41,13 +42,17 @@ export function KeptForm<View extends object>({
 }: Props<View>) {
   const { shown, closed, subject: drawn, discard, reportFor } = useKeptForm(view, report, subject)
   const { ref } = useFocusOnLeaving(recordTitle)
+  const reload = useRecordReload()
   if (!shown) {
     return null
   }
   return (
     <Whole key={drawn} ref={ref}>
       {closed && !dropped && <KeptNotice why={why} onDiscard={discard} />}
-      {children(shown, { disabled: disabled || closed, closed, reportFor })}
+      {/* No reload makes a closed form's work savable, so none is offered for a refused save. */}
+      <ReloadContext.Provider value={closed ? undefined : reload}>
+        {children(shown, { disabled: disabled || closed, closed, reportFor })}
+      </ReloadContext.Provider>
     </Whole>
   )
 }

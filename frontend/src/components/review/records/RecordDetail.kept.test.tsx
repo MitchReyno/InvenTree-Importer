@@ -171,7 +171,7 @@ const drafted = nextCapture(readBatch, { events: 1, batch: 1 }, (read) => ({
 
 const drafting = same(`company:manufacturer:draft:${id(951)}`, drafted)
 
-/** The batch leaves a retired draft out (`selectDrafts`, capture/catalogue-drafts.service.ts). */
+/** The batch leaves a retired draft out (`readCatalogueDrafts`, capture/catalogue-drafts.service.ts). */
 const undrafted = nextCapture(drafted, { events: 1, batch: 1 }, (read) => ({
   ...read,
   catalogue_drafts: [],

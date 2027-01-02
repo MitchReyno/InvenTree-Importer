@@ -62,7 +62,7 @@ export function LotFlags({
   const problems = shown.filter((flag) => flag.kind === 'problem')
   const suggestions = shown.filter((flag) => flag.kind === 'suggestion')
   // Said even when nothing was flagged before, so a lot is never taken as clear by mistake.
-  const unread = read.phase === 'failed'
+  const unread = !over && read.phase === 'failed'
 
   useLinkFocus(region, {
     active: focusProblem,
@@ -163,7 +163,13 @@ export function LotFlags({
       )}
       {lines(problems, 'Problem')}
       {lines(suggestions, 'Suggestion')}
-      {!shown.length && !unread && <Small>Nothing else is flagged on this lot.</Small>}
+      {!shown.length && !unread && (
+        <Small>
+          {over
+            ? 'This lot’s flags can’t be settled here any more.'
+            : 'Nothing else is flagged on this lot.'}
+        </Small>
+      )}
     </Region>
   )
 }

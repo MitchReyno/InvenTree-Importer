@@ -245,6 +245,15 @@ describe('LotFlags', () => {
     expect(screen.queryByText(suggestion.text)).toBeNull()
   })
 
+  it('says a retired lot’s flags can’t be settled, where one held the focus', async () => {
+    const { retire } = show([suggestion])
+    const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+    act(() => dismiss.focus())
+    retire()
+    expect(await screen.findByText(/flags can’t be settled here any more/)).toBeVisible()
+    expect(screen.queryByText(/Nothing else is flagged/)).toBeNull()
+  })
+
   it('reads the flags again after a refusal, since what is shown was out of date', async () => {
     const user = userEvent.setup()
     const { client } = show([suggestion])

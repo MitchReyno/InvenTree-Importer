@@ -59,3 +59,6 @@
   - A parameter's Save and Remove each kept their own refusal, so an old one could outlast a later save. They share one again.
   - A datasheet that can't be fetched any more still had the advice to fetch it.
   - The frontend architecture guide named only the older hook. A comment had lost its component, and a fixture went back a revision.
+- 2027-01-02T14:45:10+11:00 Review round 12 (Claude Opus 5.6, `cdce7f9c5`): nothing blocking, two Low, both introduced and both fixed.
+  - A form kept after a refused save still offered to load current values. A closed form is now given no reload to offer.
+  - A flag's region said nothing else was flagged once its lot was excluded, though its flags were only closed.
