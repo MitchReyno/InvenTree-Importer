@@ -11,7 +11,6 @@ export function selectRequestBytes(client: PoolClient, lotId: string, generation
   )
 }
 
-/** The lot's latest request for this identity with no amendment, whatever notes it carried. */
 /**
  * The lot's latest request for this identity that says what its own keys are: one with none of
  * Research's amendments, or one that records the operator's apart from them.

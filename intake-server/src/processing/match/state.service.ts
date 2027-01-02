@@ -16,6 +16,7 @@ import {
   selectKeysDigest,
   selectRequestBytes,
   selectRequestOf,
+  searchedForExamine,
 } from './searches.repository.ts'
 import {
   lockMatchRow,
@@ -125,6 +126,48 @@ export async function identityContentAt(
   return contentOf(client, request.identity, request.core_keys ?? request.keys)
 }
 
+/** What a search request names the lot by: its identity, and the keys with and without its notes. */
+type Searched = {
+  identity: MatchIdentityDto
+  keys: readonly MatchKeyDto[]
+  coreKeys?: readonly MatchKeyDto[] | undefined
+}
+
+/**
+ * The identity and keys a request is committed with. Research's match notes stand while the
+ * identity says the same under the same binding, whoever asks: a new revision or binding is
+ * searched by its core alone, the notes' keys left out.
+ */
+async function withStandingNotes(
+  client: PoolClient,
+  existing: MatchRow | undefined,
+  identityRevision: bigint,
+  { identity, keys, coreKeys = keys }: Searched,
+) {
+  const known = existing ? (decodeIdentity(existing).notes ?? []) : []
+  if (!existing || !(identity.notes?.length || known.length)) {
+    return { identity, keys }
+  }
+  const stand =
+    identityRevision === existing.identityRevision &&
+    sameBinding(existing.binding, await currentBinding(client, existing.lotId))
+  if (!stand) {
+    return { identity: coreOf(identity), keys: coreKeys }
+  }
+  if (identity.notes?.length) {
+    return { identity, keys }
+  }
+  const noted = { ...identity, notes: known }
+  return { identity: noted, keys: (await searchKeysOf(client, noted, coreKeys)).keys }
+}
+
+/** The keys a search request for this identity would search with (`withStandingNotes`). */
+export async function keysToSearch(client: PoolClient, lotId: string, input: Searched) {
+  const row = await readMatch(client, lotId)
+  const digest = await contentDigest(client, input.identity, input.coreKeys ?? input.keys)
+  return (await withStandingNotes(client, row, nextIdentityRevision(row, digest), input)).keys
+}
+
 /** Whether a search request for this identity would advance the lot's identity revision. */
 export async function movesIdentity(
   client: PoolClient,
@@ -171,21 +214,7 @@ export async function requestSearch(
   const coreKeys = input.coreKeys ?? input.keys
   const digest = await contentDigest(client, input.identity, coreKeys)
   const identityRevision = nextIdentityRevision(existing, digest)
-  // Research's match notes stand while the identity says the same under the same binding, whoever
-  // asks: a new revision or binding is searched by its core alone, the notes' keys left out.
-  const known = existing ? (decodeIdentity(existing).notes ?? []) : []
-  if (existing && (input.identity.notes?.length || known.length)) {
-    const stand =
-      identityRevision === existing.identityRevision &&
-      sameBinding(existing.binding, await currentBinding(client, input.lotId))
-    if (!stand) {
-      input = { ...input, identity: coreOf(input.identity), keys: coreKeys }
-    } else if (!input.identity.notes?.length) {
-      const identity = { ...input.identity, notes: known }
-      const { keys } = await searchKeysOf(client, identity, coreKeys)
-      input = { ...input, identity, keys }
-    }
-  }
+  input = { ...input, ...(await withStandingNotes(client, existing, identityRevision, input)) }
   const identity = Buffer.from(canonicalRecord(input.identity))
   // A new lot's stages wait for its first search; a known lot keeps its waits and state until
   // the new search settles, since claims and answers already wait for a pending search.
@@ -254,6 +283,15 @@ export async function requestSearch(
   }
   await tellSearchRequested(client, input.lotId, existing, input.asker)
   return { generation, request, identityRevision }
+}
+
+/**
+ * Whether the keys Match stores as the operator's may be ones Examine gave, taken when the lot's
+ * photos left. A correction's never are: Match searched it while Examine still had the lot.
+ * TODO(#1325): goes once Match takes none of Examine's.
+ */
+export async function keysMayBeExamines(client: PoolClient, row: MatchRow) {
+  return row.binding.operator && (await searchedForExamine(client, row.lotId))
 }
 
 /**
