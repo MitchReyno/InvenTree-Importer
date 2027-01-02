@@ -141,7 +141,8 @@ export async function recordFilesRound({
       })
       const next = dispatchRow({ sequence, recoveryIds: [recoveryId] })
       run.dispatches().push(next)
-      run.tables.outbox!.push({ ...run.tables.outbox![0], command_id: next.command_id })
+      const workflow_id = `recovery:${next.id}`
+      run.tables.command!.push({ ...run.tables.command![0], id: next.command_id, workflow_id })
       return next
     },
   }

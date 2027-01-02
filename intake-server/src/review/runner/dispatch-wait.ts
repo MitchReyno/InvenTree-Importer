@@ -1,5 +1,4 @@
 import { isBriefDatabaseFailure } from '#/db/brief-failures.ts'
-import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 
 /**
  * A wait on the writer check, which reads the server's version and then the token's user. The
@@ -16,9 +15,11 @@ export type WriterWait =
  * operator, so the dispatch stays deliverable and is tried again. A lost database can't be
  * recorded in that database, so only a writer wait is; one lost after the claim leaves the
  * dispatch claimed, and the next attempt only inspects it. An attempt that sees the runner's stop
- * before its claim claims nothing; the runner that starts next tries again.
+ * before its claim claims nothing; the runner that starts next tries again. A host claim another
+ * runner left behind stays until the operator clears it, and nothing can be applied meanwhile.
  */
-export type DispatchWait = WriterWait | 'database_unavailable' | 'runner_stopping'
+export type DispatchWait =
+  WriterWait | 'database_unavailable' | 'runner_stopping' | 'writer_claim_held'
 
 /** One attempt's outcome: wait and try again, or the dispatch's final result. */
 export type DispatchAttempt<T> =
@@ -68,82 +69,4 @@ export const LONGEST_RETRY_MS = 60_000
 export function retryDelayMs(waits: number) {
   const doublings = Math.min(waits, 5)
   return Math.min(FIRST_RETRY_MS * 2 ** doublings, LONGEST_RETRY_MS)
-}
-
-/**
- * Tries the dispatch until an attempt decides it, pausing between attempts. The runner passes a
- * durable step and a durable sleep, so a restart resumes the wait rather than dropping it.
- */
-export async function dispatchWhenReady<T>(
-  attempt: () => Promise<DispatchAttempt<T>>,
-  wait: (ms: number) => Promise<void>,
-  delayMs: (waits: number) => number = retryDelayMs,
-): Promise<T> {
-  for (let waits = 0; ; waits += 1) {
-    const outcome = await attempt()
-    if (outcome.kind === 'decided') {
-      return outcome.result
-    }
-    await wait(delayMs(waits))
-  }
-}
-
-/** The workflow engine's durable step and sleep, as `DBOS` provides them. */
-export interface DurableRuntime {
-  runStep<R>(step: () => Promise<R>, options: { name: string; retriesAllowed: boolean }): Promise<R>
-  sleep(ms: number): Promise<void>
-}
-
-/** One record when a dispatch starts waiting and one when it stops, however long it waits. */
-export function dispatchWaits(): KeyedFailureRun {
-  return keyedFailureRun({
-    failed: 'manual_dispatch_waiting',
-    recovered: 'manual_dispatch_resumed',
-  })
-}
-
-/**
- * Inside a workflow: each attempt is a recorded step and each pause a durable sleep, so a restart
- * replays the attempts already made and resumes the pause rather than starting again.
- */
-export function durableDispatch<T>(
-  runtime: DurableRuntime,
-  workflowId: string,
-  waits: KeyedFailureRun,
-  attempt: () => Promise<DispatchAttempt<T>>,
-  delayMs: (waits: number) => number = retryDelayMs,
-): Promise<T> {
-  const recorded = async () => {
-    let outcome: DispatchAttempt<T>
-    try {
-      outcome = await runtime.runStep(attempt, {
-        name: 'manualDispatchAttempt',
-        retriesAllowed: false,
-      })
-    } catch (error) {
-      waits.gone(workflowId)
-      throw error
-    }
-    if (outcome.kind === 'waiting') {
-      waits.failed(workflowId, { workflow_id: workflowId, reason: outcome.reason })
-    } else {
-      waits.succeeded(workflowId, { workflow_id: workflowId })
-    }
-    return outcome
-  }
-
-  return dispatchWhenReady(recorded, (ms) => runtime.sleep(ms), delayMs)
-}
-
-/**
- * Runs a process's `main`, then ends the process. A dispatch paused in `DBOS.sleep` keeps its
- * timer after DBOS stops, which would hold the process past its supervisor's grace; DBOS resumes
- * the pause at the next launch.
- */
-export async function exitOnceStopped(
-  main: () => Promise<unknown>,
-  exit: () => unknown = () => process.exit(),
-) {
-  await main()
-  exit()
 }

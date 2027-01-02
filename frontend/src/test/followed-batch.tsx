@@ -1,5 +1,5 @@
 import { same } from '#/capture/replan'
-import { act } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
   applyRecordChange,
@@ -109,6 +109,12 @@ export const observedPhoto = photoEvidence(1, 'Packet photo', {
     }),
   ],
 })
+
+export const banner = () => screen.queryByText(/The batch has changed|can’t be read right now/)
+
+export const instructions = () => screen.findByLabelText('Instructions for the whole batch')
+
+export const lots = (count: number) => screen.findAllByText(new RegExp(`${count} lots`))
 
 /**
  * A batch server that an agent or the operator changes, and the reads a live hint asks for. A

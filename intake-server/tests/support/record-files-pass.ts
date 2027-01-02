@@ -46,9 +46,11 @@ export function sendFiles(
 
 /** Applies a dispatch and settles it as the runner does, in this process. */
 export const applyDispatched = (fixture: ManualFixture, dispatch: StartedDispatch) =>
-  attemptDispatch(fixture, dispatch, writer('ok'), undefined, undefined, {
-    apply: (_config, { runId, recoveryIds }) => applyInProcess(fixture, runId, { recoveryIds }),
-    release: async () => undefined,
+  attemptDispatch(fixture, dispatch, writer('ok'), undefined, {
+    work: {
+      apply: (_config, { runId, recoveryIds }) => applyInProcess(fixture, runId, { recoveryIds }),
+      release: async () => undefined,
+    },
   })
 
 /** A round that was applied, so its files are due. */
