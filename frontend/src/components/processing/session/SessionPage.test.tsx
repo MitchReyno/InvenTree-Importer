@@ -17,6 +17,7 @@ const reading = status(1, 2, 'Reading the bag')
 const job = {
   id: H.job,
   attempt_id: H.attempt,
+  state: 'running',
   session_state: 'running',
   chat_eligible: true,
 } as ProcessingJobDto
@@ -42,6 +43,7 @@ function show(
       answerForm={() => null}
       isAnswerDirty={() => false}
       verified
+      standing="current"
       composer={composerGate()}
       {...props}
     />,
@@ -238,4 +240,17 @@ test('a refresh that fails keeps the last copy, and says so', async () => {
   expect(await screen.findByText(/could not be refreshed/, {}, { timeout: 5000 })).toBeVisible()
   expect(screen.getByText('Use the reel')).toBeVisible()
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('the page has its session’s state by Processing before the history lands, and once it can’t be read', async () => {
+  show(() => new Promise(() => undefined), { standing: 'updating' })
+  expect(screen.getByRole('region', { name: 'Session details' })).toHaveTextContent(
+    /Working.*Updating…$/,
+  )
+  cleanup()
+
+  show(undefined, { standing: 'unavailable' })
+  const title = (await loaded()).parentElement
+  expect(title).toHaveTextContent('Status unavailable')
+  expect(document.querySelector('[data-now]')).toBeNull()
 })

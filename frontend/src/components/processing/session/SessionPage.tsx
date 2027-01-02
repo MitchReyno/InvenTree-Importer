@@ -10,6 +10,8 @@ import { conversation, filterCount, type ConversationFilter } from '#/processing
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
+import { shownSession } from '#/processing/shown-session'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { space } from '#/theme/generated/tokens'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionComposer, type ComposerGate } from './SessionComposer'
@@ -25,6 +27,7 @@ import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
 import { SessionPagePanels } from './SessionPagePanels'
 import { SessionSkeleton } from './SessionSkeleton'
+import { UnreadSessionState } from './UnreadSessionState'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 const FILTERS: { id: ConversationFilter; label: string }[] = [
@@ -60,6 +63,8 @@ type Props = {
   composer: ComposerGate
   /** Whether the batch's Processing read is this page's own, so `job` names its real session. */
   verified: boolean
+  /** How that Processing read stands. */
+  standing: Standing
 }
 
 const isNotFound = (error: unknown) =>
@@ -72,12 +77,13 @@ const isNotFound = (error: unknown) =>
  */
 export function SessionPage(props: Props) {
   const { batchId, jobId, step, client } = props
-  const { query, loadOlder, older, refreshFailed } = useSessionPageHistory(
-    client.history,
-    batchId,
-    jobId,
-    props.attemptId,
-  )
+  const {
+    query,
+    loadOlder,
+    older,
+    refreshFailed,
+    standing: historyStanding,
+  } = useSessionPageHistory(client.history, batchId, jobId, props.attemptId)
   const [filter, setFilter] = useState<ConversationFilter>('all')
   // An entry to bring into view once the filter that showed it has been cleared.
   const [reveal, setReveal] = useState<string | null>(null)
@@ -152,9 +158,16 @@ export function SessionPage(props: Props) {
   )
 
   if (!held) {
-    const unavailable = query.isError || query.fetchStatus === 'paused'
+    const unavailable = historyStanding === 'unavailable'
 
     return frame({
+      header: (
+        <UnreadSessionState
+          job={props.verified ? props.job : undefined}
+          standing={props.standing}
+          attemptId={props.attemptId}
+        />
+      ),
       main: unavailable ? (
         <div role="alert">
           <Banner tone="bad">Session history is unavailable.</Banner>
@@ -183,10 +196,10 @@ export function SessionPage(props: Props) {
   const lots = groupLots(current, props.subjectLabel)
   const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
   const shown = shownLots(lots)
-  const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
-  // Processing says first that the session it names has stopped; the history describes any other.
-  const named = props.verified && props.job?.attempt_id === session.current_attempt_id
-  const working = (named ? props.job?.session_state : sessionState) === 'running'
+  const state = shownSession(session, historyStanding, {
+    job: props.verified ? props.job : undefined,
+    standing: props.standing,
+  })
   const shownPending = unreadPendingSends(pending, held)
   const { startFresh, freshDisabled } = props.composer
   // One its lot moved on from, pinned or not, is history.
@@ -198,6 +211,9 @@ export function SessionPage(props: Props) {
         <SessionPageHeader
           title={title}
           session={session}
+          shown={state}
+          // The lots below come from the history.
+          standing={shown ? worstStanding([state.standing, historyStanding]) : state.standing}
           rawOutput={props.rawOutput}
           lotHref={
             props.isLot(session.subject_id)
@@ -237,7 +253,7 @@ export function SessionPage(props: Props) {
         <SessionConversation
           label="Session conversation"
           items={conversation({ ...held, entries: questions.entries })}
-          working={working}
+          working={state.running && state.standing === 'current'}
           pending={shownPending}
           filter={filter}
           context={context}

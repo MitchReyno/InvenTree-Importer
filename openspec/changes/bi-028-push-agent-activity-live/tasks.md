@@ -385,6 +385,8 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - [x] 7.0h PR-B5d4: the Agents page, Settings' slot meter, earlier attempts and the model warning (tests, code, docs).
 
+- [x] 7.0i PR-B5d5: session drawers and pages, the Raw Output dialog and the activity feed's agent note (tests, code, docs).
+
 - [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
 
 - [ ] 7.2 GREEN: the qualification, the contract and server changes, and the audits.

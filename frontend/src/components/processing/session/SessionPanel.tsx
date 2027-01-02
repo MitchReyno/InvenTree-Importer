@@ -14,7 +14,11 @@ import {
   usePendingSendKey,
   usePendingSends,
 } from '#/processing/pending-sends'
-import { useNewestHistory } from '#/processing/useSessionHistory'
+import { shownSession } from '#/processing/shown-session'
+import { newestHistoryKey, useNewestHistory } from '#/processing/useSessionHistory'
+import { useReadStanding, worstStanding, type Standing } from '#/queries/standing'
+import { useReadAfterHint } from '#/queries/useReadAfterHint'
+import { useServerScope } from '#/context'
 import { processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import { Link, ReadState, Small, VisuallyHidden } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
@@ -31,6 +35,8 @@ interface Props {
   composer: ComposerGate
   /** The job by a verified Processing read, which a kept drawer's `job` may no longer be. */
   currentJob?: ProcessingJobDto
+  /** How that Processing read stands. */
+  standing: Standing
   /** The session the drawer shows, once a fresh read has given it; its history and sends name it. */
   attemptId?: string
 }
@@ -39,7 +45,11 @@ interface Props {
  * The drawer's session: the newest page of its history, messages and answers in their place,
  * and the message box. It reads only the newest page; "Open full session" leads to every entry. Live hints invalidate it like every read.
  */
-export function SessionPanel({ batchId, job, client, composer, currentJob, attemptId }: Props) {
+export function SessionPanel(props: Props) {
+  const { batchId, job, client, composer, currentJob, attemptId } = props
+  const historyKey = newestHistoryKey(useServerScope(), batchId, job.id, attemptId)
+  const historyStanding = useReadStanding(historyKey)
+  const linesCurrent = useReadAfterHint(historyKey, 'shown')
   const history = useNewestHistory(client.history, batchId, job.id, attemptId)
   const storeKey = usePendingSendKey(batchId, attemptId ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
@@ -48,7 +58,7 @@ export function SessionPanel({ batchId, job, client, composer, currentJob, attem
 
   const transcript = () => {
     if (!history.data) {
-      return history.isError || history.fetchStatus === 'paused' ? (
+      return historyStanding === 'unavailable' ? (
         <Small>
           Session history is unavailable. <Link href={fullSession}>Open full session</Link>
         </Small>
@@ -62,15 +72,22 @@ export function SessionPanel({ batchId, job, client, composer, currentJob, attem
     const shownPending = unreadPendingSends(pending, history.data)
     const current = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
     const sessionState = current?.session_state ?? job.session_state ?? 'queued'
-    // Processing says first that the session it names has stopped; the history describes any other.
-    const named = currentJob?.attempt_id === session.current_attempt_id
-    const working = (named ? currentJob?.session_state : sessionState) === 'running'
-    const latest = entries.find((entry) => entry.details.kind === 'status')
+    const shown = shownSession(session, historyStanding, {
+      job: currentJob,
+      standing: props.standing,
+    })
+    const standing = worstStanding([shown.standing, historyStanding])
+    const statuses = entries.filter((entry) => entry.details.kind === 'status')
+    // An earlier attempt's last line isn't what this one is doing.
+    const latest = statuses.find(
+      (entry) => entry.who === 'agent' && entry.attempt === shown.attempt.number,
+    )
+    const noStatus = statuses.length === 0 && history.data.before === undefined
     const failed = current && (current.failure || FAILED_SESSION_STATES.has(sessionState))
     const rawOutput = rawOutputReader(client)
     return (
       <>
-        {(history.isRefetchError || history.fetchStatus === 'paused') && (
+        {historyStanding === 'unavailable' && (
           <Small role="status">
             Session history could not be refreshed; showing the last copy.
           </Small>
@@ -88,11 +105,17 @@ export function SessionPanel({ batchId, job, client, composer, currentJob, attem
           <RawOutputButton attemptId={current.id} reader={rawOutput} />
         )}
         <section aria-label="Agent session">
-          {latest ? (
-            <VisuallyHidden role="status" aria-live="polite">
+          {latest && shown.running && standing !== 'unavailable' && (
+            // Busy rather than removed while a read is due, so an unchanged line isn't read again.
+            <VisuallyHidden
+              role="status"
+              aria-live="polite"
+              aria-busy={!linesCurrent || standing === 'updating'}
+            >
               Current activity: {latest.summary}
             </VisuallyHidden>
-          ) : (
+          )}
+          {noStatus && linesCurrent && (
             <Small role="status" aria-live="polite">
               No status yet. The agent’s steps appear here as it works.
             </Small>
@@ -104,7 +127,7 @@ export function SessionPanel({ batchId, job, client, composer, currentJob, attem
                 label="Session history"
                 items={drawerItems(entries)}
                 context={{ batchId, jobId: job.id, step, ...(attemptId ? { attemptId } : {}) }}
-                working={working}
+                working={shown.running && shown.standing === 'current'}
                 pending={shownPending}
               />
             )}

@@ -28,6 +28,7 @@ import {
   status,
 } from '#/test/session-history'
 import { ALL_HELD } from '#/test/continuation'
+import type { Standing } from '#/queries/standing'
 import { SessionPanel } from './SessionPanel'
 import { IntakeRequestError } from '@invimport/contracts/client'
 
@@ -43,6 +44,7 @@ const job = {
   id: H.job,
   stage: 'research',
   attempt_id: H.attempt,
+  state: 'running',
   session_state: 'running',
   chat_eligible: true,
 } as ProcessingJobDto
@@ -50,6 +52,7 @@ const job = {
 type Shown = {
   attemptId?: string
   currentJob?: ProcessingJobDto
+  standing?: Standing
   sendUnavailable?: string
   grouped?: boolean
 }
@@ -70,6 +73,7 @@ function mount(
       currentJob={job}
       client={client}
       composer={composerGate({ sendUnavailable, grouped })}
+      standing="current"
       {...shown}
     />
   )
@@ -293,6 +297,31 @@ test('a cancelled session stops showing as working before its history says so', 
   expect(rows(list).some((row) => row.dataset.now)).toBe(false)
 })
 
+test('the working mark is held back while Processing’s read is behind, and the line stays busy', async () => {
+  const { show } = mount(() => Promise.resolve(history([status(1, 1, 'Reading the slip')])))
+  const list = await screen.findByRole('list', { name: 'Session history' })
+  const line = screen.getByText('Current activity: Reading the slip')
+  expect(rows(list).some((row) => row.dataset.now)).toBe(true)
+  expect(line).toHaveAttribute('aria-busy', 'false')
+
+  show({ attemptId: H.attempt, standing: 'updating' })
+  expect(rows(list).some((row) => row.dataset.now)).toBe(false)
+  expect(line).toHaveAttribute('aria-busy', 'true')
+  show({ attemptId: H.attempt, standing: 'unavailable' })
+  expect(screen.queryByText(/Current activity/)).toBeNull()
+})
+
+test('only the running attempt’s own line is its current activity', async () => {
+  const attempts = [
+    attemptHeader({ id: H.attempt2, number: 1, state: 'failed', session_state: 'failed' }),
+    attemptHeader({ number: 2 }),
+  ]
+  mount(() => Promise.resolve(history([status(1, 1, 'Reading the slip')], { attempts })))
+  expect(await screen.findByText('Reading the slip')).toBeVisible()
+  expect(screen.queryByText(/Current activity/)).toBeNull()
+  expect(screen.queryByText(/No status yet/)).toBeNull()
+})
+
 test('a message being sent shows last with “Sending…” until the read returns it', async () => {
   const sent = deferred<{ seq: string; item_id: string }>()
   mount(
@@ -480,7 +509,13 @@ test('a pending message stays with its server scope', async () => {
         targetContextId: H.failure,
       }}
     >
-      <SessionPanel batchId={H.batch} job={job} client={client} composer={composerGate()} />
+      <SessionPanel
+        batchId={H.batch}
+        job={job}
+        client={client}
+        composer={composerGate()}
+        standing="current"
+      />
     </ServerStateProvider>,
   )
   await screen.findByRole('list', { name: 'Session history' })
@@ -609,6 +644,7 @@ test('a group’s unconfirmed send shows through another lot, and retries throug
       job={{ ...job, id: jobId }}
       currentJob={{ ...job, id: jobId }}
       client={{ history: read, chat }}
+      standing="current"
       attemptId={H.attempt}
       composer={composerGate()}
     />

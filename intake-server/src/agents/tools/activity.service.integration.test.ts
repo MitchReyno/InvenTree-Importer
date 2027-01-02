@@ -150,6 +150,45 @@ describe('batch-activity', () => {
     })
   })
 
+  test('a status line is no note once its session is being cancelled, or its attempt was', async () => {
+    await withFixture(async (fixture, capture) => {
+      const call = tools(fixture)
+      const lead = await leadSession(fixture, capture)
+      const token = await issue(fixture, lead.attempt)
+      await call('status', token, { text: 'Reading the label' })
+      await call(
+        'ask',
+        token,
+        oneStepAsk({
+          kind: 'clarification',
+          subject_id: capture.packetA.id,
+          prompt: 'Is this one reel?',
+          reason: 'Two date codes are visible.',
+          fields: ['identity'],
+          assumption: 'Treating them as one reel.',
+        }),
+      )
+
+      const note = async () =>
+        (await readActivity(fixture, capture.batch.id)).entries[0].agent_note?.text
+      assert.strictEqual(await note(), 'Reading the label')
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='cancelling' WHERE attempt_id=$1",
+        [lead.attempt],
+      )
+      assert.isUndefined(await note())
+      // The attempt is cancelled first, while its session still reads as running until it stops.
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='running' WHERE attempt_id=$1",
+        [lead.attempt],
+      )
+      await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
+        lead.attempt,
+      ])
+      assert.isUndefined(await note())
+    })
+  })
+
   test('after a fresh attempt, the earlier attempt’s action stays with no agent note', async () => {
     await withFixture(async (fixture, capture) => {
       const call = tools(fixture)
