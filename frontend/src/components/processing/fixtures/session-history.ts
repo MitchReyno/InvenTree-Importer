@@ -8,8 +8,7 @@ import type {
   SessionHistoryAttemptDto,
   SessionHistoryBriefDto,
   SessionHistoryDto,
-  SessionHistoryEntryDto,
-} from '@invimport/contracts'
+  SessionHistoryEntryDto, SessionAskArgsV2Dto } from '@invimport/contracts'
 
 /** The batch's stream doesn't move while the proof is open. */
 const STREAM_CURSOR = { stream_id: '90000000-0000-4000-8000-0000000000aa', sequence: '1' }
@@ -508,6 +507,53 @@ function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHi
   }
 }
 
+/** What the lead asks about two packets, as both Processing and its history give it. */
+export const packetQuestion = {
+  fields: ['identity', 'quantity'],
+  title: 'About the 10 kΩ packets',
+  reason: 'Same MPN on both labels, but the date codes differ (2341 and 2407).',
+  steps: [
+    {
+      id: 'same_part',
+      prompt: 'Are packets A and B the same Part?',
+      assumption: 'Treating them as the same Part.',
+      answer: {
+        kind: 'choice',
+        options: [
+          { id: 'same', label: 'Yes, same Part', detail: 'RES-0144, two lots' },
+          { id: 'different', label: 'No, different Parts' },
+        ],
+        other: true,
+      },
+    },
+    {
+      id: 'left',
+      prompt: 'How many are left in packet B?',
+      assumption: 'An estimated 380, from the “~380 left” label.',
+      answer: {
+        kind: 'number',
+        suggestions: [
+          { value: '380', detail: '“~380 left”, as written on packet B' },
+          { value: '400', detail: 'The 500 ordered, less the 100 used' },
+        ],
+      },
+    },
+    {
+      id: 'place',
+      prompt: 'Where should packet B go?',
+      assumption: 'Drawer R3, with packet A.',
+      answer: {
+        kind: 'choice',
+        options: [
+          { id: 'r3', label: 'Drawer R3', detail: 'with packet A' },
+          { id: 'r4', label: 'Drawer R4' },
+        ],
+        other: true,
+      },
+    },
+  ],
+} satisfies Pick<SessionAskArgsV2Dto, 'title' | 'reason' | 'fields' | 'steps'>
+
 /**
  * The Examine lead session as the drawer shows it: actions with a message and its reply between
  * them, and the operator's answer once one is given.
@@ -527,20 +573,13 @@ function examineHistory(ids: Ids, answer: Entry | undefined): SessionHistoryDto 
       state: answer ? 'answered' : 'open',
       question: {
         schema_version: 'bench-intake-question/2',
-        subject_id: ids.id(11),
-        title: 'About the 10 kΩ packets',
-        reason: 'Same MPN on both labels, but the date codes differ (2341 and 2407).',
-        fields: ['identity', 'quantity'],
-        steps: [
-          {
-            id: 'left',
-            prompt: 'How many are left in packet B?',
-            assumption: 'An estimated 380, from the “~380 left” label.',
-            answer: { kind: 'number' },
-          },
-        ],
+        subject_id: ids.lot(1),
+        ...packetQuestion,
       },
-    } as Entry['details']),
+    } as Entry['details'], [
+      { kind: 'question', question_id: ids.id(45), label: 'About the 10 kΩ packets' },
+      { kind: 'lot', lot_id: ids.lot(1), label: '10 kΩ resistor 0603 — packet A' },
+    ]),
     step(5, 14, 'Formed 10 kΩ resistor 0603, packet B'),
     agentEntry(attemptId, 1, 4, 13, 'Replied: Thanks, I’ll keep them apart.', {
       kind: 'reply',

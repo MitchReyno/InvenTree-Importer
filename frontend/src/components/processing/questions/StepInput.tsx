@@ -6,8 +6,10 @@ import { Input, Label, OptionRow, TextArea } from '#/forms'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { SuggestedQuantities } from './SuggestedQuantities'
 import {
+  ANOTHER_NUMBER,
   NUMBER_FIX,
   OTHER_OPTION,
+  quantityOf,
   STEP_TEXT_MAX_CHARACTERS,
   textTooLong,
   validQuantity,
@@ -47,7 +49,10 @@ export function StepInput({
   const fixId = `${idPrefix}-fix`
   // A number is checked as it is typed; an empty field isn't wrong yet, only incomplete.
   const showFix =
-    draft.kind === 'number' && !draft.inWords && draft.value !== '' && !validQuantity(draft.value)
+    draft.kind === 'number' &&
+    !draft.inWords &&
+    draft.value !== '' &&
+    !validQuantity(quantityOf(draft))
 
   const textOf = (current: StepDraft) => {
     switch (current.kind) {
@@ -161,7 +166,7 @@ export function StepInput({
 
     const suggestions = (step.answer.kind === 'number' && step.answer.suggestions) || []
     // Registered only once shown, so picking a suggestion is one edit.
-    const quantityField = (suggestions.length === 0 || draft.another) && (
+    const quantityField = (suggestions.length === 0 || draft.picked === ANOTHER_NUMBER) && (
       <Input
         id={`${idPrefix}-quantity`}
         aria-label={suggestions.length > 0 ? 'Another number' : undefined}

@@ -50,6 +50,8 @@ None.
 
 - **2027-01-03T02:30+11:00, PR-B, round 11 (GPT-6.2 Sol on b5ab8b73c):** Two findings marked blocking, both from this change and both needing a message in flight or unconfirmed across midnight: it can sit below the new day under a repeated heading, and a retry after midnight takes the retry's day. Below the agreed bar of normal use, since only a heading is wrong and only until the history returns the message, so both went to #1984.
 
+- **2027-01-03T05:30+11:00, PR-C, round 1 (GPT-6.2 Sol on 4bb3e5545):** One blocking finding and three not, all from this change. Picking a suggestion overwrote a typed number. The pick is now its own field and the quantity is worked out from both, so neither loses the other. An asked question no longer links to itself, the field for another number sits beside its radio's label instead of inside it, and the fixture's question comes from one source with the links the server sends. Impact: `quantityOf` is the only reader of the two fields, used by the check, the fix message and the answer; `OptionRow`'s other users pass no field.
+
 ## Open items
 
 - Introduced by PR-B: #1984, a session message in flight across midnight can sit under the wrong day. Left because it is rare and corrects itself.

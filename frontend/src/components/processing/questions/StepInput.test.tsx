@@ -5,6 +5,7 @@ import { expect, test, vi } from 'vitest'
 import type { QuestionViewStep } from '@invimport/contracts'
 import { questionView } from '@invimport/contracts'
 import {
+  ANOTHER_NUMBER,
   emptyDraft,
   OTHER_OPTION,
   STEP_TEXT_MAX_CHARACTERS,
@@ -143,7 +144,7 @@ test('a suggested quantity is picked with one click', async () => {
   expect(screen.queryByRole('textbox')).toBeNull()
 
   await userEvent.click(screen.getByRole('radio', { name: /^33/ }))
-  expect(draft()).toMatchObject({ value: '33', another: false })
+  expect(draft()).toMatchObject({ picked: '33' })
   expect(screen.getByRole('radio', { name: /^33/ })).toBeChecked()
   expect(onEdited).toHaveBeenCalledOnce()
 })
@@ -155,7 +156,7 @@ test('another number can always be typed, even one that was suggested', async ()
   expect(field('Another number')).toHaveValue('')
 
   await userEvent.type(field('Another number'), '33')
-  expect(draft()).toMatchObject({ value: '33', another: true })
+  expect(draft()).toMatchObject({ value: '33', picked: ANOTHER_NUMBER })
   expect(screen.getByRole('radio', { name: 'Another number' })).toBeChecked()
 
   await userEvent.type(field('Another number'), ' or so')
@@ -163,9 +164,9 @@ test('another number can always be typed, even one that was suggested', async ()
 })
 
 test('a suggested quantity still says how it was found, or gives way to words', async () => {
-  const { draft } = show(suggested, { value: '33' })
+  const { draft } = show(suggested, { picked: '33' })
   await userEvent.click(screen.getByRole('button', { name: 'Estimated' }))
-  expect(draft()).toMatchObject({ value: '33', basis: 'estimated' })
+  expect(draft()).toMatchObject({ picked: '33', basis: 'estimated' })
   await userEvent.click(screen.getByRole('button', { name: /Answer in words$/ }))
   expect(field('Your answer in words')).toBeVisible()
 })

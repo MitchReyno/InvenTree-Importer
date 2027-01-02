@@ -1,10 +1,7 @@
 import type { ReactNode } from 'react'
 import { useController, type Control } from 'react-hook-form'
 import { OptionRow } from '#/forms'
-import type { NumberDraft, SteppedFields } from '#/processing/stepped-answer'
-
-/** The choice that takes a typed number; a suggestion's id is its quantity, never a word. */
-const ANOTHER = 'another'
+import { ANOTHER_NUMBER, type NumberDraft, type SteppedFields } from '#/processing/stepped-answer'
 
 type Props = {
   name: string
@@ -28,14 +25,7 @@ export function SuggestedQuantities({
   another,
   onEdited,
 }: Props) {
-  const value = useController({ control, name: `steps.${index}.value` })
-  const typing = useController({ control, name: `steps.${index}.another` })
-
-  function pick(id: string) {
-    typing.field.onChange(id === ANOTHER)
-    value.field.onChange(id === ANOTHER ? '' : id)
-    onEdited()
-  }
+  const { field } = useController({ control, name: `steps.${index}.picked` })
 
   return (
     <OptionRow
@@ -46,12 +36,15 @@ export function SuggestedQuantities({
         detail: suggestion.detail,
       }))}
       escape={{
-        id: ANOTHER,
+        id: ANOTHER_NUMBER,
         title: 'Another number',
         field: another || undefined,
       }}
-      value={draft.another ? ANOTHER : draft.value}
-      onChange={pick}
+      value={draft.picked}
+      onChange={(picked) => {
+        field.onChange(picked)
+        onEdited()
+      }}
     />
   )
 }

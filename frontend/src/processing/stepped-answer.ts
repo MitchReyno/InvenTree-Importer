@@ -12,13 +12,16 @@ export const OTHER_OPTION = '_other'
 /** The longest text a step's answer may hold, as the answer contract allows. */
 export const STEP_TEXT_MAX_CHARACTERS = 2048
 
+/** The pick that uses the typed number; a suggestion's own pick is its quantity, never a word. */
+export const ANOTHER_NUMBER = 'another'
+
 export type ChoiceDraft = { kind: 'choice'; option: string; other: string }
 export type NumberDraft = {
   kind: 'number'
   value: string
   basis: 'counted' | 'estimated'
-  /** With suggestions offered, the operator chose to type another number. */
-  another: boolean
+  /** The suggested quantity picked, `ANOTHER_NUMBER` to use `value`, or empty for neither yet. */
+  picked: string
   /** The operator can't give a number and answers in words; the quantity stays as it is. */
   inWords: boolean
   words: string
@@ -38,7 +41,7 @@ export function emptyDraft(step: QuestionViewStep): StepDraft {
         kind: 'number',
         value: '',
         basis: 'counted',
-        another: false,
+        picked: '',
         inWords: false,
         words: '',
       }
@@ -55,7 +58,7 @@ export function draftStarted(draft: StepDraft) {
     case 'number':
       return (
         draft.value !== '' ||
-        draft.another ||
+        draft.picked !== '' ||
         draft.words !== '' ||
         draft.basis !== 'counted' ||
         draft.inWords
@@ -84,6 +87,11 @@ export function validQuantity(value: string) {
   }
 }
 
+/** The quantity a number draft gives: the one picked, or the one typed, which a pick keeps. */
+export function quantityOf({ picked, value }: NumberDraft) {
+  return picked === '' || picked === ANOTHER_NUMBER ? value : picked
+}
+
 /** The plain fix shown under a number field while what's typed isn't a quantity. */
 export const NUMBER_FIX =
   'Enter just the number, like 380. Choose “Estimated” if it isn’t an exact count.'
@@ -94,7 +102,7 @@ export function stepComplete(draft: StepDraft) {
     case 'choice':
       return draft.option === OTHER_OPTION ? wordsGiven(draft.other) : draft.option !== ''
     case 'number':
-      return draft.inWords ? wordsGiven(draft.words) : validQuantity(draft.value)
+      return draft.inWords ? wordsGiven(draft.words) : validQuantity(quantityOf(draft))
     case 'text':
       return wordsGiven(draft.text)
   }
@@ -109,7 +117,7 @@ export function stepValue(draft: StepDraft): QuestionStepValueDto {
     case 'number':
       return draft.inWords
         ? { kind: 'text', text: draft.words }
-        : { kind: 'number', value: draft.value, basis: draft.basis }
+        : { kind: 'number', value: quantityOf(draft), basis: draft.basis }
     case 'text':
       return { kind: 'text', text: draft.text }
   }

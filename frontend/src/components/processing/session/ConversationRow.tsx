@@ -100,7 +100,10 @@ export function ConversationRow({
           closed: <HistoryEntry entry={entry} context={context} />,
           asking: (
             <Asked>
-              <HistoryLinks links={entry.links} context={context} />
+              <HistoryLinks
+                links={entry.links.filter(({ kind }) => kind !== 'question')}
+                context={context}
+              />
               <HistoryTime>
                 <EventTime at={entry.at} clockOnly={context.daysShown} />
               </HistoryTime>
