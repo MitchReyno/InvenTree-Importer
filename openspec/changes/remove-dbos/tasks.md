@@ -59,7 +59,7 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - [ ] 1.5 Remove the worker's DBOS launch, scheduler pools and dispatcher, and rework raw output's connection budget.
 
-- [ ] 1.6 Port the scheduler tests, and prove a killed worker's queued and running sessions with real processes.
+- [ ] 1.6 Port the scheduler tests and the slot tests that assert who is ahead, listing where each rule went, and prove a killed worker's queued and running sessions with real processes.
 
 - [ ] 1.7 Update the worker, agents, processing and diagnostics guides.
 
@@ -69,7 +69,7 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Outcome: one runner for a deployment takes dispatches in order, and none is left queued or running for ever.
 
-- Scope and approach: design D4 to D7. `runner-main.ts`, `runner.service.ts`, `dispatch-wait.ts`, `runner-lifecycle.ts`, `dispatches.repository.ts` and `execution/supervisor.ts`'s stop.
+- Scope and approach: design D4 to D7. `runner-main.ts`, `runner.service.ts`, `dispatch-wait.ts`, `runner-lifecycle.ts`, `dispatches.repository.ts`, `execution/supervisor.ts`, `execution/worker-main.ts` and the page's `RoundOutcome.tsx`.
 
 - Prerequisites: PR-A merged.
 
@@ -81,13 +81,13 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Risks and decisions: design's child that never stops.
 
-- [ ] 2.1 RED: a permanent refusal before and after the claim, stopping a refused run, and a second runner during apply.
+- [ ] 2.1 RED: a permanent refusal before and after the claim, cancelling a refused run from the page, and a second runner during apply.
 
-- [ ] 2.2 The runner's lock and its fence, what losing it does, and the child's check of its dispatch.
+- [ ] 2.2 The runner's lock and its fence, what losing it does, and each child's check of its dispatch or file request.
 
 - [ ] 2.3 The loop, the start-up inspection under the writer's lock, the held host claim, and settling a dispatch that can't run.
 
-- [ ] 2.4 The migration for dispatches already stuck, and its test.
+- [ ] 2.4 The migration for dispatches DBOS had taken, and its test.
 
 - [ ] 2.5 The sequence test, with a kill at each point of an attempt, and mutations that prove it.
 

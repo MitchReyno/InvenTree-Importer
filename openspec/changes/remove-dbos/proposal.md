@@ -34,7 +34,7 @@ Non-goals:
 
 Rows and files:
 
-- No rows need removing first. Queued sessions and dispatches carry on from the app's tables, except dispatches that already failed under DBOS, which PR-B marks as needing a check (design D7).
+- No rows need removing first. Queued sessions and dispatches carry on from the app's tables, except dispatches that DBOS had taken and not finished, which PR-B marks as needing a check (design D7).
 - An existing database keeps its `dbos` schema, which nothing reads. The operations guide says how to drop it.
 - Backups made before PR-C can't be restored after it.
 

@@ -25,7 +25,7 @@ Each pass reads up to 50 queued sessions in claim order and claims them one afte
 
 Rejected: starting every candidate at once, as DBOS did. Up to eight would each wait for a slot, and sessions that can't start would take those places.
 
-A lead queued while a pass is running waits for the next one. Today it would go ahead of a lot session claimed in that half second.
+A lead queued while a pass is running waits for the next one. Today it would go ahead of a lot session claimed in that half second. If that session takes the last slot, the lead waits until one is free, which can be a whole turn. That is rare enough to accept.
 
 ### D2. A session that can't start waits a minute
 
@@ -47,7 +47,7 @@ The runner takes a session advisory lock named for its deployment, on a connecti
 
 A lock alone isn't enough, because a runner can lose it without noticing. So it is fenced as the session worker's is (`agents/supervisor-fence.service.ts`):
 
-- The transaction that claims a dispatch first checks that this runner's connection still holds the lock, and refuses if not.
+- Every transaction that claims a dispatch or takes up a request for provenance files first checks that this runner's connection still holds the lock, and refuses if not.
 - A new runner waits for any such transaction to end before it looks at a dispatch. After that, each dispatch is either claimed or will never be claimed by the old runner.
 
 The fence's helper takes the lock's name, so both workers share it.
@@ -61,13 +61,13 @@ Rejected: using the writer's lock for this. Apply's child holds that one, and ho
 At every start, the runner takes the writer's advisory lock on its own connection, trying again until it is free. It inspects each `running` dispatch in order, then gives the lock back. Only then does it take new work.
 
 - An apply child that outlived its runner holds that lock until it stops, and it stops at its next step once its parent is gone or tells it to. So nothing is inspected while it can still send.
-- A child that has been forked but doesn't hold the lock yet is closed off from the other side. Once it has the lock, and before its first request, it checks that its dispatch is still `running`, and ends if not. Inspection and this check both happen under the writer's lock, so one always sees the other.
+- A child that has been forked but doesn't hold the lock yet is closed off from the other side. Once it has the lock, and before its first request, an apply child checks that its dispatch is still `running`, and a provenance-file child that its request is still `sending`. Either ends if not. The apply child is given its dispatch's ID for this. Inspection and this check both happen under the writer's lock, so one always sees the other.
 - A child left sending provenance files holds the same lock, so it is waited for too, even with no dispatch `running`.
 - It can't wait on the host claim, which outlives a crash on purpose (#607).
 
 Meanwhile, settling cancelled dispatches carries on and provenance files don't start. The wait is logged once. An inspection that loses the database is tried again.
 
-A killed runner also leaves its host claim behind, and today every later dispatch is then claimed and ends `interrupted`, one by one. The loop checks for a held host claim before it claims, and leaves the dispatch queued, logged as waiting. That is what the live app guide already describes.
+A killed runner also leaves its host claim behind, and today every later dispatch is then claimed and ends `interrupted`, one by one. The loop checks for a held host claim before it claims, and leaves the dispatch queued, logged as waiting. It checks once this runner's own provenance files have given way, so it never waits for itself. The live app guide already says runs stay queued after such a crash, and this makes it true.
 
 ### D6. One dispatch at a time, in order
 
@@ -84,15 +84,18 @@ An attempt that throws settles its dispatch:
 | `queued`         | `interrupted`, with nothing sent                                                                         | `dispatch_refused`                          |
 | `running`        | `finished` if its journal says the run is over, and `interrupted` if not or if the journal can't be read | none, or `original_run_inspection_required` |
 
-The run then reads "Needs checking", and the operator can resume it or stop it. `finished` would be wrong for a refused start: the run would read "waiting to be queued", with a Start that does nothing. The reason is in the log and the row, not on the page, so the browser contract doesn't change.
+The run then reads "Needs checking", and the operator can resume it or cancel it. `finished` would be wrong for a refused start: the run would read "waiting to be queued", with a Start that does nothing. The reason is in the log and the row, not on the page, so the browser contract doesn't change.
 
-Stopping such a run must free its source. The pass that settles cancelled dispatches therefore also releases the source of a cancelled run whose latest dispatch was refused, where its journal is settled.
+Cancelling such a run must be possible and must end it:
+
+- The page offers **Request cancellation** for a run whose dispatch is `interrupted` and which has no unknown result. Today it offers that only for a run that is queued, stopping or running. It already has what it needs to tell.
+- The pass that settles cancelled dispatches also takes a cancelled run whose latest dispatch was refused. Under the run's decision lock, it checks that this is still the latest dispatch, releases the source where the journal is settled, and settles the dispatch as `finished` with `dispatch_cancelled`. The run then reads as stopped, and a resume made meanwhile keeps its source.
 
 If settling fails too, the loop pauses and tries again.
 
 One refusal is about the runner and not the dispatch: a profile that doesn't match its deployment (`apply_runner_profile_refused`). It stops the runner and leaves the dispatch queued for one with the right configuration. A `running` dispatch is inspected before the writer check, so this can't strand it.
 
-**Dispatches already stuck.** Under DBOS, a dispatch that failed for good stays `queued`. The new loop would start it at once, perhaps months later, and write to InvenTree. PR-B's migration settles each `queued` dispatch that DBOS took and that records no reason for waiting, or whose delivery conflicted, as `interrupted` with `dispatch_refused`. One that was only waiting for a lost database is caught too. The operator resumes what they still want.
+**Dispatches already stuck.** Under DBOS, a dispatch that failed for good stays `queued`. The new loop would start it at once, perhaps months later, and write to InvenTree. The app's tables can't tell such a dispatch from one that is waiting, since a reason for waiting stays on the row after a failure. So PR-B's migration settles every `queued` dispatch that DBOS took, or whose delivery conflicted, as `interrupted` with `dispatch_refused`. This also stops dispatches that were waiting for their writer or behind another. Nothing is sent, and the operator resumes what they still want. One that DBOS never took stays queued.
 
 Rejected: trying an unknown failure for ever. It would hold back every later dispatch with nothing on screen to explain it.
 
