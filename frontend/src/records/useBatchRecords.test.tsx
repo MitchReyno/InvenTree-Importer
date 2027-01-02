@@ -335,6 +335,32 @@ test('a record InvenTree couldn’t be read for is looked up again as soon as a 
   expect(existingLookup).toHaveBeenCalledTimes(2)
 })
 
+test('a chunk retried over and over doesn’t hold up the retries of the next', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const keys = Array.from({ length: 62 }, (_, index) => `location:${index + 1}`)
+  const asked: string[] = []
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => {
+    asked.push(body.keys[0])
+    // Slow enough for each retry of the first chunk to be under way when the next one's is due.
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    return {
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: [{ key: body.keys[0], status: 'unavailable' }],
+    }
+  })
+  renderHook(() => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys), {
+    wrapper: makeWrapper(),
+  })
+  await act(() => vi.advanceTimersByTimeAsync(4_500))
+  expect(asked).toEqual(['location:1', 'location:51'])
+
+  await act(() => vi.advanceTimersByTimeAsync(3 * FAILED_READ_RECOVERY_MS + 8_000))
+  // Its first read and, at 15 s from the end of each, three more.
+  expect(asked.filter((key) => key === 'location:51')).toHaveLength(4)
+})
+
 test('a 409 revision_conflict stops later chunks, discards partial details, and refreshes projection', async () => {
   const keys = Array.from({ length: 60 }, (_, index) => `location:${index + 1}`)
   const onConflict = vi.fn()

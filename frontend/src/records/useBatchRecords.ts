@@ -232,13 +232,20 @@ export function useExistingValues(
       const state = queryClient.getQueryState(
         existingChunkQueryKey(scope, batchId, revision, chunks[settledPrefix]),
       )
+      const age = now - (state?.dataUpdatedAt ?? 0)
       const freshSuccess =
         state?.status === 'success' &&
         !state.isInvalidated &&
         state.fetchStatus !== 'fetching' &&
-        now - state.dataUpdatedAt < CATALOGUE_CHECK_MS
+        age < CATALOGUE_CHECK_MS
+      // One being read again still counts, or the chunks after it would lose their own timers. One
+      // left longer, as on a return to the page, is read before them.
+      const rereading =
+        state?.status === 'success' &&
+        state.fetchStatus === 'fetching' &&
+        age < 2 * CATALOGUE_CHECK_MS
       const errored = state?.status === 'error'
-      if (freshSuccess || errored) {
+      if (freshSuccess || rereading || errored) {
         settledPrefix += 1
       } else {
         break

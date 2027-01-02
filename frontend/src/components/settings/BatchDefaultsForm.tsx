@@ -57,10 +57,18 @@ export function BatchDefaultsForm({
   // Until the first edit the form shows the latest load.
   const [edit, setEdit] = useState<{ base: BatchDefaultsDto; draft: Draft } | null>(null)
   const draft = edit?.draft ?? draftOf(loaded)
-  // What a saved record means for new batches holds only while it is known to be what is saved.
-  const savedNow =
-    (!check || check.standing === 'current') &&
-    (edit === null || edit.base.revision === loaded.revision)
+
+  /** A choice as shown: while it is what is saved, the newest read says what InvenTree has of it. */
+  const shown = (field: keyof Draft) => {
+    const saved = loaded[field]
+    const isSaved = saved !== null && saved.pk === draft[field]?.pk
+
+    return {
+      value: isSaved ? saved : draft[field],
+      savedNow: isSaved && (!check || check.standing === 'current'),
+    }
+  }
+
   const [state, setState] = useState<SaveState | keyof typeof REFUSED>('idle')
   const busy = state === 'saving' || state === 'reloading'
 
@@ -167,8 +175,7 @@ export function BatchDefaultsForm({
         label="Default location"
         help="Where new stock goes unless a lot says otherwise. An existing InvenTree location."
         clearLabel="No default location"
-        value={draft.location}
-        savedNow={savedNow}
+        {...shown('location')}
         busy={busy}
         onChoose={choose}
       />
@@ -178,8 +185,7 @@ export function BatchDefaultsForm({
         label="Default supplier"
         help="Leave empty for salvage and bench batches. An existing InvenTree company."
         clearLabel="No supplier"
-        value={draft.supplier}
-        savedNow={savedNow}
+        {...shown('supplier')}
         busy={busy}
         onChoose={choose}
       />
