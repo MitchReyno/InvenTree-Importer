@@ -179,7 +179,7 @@ The full tiers failed on one test. `effects-fixture.integration.test.ts` counted
 
 ## PR-Z: sync and archive
 
-The overlap check warned about five active changes that share a spec with this one. None changes a requirement this one does, so the order makes no difference.
+The overlap check warned about five active changes that share a spec with this one. Only BI-068 changes a requirement this one does, the lot group one. Its copy has this change's correction, so syncing it later keeps both.
 
 The plan missed six requirements, and each has a delta added here. The second review round searched all 40 main specs for the rest.
 
