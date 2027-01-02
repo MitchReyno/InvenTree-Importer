@@ -70,6 +70,8 @@ type Props = {
   answerForm: (questionId: string) => ReactNode
   /** The answered questions its sessions asked, from every lot, folded below the open ones. */
   answered?: (attemptIds: ReadonlySet<string>) => ReactNode
+  /** The questions a session's lots still wait on, leaving out those this tab answered. */
+  openQuestions: (attemptId: string) => string[]
   /** A question's answer form on this page holds an unsaved draft. */
   isAnswerDirty: (questionId: string) => boolean
   composer: ComposerGate
@@ -234,7 +236,7 @@ export function SessionPage(props: Props) {
     state,
     questions.entries,
     filter,
-    props.verified ? props.job : undefined,
+    props.verified ? props.openQuestions(state.attempt.id) : undefined,
   )
   // A filter with nothing in it is left out, unless it is the one chosen.
   const filters = FILTERS.map((option) => ({

@@ -1361,3 +1361,26 @@ test('a waiting session’s question hidden by a filter can be shown again', asy
     document.activeElement as HTMLElement,
   )
 })
+
+test('a shared session waiting on another lot’s question leads to that question', async () => {
+  const processing = client(history([status(9, 9, 'Working')]))
+  const shared = structuredClone(snapshot)
+  const [job] = shared.jobs
+  const otherJob = 'f7000000-0000-4000-8000-00000000000f'
+  const otherQuestion = 'f8000000-0000-4000-8000-00000000000f'
+  job.state = 'waiting_for_user'
+  job.session_state = 'waiting_input'
+  shared.jobs.push({
+    ...structuredClone(job),
+    id: otherJob,
+    questions: [{ ...job.questions[0], id: otherQuestion, job_id: otherJob }],
+  })
+  job.questions = []
+  processing.read.mockResolvedValue(shared)
+  mount(processing)
+
+  expect(await screen.findByRole('link', { name: 'Open its question' })).toHaveAttribute(
+    'href',
+    `#${H.batch}/processing/research/${otherQuestion}`,
+  )
+})

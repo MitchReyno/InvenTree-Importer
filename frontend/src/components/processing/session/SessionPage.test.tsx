@@ -42,6 +42,7 @@ function show(
       subjectLabel={(id) => (id === H.lot ? 'Packet A' : 'Packet B')}
       isLot={(id) => id === H.lot}
       answerForm={() => null}
+      openQuestions={() => []}
       isAnswerDirty={() => false}
       verified
       standing="current"

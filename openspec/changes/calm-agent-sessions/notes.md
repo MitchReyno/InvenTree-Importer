@@ -28,6 +28,8 @@ None.
 
 - **2027-01-02T21:05+11:00, PR-B, round 1 (GPT-6.2 Sol on a2650bd92):** Two blocking findings and one not, all from this change. The waiting line led to the step, not the question, and was missing when a filter hid the card. It now names the question from Processing, or shows the hidden card. A page of one retry lost why it started, since its list holds one attempt; only attempt 1 now goes without a divider. The rail stopped short at a day heading and now breaks there. Impact: the waiting rule is one function read only by the page; the drawer uses the same divider rule and names no days, so its rail is unchanged.
 
+- **2027-01-02T21:40+11:00, PR-B, round 2 (GPT-6.2 Sol on 095c1fef6):** One blocking finding and one not, both from this change. The waiting line read only the page's own lot, so another lot's question of a shared session went unnamed, and a kept draft could hide the line. It now reads every lot's open questions of the session, less those answered in this tab. A photo viewed at one page and cited at another was in both panels and is now matched by version. Rule for both rounds: which questions are open comes from Processing for the whole session, and the history only says whether a card shows. `questionsInSessions` is now the source for the page's line and its answered group.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

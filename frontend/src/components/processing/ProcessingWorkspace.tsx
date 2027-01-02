@@ -1186,6 +1186,12 @@ export function ProcessingWorkspace({
       answered={(attemptIds) =>
         answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
       }
+      openQuestions={(attemptId) =>
+        questionsInSessions(snapshot?.jobs ?? [], new Set([attemptId]))
+          .flatMap((job) => job.questions)
+          .filter(({ id, state }) => state === 'open' && !confirmedAnswer(id))
+          .map(({ id }) => id)
+      }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
       verified={!waitingForRead}
       standing={standing}

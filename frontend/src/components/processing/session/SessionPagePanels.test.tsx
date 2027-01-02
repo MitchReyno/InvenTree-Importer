@@ -45,3 +45,19 @@ test('a session that viewed and cited nothing has no panels', () => {
   expect(screen.queryByRole('region')).toBeNull()
   expect(screen.queryByRole('complementary')).toBeNull()
 })
+
+test('a photo viewed at one page and cited at another is listed once, as viewed', () => {
+  const view = photoView(1, 1)
+  const [cited] = proposal(9, 9)
+  const citation = {
+    kind: 'capture_evidence' as const,
+    evidence_id: H.evidence,
+    version_id: H.version,
+    page: 2,
+    label: 'MCU close-up',
+  }
+  const { photos, sources } = show([{ ...cited, links: [...cited.links, citation] }, view])
+
+  expect(photos.getByRole('link', { name: 'MCU close-up' })).toBeVisible()
+  expect(sources.queryByRole('link', { name: 'MCU close-up' })).toBeNull()
+})

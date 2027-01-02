@@ -1,5 +1,5 @@
 import styled from 'styled-components'
-import type { SessionHistoryEntryDto } from '@invimport/contracts'
+import type { SessionHistoryEntryDto, SessionHistoryLinkDto } from '@invimport/contracts'
 import { Small } from '#/components/ui'
 import { citedSources, viewedPhotos } from '#/processing/session-history'
 import { color, radius, space, type } from '#/theme/generated/tokens'
@@ -21,9 +21,11 @@ export function SessionPagePanels({
   context: HistoryContext
 }) {
   const photos = viewedPhotos(entries)
-  const viewed = new Set(photos.map(({ link }) => JSON.stringify(link)))
-  // A photo it both viewed and cited is listed once, as viewed.
-  const sources = citedSources(entries).filter(({ link }) => !viewed.has(JSON.stringify(link)))
+  const viewed = new Set(photos.map(({ link }) => versionOf(link)))
+  // A photo it both viewed and cited is listed once, as viewed, whichever page each link opens.
+  const sources = citedSources(entries).filter(
+    ({ link }) => link.kind !== 'capture_evidence' || !viewed.has(link.version_id),
+  )
   if (photos.length === 0 && sources.length === 0 && !olderRemain) {
     return null
   }
@@ -58,6 +60,10 @@ export function SessionPagePanels({
       )}
     </Side>
   )
+}
+
+function versionOf(link: SessionHistoryLinkDto) {
+  return link.kind === 'capture_evidence' ? link.version_id : undefined
 }
 
 const Side = styled.aside`

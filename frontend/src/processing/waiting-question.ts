@@ -1,4 +1,4 @@
-import type { ProcessingJobDto, SessionHistoryEntryDto } from '@invimport/contracts'
+import type { SessionHistoryEntryDto } from '@invimport/contracts'
 import { shownUnder, type ConversationFilter } from './session-history'
 import type { ShownSession } from './shown-session'
 
@@ -7,29 +7,26 @@ export type WaitingQuestion =
   { kind: 'hidden'; entryId: string } | { kind: 'elsewhere'; questionId: string | undefined }
 
 /**
- * Where to find the question a session waits on, or null when its card shows. Processing names
- * the open ones of its own lot; another lot's of a shared session is known only by its entry.
+ * Where to find the question a session waits on, or null when its card shows or none is left to
+ * answer. `open` is every lot's open questions of the session by Processing, or undefined before a
+ * verified read, when the loaded entries alone say which are open.
  */
 export function waitingQuestion(
   { attempt }: ShownSession,
   entries: readonly SessionHistoryEntryDto[],
   filter: ConversationFilter,
-  job: ProcessingJobDto | undefined,
+  open: readonly string[] | undefined,
 ): WaitingQuestion | null {
-  if (attempt.state !== 'waiting_for_user') {
+  if (attempt.state !== 'waiting_for_user' || open?.length === 0) {
     return null
   }
-  const open = (job?.questions ?? [])
-    .filter((question) => question.state === 'open' && question.attempt_id === attempt.id)
-    .map(({ id }) => id)
   const loaded = entries.filter(
     ({ details }) =>
       details.kind === 'question' &&
-      details.state === 'open' &&
-      (open.length === 0 || open.includes(details.question_id)),
+      (open ? open.includes(details.question_id) : details.state === 'open'),
   )
   if (loaded.length === 0) {
-    return { kind: 'elsewhere', questionId: open[0] }
+    return { kind: 'elsewhere', questionId: open?.[0] }
   }
 
   const onScreen = loaded.some((entry) =>
