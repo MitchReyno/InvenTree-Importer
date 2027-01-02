@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
-import { Button, DebugDetails, EventTime } from '#/components/ui'
+import { Button, DebugDetails, EventTime, media } from '#/components/ui'
 
 import { FAILED_SESSION_STATES } from '#/agents/failed-session'
 import { RawOutputButton } from '#/components/agents/RawOutputButton'
@@ -11,7 +11,7 @@ import { attemptsOldestFirst } from '#/processing/session-history'
 import type { ShownSession } from '#/processing/shown-session'
 import type { Standing } from '#/queries/standing'
 import { SessionState } from './SessionState'
-import { color, space, type, typeVar } from '#/theme/generated/tokens'
+import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Metadata = SessionHistoryDto['session']
 type Attempt = Metadata['attempts'][number]
@@ -156,6 +156,10 @@ const Facts = styled.div`
   }
   summary {
     cursor: pointer;
+    ${media.compact} {
+      min-height: ${size.touch};
+      line-height: ${size.touch};
+    }
   }
   font-size: ${typeVar.small.size};
   color: ${color.muted};

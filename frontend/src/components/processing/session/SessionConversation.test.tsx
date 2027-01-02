@@ -1,53 +1,62 @@
 import { screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
+import type { PendingSend } from '#/processing/pending-sends'
 import { conversation, mergeNewestPage } from '#/processing/session-history'
 import { render } from '#/test/render'
 import { H, history, status } from '#/test/session-history'
 import { SessionConversation } from './SessionConversation'
 
-const DAY = 24 * 60 * 60 * 1000
-const sending = {
-  text: 'Count them again',
-  key: 'send-1',
+const on = (day: number, hour: number, minute = 0) =>
+  new Date(2026, 10, day, hour, minute).toISOString()
+
+const send = (key: string, sentAt: string): PendingSend => ({
+  text: `Message ${key}`,
+  key,
   jobId: H.job,
   after: 0,
-  status: 'sending' as const,
-}
+  sentAt,
+  status: 'sending',
+})
 
-function show(daysAgo: number, daysShown: true | undefined) {
-  const entry = {
-    ...status(1, 1, 'Working'),
-    at: new Date(Date.now() - daysAgo * DAY).toISOString(),
-  }
+/** The rows by their text, for a history whose one entry was on 6 November. */
+function show(pending: PendingSend[], daysShown = true) {
   render(
     <SessionConversation
       label="Session conversation"
-      items={conversation(mergeNewestPage(undefined, history([entry])))}
+      items={conversation(
+        mergeNewestPage(undefined, history([{ ...status(1, 1, 'Working'), at: on(6, 20) }])),
+      )}
       working={false}
-      pending={[sending]}
-      context={{ batchId: H.batch, jobId: H.job, step: 'research', daysShown }}
+      pending={pending}
+      context={{
+        batchId: H.batch,
+        jobId: H.job,
+        step: 'research',
+        ...(daysShown && { daysShown }),
+      }}
     />,
   )
   const rows = within(screen.getByRole('list', { name: 'Session conversation' }))
 
-  return rows.getAllByRole('listitem').map((row) => row.textContent)
+  return rows
+    .getAllByRole('listitem')
+    .map((row) => /Nov \d+|Message [a-z]+|Working/.exec(row.textContent)?.[0])
 }
 
-test('a message on its way sits under today, not the last entry’s day', () => {
-  const rows = show(2, true)
-
-  expect(rows).toHaveLength(4)
-  expect(rows[2]).toBe('Today')
-  expect(rows[3]).toContain('Count them again')
+test('a message on its way sits under the day it was sent, whatever the day is now', () => {
+  expect(show([send('late', on(6, 23, 59))])).toEqual(['Nov 6', 'Working', 'Message late'])
 })
 
-test('a day already named is not named again for a message on its way', () => {
-  const rows = show(0, true)
-
-  expect(rows).toHaveLength(3)
-  expect(rows[0]).toBe('Today')
+test('messages sent either side of midnight sit under their own days', () => {
+  expect(show([send('late', on(6, 23, 59)), send('early', on(7, 0, 1))])).toEqual([
+    'Nov 6',
+    'Working',
+    'Message late',
+    'Nov 7',
+    'Message early',
+  ])
 })
 
 test('where days are not shown, a message on its way names none', () => {
-  expect(show(2, undefined)).toHaveLength(2)
+  expect(show([send('next', on(8, 9))], false)).toEqual(['Working', 'Message next'])
 })

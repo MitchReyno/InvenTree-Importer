@@ -44,6 +44,8 @@ None.
 
 - **2027-01-03T01:20+11:00, PR-B, round 9 (GPT-6.2 Sol on dc6489f79):** No blocking findings. Two not, both from this change and both fixed: the side panels went while a check for older history could still find entries, and a message on its way could sit under an earlier day. Impact: the panels and the Load older button now follow the same two cursors, and the drawer names no days, so its pending messages are unchanged.
 
+- **2027-01-03T02:00+11:00, PR-B, round 10 (GPT-6.2 Sol on fb0aa6c4b):** One blocking finding and one not, both from this change. Round 9's fix dated a message on its way by the clock now, so one sent near midnight could move to the wrong day. The store now keeps when each send started, set on start and retry, kept when it settles and dropped with the send, and the row's day comes from it. The header's Details was too small to tap on a phone and now has the touch size. Impact: sends are kept in memory only, so none lacks the time; the other readers of a send ignore it.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.

@@ -1,6 +1,6 @@
 import styled, { css } from 'styled-components'
 import { Fragment } from 'react'
-import { EventDay, motion, useMinute } from '#/components/ui'
+import { EventDay, motion } from '#/components/ui'
 import {
   dayStarts,
   railMarks,
@@ -50,13 +50,7 @@ export function SessionConversation({
     ? dayStarts(visible.map((index) => items[index]))
     : new Map<number, string>()
   const dayAt = new Map([...days].map(([position, at]) => [visible[position], at]))
-  const clock = useMinute()
-  const lastDay = [...days.values()].at(-1)
-  // A message on its way was just sent, so it never sits under an earlier day.
-  const pendingDay =
-    row.context.daysShown && pending.length > 0 && !(lastDay && sameDay(lastDay, clock))
-      ? new Date(clock).toISOString()
-      : undefined
+  const sentDays = row.context.daysShown ? pendingDays(pending, [...days.values()].at(-1)) : NO_DAYS
   const marks = items.map(() => NO_MARK)
   visible.forEach((index, position) => {
     // The rail breaks where a day's heading comes between two rows.
@@ -85,30 +79,43 @@ export function SessionConversation({
           </Row>
         </Fragment>
       ))}
-      {pendingDay && (
-        <Day>
-          <EventDay at={pendingDay} />
-        </Day>
-      )}
       {pending.map((send) => (
-        <Row
-          key={send.key}
-          aria-label={send.status === 'saved' ? 'Your message, saved' : 'Your message, sending'}
-        >
-          <ChatBubble
-            mine
-            author="You"
-            text={send.text}
-            pendingLabel={send.status === 'saved' ? <DeliveryMark state="sent" /> : 'Sending…'}
-          />
-        </Row>
+        <Fragment key={send.key}>
+          {sentDays.has(send.key) && (
+            <Day>
+              <EventDay at={sentDays.get(send.key)!} />
+            </Day>
+          )}
+          <Row
+            aria-label={send.status === 'saved' ? 'Your message, saved' : 'Your message, sending'}
+          >
+            <ChatBubble
+              mine
+              author="You"
+              text={send.text}
+              pendingLabel={send.status === 'saved' ? <DeliveryMark state="sent" /> : 'Sending…'}
+            />
+          </Row>
+        </Fragment>
       ))}
     </List>
   )
 }
 
-function sameDay(at: string, now: number) {
-  return new Date(at).toDateString() === new Date(now).toDateString()
+const NO_DAYS: ReadonlyMap<string, string> = new Map()
+
+/** The sends that start a new local day after the last one the history named, by delivery key. */
+function pendingDays(pending: readonly PendingSend[], lastNamed: string | undefined) {
+  const starts = new Map<string, string>()
+  let day = lastNamed && new Date(lastNamed).toDateString()
+  for (const { key, sentAt } of pending) {
+    const sent = sentAt && new Date(sentAt).toDateString()
+    if (sent && sent !== day) {
+      starts.set(key, sentAt)
+      day = sent
+    }
+  }
+  return starts
 }
 
 const NO_SENDS: readonly PendingSend[] = []
