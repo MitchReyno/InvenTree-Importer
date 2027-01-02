@@ -4,6 +4,7 @@ import { INBOX_STREAM, OUTBOX_STREAM, type StoredHistoryRow } from '#/agents/mod
 import {
   decodeHistoryCursor,
   encodeHistoryCursor,
+  pageEnd,
   runsOn,
   sealedWeb,
   storedHistoryRow,
@@ -105,6 +106,21 @@ describe('session history', () => {
       assert.deepInclude(stored, { stream: 'inbox', jobId: other, idempotencyKey: 'chat:1' })
       assert.strictEqual(storedHistoryRow({ ...message, lineage_id: null }, JOB).jobId, JOB)
       assert.strictEqual(storedHistoryRow(message, JOB).jobId, JOB)
+    })
+
+    test('at the foot of a page is where the page ends, and a page of 200 is full', () => {
+      const stored = storedHistoryRow(row, JOB)
+      const end = encodeHistoryCursor(position)
+      const newer = storedHistoryRow({ ...row, seq: '5' }, JOB)
+      assert.deepEqual(pageEnd([newer, stored], undefined), {
+        bottom_cursor: end,
+        page_full: false,
+      })
+      const full = [...Array.from({ length: 199 }, () => newer), stored]
+      assert.deepEqual(pageEnd(full, 'asked'), { bottom_cursor: end, page_full: true })
+      // An empty page ends where it was asked from, which a session with nothing yet lacks.
+      assert.deepEqual(pageEnd([], 'asked'), { bottom_cursor: 'asked', page_full: false })
+      assert.deepEqual(pageEnd([], undefined), { page_full: false })
     })
 
     test('that breaks its stream’s contract is never shown', () => {
