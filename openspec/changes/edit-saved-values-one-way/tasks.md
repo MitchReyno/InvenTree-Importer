@@ -101,7 +101,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.1 Settle what counts as one value for each form, and write it in the definition. A category move is drawn from the newest read, so a parameter another tab adds meanwhile can be answered for. The company name sent with a company part is taken from the company chosen. Sending a category move's edits together needs several values in one save, so that part of the store comes here if the move does.
 
-- [ ] 2.2 RED then GREEN: a choice whose new record was retired is still named (#1908), and one whose answer was lost is saved once it is read (#1946). PR-B1 does both for a new parameter and a proposed company.
+- [ ] 2.2 RED then GREEN: a choice whose new record was retired is still named (#1908), and one whose answer was lost is saved once it is read (#1946). PR-B1 names a retired template, and settles a lost answer for every form it moves. PR-B2 names a retired category or manufacturer.
 
 - [ ] 2.3 Move each form, in the PR that [the design](design.md#how-the-forms-move) names, and give the Part decision a base, also when it is saved unchanged.
 
