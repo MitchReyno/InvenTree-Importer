@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
-import { useReportDirty } from '#/navigation/useReportDirty'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
   DRAFT_KIND_LABELS,
@@ -22,7 +21,8 @@ import {
   type DraftField,
   type DraftText,
 } from '#/records/catalogue-drafts'
-import { SaveRow, useRecordSave, type Save } from './draft'
+import { SaveRow, useRecordSave, useShownAtPick, type Save } from './draft'
+import { useUnsaved } from './useUnsaved'
 
 type Draft = CaptureCatalogueDraftRecordDto
 
@@ -56,18 +56,11 @@ function useDraftEdits(saved: Draft | undefined, report: (dirty: boolean) => voi
     setEdits(settled)
   }
   const dirty = isDirty(settled)
-  // A pick still being read is unsaved, as in `useFieldDraft`.
-  const [reading, setReading] = useState(false)
-  const unsaved = dirty || reading
-  // A saved draft that catches up with the edits makes them clean with no event here.
-  useEffect(() => {
-    report(unsaved)
-  }, [unsaved, report])
-  useReportDirty(unsaved, report)
+  const { reading, tellEdited, setReading } = useUnsaved(dirty, report)
 
   function update(next: DraftEdits) {
     setEdits(next)
-    report(isDirty(next) || reading)
+    tellEdited(isDirty(next))
   }
 
   return { edits: settled, dirty, update, reading, setReading }
@@ -82,6 +75,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
   const saved = draftOf(batch, draftId)
   const { edits, dirty, update, reading, setReading } = useDraftEdits(saved, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
+  const [atPick, onReading] = useShownAtPick(saved, setReading)
   const [invalid, setInvalid] = useState('')
   if (!saved) {
     return <Small>This draft was retired.</Small>
@@ -91,9 +85,9 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
   const shown = draftTextWith(saved, edits)
   const conflicts = draftConflicts(edits, batch, saved)
 
-  const type = (patch: Partial<DraftText>) => {
+  const type = (patch: Partial<DraftText>, over = saved) => {
     setInvalid('')
-    update(editDraft(edits, saved, patch))
+    update(editDraft(edits, saved, patch, over))
   }
 
   async function saveDraft() {
@@ -179,9 +173,8 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
             exclude={{ draft_id: saved.draft_id, kind: 'category' }}
             value={shown.parent}
             disabled={off}
-            onReading={setReading}
-            // TODO(#1863): made over the parent saved once it was read, not the one picked over.
-            onChange={(value) => type({ parent: value })}
+            onReading={onReading}
+            onChange={(value) => type({ parent: value }, atPick)}
           />
           {changed('parent')}
         </>

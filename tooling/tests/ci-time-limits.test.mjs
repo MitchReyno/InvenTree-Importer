@@ -14,27 +14,35 @@ const STEP_MINUTES = 20
 const JOB_MINUTES = 30
 const OTHER_JOB_MINUTES = 10
 const CASE_MS = 120_000
-// Jobs that do deep work past the common limits, as step and job minutes.
+// A job that also runs its seeded files at the deep counts, in a step of its own, and its limits.
+const ALSO_DEEP = ['frontend-other', 'frontend-component', 'intake-packages', 'unit']
+const ALSO_DEEP_STEP_MINUTES = 30
+const ALSO_DEEP_JOB_MINUTES = '${{ inputs.deep && 60 || 30 }}'
+// Jobs that do only deep work, as step and job minutes.
 const DEEP_JOBS = {
-  unit: ['${{ inputs.deep && 30 || 20 }}', '${{ inputs.deep && 40 || 30 }}'],
-  'frontend-component': ['${{ inputs.deep && 30 || 20 }}', '${{ inputs.deep && 40 || 30 }}'],
   'contracts-deep': [40, 50],
   'integration-deep': [50, 60],
   'functional-deep': [50, 60],
 }
 
+const ONLY_DEEP = '${{ inputs.deep }}'
+
 // A command that runs tests, against one that prepares or reports on a run.
 const RUNS_TESTS =
-  /\bpytest\b|\btest:[\w-]+|intake-server run "\$TIER_SCRIPT"|vitest-projects\.cjs|e2e\/scripts\/ci\.cjs|check:request-targets|run-test-files\.cjs/
+  /\bpytest\b|\btest:[\w-]+|intake-server run "\$TIER_SCRIPT"|vitest-projects\.cjs|e2e\/scripts\/ci\.cjs|check:request-targets|run-test-files\.cjs|deep-unit\.cjs run/
 
 test('every step that runs tests has one hang limit, and its job a longer one', () => {
   const testJobs = []
   for (const file of ['test.yml', 'intake-tests.yml']) {
     for (const [id, job] of Object.entries(jobsOf(file))) {
       const steps = job.steps.filter((step) => RUNS_TESTS.test(step.run ?? ''))
-      const [stepMinutes, jobMinutes] = DEEP_JOBS[id] ?? [STEP_MINUTES, JOB_MINUTES]
+      const [stepMinutes, jobMinutes] = DEEP_JOBS[id] ?? [
+        STEP_MINUTES,
+        ALSO_DEEP.includes(id) ? ALSO_DEEP_JOB_MINUTES : JOB_MINUTES,
+      ]
       for (const step of steps) {
-        assert.equal(step['timeout-minutes'], stepMinutes, `${file} ${id}: ${step.name}`)
+        const minutes = step.if === ONLY_DEEP ? ALSO_DEEP_STEP_MINUTES : stepMinutes
+        assert.equal(step['timeout-minutes'], minutes, `${file} ${id}: ${step.name}`)
       }
       const minutes = steps.length > 0 ? jobMinutes : OTHER_JOB_MINUTES
       assert.equal(job['timeout-minutes'], minutes, `${file} ${id}`)
@@ -83,6 +91,19 @@ test('one case has the same hang limit in every kind of test, and the deep one e
   )) {
     assert.equal(Number(milliseconds), CASE_MS)
   }
+})
+
+test('Test speed judges a deep run, whose deep passes write nothing the timings or coverage read', () => {
+  const jobs = { ...jobsOf('test.yml'), ...jobsOf('intake-tests.yml') }
+  for (const id of ALSO_DEEP) {
+    const deep = jobs[id].steps.filter((step) => step.run?.includes('deep-unit.cjs run'))
+    assert.equal(deep.length, 1, id)
+    assert.equal(deep[0].if, ONLY_DEEP, id)
+    assert.equal(deep[0].env, undefined, id)
+  }
+  const { 'test-speed': speed } = jobsOf('ci.yml')
+  assert.doesNotMatch(speed.if, /outputs\.deep/)
+  assert.match(speed.if, /outputs\.new-seeds != 'true'/)
 })
 
 test('budgets are judged in the Test speed job alone, which waits for every test job', () => {

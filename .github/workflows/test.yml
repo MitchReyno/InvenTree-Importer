@@ -99,10 +99,11 @@ jobs:
     # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
     if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # Sequence and property tests run the pinned ci counts, or ten times them in a deep run.
+    timeout-minutes: ${{ inputs.deep && 60 || 30 }}
+    # Sequence and property tests run the pinned ci counts, which the timings and coverage come
+    # from. A deep run then repeats those tests at ten times them.
     env:
-      TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
+      TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -127,11 +128,22 @@ jobs:
         env:
           COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
         run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --except component 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The files whose counts depend on the profile, again and untimed: ten times the work would
+      # read as slow tests.
+      - name: Seeded tests at the deep counts
+        if: ${{ inputs.deep }}
+        timeout-minutes: 30
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
+        run: node tooling/test-placement/deep-unit.cjs run frontend "$RUNNER_TEMP/test-reports/vitest.json" 2>&1 | tee "$RUNNER_TEMP/deep.log"
+      - name: Every harness ran at the deep counts
+        if: ${{ inputs.deep }}
+        run: node tooling/test-placement/deep-unit.cjs compare "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/deep.log"
       # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
-        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
@@ -186,14 +198,14 @@ jobs:
     # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
     if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.deep && 40 || 30 }}
+    timeout-minutes: ${{ inputs.deep && 60 || 30 }}
     strategy:
       # Let both shards finish, so each leaves its timings and coverage.
       fail-fast: false
       matrix:
         shard: [1, 2]
     env:
-      TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
+      TEST_PROFILE: ci
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -207,18 +219,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/test-reports"
           node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
       - name: Test
-        timeout-minutes: ${{ inputs.deep && 30 || 20 }}
+        timeout-minutes: 20
         # Named, so that a failure before the pipe fails the step.
         shell: bash
         env:
           COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
           SHARD: ${{ matrix.shard }}/2
         run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --only component --shard "$SHARD" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The files whose counts depend on the profile, again and untimed: ten times the work would
+      # read as slow tests.
+      - name: Seeded tests at the deep counts
+        if: ${{ inputs.deep }}
+        timeout-minutes: 30
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
+        run: node tooling/test-placement/deep-unit.cjs run frontend "$RUNNER_TEMP/test-reports/vitest.json" 2>&1 | tee "$RUNNER_TEMP/deep.log"
+      - name: Every harness ran at the deep counts
+        if: ${{ inputs.deep }}
+        run: node tooling/test-placement/deep-unit.cjs compare "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/deep.log"
       # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
-        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/deep.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
@@ -286,7 +309,7 @@ jobs:
     # A draft skips this suite, including its deep contract run. Marking ready runs it.
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.deep && 60 || 30 }}
     # Sequence and property tests run the pinned ci counts.
     env:
       TEST_PROFILE: ci
@@ -316,7 +339,7 @@ jobs:
         run: pnpm --filter @invimport/test-kit typecheck
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
-      # Each package's tests run once, a level at a time. A level whose kind is switched on
+      # The usual pass runs each package's tests once, a level at a time. A level whose kind is switched on
       # measures coverage into coverage/, which the Coverage job gathers; an empty directory name
       # measures nothing. The unit level is timed whole for its elapsed gate: the reports time
       # cases only. The test kit keeps one file on the built-in runner, which reports through
@@ -326,7 +349,6 @@ jobs:
         # Named, so that a failure before the pipe fails the step.
         shell: bash
         env:
-          TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
           UNIT_COVERAGE: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage', github.workspace) || '' }}
         run: >-
           node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
@@ -334,13 +356,24 @@ jobs:
           "media-decoder test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/media-decoder-unit.json TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/media-decoder/unit/tests} pnpm --filter @invimport/media-decoder test:unit"
           "test-kit test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/test-kit-unit.json TEST_JUNIT=$RUNNER_TEMP/test-reports/test-kit.xml TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/test-kit/unit/tests} pnpm --filter @invimport/test-kit test:unit"
           2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The files whose counts depend on the profile, again and untimed: ten times the work would
+      # read as slow tests.
+      - name: Test the packages' seeded files at the deep counts
+        if: ${{ inputs.deep }}
+        timeout-minutes: 30
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
+        run: node tooling/test-placement/deep-unit.cjs run contracts "$RUNNER_TEMP/test-reports/contracts-unit.json" media-decoder "$RUNNER_TEMP/test-reports/media-decoder-unit.json" test-kit "$RUNNER_TEMP/test-reports/test-kit-unit.json" 2>&1 | tee "$RUNNER_TEMP/deep.log"
+      - name: Every harness ran at the deep counts
+        if: ${{ inputs.deep }}
+        run: node tooling/test-placement/deep-unit.cjs compare "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/deep.log"
       # Contracts' harnesses only: the test kit's own tests print lines for harnesses they imitate.
       # TODO(#1833): this also leaves out the test kit's own harness, test-kit/cleanup-scope.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
         run: |
-          grep -F '"harness":"contracts/' "$RUNNER_TEMP/tests.log" > "$RUNNER_TEMP/contracts.log"
+          grep -F '"harness":"contracts/' "$RUNNER_TEMP/deep.log" > "$RUNNER_TEMP/contracts.log"
           node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/contracts.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the executed tuples
         if: ${{ !cancelled() && inputs.deep }}
@@ -388,7 +421,7 @@ jobs:
       - name: Test guest egress policy
         timeout-minutes: 20
         run: pnpm test:deployment
-      # Every test file runs once, under the runner that owns it; the timings step reads the list.
+      # The usual pass runs every test file once, under the runner that owns it; the timings step reads the list.
       - name: Test file collection
         run: node tooling/test-placement/node-collection.cjs --write "$RUNNER_TEMP/test-reports/node-collection.json"
       # Fails when a file of these packages is in no report, so this one is not best effort.

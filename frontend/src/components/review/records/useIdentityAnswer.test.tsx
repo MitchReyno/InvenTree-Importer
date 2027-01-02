@@ -10,7 +10,7 @@ import type {
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
-import { fixtureScope, render } from '#/test/render'
+import { render } from '#/test/render'
 import {
   IDENTITY_IDS,
   identityBatch,
@@ -263,7 +263,7 @@ describe('useIdentityAnswer', () => {
 
     const catalogue = categoryCatalogue(
       [inInventree('81', 'Optoelectronics/LEDs')],
-      fixtureScope.targetContextId,
+      identityBatch(),
     )
     render(<Open />, { clients: { catalogue } })
     const lines = screen.getByRole('group', { name: 'Answer: identity' })
@@ -304,7 +304,7 @@ describe('useIdentityAnswer', () => {
 
     const catalogue = categoryCatalogue(
       [inInventree('81', 'Optoelectronics/LEDs')],
-      fixtureScope.targetContextId,
+      identityBatch(),
     )
     const view = render(at(batch), {
       clients: { catalogue },

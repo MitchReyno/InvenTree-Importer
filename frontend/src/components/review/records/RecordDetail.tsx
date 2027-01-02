@@ -410,6 +410,7 @@ export function RecordDetail({
           report={reportFor(`${record.key}:proposed`)}
         />
       )}
+      {/* TODO(#1427): an unsaved choice is lost when only accepted agent values still use the record. */}
       {target?.kind === 'company' && (
         <CompanyEditor
           batch={batch}

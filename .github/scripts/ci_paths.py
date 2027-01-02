@@ -36,6 +36,8 @@ DEEP_INPUTS = {
     ".github/workflows/intake-tests.yml",
     ".github/workflows/test.yml",
     "intake-server/tests/deep-files.json",
+    # This one picks the unit and component files a deep run repeats.
+    "tooling/test-placement/deep-unit.cjs",
 }
 # What the contracts' whole validation comparison can break on. `src/index.ts` is left out: most of
 # its changes register a schema, which the sampled comparison covers.

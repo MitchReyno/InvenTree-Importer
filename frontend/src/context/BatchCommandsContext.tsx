@@ -1,6 +1,11 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import type { CaptureEdit, CaptureObserve, FieldAnswerCommand } from '#/capture/types'
+import type {
+  CaptureEdit,
+  CaptureEditOrUnknown,
+  CaptureObserve,
+  FieldAnswerCommand,
+} from '#/capture/types'
 
 /** The batch's review can't be read, so nothing typed from it can be saved yet. */
 export interface ReviewReadFailure {
@@ -13,6 +18,8 @@ export interface BatchCommands {
   edit: CaptureEdit
   /** Answers a quantity or stock-field question; resolves false when it was not saved. */
   answerField: FieldAnswerCommand
+  /** `edit`, but null rather than false when this edit may have been applied: its answer was lost. */
+  editOrUnknown: CaptureEditOrUnknown
   observe: CaptureObserve
   /** Why the latest command was not saved, for a dialog that covers the page's own message. */
   problem: string

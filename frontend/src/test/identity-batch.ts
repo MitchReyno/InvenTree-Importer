@@ -1,11 +1,13 @@
 import { AGENT_LOT, captureSnapshot } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { fixtureScope } from './scope'
 
 /** IDs for identity-answer fixtures; the counter keeps them stable in each test file. */
 export const identityId = (n: number) =>
   `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
-const context = identityId(3)
+/** The target the page is connected to, which a batch's own must be (`requireCurrentTargetContext`). */
+const context = fixtureScope.targetContextId
 
 export const IDENTITY_IDS = {
   lot: identityId(101),

@@ -14,9 +14,10 @@ import {
   specOf,
 } from '#/records/model'
 import { Small } from '#/components/ui'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
 import { PartsJoined } from './PartsJoined'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { SaveRow, useDraft, useRecordSave, useShownAtPick, type Save } from './draft'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -36,7 +37,7 @@ type Draft = {
 
 /** Maps a template to another across every Part using it, with a mapping per category. */
 export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset] = useDraft<Draft>(
+  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<Draft>(
     { template: '', mappings: {}, exclude: [] },
     report,
   )
@@ -59,13 +60,15 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   })
   const leftOut = [...inDraftCategory, ...onDraftLink]
   const reached = partIds.filter((id) => !leftOut.includes(id))
-  const seen = draft.parts ?? reached
+  const [shown, onReading] = useShownAtPick(reached, setReading)
+  const seen = draft.parts ?? shown
 
   // An emptied choice is no draft; any other keeps the Parts it was shown as reaching.
   const edit = (next: Draft) =>
     next.template || next.exclude.length ? setDraft({ ...next, parts: seen }) : reset()
 
-  const joined = busy ? [] : reached.filter((id) => !seen.includes(id))
+  const edited = draft.template !== '' || draft.exclude.length > 0
+  const joined = busy || !edited ? [] : reached.filter((id) => !seen.includes(id))
   const categories = [
     ...new Map(
       partIds.flatMap((id) => {
@@ -107,14 +110,17 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
 
   return (
     <>
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind="parameter_template"
         label="Use another template"
         clearable
-        noun="templates"
-        placeholder="Choose an observed template…"
+        placeholder="Choose a template…"
         choices={templates.map((item) => ({ value: item.id, label: item.label }))}
+        exclude={[pk]}
         value={draft.template}
         disabled={disabled || busy}
+        onReading={onReading}
         onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
@@ -132,7 +138,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               })),
             ]}
             value={draft.mappings[category] ?? ''}
-            disabled={disabled || busy}
+            disabled={disabled || busy || reading}
             onChange={(value) =>
               setDraft({ ...draft, mappings: { ...draft.mappings, [category]: value } })
             }
@@ -163,7 +169,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
       <PartsJoined
         label="Parts using this template"
         parts={joined.map((id) => partName(batch, id))}
-        disabled={disabled || busy}
+        disabled={disabled || busy || reading}
         onKeep={() => setDraft({ ...draft, parts: reached })}
         onTake={reset}
       />
@@ -180,7 +186,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         </Small>
       )}
       <SaveRow
-        disabled={disabled || !template || joined.length > 0}
+        disabled={disabled || reading || !template || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

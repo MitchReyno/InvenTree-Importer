@@ -877,7 +877,7 @@ test('a reload that began before a record was read keeps the choice of it', asyn
         records: {
           read: async () => (recordReads.shift() ?? (async () => batchRecords(after)))(),
         } as unknown as RecordsClient,
-        catalogue: recordCatalogue([mouser], fixtureScope.targetContextId),
+        catalogue: recordCatalogue([mouser], before),
       },
     },
   )
