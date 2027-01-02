@@ -26,9 +26,7 @@ After this change:
 | [#1908](https://github.com/MitchReyno/InvenTree-Importer/issues/1908) | A choice goes blank when the new record it names is retired        | PR-B       |
 | [#1931](https://github.com/MitchReyno/InvenTree-Importer/issues/1931) | Some picks are never counted as unsaved                            | PR-C, PR-F |
 | [#1905](https://github.com/MitchReyno/InvenTree-Importer/issues/1905) | Unsaved work in a lot is lost when another tab retires the lot     | PR-E       |
-| [#1933](https://github.com/MitchReyno/InvenTree-Importer/issues/1933) | Renaming a photo group replaces a name another tab just gave it    | PR-G       |
 | [#1698](https://github.com/MitchReyno/InvenTree-Importer/issues/1698) | Saving one thing on Processing drops what is typed elsewhere there | PR-H       |
-| [#1404](https://github.com/MitchReyno/InvenTree-Importer/issues/1404) | Batch defaults offers no Try again                                 | PR-I       |
 
 \#1676 and #1694 belong to the trial. #1531, #1863, #1427 and #1476 are fixed, and their rules carry over.
 
@@ -36,22 +34,23 @@ After this change:
 
 What five fixes taught:
 
-| Fix          | What went wrong                                                          | What it means here                                                                    |
-| ------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| #1531, #1863 | A choice was saved over a newer value, or a refused save looked accepted | The edit carries its base, and a save has three results: saved, refused and not known |
-| #1427, #1476 | A form lost unsaved work, or stayed empty, when its subject went         | Whether a form stays depends only on whether it holds an edit                         |
-| #1900        | A form reported "unsaved", and nothing took it back                      | "Unsaved" is worked out, never reported                                               |
-| #1905        | The parent closed the form, though the form knew it had unsaved work     | The edit must live above the form                                                     |
-| #1676, #1694 | The page's own idea of "newest" decided what was written                 | The page says what it replaces, and the server decides                                |
+| Fix          | What went wrong                                                        | What it means here                                            |
+| ------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| #1863        | A record still being read was saved over a newer value, without asking | The edit starts at the pick, and carries its base from then   |
+| #1531        | A refused save looked accepted, found while its pickers were fixed     | A save has three results: saved, refused and not known        |
+| #1427, #1476 | A form lost unsaved work, or stayed empty, when its subject went       | Whether a form stays depends only on whether it holds an edit |
+| #1900        | A form reported "unsaved", and nothing took it back                    | "Unsaved" is worked out, never reported                       |
+| #1905        | The parent closed the form, though the form knew it had unsaved work   | The edit must live above the form                             |
+| #1676, #1694 | The page's own idea of "newest" decided what was written               | The page says what it replaces, and the server decides        |
 
 What the code does today, by search at `d2ba31bf0`. [The design](design.md#every-holder-today) has the full list.
 
 - 17 mechanisms hold 40 edits to saved values. Two kinds of pick, in five places, are never counted as unsaved.
 - Props and callbacks that pass "unsaved" up the page appear on 173 lines.
-- The server compares a value for most Records fields, stock details and regions. For a lot's quantity, location and Part, a Part's whole choice, a group's name and a region's readings it compares only the revision of the whole batch or its files.
-- On Processing and Review an unsaved edit anywhere stops the page from taking a newer batch.
+- The server compares a value for most Records fields, stock details and regions. For a lot's quantity, location and Part, a Part's whole choice, a group's name, a file's note and a region's readings it compares only the revision of the whole batch or its files.
+- An unsaved edit stops the page from taking newer values: the batch on Processing, Review and Capture's settings, and the files wherever they are shown. That protects the edit, and hides what changed.
 
-Not verified: #1905, #1908, #1931 and #1933 were found by reading the code. Each is reproduced with a failing test before its fix.
+Not verified: #1905, #1908 and #1931 were found by reading the code. Each is reproduced with a failing test before its fix.
 
 ## Scope and non-goals
 
@@ -60,7 +59,7 @@ In scope: every form on a batch page that replaces a saved value, the page's lis
 Not in scope:
 
 - Sending a command once after a lost reply when it isn't an edit: #1695, #1855 and #1561.
-- The agents settings page and the InvenTree token. The first has one form with its own rule, and the second can't be read back, so there is nothing to compare.
+- The settings pages. Agents has one form with its own rule. The InvenTree token can't be read back, so there is nothing to compare. Batch defaults isn't on a batch page, and its server has no key to try a save again with, so #1404 gets a fix of its own.
 - Bulk edit and Restructure. They compare a preview, which is the right check for many lots at once. They only join the list of unsaved work.
 - Files selected to group or move, which aren't a value.
 - Keeping unsaved edits through a browser reload, as now.
@@ -70,13 +69,13 @@ Not in scope:
 
 Checked 2027-01-02.
 
-| Option and relevant version                                                    | Goal fit and strengths                                                                                | Limitations, risks and total adoption cost                                                                                       | Primary evidence and date checked                                                              | Unknowns / proof of fit                                          |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| One store over the trial's rule (recommended)                                  | One answer for every form. An edit outlives its form. The page and the server run the same comparison | Every form moves, in nine PRs. Old and new ways exist together meanwhile                                                         | `contracts/src/replaced-value.ts` on the trial's branch, `frontend/src/records/field-draft.ts` | Whether it makes forms smaller. The first stop point measures it |
-| Server comparison only, and leave the forms                                    | Nothing can be saved over an unseen value. Three PRs                                                  | Fixes only #1933 here. Lost edits, blank choices and wrong "unsaved" remain, and the next form is an eighteenth way              | The server's checks, listed in the design                                                      | None                                                             |
-| One hook in each form, and no store                                            | Smaller first step. Close to `useFieldDraft` now                                                      | The edit still goes when its form does, so #1698 and #1905 each need more. "Unsaved" still has to be passed up                   | `useKeptForm`, which needed 15 review rounds to keep forms open                                | None                                                             |
-| React Hook Form's `values` with `keepDirtyValues` (in use here for some forms) | Keeps typed fields when new values arrive                                                             | It doesn't say that the value under a typed field changed, and its state goes with the form                                      | [useForm](https://react-hook-form.com/docs/useform), since 7.41.0                              | None                                                             |
-| TanStack DB                                                                    | A change carries the original item, and a manual transaction can hold a draft                         | A new data layer under every read. Its guide describes no check that the original changed since, so the rule would still be ours | [Mutations](https://tanstack.com/db/latest/docs/guides/mutations)                              | Not tried. Its release status wasn't checked                     |
+| Option and relevant version                                                    | Goal fit and strengths                                                                                    | Limitations, risks and total adoption cost                                                                                       | Primary evidence and date checked                                                              | Unknowns / proof of fit                                          |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| One store over the trial's rule (recommended)                                  | One answer for every form. An edit outlives its form. The page and the server run the same comparison     | Every form moves, in nine PRs. Old and new ways exist together meanwhile                                                         | `contracts/src/replaced-value.ts` on the trial's branch, `frontend/src/records/field-draft.ts` | Whether it makes forms smaller. The first stop point measures it |
+| Server comparison only, and leave the forms                                    | Nothing can be saved over an unseen value. Three PRs. Unrelated changes still refuse a save on some forms | Fixes none of the issues above. Lost edits, blank choices and wrong "unsaved" remain, and the next form is an eighteenth way     | The server's checks, listed in the design                                                      | None                                                             |
+| One hook in each form, and no store                                            | Smaller first step. Close to `useFieldDraft` now                                                          | The edit still goes when its form does, so #1698 and #1905 each need more. "Unsaved" still has to be passed up                   | `useKeptForm`, which needed 15 review rounds to keep forms open                                | None                                                             |
+| React Hook Form's `values` with `keepDirtyValues` (in use here for some forms) | Keeps typed fields when new values arrive                                                                 | It doesn't say that the value under a typed field changed, and its state goes with the form                                      | [useForm](https://react-hook-form.com/docs/useform), since 7.41.0                              | None                                                             |
+| TanStack DB                                                                    | A change carries the original item, and a manual transaction can hold a draft                             | A new data layer under every read. Its guide describes no check that the original changed since, so the rule would still be ours | [Mutations](https://tanstack.com/db/latest/docs/guides/mutations)                              | Not tried. Its release status wasn't checked                     |
 
 Recommended: the store. The server-only option is the real alternative, and it is also what remains if this stops early, because PR-D and the server half of PR-F and PR-G stand alone.
 
@@ -101,7 +100,7 @@ The trial's first PR must merge first, since it adds the shared rule. The moves 
 The owner's choices, each with what the plan assumes:
 
 1. **When another tab changed the same value:** one notice on every form, "Saved as X since you began. **Keep mine** or **Use the saved one**". Assumed yes. Some forms now say "Save again to replace", without showing the newer value.
-2. **When another tab changed something else in the batch:** the save goes through by itself. Assumed yes, and it is so now on most forms. The batch settings ask, and would stop asking in PR-I.
+2. **When another tab changed something else in the batch:** the save goes through by itself. Assumed yes, and it is so now on most forms. The batch settings ask, and would stop if their form moves in PR-I.
 3. **While something is unsaved:** the rest of the page shows the newest batch. Assumed yes. Now Processing and Review stay on the older one.
 4. **A form with several values, where one changed elsewhere:** nothing is saved until the operator answers for that one. Assumed yes. The other way saves the rest at once, and leaves the form half saved.
 5. **Leaving a lot or a record with something unsaved:** the page asks, as now. The store could keep the edit for later instead. Assumed no, because an edit nobody can see is easy to forget.
