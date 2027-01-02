@@ -12,7 +12,7 @@ import {
   status,
   sentAttempt,
 } from '#/test/session-history'
-import { ConversationRow, type ConversationRowProps } from './ConversationRow'
+import { ConversationRow, type ConversationRowProps, type QuestionRow } from './ConversationRow'
 
 const context = { batchId: H.batch, jobId: H.job, step: 'research' as const }
 
@@ -31,11 +31,18 @@ test('a message is the operator’s, and a reply the step’s agent’s', () => 
 
 test('a question is answered in place only where the page gives a form', () => {
   const asked = question(1, 1)
-  const answerForm = vi.fn(() => <form aria-label="Answer" />)
+  const answerForm = vi.fn((_id: string, row: QuestionRow) => (
+    <>
+      {row.closed}
+      <form aria-label="Answer" />
+    </>
+  ))
   const card = show(entry(asked), { answerForm }).querySelector('[data-question-card]')!
   expect(card).toHaveAttribute('data-question-card', H.question)
   expect(card).toContainElement(screen.getByRole('form', { name: 'Answer' }))
-  expect(answerForm.mock.calls).toEqual([[H.question]])
+  expect(answerForm.mock.calls.map(([id]) => id)).toEqual([H.question])
+  // The form's owner decides whether the entry's own row shows.
+  expect(card).toHaveTextContent(asked.summary)
   expect(show(entry(asked)).querySelector('[data-question-card]')).toBeNull()
 })
 

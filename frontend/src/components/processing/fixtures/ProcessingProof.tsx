@@ -17,7 +17,7 @@ import { GlobalStyle } from '#/components/GlobalStyle'
 import { Masthead } from '#/components/masthead/Masthead'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { AgentSessions } from '#/components/agents/AgentSessions'
-import { fixtureActivity, fixtureBrief, fixtureHistory } from './session-history'
+import { fixtureActivity, fixtureBrief, fixtureHistory, packetQuestion, PACKET_ASKED_AT } from './session-history'
 import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './question-figures'
 import { sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
 import { heyyySessions } from '#/components/agents/fixtures/heyyy'
@@ -300,45 +300,9 @@ const steppedQuestion = () => ({
   subject_id: lot(1),
   session_history: true,
   schema_version: 'bench-intake-question/2',
-  fields: ['identity', 'quantity'],
-  title: 'About the 10 kΩ packets',
-  reason: 'Same MPN on both labels, but the date codes differ (2341 and 2407).',
-  asked_at: '2026-11-06T09:02:00.000Z',
+  asked_at: PACKET_ASKED_AT,
   figures: packetLabelFigures,
-  steps: [
-    {
-      id: 'same_part',
-      prompt: 'Are packets A and B the same Part?',
-      assumption: 'Treating them as the same Part.',
-      answer: {
-        kind: 'choice',
-        options: [
-          { id: 'same', label: 'Yes, same Part', detail: 'RES-0144, two lots' },
-          { id: 'different', label: 'No, different Parts' },
-        ],
-        other: true,
-      },
-    },
-    {
-      id: 'left',
-      prompt: 'How many are left in packet B?',
-      assumption: 'An estimated 380, from the “~380 left” label.',
-      answer: { kind: 'number' },
-    },
-    {
-      id: 'place',
-      prompt: 'Where should packet B go?',
-      assumption: 'Drawer R3, with packet A.',
-      answer: {
-        kind: 'choice',
-        options: [
-          { id: 'r3', label: 'Drawer R3', detail: 'with packet A' },
-          { id: 'r4', label: 'Drawer R4' },
-        ],
-        other: true,
-      },
-    },
-  ],
+  ...packetQuestion,
 })
 
 /** Research's one-step choice between two variants. */

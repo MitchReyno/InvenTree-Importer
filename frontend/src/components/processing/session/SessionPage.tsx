@@ -32,6 +32,7 @@ import {
   usePendingSendKey,
   usePendingSends,
 } from '#/processing/pending-sends'
+import type { ConversationRowProps } from './ConversationRow'
 import { SessionConversation } from './SessionConversation'
 import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
@@ -66,7 +67,7 @@ type Props = {
   isLot: (id: string | null) => boolean
   /** The batch's agents are paused, so a lot's queued work reads Paused. */
   paused?: boolean
-  answerForm: (questionId: string) => ReactNode
+  answerForm: NonNullable<ConversationRowProps['answerForm']>
   /** The answered questions its sessions asked, from every lot, folded below the open ones. */
   answered?: (attemptIds: ReadonlySet<string>) => ReactNode
   /** The questions a session's lots still wait on, leaving out those this tab answered. */
@@ -107,7 +108,9 @@ export function SessionPage(props: Props) {
     if (reveal === null) {
       return
     }
-    const target = document.getElementById(reveal)
+    const target =
+      document.getElementById(reveal) ??
+      document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(reveal)}"]`)
     openEnclosing(target)
     const focusable = target?.querySelector<HTMLElement>(':scope > summary') ?? target
     focusable?.scrollIntoView?.({ block: 'center' })
