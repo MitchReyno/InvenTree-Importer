@@ -48,3 +48,4 @@
 - 2027-01-02T17:40+11:00, PR-A round 3, a fresh Claude Opus 5.6 on 491b63f4f: nothing blocking, 5 smaller.
   - `Pre-existing`, left for PR-B under #1676: instructions put back while the conflict waits, or while Keep reads, are still sent over the newer ones by Keep. The queue keeps any draft during a conflict. PR-B needs a regression for both moments.
   - `Introduced`, all fixed: two guides named the wrong scope or owner, the tests' stand-in for the server gave unchanged records a new version, and some panel tests showed a review at a revision the page would never pass.
+- 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are in a commit of their own, from `main`, so that `edit-saved-values-one-way` can take them before PR-B is ready.
