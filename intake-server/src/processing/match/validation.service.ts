@@ -394,7 +394,8 @@ export type ValidationFinding =
  * Part the outcome didn't cover, a covered Part's stock that is new or whose quantity changed,
  * an add-stock target no longer found, or an approval of the lot's original contribution blocks.
  * Only a new Part decision may be validated without a strong key, besides the operator's choice
- * of an existing Part, which blocks only when that Part can't be read or is gone.
+ * of an existing Part. That blocks when the Part can't be read or is gone, and for a lot with photos
+ * also when it is inactive.
  */
 export function validationFindings(
   standing: Pick<

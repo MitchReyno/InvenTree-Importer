@@ -78,7 +78,15 @@ describe('questions', () => {
     const found = { keys: [], candidates: [same], notes: [], capture_part: OWN }
     const { reason } = matchQuestion('candidates', 'Packet A', found)
 
-    assert.include(reason, 'This lot is on Red LED in Capture')
+    // The page shows the first line alone.
+    const [first] = reason.split('\n')
+    assert.include(first, 'This lot is on Red LED in Capture')
+    const third = partCandidate({ part: { pk: OWN.pk, name: OWN.name, has_image: false } })
+    const many = { ...found, candidates: [same, same, third] }
+    assert.include(
+      matchQuestion('candidates', 'Packet A', many).reason,
+      'one of the Parts Match found',
+    )
     assert.deepEqual(
       questionOptions('candidates', found)
         .slice(0, 2)

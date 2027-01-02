@@ -132,15 +132,18 @@ A decision to fill what's missing doesn't stay, and Match asks again, saying why
 
 Match asks about a lot on an existing Part when its search finds nothing, finds other Parts, or has nothing to search with. Add stock was offered only for Parts that search found, so the operator couldn't keep the Part they had chosen (#1936).
 
-- The search reads the Part the lot is on in Capture when it didn't find it, and keeps it in its result as `capture_part`. The question then offers add stock to it, says the lot is on it and says why Match asks. The option is first, as it is the operator's own choice. An answer with Something else, a new Part or a found Part works as before.
+- The search reads the Part the lot is on in Capture when it didn't find it, and keeps it in its result as `capture_part`. The question then offers add stock to it, says the lot is on it and says why Match asks. That comes in the reason's first line, the only one the page shows. The option is first, as it is the operator's own choice. An answer with Something else, a new Part or a found Part works as before.
 - A failed read of that Part makes the search unavailable, as any other failed read does.
 - Settlement and Decide again drop the Part when Capture has the lot on another by then. An answer is refused once the lot's binding has changed, by the rule every answer follows. A Part chosen in another target context is never read, since its number means another Part here.
-- A Part that is gone from InvenTree, or inactive, isn't offered, and the question says so. If that happens after the answer, validation blocks the lot and Check again asks.
+- That offer isn't made for a Part that is gone from InvenTree or inactive, and the question says so. If that happens after the answer, validation blocks the lot and Check again asks. It asks too about a Part chosen in Capture for a lot without photos, once that Part is gone. Before, each search of such a lot ended as if InvenTree couldn't be read.
+- A Part the search finds and offers is offered whether it is active or not, as before (#1962).
 - The answer is the operator's own choice: its Part isn't among those the decision covers, which is also true of a Part chosen in Capture with no search. `operatorsChoice` works that out, so nothing new is stored. Such a decision is kept while the search finds the same, and asked again when it finds more.
 - Validation repeats the search as for any decision, and reads the chosen Part by itself, as no search finds it.
 - The Part is read for whether it can be used, not for stock that already has the lot's batch code. A Part chosen in Capture isn't either.
 - Only adding stock is offered. Filling what's missing needs what the Part lacks, which Match reads for Parts it found.
 - A step has room for six options. With two found Parts that both lack something, the option to fill the second goes. The lot can still be added to it.
+
+A Part moved away and back while one search runs can leave a question without it, as the search read the other one. Check again offers it (#1963).
 
 A question an amendment opened makes no search, so it reads no Part and offers none.
 
@@ -158,6 +161,8 @@ Not built. It takes away questions, so it waits for the operator's agreement.
   - The search by those keys finds no other Part, no lot in another batch and no stock with the lot's batch code.
   - The reading isn't one that Match holds for the operator to settle first, such as a value of low confidence.
 - **The reading is compared also where Match doesn't search with it.** A lot with an MPN of the operator's keeps it, and Examine's reading isn't searched. Today the early question hides a reading that contradicts it. So when Examine publishes, its reading is compared with their Part by the same rule. Without this the first point isn't safe and mustn't ship.
+- **Nothing is prepared before Examine has read the photos.** The early question holds the lot today. In its place, preparation has to wait while photos that the lot gained are still to be read.
+- **A New Part decision** is confirmed when a search by Examine's keys, read in full, finds nothing. If it finds anything, or Examine reads nothing to search with, Match asks.
 
 ## State, authority and failure behavior
 

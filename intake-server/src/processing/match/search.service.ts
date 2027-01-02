@@ -439,7 +439,9 @@ async function candidate(
   supplierPk: string | undefined,
   deadline: number,
   scope: CandidateScope,
-): Promise<{ candidate: MatchPartCandidateDto; identity: PartIdentity } | undefined> {
+): Promise<
+  { candidate: MatchPartCandidateDto; identity: PartIdentity; active: boolean } | undefined
+> {
   // A Part the list named but its own read can't find is gone: never offered to add stock to.
   const part = await single(withinBudget(reader.part(hit.part.pk), deadline))
   if (!part) {
@@ -474,6 +476,7 @@ async function candidate(
       [...hit.makers, ...(gaps?.companyParts?.makers.rows ?? [])],
       gaps?.companyParts?.makers.count,
     ),
+    active: part.active,
   }
 }
 
@@ -668,6 +671,14 @@ async function contributionHit(
   return contributionHitOf(approvals, reader)
 }
 
+/** What a search found in InvenTree and the other batches. */
+interface Candidates {
+  candidates: MatchCandidateDto[]
+  identities: PartIdentity[]
+  /** The Parts among them that InvenTree marks as inactive. */
+  inactive: string[]
+}
+
 /**
  * The InvenTree Parts a request's strong keys find, each with what it lacks and its stock with
  * the lot's batch codes, then the other batches' competing lots. A question keeps five Parts with
@@ -681,7 +692,7 @@ export async function remoteCandidates(
   request: MatchRequest,
   deadline: number,
   scope: CandidateScope = QUESTION_SCOPE,
-): Promise<{ candidates: MatchCandidateDto[]; identities: PartIdentity[] } | 'unavailable'> {
+): Promise<Candidates | 'unavailable'> {
   try {
     const hits = new Map<string, Hit>()
     for (const key of searchedKeys(request.keys)) {
@@ -697,6 +708,7 @@ export async function remoteCandidates(
     // the next, so a live match is never dropped behind gone ones.
     const candidates: MatchCandidateDto[] = []
     const identities: PartIdentity[] = []
+    const inactive: string[] = []
     const limit = partCap(scope)
     for (const hit of ranked) {
       if (candidates.length >= limit) {
@@ -706,6 +718,9 @@ export async function remoteCandidates(
       if (found) {
         candidates.push(found.candidate)
         identities.push(found.identity)
+        if (!found.active) {
+          inactive.push(found.candidate.part.pk)
+        }
       }
     }
     const lots = await transaction(pool, (client) => competingLots(client, config, request))
@@ -733,7 +748,7 @@ export async function remoteCandidates(
         requireValidatedCandidate(found)
       }
     }
-    return { candidates, identities }
+    return { candidates, identities, inactive }
   } catch (error) {
     if (error instanceof Unavailable) {
       return 'unavailable'
@@ -779,7 +794,7 @@ async function partOnCapture(
   config: ProcessingConfig,
   reader: MatchReader | undefined,
   request: MatchRequest,
-  candidates: readonly MatchCandidateDto[],
+  { candidates, inactive }: Candidates,
   deadline: number,
 ): Promise<{ part: CapturePart; identities: PartIdentity[] } | 'unavailable' | undefined> {
   const { snapshot } = await transaction(pool, (client) =>
@@ -792,7 +807,8 @@ async function partOnCapture(
   }
   for (const candidate of candidates) {
     if (candidate.kind === 'part' && candidate.part.pk === pk) {
-      return { part: { ...candidate.part, state: 'active' }, identities: [] }
+      const state = inactive.includes(pk) ? 'inactive' : 'active'
+      return { part: { ...candidate.part, state }, identities: [] }
     }
   }
   const read = await chosenRead(reader, config, pk)
@@ -842,20 +858,22 @@ export function matchSearch(
     }
     if (request.chosen_part_pk) {
       const part = await chosenRead(reader, config, request.chosen_part_pk)
-      if (part?.kind !== 'found' || part.value.pk !== request.chosen_part_pk) {
+      if (part?.kind === 'found' && part.value.pk === request.chosen_part_pk) {
+        base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
+        base.capture_part = capturePart(part.value, part.value.active ? 'active' : 'inactive')
+        base.part_identities = await chosenIdentity(reader!, part.value.pk, clock.now() + budgetMs)
+        if (request.reason === 'operator_choice') {
+          return {
+            ...base,
+            searched: 'remote',
+            candidates: [],
+            verdict: 'none',
+          }
+        }
+      } else if (part?.kind !== 'not_found') {
         return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
       }
-      base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
-      base.capture_part = capturePart(part.value, part.value.active ? 'active' : 'inactive')
-      base.part_identities = await chosenIdentity(reader!, part.value.pk, clock.now() + budgetMs)
-      if (request.reason === 'operator_choice') {
-        return {
-          ...base,
-          searched: 'remote',
-          candidates: [],
-          verdict: 'none',
-        }
-      }
+      // One that is gone is searched for as any lot is, so the question has what was found.
     }
     const deadline = clock.now() + budgetMs
     const unavailable = {
@@ -870,14 +888,14 @@ export function matchSearch(
     }
     const found = strong
       ? await remoteCandidates(pool, config, reader!, request, deadline)
-      : { candidates: [], identities: [] }
+      : { candidates: [], identities: [], inactive: [] }
     if (found === 'unavailable') {
       return unavailable
     }
     const { candidates } = found
     const own = base.capture_part
       ? undefined
-      : await partOnCapture(pool, config, reader, request, candidates, deadline)
+      : await partOnCapture(pool, config, reader, request, found, deadline)
     if (own === 'unavailable') {
       return unavailable
     }

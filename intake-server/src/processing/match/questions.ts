@@ -147,6 +147,7 @@ export function candidateOptions(found: Found) {
   const options = ownPartOptions(found, parts)
   const named = [...(options.length ? [found.capture_part!] : []), ...parts]
   candidates.forEach((candidate, index) => {
+    // TODO(#1962): nothing says so when InvenTree marks this Part as inactive.
     options.push({
       id: `add_stock_${index + 1}`,
       label: addStockLabel(candidate.part, named),
@@ -265,7 +266,7 @@ const NOTHING_TO_SEARCH =
  * Why the lot's Part in Capture is asked about. A question stays open while photos leave or come
  * back, so the words have to be true of a lot with and without them.
  */
-function ownPartText(own: CapturePart, searched: boolean) {
+function ownPartText(own: CapturePart, searched: boolean, found = false) {
   const on = `This lot is on ${partName(own)} in Capture`
   switch (own.state) {
     case 'gone':
@@ -273,6 +274,9 @@ function ownPartText(own: CapturePart, searched: boolean) {
     case 'inactive':
       return `${on}, which InvenTree now marks as inactive.`
     case 'active':
+      if (found) {
+        return `${on}, which is one of the Parts Match found.`
+      }
       return searched
         ? `${on}, but what Match now knows about the lot didn't find that Part. Check that it is the right one before you add stock to it.`
         : `${on}. ${NOTHING_TO_SEARCH} So it can't check that the Part is the right one.`
@@ -311,13 +315,13 @@ function reasonOf(
       ? [partName(candidate.part), missingText(candidate)].filter(Boolean).join(' — ')
       : `${candidate.lot_label} in ${candidate.batch_title}, not yet approved`,
   )
-  return [
+  const found = partCandidates(candidates).some(({ part }) => part.pk === own?.pk)
+  // The page shows the first line alone, and lists the candidates itself.
+  const first = [
+    ...(own ? [ownPartText(own, searched, found)] : []),
     'Match found these before any research or photos. Research and Images for this lot wait for your answer.',
-    ...lines,
-    ...(own ? [ownPartText(own, searched)] : []),
   ]
-    .join('\n')
-    .slice(0, 2048)
+  return [first.join(' '), ...lines].join('\n').slice(0, 2048)
 }
 
 /** The question for one lot, from what the search found. */

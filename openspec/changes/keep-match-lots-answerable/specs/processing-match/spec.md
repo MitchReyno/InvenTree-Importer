@@ -125,7 +125,7 @@ The match question SHALL offer add stock, and add stock and fill what's missing,
 
 ### Requirement: A question offers the Part the lot is on
 
-When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT offer a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
+When a search leads Match to ask about a lot that is on an existing InvenTree Part in Capture, the question SHALL offer to add its stock to that Part, and say why Match asks, also when the search didn't find it. It SHALL NOT add that offer for a Part that is gone from InvenTree or inactive, and SHALL say so. That answer SHALL stand while later searches find nothing more. Validation SHALL read the Part, and SHALL block when it is gone or inactive.
 
 #### Scenario: Nothing to search with
 
@@ -151,6 +151,12 @@ When a search leads Match to ask about a lot that is on an existing InvenTree Pa
 - **GIVEN** a lot answered as add stock to the Part it is on
 - **WHEN** that Part is deleted or made inactive in InvenTree
 - **THEN** preparation blocks the lot, and Check again asks about it without offering that Part.
+
+#### Scenario: The Part of a lot without photos goes from InvenTree
+
+- **GIVEN** a lot without photos that the operator put on an existing Part
+- **WHEN** that Part is deleted in InvenTree and Match searches the lot again
+- **THEN** Match asks what the lot is, says the Part is gone, and takes an answer.
 
 ### Requirement: A lot that loses its photos can still be decided
 

@@ -321,7 +321,9 @@ export function examinedLotMatch(lot: Kept) {
         kind: 'relation' as const,
         text: 'Read the marking.',
       }
-      found = { ...resultOf(asked, 'nothing'), searched: 'local_only', notes: [note] }
+      // It reads no Part, so it has none to offer.
+      const read = foundFor(resultOf(asked, 'nothing'), undefined)
+      found = { ...read, searched: 'local_only', notes: [note] }
       lot.change({ settledGeneration: searchGeneration })
       open(kind)
     },

@@ -537,6 +537,7 @@ export async function settleInTransaction(
   }
   const standing = await standingOf(client, row, snapshot)
   const lot = snapshot.lots.find((candidate) => candidate.id === request.lot_id)
+  // TODO(#1963): the lot's Part is missing when the lot left it and came back during the search.
   const found = foundFor(result, selectedPartPk(snapshot, lot, config.targetContextId))
   const step = nextStep(found, standing)
   const lotLabel = lot?.label ?? 'this lot'

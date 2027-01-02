@@ -357,8 +357,12 @@ describe('a lot the operator added that Examine identified and its photos then l
   })
 
   /** A lot the operator named and put on Part 3104, whose photos Examine then reads as `read`. */
-  async function chosenLot(t: TestHooks, read: { mpn: string } | { description: string }) {
-    const lot = await examinedOwnLot(t, LEDS)
+  async function chosenLot(
+    t: TestHooks,
+    read: { mpn: string } | { description: string },
+    records: MatchFakeRecords = LEDS,
+  ) {
+    const lot = await examinedOwnLot(t, records)
     const { fixture, batchId, batch } = lot
     await edit(fixture, batchId, {
       kind: 'add_lot',
@@ -497,6 +501,22 @@ describe('a lot the operator added that Examine identified and its photos then l
       assert.strictEqual((await chosen.reply('add_stock_own')).status, 422)
     })
   }
+
+  test('isn’t offered its inactive Part when two others are found before it', async (t) => {
+    const same = (pk: number) => ({ pk: pk + 2000, part: pk, ...maker, mpn: 'LTST-C191KRKT' })
+    const chosen = await chosenLot(
+      t,
+      { mpn: 'LTST-C191KRKT' },
+      {
+        parts: [...LEDS.parts, { pk: 3001, name: 'First LED' }, { pk: 3002, name: 'Second LED' }],
+        manufacturerParts: [same(3001), same(3002), same(3104)],
+      },
+    )
+    chosen.lot.since.set('3104', 'inactive')
+    const asked = await chosen.settled()
+    assert.include(asked.question!.reason.split('\n')[0], 'marks as inactive')
+    assert.deepEqual(await chosen.offered(), ['Add stock to First LED', 'Add stock to Second LED'])
+  })
 
   test('asks nothing of a lot whose Part couldn’t be read, until it is checked again', async (t) => {
     const chosen = await chosenLot(t, { description: 'Red LED' })
