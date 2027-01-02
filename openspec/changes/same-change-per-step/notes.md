@@ -191,6 +191,11 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - Pre-existing, and the wording promised more: an order made by a later round was missing from `goes_on`, so Added couldn't say which order to finish by hand. The order is now found like every other record a round makes.
   - **Pass over the fixes:** searched `git grep -nE "madeDrafts|madeAnywhere|isReceivedLot|isOrderAction|lotsToSend" -- intake-server/src`. Every kind of record in `GOES_ON` (`step-record.service.ts`) can now come from another round. A line is its own lot's, and a linked lot can still bring the order itself. **Tried:** a round with a received and a linked lot whose order was never made, its note removed, then the received lot added alone. Putting back either defect failed that test.
 
+- **2027-01-02T12:54+11:00, round 25 (`80b1b3963`, same reviewer), one blocking, Pre-existing, fixed.** An order left as it was, then issued by a later round, still said that it isn't sent again. A test in `prepare-selection.service.released-orders` had that as the expected result.
+  - **The shared rule:** rounds 23 to 25 each found an order step judged as if it were one lot's. So I checked every order step against who it is for. The order and its note follow the order's own claim. A line and a made-up supplier part are for their lots. Issue and completion are for the whole order, and were looked for only in later rounds of the same lots.
+  - **Found and fixed by that check:** a completion done by a later round of another lot wasn't noticed either, so a round whose completion failed could ask for ever.
+  - **Tried:** each order step lost in turn, then the next round. Two rounds of different lots that both failed to complete the order: only the first says that a later one took it up. Without the check that the other round is later, five cases failed.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

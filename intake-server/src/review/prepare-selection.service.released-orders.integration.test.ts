@@ -102,7 +102,26 @@ describe('what each step of an order does after its round is over', () => {
         Object.keys(goesAgain).filter((step) => goesAgain[step]),
       )
       await approved(next)
-      assert.deepEqual(await again(runId, 'prepared_again'), goesAgain)
+      // Leaving the order as it was offers nothing, but a later round can still issue or complete it.
+      const left = states.filter(({ conflict }) => conflict === 'order_left_as_is')
+      const leftKinds = left.map((state) => [state.kind, true])
+      assert.lengthOf(left, kind === 'issue_order' || kind === 'complete_order' ? 1 : 0)
+      const expected = { ...goesAgain, ...Object.fromEntries(leftKinds) }
+      assert.deepEqual(await again(runId, 'prepared_again'), expected)
     })
   }
+
+  test('only a later round takes up an order’s completion, whichever lots it has', async (t) => {
+    const { a, b, prepared, finishing, approved, losing, again } = await orderedRounds(t)
+    const runs: string[] = []
+    for (const lot of [a, b]) {
+      await prepared([lot])
+      const runId = await approved(await finishing(true, [lot]))
+      await losing(runId, 'complete_order')
+      runs.push(runId)
+    }
+    const [first, second] = runs as [string, string]
+    assert.isTrue((await again(first, 'prepared_again')).complete_order)
+    assert.isFalse((await again(second, 'prepared_again')).complete_order)
+  })
 })

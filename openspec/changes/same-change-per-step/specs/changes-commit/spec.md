@@ -112,6 +112,12 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **WHEN** the operator leaves the order as it is
 - **THEN** the round stops asking.
 
+#### Scenario: Order left, then issued by a later round
+
+- **GIVEN** a round that stopped because InvenTree didn't issue its order, and the operator left the order as it was
+- **WHEN** a later round of any lot on the order is approved to issue it
+- **THEN** the first round says that the later round took that up, and doesn't say that it isn't sent again.
+
 #### Scenario: Two of the batch's Parts are one in InvenTree
 
 - **GIVEN** a round that couldn't add the datasheet chosen for two of the batch's Parts, which are one Part in InvenTree
