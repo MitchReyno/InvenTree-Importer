@@ -185,7 +185,7 @@ This part of the store comes in PR-B, with the first such input in Records, `Fie
 
 ### Making sure no form is missed
 
-- **One table answers for every kind of change** in the contract, and for each operation of `record`, in PR-A: held by the store, guarded by its revision alone, or still the old way, with the PR that moves it. A new kind without an answer doesn't compile.
+- **One table answers for every kind of change** in the contract, and for each operation of `record`, in PR-A: held by the store, guarded by its revision alone, or still the old way. The table below has the PR that moves each. A new kind without an answer doesn't compile.
 - **The clients' types follow the table.** A kind held by the store is taken only from the store, or from `pressed` with the values it replaces. A kind still the old way is taken from anyone. So each PR closes its own kinds, and the settings form can stay as it is. `useIdentityAnswer` sends several kinds through its own plan, and is named as the exception until PR-F.
 - **A policy test lists the files that may still use the old hooks.** Each PR shortens the list, and the last one removes it with the hooks.
 - A test goes through every definition, and fails for one that the server's own test doesn't cover.

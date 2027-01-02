@@ -1,6 +1,7 @@
 import { mayReplace, sameSaved, valueStanding, type CaptureSnapshotDto } from '@invimport/contracts'
 import { isLaterRead } from '#/capture/later-read'
 import { withKeptReads } from '#/capture/kept-reads'
+import { GONE } from '#/capture/replan'
 import type { Replan } from '#/capture/types'
 import type { HeldChange } from './kinds'
 import type { SavedValue } from './saved-value'
@@ -347,7 +348,10 @@ export function createEdits() {
         take(batch)
         const now = savedOf(key) as Value | undefined
         changed()
-        return now !== undefined && mayReplace(now, { base: saved, value })
+        if (now === undefined) {
+          return { problem: GONE }
+        }
+        return mayReplace(now, { base: saved, value })
           ? { change: definition.change(value, now) }
           : { problem: `${definition.label} changed. Choose which value to keep.` }
       }

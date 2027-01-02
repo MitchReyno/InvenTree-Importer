@@ -7,7 +7,18 @@ import { render } from '#/test/render'
 import { RecordsStage } from './RecordsStage'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
-import { batch, entry, id, open, partA, partB, partC, records, ref } from '#/test/records-stage'
+import {
+  batch,
+  entry,
+  id,
+  open,
+  partA,
+  partB,
+  partC,
+  readBatch,
+  records,
+  ref,
+} from '#/test/records-stage'
 import { recordSaved, stage } from '#/test/records-page'
 
 /** Part A's one parameter, as the batch holds it. */
@@ -438,7 +449,7 @@ describe('RecordsStage, editing a record', () => {
     await user.click(screen.getByRole('button', { name: 'Save name' }))
 
     expect(screen.getByRole('button', { name: 'Save tags' })).toBeDisabled()
-    finish(recordSaved(batch, lastChange()!))
+    finish(recordSaved(readBatch, lastChange()!))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save tags' })).toBeEnabled())
     expect(edit).toHaveBeenCalledTimes(1)
   })

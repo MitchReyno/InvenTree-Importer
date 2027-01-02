@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest'
+import { GONE } from '#/capture/replan'
+import type { Replan } from '#/capture/types'
 import { createEditServer } from '#/test/edit-server'
 import { partA, readBatch } from '#/test/records-stage'
 import { createEdits, type Sender } from './edits'
@@ -249,4 +251,20 @@ test('a save without an answer is read before anything is dropped', async () => 
   await edits.save(name, never)
   expect(await edits.settled(async () => false)).toBe(false)
   expect(await edits.settled(async () => true)).toBe(true)
+})
+
+test('a save for a Part no longer being created says so, and asks for no choice', async () => {
+  const { edits, server, type, look } = page()
+  type('Mine')
+  server.takePart()
+  let planned: ReturnType<Replan> | undefined
+  await edits.save(name, {
+    send: async (_change, _revision, replan) => {
+      planned = replan(server.read())
+      return false
+    },
+    forget: () => {},
+  })
+  expect(planned).toEqual({ problem: GONE })
+  expect(look()).toMatchObject({ value: 'Mine', standing: 'gone', canSave: false })
 })

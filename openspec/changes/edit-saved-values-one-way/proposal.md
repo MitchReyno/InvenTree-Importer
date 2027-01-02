@@ -89,7 +89,9 @@ Recommended: the store. The server-only option is the real alternative, and it i
 
 ### Modified capabilities
 
-None yet. Each PR checks the specs of the page it moves, and changes a requirement there when one says otherwise. `capture-batch-settings`, `review-records` and `processing-workspace` are the likely ones.
+- `review-records`: a record edit is refused when the value it replaces changed, and not when only the batch did. The button is **Use the saved one**.
+
+Each later PR checks the specs of the page it moves, and changes a requirement there when one says otherwise. `capture-batch-settings` and `processing-workspace` are the likely ones.
 
 ## Impact and dependencies
 

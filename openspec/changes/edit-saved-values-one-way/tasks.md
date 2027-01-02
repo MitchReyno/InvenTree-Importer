@@ -4,7 +4,7 @@
 
 - Change name: `edit-saved-values-one-way` (appears in every delivering branch and commit/PR subject).
 - Related changes: see [the proposal](proposal.md#change-identity-and-linked-items).
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the [spec delta](specs/saved-value-edits/spec.md).
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the spec deltas for [saved-value-edits](specs/saved-value-edits/spec.md) and [review-records](specs/review-records/spec.md).
 - Reuse decision: the trial's `contracts/src/replaced-value.ts`. No package.
 
 Tasks 1 to 3 are approved. No task from 4 on starts before the owner's decision after task 3.

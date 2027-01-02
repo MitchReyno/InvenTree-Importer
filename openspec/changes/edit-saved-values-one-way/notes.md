@@ -46,3 +46,10 @@
   - The two simulated servers took any fault for a refusal, or a refusal for a lost answer, and one didn't raise the Part's revision.
   - The design said "unsaved" is never kept. It is, as `open`, and the table now says why.
   - Impact: `refused` is read by `SavedField` alone. It is set when a save answers that nothing was saved, and cleared by the next save, a load and the end of the edit. `settle`, `landed`, `givenUp` and a failed pick were each checked for carrying it over.
+- 2027-01-02T20:28:09+11:00 Review round 2 of PR-A (Claude Opus 5.6, `6c5de489f`): nothing blocking, six not. All fixed.
+  - A save for a Part that is no longer new asked for a choice there is none of. It now says what happened, in the words the other forms use.
+  - `records.md` and the `review-records` spec named the old button. The spec is corrected by a delta of this change, which also says that only a change to the value itself refuses a save.
+  - `recordSaved` in the page tests didn't raise the Part, as round 1 found of `followed-batch`. All three simulated servers now go through `nextCapture`.
+  - `kinds.ts` had two answers wrong: a note replaces nothing, and starting a Part is checked by its form.
+  - Impact: the other callers of `replan` problems show them as they are, so the new words need nothing else. Searched for the old button's words and for `FieldChanged` outside the archive: none left.
+- 2027-01-02T20:28:09+11:00 Also in PR-A, asked for by the review of #1974 and not part of the plan: the `TODO(#1964)` moved to `mappingFor`, which is the line that causes it, and one sentence of `capture-reference-selection` now says a mapping that stops fitting can be settled by dropping the parameter only where the form allows it.

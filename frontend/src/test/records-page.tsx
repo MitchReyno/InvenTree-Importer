@@ -13,23 +13,17 @@ import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from './batch-commands'
 import { ReadsBatch } from './live-batch'
-import { batch, records } from './records-stage'
+import { batch, chooses, readBatch, records } from './records-stage'
 
-/** The batch once a record's edit is saved (`applyRecordEdit`, capture/capture.service.ts). */
+/** The batch once a record's edit of one Part is saved (`applyRecordEdit`, capture/capture.service.ts). */
 export function recordSaved(read: CaptureSnapshotDto, change: CaptureEditDto['change']) {
   if (change.kind !== 'record') {
     return read
   }
-  const { specs } = applyRecordChange(read, change)
-  return {
-    ...read,
-    revision: String(BigInt(read.revision) + 1n),
-    parts: read.parts.map((part) =>
-      specs.has(part.id)
-        ? { ...part, choice: { mode: 'create' as const, spec: specs.get(part.id)! } }
-        : part,
-    ),
-  }
+  return [...applyRecordChange(read, change).specs].reduce(
+    (saved, [partId, spec]) => chooses(saved, partId, { mode: 'create', spec }),
+    read,
+  )
 }
 
 /** The page, whose saves change its batch. `answer` stands in for the server's. */
@@ -44,7 +38,7 @@ export function stage(answer?: () => Promise<CaptureSnapshotDto | boolean>) {
     >()
 
   function Page() {
-    const [current, setCurrent] = useState(batch)
+    const [current, setCurrent] = useState(readBatch)
     edit.mockImplementation(async (change) => {
       if (answer) {
         return answer()

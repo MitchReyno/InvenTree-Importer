@@ -25,6 +25,7 @@ import {
   open,
   operatorOrigin,
   partA,
+  readBatch,
   records,
 } from '#/test/records-stage'
 
@@ -637,7 +638,7 @@ describe('Descriptions on records', () => {
 
   it('counts a new Part’s description as it will be saved, so a trailing space can still save', async () => {
     const user = userEvent.setup()
-    const { edit } = stageRecords(records)
+    const { edit } = stageRecords({ ...records, revision: readBatch.revision }, [], readBatch)
     await open(user, /^Parts/, 'Carbon film resistor')
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
     const field = within(detail).getByRole('textbox', { name: 'Description' })
