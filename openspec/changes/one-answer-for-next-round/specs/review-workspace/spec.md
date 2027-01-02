@@ -4,7 +4,7 @@
 
 ### Requirement: Lots says what would stop a lot
 
-Lots SHALL show, for each lot no round has, everything known that would stop preparing it, including a missing image or datasheet choice and what Match still needs. Each SHALL link to where it is settled. Marking a lot reviewed SHALL NOT be refused for an image, datasheet or value still to be chosen or cleared, or for what Match still needs. The lot SHALL then say that it is reviewed and what it still needs.
+Lots SHALL show, for each lot no round has, everything known that would stop preparing it, including a missing image or datasheet choice and what Match still needs. Each SHALL link to where it is settled. Marking a lot reviewed SHALL be refused only for what "Preparation warning and blocking-issue gate" names. A lot SHALL be shown as waiting only while the app is at work on what it needs. The lot SHALL then say that it is reviewed and what it still needs.
 
 #### Scenario: Datasheet found but not chosen
 
@@ -17,6 +17,18 @@ Lots SHALL show, for each lot no round has, everything known that would stop pre
 - **GIVEN** a lot whose photo was just uploaded and isn't ready yet
 - **WHEN** the operator opens it in Lots
 - **THEN** it says it is waiting for the photo, isn't in the Blocking group, and Mark reviewed is disabled until the photo is ready.
+
+#### Scenario: File that can't be read
+
+- **GIVEN** a lot with a linked PDF that is encrypted, so the app can't read it
+- **WHEN** the operator opens the lot in Lots
+- **THEN** it is in the Blocking group, and says to remove or replace the file.
+
+#### Scenario: Order without a supplier
+
+- **GIVEN** a batch that asks for a purchase order and has no supplier, and a lot that is otherwise complete
+- **WHEN** the operator marks the lot reviewed
+- **THEN** it is marked, no lot counts as ready to add, and the page says once that the order needs a supplier.
 
 #### Scenario: Lot left out
 

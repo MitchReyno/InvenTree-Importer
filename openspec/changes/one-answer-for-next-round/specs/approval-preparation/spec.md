@@ -4,7 +4,7 @@
 
 ### Requirement: Preparation warning and blocking-issue gate
 
-Blocking issues SHALL prevent preparation and approval and SHALL NOT be dismissible. They SHALL also prevent review, except for an image, datasheet or value still to be chosen or cleared and for what Match still needs, which SHALL NOT. Warnings (`no_supporting_evidence`, `possible_duplicate_part`) SHALL also block until dismissed with a reason, and a dismissal SHALL apply only while the subject's fact digest is unchanged.
+Blocking issues SHALL prevent preparation and approval and SHALL NOT be dismissible. Review SHALL be prevented only by those about the lot's own facts or its linked photos and files, by its exclusion, by a round that has it or isn't settled, and while the app can't add stock. Warnings (`no_supporting_evidence`, `possible_duplicate_part`) SHALL also block until dismissed with a reason, and a dismissal SHALL apply only while the subject's fact digest is unchanged.
 
 #### Scenario: Dismissal survives restart, not an edit
 

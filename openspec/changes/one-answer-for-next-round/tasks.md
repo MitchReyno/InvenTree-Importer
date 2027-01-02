@@ -63,7 +63,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - [ ] 1.1 Confirm that the current code still behaves as #1952 says.
 
-- [ ] 1.2 RED: add the three examples, and the sequence test's rule that a step nobody made or answered for is always asked for by a round.
+- [ ] 1.2 RED: add the three examples, and the sequence test's rule that a step nobody made or answered for is always asked for by a round. Add a later round that had only some of the lots and kept the record as found: that must not answer for a lot it never had.
 
 - [ ] 1.3 GREEN: work the later rounds out newest first, and end a step by DR-6's rule.
 
@@ -91,7 +91,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - [ ] 2.1 List every refusal code preparation can give, with the fact behind it and the test that covers it.
 
-- [ ] 2.2 Add characterisation tests for the codes that have none. Put every code in DR-4's record, with a test that checks its review column against `checkedSelection`.
+- [ ] 2.2 Add characterisation tests for the codes that have none. Give every place that raises a stop its row of DR-4's table, with a test that checks each row against `checkedSelection`.
 
 - [ ] 2.3 Move the reads to the loader and the rules to the function, one group at a time, with the tests green after each.
 
@@ -121,7 +121,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - [ ] 3.2 RED: add the comparison test for offers, with #1874's cases as fixed examples beside the seeded ones.
 
-- [ ] 3.3 GREEN: load the facts for pages and answer `may_prepare_again` from `asks`.
+- [ ] 3.3 GREEN: load the facts for pages and answer `may_prepare_again` from `asks`. Every read that preparation makes for a selection is made once for the batch, those of earlier rounds, drafts, companies and the order included. `asks` is given for an excluded lot and for one with no quantity, which `materialize` gives no effect.
 
 - [ ] 3.4 Cover each kind of answer, `left_out` and a step on another manufacturer part included, with a fixed example.
 
@@ -149,7 +149,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: Decision 3, whether a lot may be marked reviewed first. Lots that count as ready today can stop counting.
 
-- [ ] 4.1 RED: one table of lots, each with the answer every page should give, run against every place in the design's table that moves. Include a Part that got its image from an earlier round, and one that got it by hand.
+- [ ] 4.1 RED: one table of lots, each with the answer every page should give, run against every place in the design's table that moves. Include a Part that got its image from an earlier round, and one that got it by hand. Show whether Examine always looks again by itself after `match_identity_stale`. Where nothing is at work, the lot waits for the operator.
 
 - [ ] 4.2 GREEN: give `stops`, `notKnown` and `checkedAt` on the reads, and take ready from them on the server.
 
@@ -201,7 +201,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: This can make a step go quiet, so the sequence test's rule from task 1 has to cover files first. Nothing ends because InvenTree has something like it.
 
-- [ ] 6.1 Extend the sequence test with files chosen, cleared and cropped between rounds.
+- [ ] 6.1 Extend the sequence test with files chosen, cleared and cropped between rounds. Add excluded lots and lots with no quantity, which still want their files.
 
 - [ ] 6.2 RED: add #1859's example, and the parts of #1988 that this settles.
 
@@ -227,7 +227,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: Until #1702, adding the file in InvenTree by hand doesn't end it. The page says what does.
 
-- [ ] 7.1 RED: add every scenario, both for images included, and one for a lot's own photo.
+- [ ] 7.1 RED: add every scenario, both for images included, and one for a lot's own photo. Where several rounds each had the last say for a lot of one Part, only the newest asks.
 
 - [ ] 7.2 GREEN: list the files no round will send, on the lot and on its last round, and give `roundNeed` and attention a word for a round that asks only for that.
 
@@ -251,7 +251,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: If two reviews in a row find the same kind of problem, stop, leave #1951 open and tell the owner.
 
-- [ ] 8.1 Write down each order step's rule as a table in `next-round/README.md`, before any code.
+- [ ] 8.1 Write down each order step's rule as a table in `next-round/README.md`, before any code. A step ends only for the order it was for, since turning the order off and on starts another.
 
 - [ ] 8.2 RED: bring the seeded test over, and add #1951's seven cases.
 
