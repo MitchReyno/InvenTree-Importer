@@ -19,9 +19,10 @@ import { conversation, filterCount, type ConversationFilter } from '#/processing
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
-import { shownSession } from '#/processing/shown-session'
+import { shownSession, unreadSession } from '#/processing/shown-session'
+import { waitingQuestion } from '#/processing/waiting-question'
 import { worstStanding, type Standing } from '#/queries/standing'
-import { space } from '#/theme/generated/tokens'
+import { color, radius, space } from '#/theme/generated/tokens'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionComposer, type ComposerGate } from './SessionComposer'
 import { continuationEnded } from '#/processing/continuation'
@@ -35,6 +36,7 @@ import { SessionConversation } from './SessionConversation'
 import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
 import { SessionPagePanels } from './SessionPagePanels'
+import { SessionWaiting } from './SessionWaiting'
 import { SessionSkeleton } from './SessionSkeleton'
 import { UnreadSessionState } from './UnreadSessionState'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
@@ -67,6 +69,8 @@ type Props = {
   answerForm: (questionId: string) => ReactNode
   /** The answered questions its sessions asked, from every lot, folded below the open ones. */
   answered?: (attemptIds: ReadonlySet<string>) => ReactNode
+  /** The questions a session's lots still wait on, leaving out those this tab answered. */
+  openQuestions: (attemptId: string) => string[]
   /** A question's answer form on this page holds an unsaved draft. */
   isAnswerDirty: (questionId: string) => boolean
   composer: ComposerGate
@@ -154,51 +158,98 @@ export function SessionPage(props: Props) {
     <Link href={batchHref(batchId, { tab: 'processing', step })}>Back to {stepLabel}</Link>
   )
 
+  const verifiedJob = props.verified ? props.job : undefined
+  const shownState =
+    held &&
+    shownSession(held.session, historyStanding, { job: verifiedJob, standing: props.standing })
+  // While the history is first read its question may be about to show, so the line waits for it.
+  const waits =
+    shownState?.attempt ??
+    (historyStanding === 'unavailable' ? unreadSession(verifiedJob, props.attemptId) : undefined)
+  const asking = shownState?.attempt.id ?? verifiedJob?.attempt_id
+  const waitsOn =
+    waits &&
+    waitingQuestion(
+      waits,
+      questions.entries,
+      filter,
+      props.verified && asking ? props.openQuestions(asking) : undefined,
+    )
+
+  const showEntry = (entryId: string) => {
+    setFilter('all')
+    setReveal(entryId)
+  }
+
   // One frame for every state of the history, so the message box stays mounted as it loads.
   const frame = (parts: { header?: ReactNode; main: ReactNode; side?: ReactNode }) => (
     <Page>
-      {parts.header}
+      <Card>
+        <Section>{parts.header}</Section>
+      </Card>
       <Columns>
-        <Main>
+        <Card>
           {parts.main}
-          {composer}
-          {back}
-        </Main>
+          {waitsOn && (
+            <SessionWaiting
+              lastKnown={(shownState?.standing ?? props.standing) === 'unavailable'}
+              {...(waitsOn.kind === 'hidden'
+                ? { show: () => showEntry(waitsOn.entryId) }
+                : {
+                    href: batchHref(batchId, {
+                      tab: 'processing',
+                      step,
+                      ...(waitsOn.questionId ? { questionId: waitsOn.questionId } : {}),
+                    }),
+                    text: waitsOn.questionId
+                      ? 'Open its question'
+                      : `See questions in ${stepLabel}`,
+                  })}
+            />
+          )}
+          <Section>{composer}</Section>
+        </Card>
         {parts.side}
       </Columns>
     </Page>
   )
 
-  if (!held) {
+  if (!held || !shownState) {
     const unavailable = historyStanding === 'unavailable'
 
     return frame({
       header: (
-        <UnreadSessionState
-          job={props.verified ? props.job : undefined}
-          standing={props.standing}
-          attemptId={props.attemptId}
-        />
+        <>
+          <UnreadSessionState
+            job={props.verified ? props.job : undefined}
+            standing={props.standing}
+            attemptId={props.attemptId}
+          />
+          {back}
+        </>
       ),
-      main: unavailable ? (
-        <div role="alert">
-          <Banner tone="bad">Session history is unavailable.</Banner>
-        </div>
-      ) : (
-        <SessionSkeleton />
+      main: (
+        <Section>
+          {unavailable ? (
+            <div role="alert">
+              <Banner tone="bad">Session history is unavailable.</Banner>
+            </div>
+          ) : (
+            <SessionSkeleton />
+          )}
+        </Section>
       ),
     })
   }
   const { session, entries } = held
+  const state = shownState
   const context = {
     batchId,
     jobId,
     step,
     ...(props.attemptId ? { attemptId: props.attemptId } : {}),
-    showEntry: (entryId: string) => {
-      setFilter('all')
-      setReveal(entryId)
-    },
+    showEntry,
+    daysShown: true as const,
     outputEntry: (proposalId: string) =>
       entries.find(
         ({ details }) => details.kind === 'proposal' && details.proposal_id === proposalId,
@@ -208,14 +259,18 @@ export function SessionPage(props: Props) {
   const lots = groupLots(current, props.subjectLabel)
   const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
   const shown = shownLots(lots)
-  const state = shownSession(session, historyStanding, {
-    job: props.verified ? props.job : undefined,
-    standing: props.standing,
-  })
   const shownPending = unreadPendingSends(pending, held)
   const { startFresh, freshDisabled } = props.composer
   // One its lot moved on from, pinned or not, is history.
   const ended = continuationEnded(current?.continuation)
+  const items = conversation({ ...held, entries: questions.entries })
+  // A filter with nothing in it is left out, unless it is the one chosen.
+  const filters = FILTERS.map((option) => ({
+    ...option,
+    count: filterCount(entries, option.id),
+  })).filter(({ id, count }) => id === 'all' || id === filter || count > 0)
+  const showOlderRead = olderRead && (olderRead.polled || olderRead.standing !== 'current')
+  const hasControls = filters.length > 1 || held.below || older !== 'idle' || showOlderRead
 
   return frame({
     header: (
@@ -227,6 +282,7 @@ export function SessionPage(props: Props) {
           // The lots below come from the history.
           standing={shown ? worstStanding([state.standing, historyStanding]) : state.standing}
           rawOutput={props.rawOutput}
+          back={back}
           lotHref={
             props.isLot(session.subject_id)
               ? batchHref(batchId, { tab: 'review', view: 'lots', lotId: session.subject_id! })
@@ -245,62 +301,69 @@ export function SessionPage(props: Props) {
     ),
     main: (
       <>
-        <Controls>
-          <FilterChips
-            label="Show"
-            value={filter}
-            onChange={(id) => setFilter(id as ConversationFilter)}
-            options={FILTERS.map((option) => ({
-              ...option,
-              count: filterCount(entries, option.id),
-            }))}
-          />
-          {held.below && (
-            <Button size="sm" disabled={older === 'loading'} onClick={() => void loadOlder()}>
-              {held.before ? 'Load older' : 'Check older history'}
-            </Button>
-          )}
-          {older === 'failed' && <Small role="alert">Older entries couldn’t be loaded.</Small>}
-          {older === 'none' && <Small role="status">Nothing older was found.</Small>}
-          {olderRead && (olderRead.polled || olderRead.standing !== 'current') && (
-            <OlderStanding {...olderRead} />
-          )}
-        </Controls>
-        <SessionConversation
-          label="Session conversation"
-          items={conversation({ ...held, entries: questions.entries })}
-          working={state.running && state.standing === 'current'}
-          pending={shownPending}
-          filter={filter}
-          context={context}
-          answerForm={props.answerForm}
-          loadFailure={props.loadFailure}
-          rawOutput={props.rawOutput}
-          loadBrief={client.brief}
-          lotLabel={props.subjectLabel}
-          startFresh={
-            ended || !props.job?.attempt_id
-              ? undefined
-              : {
-                  // Processing names the session to replace; its divider offers it.
-                  attemptId: props.job.attempt_id,
-                  run: startFresh,
-                  disabled: freshDisabled === true,
-                  reason: props.composer.freshReason,
-                }
-          }
-        />
+        {hasControls && (
+          <Controls>
+            {filters.length > 1 && (
+              <FilterChips
+                label="Show"
+                value={filter}
+                onChange={(id) => setFilter(id as ConversationFilter)}
+                options={filters}
+              />
+            )}
+            {held.below && (
+              <Button size="sm" disabled={older === 'loading'} onClick={() => void loadOlder()}>
+                {held.before ? 'Load older' : 'Check older history'}
+              </Button>
+            )}
+            {older === 'failed' && <Small role="alert">Older entries couldn’t be loaded.</Small>}
+            {older === 'none' && <Small role="status">Nothing older was found.</Small>}
+            {showOlderRead && <OlderStanding {...olderRead} />}
+          </Controls>
+        )}
+        {items.length + shownPending.length > 0 && (
+          <Section>
+            <SessionConversation
+              label="Session conversation"
+              items={items}
+              working={state.running && state.standing === 'current'}
+              pending={shownPending}
+              filter={filter}
+              context={context}
+              answerForm={props.answerForm}
+              loadFailure={props.loadFailure}
+              rawOutput={props.rawOutput}
+              loadBrief={client.brief}
+              lotLabel={props.subjectLabel}
+              startFresh={
+                ended || !props.job?.attempt_id
+                  ? undefined
+                  : {
+                      // Processing names the session to replace; its divider offers it.
+                      attemptId: props.job.attempt_id,
+                      run: startFresh,
+                      disabled: freshDisabled === true,
+                      reason: props.composer.freshReason,
+                    }
+              }
+            />
+          </Section>
+        )}
+        {items.length + shownPending.length === 0 && (
+          // The header says how the session stands, so this claims nothing about it.
+          <Section>
+            <Small>Nothing from this session to show.</Small>
+          </Section>
+        )}
         {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
       </>
     ),
     side: (
-      <Side>
-        <SessionPagePanels
-          entries={entries}
-          olderRemain={held.before !== undefined}
-          context={context}
-        />
-      </Side>
+      <SessionPagePanels
+        entries={entries}
+        older={held.before ? 'remain' : held.below ? 'possible' : undefined}
+        context={context}
+      />
     ),
   })
 }
@@ -342,27 +405,42 @@ const Page = styled.div`
 
 const Columns = styled.div`
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 18rem);
+  grid-template-columns: minmax(0, 1fr);
+  /* The side panels take a column only when they have something to show. */
+  &:has(> aside) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 18rem);
+  }
   gap: ${space[6]};
   align-items: start;
   ${media.compact} {
-    grid-template-columns: minmax(0, 1fr);
+    &,
+    &:has(> aside) {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 `
 
-const Main = styled.div`
-  display: grid;
-  gap: ${space[5]};
+const Card = styled.div`
   min-width: 0;
+  border: 1px solid ${color.line};
+  border-radius: ${radius.card};
+  background: ${color.surface};
+  /* Sections keep the card's corners without clipping a focus ring or an open picker. */
+  > :first-child {
+    border-top: 0;
+  }
 `
 
-const Side = styled.aside`
+const Section = styled.div`
   display: grid;
-  gap: ${space[5]};
+  gap: ${space[4]};
   min-width: 0;
+  padding: ${space[5]} ${space[6]};
+  border-top: 1px solid ${color.line};
 `
 
 const Controls = styled.div`
+  padding: ${space[4]} ${space[6]};
   display: flex;
   flex-wrap: wrap;
   align-items: center;

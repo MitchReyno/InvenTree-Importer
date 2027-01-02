@@ -47,3 +47,27 @@ export function shownSession(
       attempt.state !== 'superseded',
   }
 }
+
+const NOT_STARTED: ReadonlySet<SessionHistoryAttemptDto['state']> = new Set([
+  'unclaimed',
+  'queued',
+  'waiting_for_capacity',
+])
+const WAITING_ON_OPERATOR: ReadonlySet<SessionHistoryAttemptDto['state']> = new Set([
+  'waiting_for_user',
+  'waiting_for_login',
+])
+
+/** Whether an attempt may still do more, so the page's header says how it stands. */
+export function attemptUnderWay({ state }: Pick<SessionHistoryAttemptDto, 'state'>) {
+  return state === 'running' || NOT_STARTED.has(state) || WAITING_ON_OPERATOR.has(state)
+}
+
+/**
+ * The job whose session a view names, for what Processing alone can say of it before its history
+ * is read. A parked lot's own wait isn't its session's, so that one waits for the history.
+ */
+export function unreadSession(job: ProcessingJobDto | undefined, attemptId: string | undefined) {
+  const named = attemptId === undefined || attemptId === job?.attempt_id
+  return job?.session_state && !job.parked && named ? job : undefined
+}

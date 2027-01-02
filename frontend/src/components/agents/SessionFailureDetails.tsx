@@ -54,13 +54,6 @@ function failureCodes(failure: SessionFailureSummaryDto) {
   return codes.join(' · ')
 }
 
-export const FAILED_SESSION_STATES = new Set([
-  'failed',
-  'interrupted',
-  'resume_unavailable',
-  'waiting_for_login',
-])
-
 /**
  * A failure's cause in plain words, with its advice behind a help button. Codes show
  * only in debug mode, where Show details reads the retained diagnostics on demand; expanding only

@@ -65,3 +65,82 @@ A session's history SHALL include the operator's answers, with what they changed
 - **GIVEN** the operator sent a message to a working session
 - **WHEN** it is saved, then given to the session, then acknowledged
 - **THEN** its bubble reads "Sent", then "Delivered · unread", then "Read", beside the time it was sent.
+
+### Requirement: Agent session page
+
+Each agent session SHALL have a page inside its batch's Processing that shows the session as one conversation, oldest first, naming each local day once above its rows, which then show only the time of day:
+
+- agent actions as compact expandable rows, grouped as in the drawer, with each photo view and web read;
+- chat messages from the operator and the agent;
+- questions as their cards, answered in place with the same form as the drawer;
+- the operator's inputs, and a divider for each attempt, with its reason where one is retained. A session's only attempt SHALL have no divider unless it failed, and an attempt at work SHALL leave its state to the page's header.
+
+A session with no history SHALL say only that there is nothing to show, leaving how it stands to the header. While a session waits for the operator and its history, once read or found unavailable, puts no card of its open questions on screen, the page SHALL say so above the message box, with a link to that question, or a way to show it when a filter hides its card. While the read that says it waits is unavailable, that line SHALL read as last known.
+
+#### Scenario: One conversation
+
+- **GIVEN** a Research session that read pages, asked a question, received a chat message and a correction, and was then started fresh
+- **WHEN** its page opens
+- **THEN** the actions, the question card, the message, the agent's reply and the app's notice of the correction appear in time order within the first attempt, and a divider marks where attempt 2 started, with its reason only where the retained data records one; inputs are placed by when they were sent.
+
+#### Scenario: A busy session with nothing to show
+
+- **GIVEN** a running session that has recorded nothing yet
+- **WHEN** its page opens
+- **THEN** the header says it is working and the conversation says there is nothing to show from it.
+
+#### Scenario: A waiting session whose question is not loaded
+
+- **GIVEN** a session waiting for an answer to a question older than the loaded entries
+- **WHEN** its page opens
+- **THEN** it says the session is waiting for an answer and links to its question, and that line goes once the question's card is loaded.
+
+### Requirement: Session page header and panels
+
+The session page SHALL show a header with the step and subject, its state, the model, its time span from when it was first queued, and the ways to the lot and back to the step. Where it runs, whether web pages are allowed and its number of attempts SHALL show on request. Side panels SHALL list the photos it viewed and the other sources it cited in the entries loaded so far, each once and by name, saying so while older entries remain to load, with debug details in debug mode. A panel with nothing to list SHALL NOT show once every entry is loaded and no older history can be checked, and the conversation SHALL then use the full width.
+
+#### Scenario: Panels on a long session
+
+- **GIVEN** a session whose only photo view is older than the entries first loaded
+- **WHEN** its page opens and the operator then chooses Load older
+- **THEN** the photos panel first says older entries are not loaded yet, and lists the photo view once its entry is loaded.
+
+#### Scenario: Photo view on the page
+
+- **GIVEN** a session fetched a region of a 6144 × 8160 photo
+- **WHEN** the operator expands that view on the session page
+- **THEN** it shows the region recut from the page as the agent was sent it, with the delivered size, digest and region, and links to the photo in Capture.
+
+### Requirement: Reaching and reading the session page
+
+The session page SHALL be reached from the drawer's "Open full session", the Agents page, the Processing session lists and the failure details. It SHALL update live by re-reading its newest entries on each change, keeping the older entries it has loaded without duplicates unless the new entries don't reach them, SHALL load older entries on request and SHALL filter to messages, the operator's inputs, photos or web, offering only the filters that match something in the loaded entries. A message box SHALL send to the session's inbox, as the drawer's chat does.
+
+#### Scenario: Message from the page
+
+- **GIVEN** a running Research session's page
+- **WHEN** the operator sends "Check the Microchip PB datasheet first"
+- **THEN** it appears in the conversation as theirs and reaches the session's inbox once, and any reply the agent sends afterwards appears below it.
+
+#### Scenario: Answer on the page
+
+- **GIVEN** an open choice question in the conversation, also open in the drawer
+- **WHEN** the operator picks an option and sends it on the page
+- **THEN** the answer is recorded once through the session question path, the drawer's form shows it answered, and an unsaved draft in the drawer is kept under the superseded-draft rules.
+
+#### Scenario: Long history
+
+- **GIVEN** a session with more entries than one read returns
+- **WHEN** the operator reaches the oldest shown entry and chooses Load older
+- **THEN** the next older entries appear above in order without duplicates, and new entries returned by the next re-read of the newest entries appear in time order; an entry written slowly enough to sort behind entries already shown appears when the page that holds it is next read.
+
+#### Scenario: Many entries between refreshes
+
+- **GIVEN** a session page with older entries loaded
+- **WHEN** more new entries arrive before the next refresh than one read returns
+- **THEN** the page shows the newest entries and drops the older ones it had loaded rather than leaving a gap, and Load older continues from the newest entries shown.
+
+#### Scenario: Session from another batch or account
+
+- **GIVEN** a session page address for a job outside the batch or the caller's scope
+- **WHEN** it is opened
+- **THEN** the page says the session was not found and shows no history.

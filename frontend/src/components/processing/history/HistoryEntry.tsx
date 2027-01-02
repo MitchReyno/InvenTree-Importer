@@ -34,7 +34,7 @@ export function HistoryEntry({
       )}
       <HistoryText>{entry.summary}</HistoryText>
       <HistoryTime>
-        <EventTime at={entry.at} />
+        <EventTime at={entry.at} clockOnly={context.daysShown} />
       </HistoryTime>
     </>
   )
