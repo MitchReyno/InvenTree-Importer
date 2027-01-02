@@ -8,7 +8,10 @@ import type {
   SessionHistoryAttemptDto,
   SessionHistoryBriefDto,
   SessionHistoryDto,
-  SessionHistoryEntryDto, SessionAskArgsV2Dto } from '@invimport/contracts'
+  SessionHistoryEntryDto,
+  SessionAskArgsV2Dto,
+} from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 
 /** The batch's stream doesn't move while the proof is open. */
 const STREAM_CURSOR = { stream_id: '90000000-0000-4000-8000-0000000000aa', sequence: '1' }
@@ -109,17 +112,17 @@ function photoView(ids: Ids, attemptId: string, number: number, seq: number, min
     number,
     seq,
     minute,
-    'Prepared part of Bench bag spill for the agent',
+    'Prepared Bench bag spill for the agent',
     {
       kind: 'photo_view',
       view: {
         evidence_id: ids.id(70),
         version_id: ids.id(71),
         page: 1,
-        region: { x: 820, y: 440, width: 1024, height: 768 },
-        delivered: { width: 1024, height: 768, media_type: 'image/png', sha256: 'd'.repeat(64) },
+        delivered: { width: 576, height: 768, media_type: 'image/png', sha256: 'd'.repeat(64) },
       },
-      crop: null,
+      // A tall photo, which its entry shows whole.
+      crop: { attempt_id: attemptId, seq: String(seq), sizes: imageSizes(576, 768) },
     },
     [photoLink(ids)],
   )

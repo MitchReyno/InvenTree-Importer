@@ -7,6 +7,7 @@
 **Exclude** — Read [testing policy](../TESTING.md) for general test selection and [architecture](../ARCHITECTURE.md) for application ownership.
 
 `src/index.ts` registers strict runtime schemas; `src/scalars.ts` retains the unchanged shared exact scalars. `src/capture.ts` owns manual-capture DTOs, and `src/manual.ts` owns exact review/preparation/approval/run/activity DTOs.
+`src/media.ts` owns `ImageSizes`, the sizes a read lists for an image, and `imageSizes()`, which gives them. `viewSizes()` in `src/media-geometry.ts` does so for a rendered view.
 `generated/openapi.json`, `generated/api.d.ts` and clients are reproducible outputs (`pnpm contracts:generate`; verify with `pnpm contracts:check`).
 Clients validate returned DTOs; TS declarations alone never validate data. OpenAPI advertises implemented health/bootstrap, capture and manual review/preparation/approval/run/start/cancel/recover/activity endpoints.
 Earlier generic worker components remain tested contracts, not active provider routes or authorization. JSON Schema Draft 2020-12 worker envelopes are independently versioned `bench-intake-worker/1`, distinct from HTTP `bench-intake-app/1` and canonical encoding `bench-intake-canonical/1`.
@@ -73,7 +74,7 @@ Follow the server's [boundary-focused testing guidelines](../intake-server/TESTI
 
 `src/capture-intent.ts` owns the batch settings intent DTOs and the `batch_settings` edit, which names each changed setting with the saved value it replaces, with shared building blocks in `src/capture-primitives.ts` to avoid import cycles.
 Browser and server share its pure `effectiveSettingsIntent` (the saved intent, or the empty one) and `batchContextFromIntent` (the batch context a save keeps for its readers).
-`src/replaced-value.ts` holds the one comparison both sides use, for settings and instructions alike. It also says how a form's value stands against what is saved (`valueStanding`) and how long leave to replace it lasts (`permissionStanding`). `src/batch-settings.ts` applies the comparison to the settings: `settingsEdit` says what a save changes, and `settingsAfter` applies it or names the settings changed since.
+`src/replaced-value.ts` holds the one comparison both sides use, for settings and instructions alike. It also says how a form's value stands against what is saved (`valueStanding`) and how long leave to replace it lasts (`permissionStanding`). `src/batch-settings.ts` applies the comparison to the settings: `settingsEdit` says what a save changes, naming a supplier or location together with its new record, and `settingsAfter` applies it or names the settings changed since. It also refuses an edit to a new record that the settings wouldn't use, because the choice has then changed elsewhere.
 Auto, None and Manual are distinct values; Manual strings are exact. Quantity mode is deliberately absent from `batch_settings`; per-lot exact quantities stay on lot edits.
 
 `src/catalogue.ts` owns the read-only catalogue search and candidate DTOs; `catalogueClient` is a separate facade so capture command doubles stay unchanged; its `search` takes an optional AbortSignal so an abandoned search ends its request.

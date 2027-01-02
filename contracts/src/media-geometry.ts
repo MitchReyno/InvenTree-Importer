@@ -1,4 +1,9 @@
-import type { MediaRecipeDto, MediaViewRecipeDto, RotatedMediaRecipeDto } from './media.ts'
+import type {
+  ImageSizeDto,
+  MediaRecipeDto,
+  MediaViewRecipeDto,
+  RotatedMediaRecipeDto,
+} from './media.ts'
 import {
   VIEW_MAX_LONG_EDGE,
   VIEW_MAX_ZOOM,
@@ -154,4 +159,23 @@ export function viewLayout(
     thumbWidth: Math.max(1, Math.round(width * thumbScale)),
     thumbHeight: Math.max(1, Math.round(height * thumbScale)),
   }
+}
+
+/**
+ * The sizes a rendered view is served at, smallest first; none when its region can't be laid out
+ * on the page, so a malformed figure still reads.
+ */
+export function viewSizes(
+  recipe: Pick<MediaViewRecipeDto, 'page_width' | 'page_height' | 'view'>,
+): ImageSizeDto[] {
+  let layout: ViewLayout
+  try {
+    layout = viewLayout(recipe)
+  } catch {
+    return []
+  }
+  return [
+    { size: 'thumb', width: layout.thumbWidth, height: layout.thumbHeight },
+    { size: 'view', width: layout.width, height: layout.height },
+  ]
 }

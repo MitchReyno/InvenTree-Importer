@@ -2,9 +2,11 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
 import type { QuestionFigureSize } from '#/media/types'
-import { space } from '#/theme/generated/tokens'
+import { figureAspect, figureImage } from '#/processing/question-figures'
+import { belowCondition } from '#/components/ui'
+import { breakpoint, space } from '#/theme/generated/tokens'
 import { FigureThumbnails } from './FigureThumbnails'
-import { FigureTile } from './FigureTile'
+import { FIGURE_MAX_HEIGHT, FIGURE_NARROW_MAX_HEIGHT, FigureTile } from './FigureTile'
 import { QuestionFigureDialog } from './QuestionFigureDialog'
 
 export type QuestionFiguresProps = {
@@ -18,6 +20,15 @@ export type QuestionFiguresProps = {
   lot?: string
   /** Where "Add a photo" goes. */
   captureHref: string
+}
+
+/** A tile is as wide as its card allows, up to its height cap. */
+function tileSizes(figure: ProcessingQuestionFigureDto) {
+  const { width, height } = figureAspect(figure)
+
+  const within = (maxHeight: number) => `min(100vw, ${Math.ceil((maxHeight * width) / height)}px)`
+
+  return `${belowCondition(breakpoint.narrow)} ${within(FIGURE_NARROW_MAX_HEIGHT)}, ${within(FIGURE_MAX_HEIGHT)}`
 }
 
 const PAIR_BADGES = ['A', 'B']
@@ -50,7 +61,7 @@ export function QuestionFigures(props: QuestionFiguresProps) {
         figure={figures[index]}
         index={index}
         count={count}
-        src={src(index, 'view')}
+        image={figureImage(figures[index], (size) => src(index, size), tileSizes(figures[index]))}
         badge={badge}
         onOpen={() => setOpened(index)}
       />
@@ -76,7 +87,7 @@ export function QuestionFigures(props: QuestionFiguresProps) {
               current={current}
               onSelect={setShown}
               label="Pictures"
-              thumbSrc={(index) => src(index, 'thumb')}
+              src={src}
             />
           </>
         )}

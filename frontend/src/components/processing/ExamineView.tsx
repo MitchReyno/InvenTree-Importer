@@ -198,6 +198,7 @@ export function ExamineView({
           { ...observation, region: observation.region },
           'thumbnail',
         )}
+        larger={observationImage(batch.id, { ...observation, region: observation.region }, 'zoom')}
         alt={`Region: ${shortReadings(observation)}`}
         height={REGION_CHIP_HEIGHT.examine}
       />

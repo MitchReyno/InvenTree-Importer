@@ -1,8 +1,8 @@
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
-import { DebugDetails, PhotoStage } from '#/components/ui'
-import { photoViewCrop } from '#/media/types'
+import { DebugDetails, EnlargeButton, PhotoStage } from '#/components/ui'
+import { containSizes, photoViewImage } from '#/media/images'
 import { CropFallback } from './figures/CropFallback'
-import { EntryCrop, Muted } from './history-styles'
+import { ENTRY_CROP, EntryCrop, Muted } from './history-styles'
 import type { HistoryContext } from './history/HistoryLink'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'photo_view' }>
@@ -16,18 +16,25 @@ export function PhotoViewDetails({
   context: HistoryContext
 }) {
   const { view, crop } = details
+  const alt = `${view.region ? 'Region' : 'Page'} sent to the agent, recut from the page`
   return (
     <>
       {crop ? (
         <EntryCrop>
-          <PhotoStage
-            image={{
-              src: photoViewCrop(context.batchId, context.jobId, crop.attempt_id, crop.seq),
-            }}
-            alt="Region sent to the agent, recut from the page"
-            fit="contain"
-            fallback={<CropFallback />}
-          />
+          <EnlargeButton image={photoViewImage(context, view.delivered, crop, 'zoom')} alt={alt}>
+            <PhotoStage
+              image={photoViewImage(
+                context,
+                view.delivered,
+                crop,
+                'card',
+                containSizes(ENTRY_CROP, view.delivered),
+              )}
+              alt={alt}
+              fit="contain"
+              fallback={<CropFallback />}
+            />
+          </EnlargeButton>
         </EntryCrop>
       ) : (
         <Muted>The photo was removed, so the region can’t be recut.</Muted>

@@ -1,7 +1,7 @@
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto, MediaEvidenceDto } from '@invimport/contracts'
-import { Banner, Button, Dialog, Paragraph, Small, Spinner } from '#/components/ui'
+import { Banner, Button, Dialog, LoadingImage, Paragraph, Small, Spinner } from '#/components/ui'
 import { useRetainedPollInterval, useServerScope } from '#/context'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey } from '#/queries/scope'
@@ -45,7 +45,7 @@ function FileThumbnail({ batchId, item }: { batchId: string; item: MediaEvidence
   return (
     <Thumbnail>
       {page && (
-        <img
+        <LoadingImage
           src={thumbnailUrl(batchId, page.preview_id)}
           alt=""
           width={THUMBNAIL_PX}

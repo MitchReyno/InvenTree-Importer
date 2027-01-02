@@ -30,11 +30,14 @@ Included:
 
 - The `batch_settings` edit, the instruction edit, and every page that sends one.
 - **Keep my edits**, its effect on each setting, and when its permission ends.
+- A supplier logo's upload: it goes during a conflict, Keep waits for it, and the operator can drop it.
+- A conflict over the supplier, location or purchase order names each detail that **Keep my edits** would replace, because it takes the operator's whole version.
 - A new client level. No migration, as nothing new is stored.
 
 Not included:
 
-- Showing which setting differs, or choosing per setting. The banner and its buttons stay.
+- Showing which setting differs, apart from the supplier, location and purchase order, or choosing per setting. The banner's buttons stay.
+- Saving both people's changes to one new supplier, location or purchase order edited at once ([#2002](https://github.com/MitchReyno/InvenTree-Importer/issues/2002)). The page says what would be replaced.
 - Saving without the operator when two clients changed different settings. A conflict still waits for them.
 - Stock defaults, which keep their own comparison and choices.
 - Review and Records forms.
@@ -66,4 +69,4 @@ None.
 
 ## Open decisions and assumptions
 
-None. The operator keeps every choice they have today.
+None. The operator keeps every choice they have today, and can also drop a logo that is stuck. **Keep my edits** waits while a logo uploads.

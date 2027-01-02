@@ -1,6 +1,7 @@
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { imageSizes } from '@invimport/contracts/media'
 import { picker, pickerText } from '#/test/picker'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import type {
@@ -190,7 +191,9 @@ function withPage(item: MediaSnapshotDto['evidence'][number], previewId: string)
         state: 'ready' as const,
         decoder_build: 'test',
         recipe: null,
-        pages: [{ page: 1, width: 400, height: 300, preview_id: previewId }],
+        pages: [
+          { page: 1, width: 400, height: 300, preview_id: previewId, sizes: imageSizes(400, 300) },
+        ],
       },
     ],
   }

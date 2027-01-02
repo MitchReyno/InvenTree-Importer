@@ -585,7 +585,8 @@ describe('media-removal', () => {
       })
       const after = await listed()
       assert.deepEqual(after.counts, { photos: 1, documents: 0, other: 0 })
-      assert.deepEqual(after.thumbnail, { preview_id: second.preview, label: 'Second' })
+      const { preview_id, label } = after.thumbnail!
+      assert.deepEqual({ preview_id, label }, { preview_id: second.preview, label: 'Second' })
     } finally {
       await fixture.dispose()
     }

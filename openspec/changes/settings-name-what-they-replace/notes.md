@@ -14,7 +14,7 @@
 
 - 2027-01-02T15:05+11:00, task 1: the rule moved to `contracts/src/replaced-value.ts`, which knows nothing about settings. Behaviour is the same. PR-A holds only what the server asks, whether a save may replace what is saved. How a form's value stands and what a permission allows come with the page, their only caller.
 
-- 2027-01-02T15:30+11:00, plan: notes on task 2 arrive with PR-B, which holds that work.
+- 2027-01-02T15:30+11:00, plan: notes on the page arrive with PR-C, which holds that work.
 
 - 2027-01-02T15:30+11:00, task 1.5: a save works out what it replaces as it is sent, from the batch at the queue's revision (`standsOn`). A settings draft can wait behind another save, so what it was queued from can be out of date. A retry repeats the change kept with its key.
 
@@ -24,9 +24,15 @@
 
 - 2027-01-02T15:30+11:00, task 1.5: [#1935](https://github.com/MitchReyno/InvenTree-Importer/issues/1935), [#1930](https://github.com/MitchReyno/InvenTree-Importer/issues/1930) (both introduced by #1925) and #1929 (`Pre-existing`, from #87) have their `TODO` markers here. `Pre-existing` for this change.
 
+- 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are a pull request of their own, from `main`, because `edit-saved-values-one-way` needs `valueStanding` before PR-B is ready. `permissionStanding` goes with it, to keep the rule in one place.
+
+- 2027-01-02T17:54+11:00, plan: the page's work is split again. PR-B is now the merge alone, and the page is PR-C.
+
+- 2027-01-02T17:54+11:00, task 3: random forms put through the merge found one fault. With no order saved before, accepting one of the order's choices took the whole saved order as `base`, a refused choice included, so the next comparison saw no conflict. `Introduced`, and fixed here.
+
 ## Review rounds
 
-- 2027-01-02T14:09+11:00, round 1, `gpt-6.3-astra` on 235b05e9a, before the split: 3 blocking, 3 not. All fixed. Two are about what PR-A holds, and PR-B's notes have the rest.
+- 2027-01-02T14:09+11:00, round 1, `gpt-6.3-astra` on 235b05e9a, before the split: 3 blocking, 3 not. All fixed. Two are about what PR-A holds, and PR-C's notes have the rest.
   - `Introduced`: the server took a new record the settings start using without its base. It now refuses it, as it did for one they stop using.
   - The design said an instruction retry gives its first answer. It gives the review as it is by then.
 - 2027-01-02T15:05+11:00: from the next round on, a fresh Claude Opus 5.6 reviews instead of `gpt-6.3-astra`.
@@ -37,7 +43,7 @@
   - `Introduced`, blocking: **Keep my edits** pressed twice could change what a lost save replaced, so its retry was another request. A second press is ignored, and a save is kept whole with its key.
   - `Introduced`, found while fixing that: the read after a refused stock default could also change a later save whose answer was lost. Keeping the save whole covers it.
   - `Introduced`: two comments said only that the queue freezes a payload, and one fixture was misformatted. Both fixed.
-  - `Pre-existing`: after Keep, a setting put back to its first value can be taken for no change. PR-B fixes it with #1694, because its queue holds no saved values.
+  - `Pre-existing`: after Keep, a setting put back to its first value can be taken for no change. PR-C fixes it with #1694, because its queue holds no saved values.
   - `Introduced`, accepted in the design's risks: Processing and the evidence groups can only discard after a conflict.
 - 2027-01-02T16:25+11:00, impact check before round 2. Listed again everything that sets `standsOn`, `stockBase` or a lane's saved value. Only settings and the logo add to a payload as they send, and both are now kept by key. An instruction's base can't move while its answer is missing. Tried a review from before this page's own save, a second Keep, and a refusal's read that answers after a later save was lost.
   - Found: a first fix for the instructions let that older review replace text just saved here. The rule above has no such case, and a test covers it.
@@ -46,9 +52,10 @@
   - `Introduced`: the tests' stand-in for the server took stock defaults without comparing their base. It now compares them as the server does.
 - 2027-01-02T16:55+11:00, rule shared by both rounds: **Keep changes only what the next new request replaces.** Twice it moved a value that something else read too, a retry and then a put-back. Listed every reader since. `standsOn` and `keptOver` are read only when a request is first sent, and the request is then kept by its key. Keep no longer touches the queue's saved values.
 - 2027-01-02T17:40+11:00, PR-A round 3, a fresh Claude Opus 5.6 on 491b63f4f: nothing blocking, 5 smaller.
-  - `Pre-existing`, left for PR-B under #1676: instructions put back while the conflict waits, or while Keep reads, are still sent over the newer ones by Keep. The queue keeps any draft during a conflict. PR-B needs a regression for both moments.
+  - `Pre-existing`, left for PR-C under #1676: instructions put back while the conflict waits, or while Keep reads, are still sent over the newer ones by Keep. The queue keeps any draft during a conflict. PR-C needs a regression for both moments.
   - `Introduced`, all fixed: two guides named the wrong scope or owner, the tests' stand-in for the server gave unchanged records a new version, and some panel tests showed a review at a revision the page would never pass.
-- 2027-01-02T17:50+11:00, plan: `valueStanding` and `permissionStanding` are a pull request of their own, from `main`, because `edit-saved-values-one-way` needs `valueStanding` before PR-B is ready. `permissionStanding` goes with it, to keep the rule in one place.
+- 2027-01-02T17:58+11:00, impact check before PR-B's first round. Nothing imports the merge yet, and the two new functions in contracts change nothing for the server. Tried to break the merge with 20,000 random sets of forms: nothing edited here is lost, nothing in conflict moves, what isn't edited follows, and a permission ends when its draft is put back or a later value is saved.
+  - Found: the purchase order fault above. Six rules also had no test that failed without them, and have one now.
 - 2027-01-02T18:06+11:00, round 1 on 52732cb5e, a fresh Claude Opus 5.6: nothing wrong in normal use, and a test gap that had to be closed. All findings are `Introduced`.
   - The tests missed six ways to break them, mostly a caller's own comparison being ignored. Covered now.
   - The comments didn't say what a change still on its way, a looser comparison or an unanswered save means. They do now.
@@ -58,3 +65,80 @@
   - The permission above is now put back once nothing waits, by asking that before whether it lasts.
   - Two more faults in `valueStanding` passed the tests, both with a change on its way. The comment on a permission didn't explain its three results. Round 1's entry claimed too much.
 - 2027-01-02T18:14+11:00, impact check before round 3: asking in the other order changes an answer only when a permission's draft equals its earlier value. Nothing calls it yet. Broke the functions in 16 ways, and a test failed each time.
+- 2027-01-02T18:23+11:00, round 3 on 58e13f84b, a fresh Claude Opus 5.6: nothing blocking, 3 smaller, all `Introduced`. Three rounds in a row found a combination with no test. PR-B replaces the single cases with a table of every combination, each also with a change on its way and with a caller's own comparison.
+  - For PR-C: a finished upload has to join its supplier before the permission is asked about again.
+- 2027-01-02T18:20+11:00, PR-B round 1, a fresh Claude Opus 5.6 on 55d54b9ca: 1 blocking, 3 not. All `Introduced`, and fixed.
+  - Blocking: a supplier replaced here by one that a Part names hid another client's edit to the replaced one, and the next save dropped it. Only the record chosen now was compared. Both are now, while the saved settings still use the first.
+  - A permission that covered a waiting logo didn't end fully when the supplier changed again, so the logo could go over another client's without being asked about.
+  - Putting back which order is used took the order's other choices as seen, as in the fault found before this round. One helper now does both.
+  - A test comment hid that Lots without a number was never in conflict in the tests.
+- 2027-01-02T18:20+11:00, impact check before PR-B round 2. The random forms had passed because none held a record that only a Part names, or a logo. With both added, 20,000 pass.
+  - Found: a first fix also asked when both clients had replaced the supplier alike. And once a logo failed, a permission with nothing left unsaved stayed, so the next edit of that supplier would have been refused. Both fixed.
+- 2027-01-02T19:18+11:00, PR-B round 2, a fresh Claude Opus 5.6 on b65dd0fc1: 1 blocking, 3 not. All `Introduced`, and fixed.
+  - Blocking: a confirmed save of another setting ended a supplier's permission while its logo waited, and took the other client's logo as seen. The logo then replaced it without being asked about again.
+  - In the same way, a supplier followed a rename while its logo waited.
+  - A replaced new record could be held as it was typed, not as it was saved, after a permission ended.
+  - The design's state table was behind the code.
+- 2027-01-02T19:18+11:00, rule shared by both rounds: **a supplier whose logo waits has an unsaved change, whoever asks.** Each fault was a step that compared it without knowing. Three ways were weighed: pass the logo to every step, as before; refuse every save while one waits; or hold it in the form's state. The last was chosen, because a step can't leave it out. It wasn't enough alone: the supplier must also wait for its logo before it is sent.
+- 2027-01-02T19:18+11:00, impact check before PR-B round 3. Nothing imports the merge yet. Searched for every call that compares a supplier (`valueStanding`, `permissionStanding`, `sameUnit`, `comparing`, `mergedRecord`): each now asks the form's state. The random forms never saved anything or joined a logo, which hid these faults, so a seeded test of two clients now runs the merge in order.
+  - Found by it: a supplier changed while its logo waited kept the other client's logo as if the operator had chosen it.
+  - Found by the random forms in the fix for that: a logo the operator had removed came back. A permission now holds the form as the operator had it.
+  - 16,000 seeds and 20,000 random forms pass. Each rule was broken in turn, and a test failed each time.
+- 2027-01-02T19:40+11:00, PR-B round 3, a fresh Claude Opus 5.6 on 4645134e5: blocking, one cause reached in three ways, and three smaller. All `Introduced`.
+  - Blocking: after **Keep my edits** with a logo waiting, the permission wasn't brought up to date when the upload failed or joined. A later edit could then remove another client's logo, undo the operator's own removal, or bring an older logo back.
+  - The seeded test fails at seed 27701, so the entry above is true only for the seeds it ran. CI's seeds didn't reach it, and the test never changed the supplier's choice.
+  - A comment on records no setting uses claimed too much.
+  - For PR-C: follow the saved values whenever nothing is unsaved, at the same revision too, and keep a second logo chosen while the first is unconfirmed.
+- 2027-01-02T20:02+11:00, design changed after three rounds with one cause. **An upload and a permission never overlap.** Three ways were weighed: keep the logo out of a permission's life, as now; keep patching how a permission follows a logo; or give the logo a server setting of its own. The first removes the class, and the merge lost a field, two helpers and every special case for a logo. Keep now waits for an upload, which has a time limit, and the operator can drop it.
+  - A photo added elsewhere no longer needs Keep before the logo goes. That changes one regression from #1925 in PR-C.
+- 2027-01-02T20:11+11:00, own pass before PR-B round 4. The random orders now have uploads that fail, hang, lose their answer, are retried or are dropped, and a supplier switched to No supplier and back. The random forms also confirm a save of only part of what changed. They found three more faults, none about logos. All `Introduced`, and fixed with a regression each:
+  - Once a permission had ended, `base` was older than the batch. A save of No supplier alone then took another client's edit to that supplier as seen, and the next save replaced it. A confirmed save now settles only what it sent.
+  - A kept supplier under another name forgot that both sides had agreed about No supplier, so turning it on again was taken for no change.
+  - Both clients picked one new supplier that a Part names, and the other renamed it. Keep undid the rename, though nothing was typed here.
+- 2027-01-02T20:11+11:00, rule behind those three: **`base` says what was seen, part by part.** Each moved or held a whole supplier where only part of it was seen or settled. Searched for every step that sets `base` (`withUnit`, `withChoice`, `withRecord`, `withSent`, `withPermissionEnded`, `putBack`, `afterInstructions`). Only a save moves part of a setting, and a choice both sides made is settled before its record is compared. Nothing imports the merge yet. Each rule was broken in turn, and a unit test failed each time.
+- 2027-01-02T20:11+11:00, for other forms: a change that arrives by itself, such as an upload, must not land inside a permission. `edit-saved-values-one-way` plans pending uploads, and can take either the wait or the time limit from here.
+- 2027-01-02T20:39+11:00, PR-B round 4, a fresh Claude Opus 5.6 on 4980af491: 1 blocking, 4 not. All `Introduced`, and fixed. None is about a logo and a permission.
+  - Blocking: a new supplier was replaced, kept, and picked again before that save was answered. The confirmed save then took another client's edit to it as seen, because a dropped record counted as settled.
+  - Two rules had no test that failed without them, and the seeded test allowed fields nobody typed in. It also cited the wrong server function.
+  - Nothing said that the page sends only the records its settings use.
+- 2027-01-02T20:57+11:00, own pass before PR-B round 5. The seeded test never had a supplier that a Part keeps, which is where the blocking fault was. It has now, with another supplier to pick, and reaches that fault by itself. It then found two more, both `Introduced` and fixed with a regression each:
+  - A kept supplier replaced by the saved one, then picked again, was still taken over the other client's name, because nothing used it at the moment the permission ended.
+  - Keep on a replaced supplier showed it as saved but remembered it as first seen, so picking it again made another client's logo look chosen here.
+- 2027-01-02T20:57+11:00, the same rule as before round 4, **`base` says what was seen, part by part**, now for a record that no setting uses. Listed every step that changes one: `withSent`, `withOtherRecords`, `withPermissionEnded`, `afterChange` and `putBack`. Each now leaves it alone while a permission names it, or moves both copies together. The rule is tested directly, in random order, and not only by these cases.
+- 2027-01-02T21:19+11:00, impact check before PR-B round 5. Only the two test files import the merge. Tried random orders with a supplier that a Part keeps, one that is brought back after the batch lost it, and choices turned back while a save is unanswered. 150,000 new seeds and the random forms pass. Seven more failures on the way were the test's own model, each about what counts as seen. Broke each of 29 rules in turn, and a unit test failed each time. One needed a new test.
+- 2027-01-02T21:20+11:00, PR-B round 5, a fresh Claude Opus 5.6 on f9cd32d3c: 1 blocking, 3 not. All `Introduced`, and fixed.
+  - Blocking: after Keep over another client's choice of supplier, a further edit sent only the new supplier's record. A Part kept that record, so the server took the edit, and the form then moved to the other client's supplier without asking.
+  - A record the form never had was taken as unchanged when both clients had chosen it, though it held another client's values.
+  - A supplier retired by this page's own save, and picked before the answer, was asked about with no other client.
+  - Two arguments had no test that failed without them.
+- 2027-01-02T21:56+11:00, design changed after rounds 4 and 5 with one cause: **a choice and its details were treated as one setting, but were sent and checked as two.** Three ways were weighed: the server refuses an edit to a record its settings wouldn't use; more cases in the merge; or no merge of two clients' edits to one new supplier. The first was chosen, because the server then asks whenever the two halves disagree.
+  - For `edit-saved-values-one-way` and the record pickers: a picked record and its details need one comparison, or a rule that refuses the details once the choice has moved. Treating them as one only on the page isn't enough.
+- 2027-01-02T21:56+11:00, search for every sender of such an edit. No client sends one in normal use.
+  - Batch settings is the only page with this edit. It sends only records its form uses, and a changed batch is refused by revision first. A page already open does the same and treats the refusal as the conflict it knows, so the client level stays.
+  - Retry repeats a request with its key, and gets its first answer or the same checks.
+  - Agents have no such edit, and Batch defaults has a route of its own. The purchase order hook asks the same function and leaves the refusal to the save.
+  - Two PostgreSQL tests saved a new supplier that nothing used. They now choose it.
+- 2027-01-02T21:56+11:00, own pass before PR-B round 6. The seeded test now fails if a supplier with unsaved edits ever goes by itself, starts some runs from the blocking order, and mixes other events into half of its openings. It fails at once without the server's rule. Broke each new rule in turn, and a unit test failed each time.
+- 2027-01-02T23:29+11:00, correction to the entry above. What ran was 100,000 random orders of two clients, 20,000 of one client alone and 20,000 random forms, and 37 deliberate faults. The impact record of c398886c8 overstated two of these counts. "A unit test failed each time" was also too broad: round 6 found two rules with no test that failed without them.
+- 2027-01-02T23:29+11:00, c398886c8, 1a8a7953d and the page's e765e30d6 were written after a context reset without reading the guides again. Checked against them since: a cast that hid an unchecked shape and some long comments, all gone with the code removed below. The rest of e765e30d6 is checked with PR-C.
+- 2027-01-02T23:29+11:00, PR-B round 6, a fresh Claude Opus 5.6 on 1a8a7953d: 1 blocking, 2 not. All `Introduced`.
+  - Blocking, rare: a kept choice of supplier was changed to the one another client had chosen, before its save was answered. That supplier's `base` then went back to what was first seen of it, while the form still showed what Keep had read. The next Keep put an old description back, though nobody had typed it.
+  - Two rules had no test that failed without them. Both have one now.
+  - A supplier brought back by both clients was kept whole, which the design didn't say.
+- 2027-01-02T23:29+11:00, design changed after rounds 4, 5 and 6 with one cause, **`base` says what was seen, part by part**. Three ways were weighed: patch this order too; hold what was seen of each detail apart; or compare, send and keep a supplier whole. The last was chosen, and the merging is gone. Nobody is asked more often, because main asks about every conflict, and main's Keep already replaces the whole supplier. The question now says what would be replaced.
+  - Left: [#2002](https://github.com/MitchReyno/InvenTree-Importer/issues/2002), Low. `Pre-existing`: Keep on main saves the whole form, this supplier included.
+  - For other forms: give a picked record and its details one comparison, and don't merge inside it.
+- 2027-01-02T23:54+11:00, own pass before PR-B round 7. Searched for every reader of a record's two copies (`withUnit`, `withRecord`, `withOtherRecords`, `withPermissionEnded`, `withSavedAccepted`, `withoutRetired`, `afterSave`, `putBack`, `withLogo`). The random orders now have two new suppliers, and check after every step that the form differs from `base` only where something was entered. On the code before this change, 283 of 3,000 orders fail. On the final code, none of 100,000 does, nor 20,000 of one client alone, nor 20,000 random forms. 58 deliberate faults each fail a unit test.
+  - Found, `Introduced`, the same rule as before: a supplier was replaced and saved while its logo uploaded, and then picked again. The logo then went over one another client had set meanwhile, unasked. `withLogo` was the one step that changed a record nothing chooses. One helper now says which records are held, for every step.
+  - Found: several rules without a test, which have one now, and some checks that did nothing, which are gone.
+  - `settingsEdit` is also what the page on main sends. It now names the choice beside an edited record, which the server compares and finds unchanged. One PostgreSQL test expected only the record to be named, and now checks both forms.
+- 2027-01-03T00:54+11:00, PR-B round 7, a fresh Claude Opus 5.6 on df3bdb668: nothing blocking, 3 smaller. All `Introduced`, and fixed.
+  - Both clients first turned on a purchase order, and another Receiving was saved after Keep. The next Keep put the old one back. Putting only part of an order back left the same gap.
+  - Two conditions in `settingsEdit` had no test that failed without them, and the random orders had no order or location.
+- 2027-01-03T00:54+11:00, design changed again, with the same cause as rounds 4 to 6. **Each setting is compared, kept and sent exactly as the server compares it, never in parts.** The order was the last one still split. The design lists every setting against the server's comparison, and a unit test holds the two lists together. #2002 now covers the order, `Pre-existing` for the same reason.
+- 2027-01-03T00:54+11:00, own pass before PR-B round 8. Searched for every step that sets either copy, and for every caller of `settingsEdit`. The random orders now have an order, two new locations, and a supplier put back at any time. On the final code, none of 70,000 of two clients fails, nor 20,000 of one alone, nor 20,000 random forms. 65 deliberate faults each fail a test.
+  - Found, `Introduced`: putting an order back also reset every record that no setting used, one whose save was on its way included. Its old text then looked like an edit made here. Putting back now moves only the settings it is given.
+  - Found by a PostgreSQL test: a first simplification of `settingsEdit` sent nothing for a form that names a record it doesn't hold, which the server must refuse. It is as it was, and both conditions have a test.
+  - A contracts test still expected an edited record without its choice. It has failed since df3bdb668, whose checks ran only one contracts file.
+- 2027-01-03T00:54+11:00: df3bdb668 was pushed, the wip branch 18e0c11e8 was committed, and this work was begun, without reading the guides again after a context reset. All were read before this commit, and the work checked against them.
+- 2027-01-03T02:11+11:00, PR-B: CI runs 200 random orders, not 400. The file was over its time budget there, `Introduced`, because CI takes about twice as long as the machine it was timed on. 200 orders alone catch 43 of 65 deliberate faults, where 400 catch 45. The unit tests catch all of them.

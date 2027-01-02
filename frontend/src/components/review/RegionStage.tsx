@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { previewImage } from '#/media/images'
+import { useKeyedState } from '#/media/useKeyedState'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
-import { Button, HelpButton, PhotoBackdrop, Small, ratioStyle } from '#/components/ui'
+import { Button, HelpButton, LoadingImage, PhotoBackdrop, ratioStyle, Small } from '#/components/ui'
 import { Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { regionLabel } from '#/operator/value-evidence'
@@ -59,8 +60,6 @@ export function RegionStage({ batch, evidence, label, disabled, save, onDirtyCha
   // A resize gesture measures from where the box stood when it began.
   const gestureStart = useRef<Box | null>(null)
   const [saving, setSaving] = useState(false)
-  // Scoped to one preview, so another page still loads after a failure.
-  const [failedPreview, setFailedPreview] = useState<string | null>(null)
   const target = useRef<HTMLDivElement>(null)
   const moveable = useRef<Moveable>(null)
   const [surfaceWidth, setSurfaceWidth] = useState(0)
@@ -90,6 +89,8 @@ export function RegionStage({ batch, evidence, label, disabled, save, onDirtyCha
   }
 
   const page = version?.pages.find((value) => value.page === pageNumber) ?? version?.pages[0]
+  // Scoped to one preview, so another page still loads, and so does this one on a return to it.
+  const [failed, setFailed] = useKeyedState(page?.preview_id ?? '', false)
   if (!version || !page) {
     return null
   }
@@ -182,7 +183,7 @@ export function RegionStage({ batch, evidence, label, disabled, save, onDirtyCha
         </Label>
       )}
       <Band>
-        {failedPreview !== page.preview_id && (
+        {!failed && (
           <PhotoBackdrop
             {...previewImage(batch.id, page, 'viewer')}
             alt=""
@@ -192,17 +193,17 @@ export function RegionStage({ batch, evidence, label, disabled, save, onDirtyCha
           />
         )}
         <Surface ref={surface} style={ratioStyle('--page-ratio', page.width / page.height)}>
-          {failedPreview === page.preview_id ? (
+          {failed ? (
             <Missing>
               <span aria-hidden="true">▧</span>
               {label}
             </Missing>
           ) : (
-            <img
+            <LoadingImage
               {...previewImage(batch.id, page, 'viewer')}
               alt={`${label}, page ${page.page}`}
               draggable={false}
-              onError={() => setFailedPreview(page.preview_id)}
+              onError={() => setFailed(() => true)}
             />
           )}
           {regions.map((item, index) => {

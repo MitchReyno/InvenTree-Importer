@@ -91,6 +91,7 @@ export const LiveFrame = Type.Union([
     sequence: CursorSequence,
     session_id: Id,
     status: Type.Union([progressStatus, Type.Null()]),
+    // TODO(#2018): no page reads `min_sort` or `entries`.
     /** The lowest history position of the window's status rows, as a history cursor. */
     min_sort: Type.Union([SessionHistoryCursor, Type.Null()]),
     entries: Type.Array(progressEntry, { maxItems: LIVE_PROGRESS_ENTRIES }),

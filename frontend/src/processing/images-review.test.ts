@@ -7,6 +7,7 @@ import {
   type ProcessingImageSelectionDto,
   type ProcessingImagesProposalDto,
 } from '@invimport/contracts'
+import { viewSizes } from '@invimport/contracts/media'
 import {
   adjustmentChips,
   confirmedPlacement,
@@ -64,6 +65,7 @@ const crop = (
   index,
   role,
   recipe: recipe(index),
+  sizes: viewSizes(recipe(index)),
   flags: [],
   state: 'ready',
   evidence_id: id(21),
@@ -335,10 +337,10 @@ describe('a crop in words', () => {
 
   it('takes its shape from the region as turned', () => {
     expect([0, 1, 2, 3].map((turns) => cropAspect(recipe(1, { quarter_turns: turns })))).toEqual([
-      '1400 / 700',
-      '700 / 1400',
-      '1400 / 700',
-      '700 / 1400',
+      { width: 1400, height: 700 },
+      { width: 700, height: 1400 },
+      { width: 1400, height: 700 },
+      { width: 700, height: 1400 },
     ])
   })
 

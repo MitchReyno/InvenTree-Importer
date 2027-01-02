@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { retriedImage, type ImageAttributes } from '#/media/images'
 
 type LoadAttempt = { src: string; retries: number; failed: boolean }
 
@@ -13,11 +14,11 @@ const SLOW_RETRY_DELAY_MS = 30_000
  * load can fail on the way, so a failed load is tried again a few times before it counts as
  * failed, and then slowly for as long as it is shown, so it appears once the route serves it.
  */
-export function useRetriedImage(src: string, onLoaded?: () => void) {
+export function useRetriedImage(image: ImageAttributes, onLoaded?: () => void) {
+  const { src } = image
   const [loading, setLoading] = useState<LoadAttempt>({ src, retries: 0, failed: false })
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const attempt = loading.src === src ? loading : { src, retries: 0, failed: false }
-  const imageSrc = attempt.retries === 0 ? src : `${src}?retry=${attempt.retries}`
 
   // The retry timer is the external system; it is cleared if the picture goes first.
   useEffect(() => () => clearTimeout(retryTimer.current), [])
@@ -40,5 +41,10 @@ export function useRetriedImage(src: string, onLoaded?: () => void) {
     }
   }
 
-  return { imageSrc, failed: attempt.failed, handleError, handleLoad }
+  return {
+    shown: retriedImage(image, attempt.retries),
+    failed: attempt.failed,
+    handleError,
+    handleLoad,
+  }
 }

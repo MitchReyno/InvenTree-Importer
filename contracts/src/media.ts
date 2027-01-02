@@ -55,7 +55,7 @@ export const MEDIA_RENDITION_SIZE_NAMES = Object.freeze(
 export const MEDIA_DECODER_HEADER_MAX_BYTES = 64 * 1024
 
 /**
- * The one sizing rule shared by the decoder, the crop route and the frontend. Null means the
+ * The one sizing rule shared by the decoder, the crop routes and every list of sizes. Null means the
  * source is no larger than the size, so that size does not exist and the source serves it.
  */
 export function renditionDimensions(
@@ -87,6 +87,30 @@ export function observationCropRevision(
 /** The sizes a source of these dimensions has, smallest first. */
 export function expectedRenditionSizes(width: number, height: number): MediaRenditionSize[] {
   return MEDIA_RENDITION_SIZE_NAMES.filter((size) => renditionDimensions(width, height, size))
+}
+
+/** One size an image is served at: the value its route's `size` takes, and the size in pixels. */
+export const ImageSize = object({
+  size: Type.Union(
+    ([...MEDIA_RENDITION_SIZE_NAMES, 'full'] as const).map((size) => Type.Literal(size)),
+  ),
+  width: Type.Integer({ minimum: 1 }),
+  height: Type.Integer({ minimum: 1 }),
+})
+/** The sizes an image has, smallest first. */
+export const ImageSizes = Type.Array(ImageSize, { maxItems: MEDIA_RENDITION_SIZE_NAMES.length + 1 })
+export type ImageSizeDto = Static<typeof ImageSize>
+
+/**
+ * The sizes an image of these dimensions is served at, ending with the image itself. A size still
+ * waiting for backfill is listed too: its route answers with the full image until then.
+ */
+export function imageSizes(width: number, height: number): ImageSizeDto[] {
+  const smaller = MEDIA_RENDITION_SIZE_NAMES.flatMap((size) => {
+    const sized = renditionDimensions(width, height, size)
+    return sized ? [{ size, ...sized }] : []
+  })
+  return [...smaller, { size: 'full', width, height }]
 }
 
 const nullableId = Type.Union([Id, Type.Null()])
@@ -348,6 +372,7 @@ export const MediaVersion = object({
       width: dimension,
       height: dimension,
       preview_id: Id,
+      sizes: ImageSizes,
     }),
     { maxItems: 30 },
   ),
@@ -920,6 +945,7 @@ export {
   MEDIA_MICRO_PIXELS,
   regionTrigonometry,
   viewLayout,
+  viewSizes,
   type ViewLayout,
   type ViewSize,
   rotatedMediaRegion,

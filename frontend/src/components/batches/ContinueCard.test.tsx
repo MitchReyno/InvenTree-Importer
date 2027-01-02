@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import { imageSizes } from '@invimport/contracts/media'
 import { expect, test } from 'vitest'
 import { validate, type InboxWorkflowDto } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
@@ -108,4 +109,17 @@ test('a batch that can’t be read says so and only opens', () => {
   expect(screen.getByText('Can’t be read')).toBeVisible()
   expect(screen.getByText(/what it needs next isn’t known/)).toBeVisible()
   expect(screen.queryByLabelText('Batch counts')).toBeNull()
+})
+
+test('its photo opens larger', () => {
+  show({
+    thumbnail: {
+      preview_id: H.evidence,
+      label: 'Bench bag photo',
+      width: 400,
+      height: 300,
+      sizes: imageSizes(400, 300),
+    },
+  })
+  expect(screen.getByRole('button', { name: 'Enlarge: Bench bag photo' })).toBeVisible()
 })

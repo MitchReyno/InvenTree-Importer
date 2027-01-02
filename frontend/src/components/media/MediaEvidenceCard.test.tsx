@@ -2,6 +2,7 @@ import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 import { EventTime } from '#/components/ui'
 import { mediaResource } from '#/media/types'
 import { setDebugMode } from '#/test/debug-mode'
@@ -78,7 +79,17 @@ test('each page of a document is cropped on its own', async () => {
   const [page] = original.pages
   const document = photoVersion(0x104, 2, {
     media_type: 'application/pdf',
-    pages: [page, { ...page, page: 2, width: 600, height: 800, preview_id: mediaId(99) }],
+    pages: [
+      page,
+      {
+        ...page,
+        page: 2,
+        width: 600,
+        height: 800,
+        preview_id: mediaId(99),
+        sizes: imageSizes(600, 800),
+      },
+    ],
   })
   const onCrop = show([document])
   expect(screen.getByText('600 × 800 source pixels · page 2')).toBeVisible()
@@ -200,4 +211,10 @@ test('pages are cut from a PDF original, even one too long to preview, and progr
   await userEvent.type(document.getByRole('textbox', { name: 'First page' }), '7')
   await userEvent.click(document.getByRole('button', { name: 'Cut pages' }))
   expect(onExtract.mock.calls).toEqual([[long, { first_page: 7, last_page: 7 }]])
+})
+
+test('each page opens larger', async () => {
+  show([original])
+  await userEvent.click(screen.getByRole('button', { name: 'Enlarge: a.jpg, original, page 1' }))
+  expect(screen.getByRole('dialog', { name: 'a.jpg, original, page 1' })).toBeVisible()
 })

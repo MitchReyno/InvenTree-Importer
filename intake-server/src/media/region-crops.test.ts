@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import { regionCropCache } from '#/media/region-crops.ts'
+import { photoViewCache, regionCropCache } from '#/media/region-crops.ts'
 
 describe('region-crops', () => {
   test('a region crop is cut from the preview once and then served from the private cache', async () => {
@@ -95,5 +95,78 @@ describe('region-crops', () => {
       observationCropRevision('00000000-0000-4000-8000-000000000002', 1, region),
       base,
     )
+  })
+
+  describe('photo views', () => {
+    const page = (width: number, height: number) =>
+      sharp({ create: { width, height, channels: 3, background: { r: 10, g: 200, b: 30 } } })
+        .png()
+        .toBuffer()
+    const viewed = {
+      versionId: 'v1',
+      page: 1,
+      pageSize: { width: 1200, height: 1600 },
+      delivered: { width: 576, height: 768 },
+    }
+
+    async function inDirectory(run: (directory: string) => Promise<void>) {
+      const directory = await mkdtemp(join(tmpdir(), 'photo-views-'))
+      try {
+        await run(join(directory, 'crops'))
+      } finally {
+        await rm(directory, { recursive: true, force: true })
+      }
+    }
+
+    test('each size is made from the cut once, then served from the cache', () =>
+      inDirectory(async (directory) => {
+        let cuts = 0
+        const cut = async () => {
+          cuts += 1
+          return page(1200, 1600)
+        }
+        const cache = photoViewCache(directory)
+        const thumb = await cache.image(viewed, cut, 'thumb')
+        const full = await cache.image(viewed, cut)
+        assert.deepEqual(await cache.image(viewed, cut, 'thumb'), thumb)
+        assert.deepEqual(await cache.image(viewed, cut, 'full'), full)
+        assert.strictEqual(cuts, 2)
+        assert.deepEqual([thumb.mediaType, full.mediaType], ['image/webp', 'image/png'])
+        const shape = async (bytes: Buffer) => {
+          const { format, width, height } = await sharp(bytes).metadata()
+          return [format, width, height]
+        }
+        assert.deepEqual(await shape(thumb.bytes), ['webp', 240, 320])
+        assert.deepEqual(await shape(full.bytes), ['png', 576, 768])
+      }))
+
+    test('a size the delivered image is no larger than is the delivered image', () =>
+      inDirectory(async (directory) => {
+        const cache = photoViewCache(directory)
+        const cut = () => page(1200, 1600)
+        const full = await cache.image(viewed, cut)
+        assert.deepEqual(await cache.image(viewed, cut, 'card'), full)
+        assert.strictEqual((await readdir(directory)).length, 1)
+      }))
+
+    test('views that differ in any pixel keep separate images', () =>
+      inDirectory(async (directory) => {
+        const cache = photoViewCache(directory)
+        const cut = () => page(1200, 1600)
+        const region = { x: 0, y: 0, width: 600, height: 800 }
+        const views = [
+          viewed,
+          { ...viewed, versionId: 'v2' },
+          { ...viewed, page: 2 },
+          { ...viewed, region },
+          { ...viewed, region: { ...region, x: 1 } },
+          { ...viewed, pageSize: { width: 1201, height: 1600 } },
+          { ...viewed, delivered: { width: 577, height: 768 } },
+        ]
+        for (const view of views) {
+          await cache.image(view, cut, 'thumb')
+        }
+        assert.strictEqual((await readdir(directory)).length, views.length)
+      }))
   })
 })

@@ -2,6 +2,7 @@ import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { setDebugMode } from '#/test/debug-mode'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -156,6 +157,7 @@ test('attachment options distinguish colliding identities and match visible reta
               page: 1,
               width: 48,
               height: 36,
+              sizes: imageSizes(48, 36),
               preview_id: `33333333-${evidenceIndex}${versionIndex}00-4000-8000-000000000001`,
             },
           ],
@@ -266,7 +268,13 @@ test('a tile shows the file and its lots; crop, download and byte identity live 
     decoder_build: 'fixture/1',
     recipe: null,
     pages: [
-      { page: 1, width: 1200, height: 900, preview_id: '66666666-0000-4000-8000-000000000006' },
+      {
+        page: 1,
+        width: 1200,
+        height: 900,
+        preview_id: '66666666-0000-4000-8000-000000000006',
+        sizes: imageSizes(1200, 900),
+      },
     ],
   }
   const withFile: MediaSnapshotDto = {
@@ -343,7 +351,13 @@ test('a crop editor opened by a click that left focus elsewhere returns focus to
     decoder_build: 'fixture/1',
     recipe: null,
     pages: [
-      { page: 1, width: 1200, height: 900, preview_id: '66666666-0000-4000-8000-000000000006' },
+      {
+        page: 1,
+        width: 1200,
+        height: 900,
+        preview_id: '66666666-0000-4000-8000-000000000006',
+        sizes: imageSizes(1200, 900),
+      },
     ],
   }
   const withFile: MediaSnapshotDto = {

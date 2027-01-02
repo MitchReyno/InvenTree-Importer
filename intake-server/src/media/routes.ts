@@ -238,8 +238,9 @@ export function registerMediaRoutes(
           attemptId: identifier(values.attemptId),
           seq: seq as string,
         }
+        const size = renditionSize(request)
         // Authorized on every request, with the same scope as the session's history.
-        const crop = await content.photoViewCrop(batchId, view, cropCacheDir)
+        const crop = await content.photoViewCrop(batchId, view, cropCacheDir, size)
         const etag = `"${createHash('sha256').update(crop.bytes).digest('hex')}"`
         reply
           .header('content-security-policy', "default-src 'none'; sandbox")
@@ -253,7 +254,7 @@ export function registerMediaRoutes(
           .header('content-type', crop.mediaType)
           .header(
             'content-disposition',
-            `inline; filename="${view.attemptId}-${view.seq}-photo-view.png"`,
+            `inline; filename="${view.attemptId}-${view.seq}-photo-view.${crop.mediaType === 'image/webp' ? 'webp' : 'png'}"`,
           )
         return reply.send(crop.bytes)
       },

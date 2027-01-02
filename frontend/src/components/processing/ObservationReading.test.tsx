@@ -46,6 +46,13 @@ describe('ObservationReading', () => {
     expect(screen.getByRole('button', operators)).toBeInTheDocument()
   })
 
+  it('opens its crop larger', () => {
+    show({ origin: 'agent', operator_edited: false })
+    expect(
+      screen.getByRole('button', { name: /^Enlarge: Crop of the observation: .*LM337T/ }),
+    ).toBeVisible()
+  })
+
   it('keeps Examine’s level on a reading the operator only moved', () => {
     const { container } = show({ origin: 'agent', operator_edited: true }, 'high')
 

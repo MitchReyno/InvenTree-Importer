@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { imageSizes } from '@invimport/contracts/media'
 import { RotatedCropSelection, sourceFrame } from './RotatedCropSelection'
 import { fullPreview, previewImage } from '#/media/images'
 
-const page = { preview_id: 'p', width: 10000, height: 101 }
+const page = { preview_id: 'p', width: 10000, height: 101, sizes: imageSizes(10000, 101) }
 const frame = { centerX: 5000, centerY: 50, width: 4000, height: 60, degrees: 0 }
 
 beforeEach(() => {

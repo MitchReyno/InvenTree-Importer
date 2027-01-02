@@ -527,6 +527,10 @@ test('the read model carries a /2 question’s figures with their state and page
     document: false,
     page_width: 4032,
     page_height: 3024,
+    sizes: [
+      { size: 'thumb', width: 480, height: 360 },
+      { size: 'view', width: 1024, height: 768 },
+    ],
   }
   validate('ProcessingQuestion', { ...question, figures: [shown] })
   for (const state of ['preparing', 'failed', 'removed']) {

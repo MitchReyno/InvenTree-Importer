@@ -18,7 +18,7 @@ function show(start = 0, showMarks?: boolean) {
         figures={figures}
         current={current}
         label="Pictures"
-        thumbSrc={(index) => `/thumb/${index}`}
+        src={(index, size) => `/${size}/${index}`}
         showMarks={showMarks}
         onSelect={(index) => {
           onSelect(index)
@@ -48,7 +48,10 @@ test('each picture is numbered with its caption, and the shown one is the tab st
     null,
     null,
   ])
-  expect(buttons[2].querySelector('img')).toHaveAttribute('src', '/thumb/2')
+  expect(buttons[2].querySelector('img')).toHaveAttribute(
+    'srcset',
+    expect.stringMatching(/^\/thumb\/2 480w, \/view\/2 \d+w$/),
+  )
   await userEvent.tab()
   expect(buttons[1]).toHaveFocus()
   await userEvent.tab()

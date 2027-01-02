@@ -5,6 +5,7 @@ import {
   type MediaSnapshotDto,
   type MediaVersionDto,
 } from '@invimport/contracts'
+import { imageSizes } from '@invimport/contracts/media'
 
 export const mediaId = (n: number) => `20000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -24,7 +25,15 @@ export const photoVersion = (
     state: 'ready',
     decoder_build: null,
     recipe: null,
-    pages: [{ page: 1, width: 4000, height: 3000, preview_id: mediaId(n + 0x1000) }],
+    pages: [
+      {
+        page: 1,
+        width: 4000,
+        height: 3000,
+        preview_id: mediaId(n + 0x1000),
+        sizes: imageSizes(4000, 3000),
+      },
+    ],
     ...extra,
   }
   validate('MediaVersion', version)

@@ -295,7 +295,7 @@ export function cropAspect(recipe: MediaLitViewRecipeDto) {
   const { width, height } = recipe.view.region
   const turned = recipe.view.quarter_turns % 2 === 1
 
-  return turned ? `${height} / ${width}` : `${width} / ${height}`
+  return turned ? { width: height, height: width } : { width, height }
 }
 
 /**

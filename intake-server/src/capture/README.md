@@ -60,7 +60,7 @@ Deploy compatible generated clients with consumers, preserve drafts and do not r
 
 Migration `0014_capture_settings_intent.sql` adds append-only `capture_settings_intent`, `capture_setting_note`, `capture_reference_draft_identity` and `capture_reference_draft` records, owned by `capture/settings-intent.service.ts`.
 The `batch_settings` edit changes any of the title, the Default location selection, supplier/order/tag intent, batch and order notes and the new-record drafts under one revision, using the existing batch lock, expected revision and payload-bound idempotency.
-It names each setting it changes with the saved value it replaces. Under the lock, `settingsAfter` in contracts applies it to what is saved, and a setting that is saved as neither value refuses the whole save as `setting_changed`, naming each one. The same holds for a draft the settings start, change or stop using.
+It names each setting it changes with the saved value it replaces. Under the lock, `settingsAfter` in contracts applies it to what is saved, and a setting that is saved as neither value refuses the whole save as `setting_changed`, naming each one. The same holds for a draft the settings start, change or stop using. An edit to one they would not use is refused too, even while a Part keeps it, because another client has chosen something else since.
 So a page that is wrong about what is newest is refused, and can't overwrite. Batch and group instructions follow the same rule (`instructions_changed`).
 Only facts that differ from retained state receive a new version.
 A draft the settings no longer use is retired, except a new supplier that a Part or a supplier part choice still names.

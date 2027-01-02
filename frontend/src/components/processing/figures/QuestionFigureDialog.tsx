@@ -6,21 +6,26 @@ import {
   ChevronRightIcon,
   Link,
   media,
-  MinusIcon,
   ModalFrame,
   ModalTitle,
   PanZoomStage,
-  PlusIcon,
   Switch,
-  VisuallyHidden,
+  ZoomTool,
+  ZoomTools,
   type PanZoomHandle,
 } from '#/components/ui'
 import type { QuestionFigureSize } from '#/media/types'
-import type { Size } from '#/media/photo-frame'
+import { fittedStage, type Size } from '#/media/photo-frame'
 import { useKeyedState } from '#/media/useKeyedState'
-import { pixelBox } from '#/media/zoom'
+import { pixelBox, requestZoom } from '#/media/zoom'
 import { batchHref } from '#/navigation/batch-route'
-import { figureAspect, figureShownLine, markText, pageBadge } from '#/processing/question-figures'
+import {
+  figureAspect,
+  figureImage,
+  figureShownLine,
+  markText,
+  pageBadge,
+} from '#/processing/question-figures'
 import {
   color,
   icon,
@@ -59,15 +64,6 @@ interface ZoomState {
 
 const AT_FIT: ZoomState = { shown: FIT, settled: FIT }
 
-/** The largest box of the picture's shape that fits the stage. */
-function fitted(stage: Size, ratio: number): Size | null {
-  if (stage.width <= 0 || stage.height <= 0) {
-    return null
-  }
-  const width = Math.min(stage.width, stage.height * ratio)
-  return { width, height: width / ratio }
-}
-
 /**
  * A larger view of a question's pictures: zoom, Fit and the whole page, previous and next with
  * the thumbnails and the arrow keys, the agent's marks on or off, why it shows the picture, its
@@ -105,12 +101,10 @@ export function QuestionFigureDialog({
     : figureAspect(figure)
   const marks = figure.marks ?? []
   const page = pageBadge(figure)
-  const content = fitted(stageSize, aspect.width / aspect.height)
+  const content = fittedStage(stageSize, aspect.width / aspect.height)
   // Each picture's stage starts at Fit, so its zoom does too, even on a picture shown before; so
   // does a stage that lost its box and got it back.
   const [zoom, setZoom] = useKeyedState(`${shown}:${pixelBox(content) !== null}`, AT_FIT)
-  const percent = Math.round(zoom.shown * 100)
-  const announced = Math.round(zoom.settled * 100)
   const zoomed = zoom.shown > FIT
 
   function showZoom(next: number) {
@@ -182,7 +176,7 @@ export function QuestionFigureDialog({
                 role="region"
                 label={
                   zoomed
-                    ? `Picture at ${percent}%; drag or use the arrow keys to move around it`
+                    ? `Picture at ${Math.round(zoom.shown * 100)}%; drag or use the arrow keys to move around it`
                     : 'Picture'
                 }
                 range={ZOOM_RANGE}
@@ -197,7 +191,15 @@ export function QuestionFigureDialog({
                   {whole ? (
                     <FigureWholePage figure={figure} batchId={batchId} />
                   ) : (
-                    <FigurePicture figure={figure} src={src(shown, 'view')} showMarks={showMarks} />
+                    <FigurePicture
+                      figure={figure}
+                      image={figureImage(
+                        figure,
+                        (size) => src(shown, size),
+                        `${Math.ceil((content?.width ?? 0) * requestZoom(zoom.settled))}px`,
+                      )}
+                      showMarks={showMarks}
+                    />
                   )}
                 </Canvas>
               </Stage>
@@ -224,34 +226,13 @@ export function QuestionFigureDialog({
                   </Nav>
                 </>
               )}
-              <Tools role="group" aria-label="Zoom">
-                <Tool
-                  type="button"
-                  aria-label="Zoom out"
-                  aria-disabled={!zoomed}
-                  onClick={() => stage.current?.step(-1)}
-                >
-                  <MinusIcon />
-                </Tool>
-                <Level>{percent}%</Level>
-                <VisuallyHidden aria-live="polite">Zoom {announced}%</VisuallyHidden>
-                <Tool
-                  type="button"
-                  aria-label="Zoom in"
-                  aria-disabled={zoom.shown >= ZOOM_RANGE.max}
-                  onClick={() => stage.current?.step(1)}
-                >
-                  <PlusIcon />
-                </Tool>
-                <Tool
-                  type="button"
-                  $text
-                  aria-label="Fit to the window"
-                  onClick={() => stage.current?.fit()}
-                >
-                  Fit
-                </Tool>
-                <Tool
+              <ZoomTools
+                stage={stage}
+                shown={zoom.shown}
+                settled={zoom.settled}
+                max={ZOOM_RANGE.max}
+              >
+                <ZoomTool
                   type="button"
                   $text
                   aria-label="Show the whole original photo"
@@ -259,8 +240,8 @@ export function QuestionFigureDialog({
                   onClick={() => setWhole(!whole)}
                 >
                   Whole photo
-                </Tool>
-              </Tools>
+                </ZoomTool>
+              </ZoomTools>
             </StageFrame>
             {count > 1 && (
               <FigureThumbnails
@@ -268,7 +249,7 @@ export function QuestionFigureDialog({
                 current={shown}
                 onSelect={show}
                 label="Pictures for this question"
-                thumbSrc={(thumb) => src(thumb, 'thumb')}
+                src={src}
                 showMarks={showMarks}
                 large
               />
@@ -432,54 +413,6 @@ const Nav = styled.button<{ $side: 'left' | 'right' }>`
     outline: ${ring.width} solid ${color.accent};
     outline-offset: ${ring.offset};
   }
-`
-
-const Tools = styled.div`
-  position: absolute;
-  left: ${space[4]};
-  bottom: ${space[4]};
-  display: flex;
-  align-items: center;
-  gap: ${space[2]};
-  padding: ${space[2]};
-  border-radius: ${radius.input};
-  background: ${color.photoScrim};
-  color: ${color.photoFg};
-`
-
-const Tool = styled.button<{ $text?: boolean }>`
-  display: grid;
-  place-items: center;
-  min-width: ${size.control};
-  height: ${size.control};
-  padding: 0 ${({ $text }) => ($text ? space[3] : '0')};
-  border: 0;
-  border-radius: ${radius.sm};
-  background: transparent;
-  color: inherit;
-  ${type.pill}
-  cursor: pointer;
-  svg {
-    width: ${icon.md};
-    height: ${icon.md};
-  }
-  &[aria-pressed='true'] {
-    background: ${color.accent};
-    color: ${color.onAccent};
-  }
-  &[aria-disabled='true'] {
-    opacity: ${opacity.disabled};
-    cursor: not-allowed;
-  }
-  &:focus-visible {
-    outline: ${ring.width} solid ${color.photoFg};
-  }
-`
-
-const Level = styled.span`
-  min-width: 3.5em;
-  text-align: center;
-  ${type.monoStrong}
 `
 
 const Aside = styled.aside`

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
 import { RegionChip } from './RegionChip'
 
@@ -25,4 +26,13 @@ it('asks for its own width and shows a placeholder when the region fails to load
   fireEvent.error(image)
   expect(document.querySelector('[data-region-chip] img')).toBeNull()
   expect(screen.getByRole('img', { name: 'Label' })).toHaveTextContent('▧')
+})
+
+it('opens its region larger when it has a larger image', async () => {
+  const { rerender } = render(<RegionChip image={crop} alt="Label" height={64} />)
+  expect(screen.queryByRole('button')).toBeNull()
+
+  rerender(<RegionChip image={crop} larger={crop} alt="Label" height={64} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Enlarge: Label' }))
+  expect(screen.getByRole('dialog', { name: 'Label' })).toBeVisible()
 })
