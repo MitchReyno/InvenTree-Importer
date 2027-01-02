@@ -1,9 +1,10 @@
-import type {
-  SessionHistoryAttemptDto,
-  SessionHistoryBriefRefDto,
-  SessionHistoryDto,
-  SessionHistoryEntryDto,
-  SessionHistoryLinkDto,
+import {
+  proposalAction,
+  type SessionHistoryAttemptDto,
+  type SessionHistoryBriefRefDto,
+  type SessionHistoryDto,
+  type SessionHistoryEntryDto,
+  type SessionHistoryLinkDto,
 } from '@invimport/contracts'
 import { attemptFailed } from '#/agents/failed-session'
 import type { EarlierAttempt } from '#/agents/session-list'
@@ -240,16 +241,13 @@ function photosIn(entries: Entry[]) {
 
 type ProposalDetails = Extract<Entry['details'], { kind: 'proposal' }>
 
-/** Whether every identity among these gave a name it was more than guessing at. */
+/** Whether every identity among these is said to be identified, as its own row words it. */
 function allIdentified(proposals: readonly ProposalDetails[]) {
-  return proposals.every(({ proposal }) => {
-    if (proposal.schema_version !== 'examine-identity/2') {
-      return true
-    }
-    const [likeliest] = proposal.candidates
-    const name = likeliest?.mpn ?? likeliest?.type ?? likeliest?.description
-    return name !== undefined && likeliest?.confidence !== 'low'
-  })
+  return proposals.every(
+    ({ proposal }) =>
+      proposal.schema_version !== 'examine-identity/2' ||
+      proposalAction(proposal).did === 'identified',
+  )
 }
 
 /** Several lots' proposals of one kind, saying how many wait on a question. */

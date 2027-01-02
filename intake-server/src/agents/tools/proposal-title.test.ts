@@ -64,7 +64,7 @@ describe('proposalTitle', () => {
     )
     assert.strictEqual(identity({ resolution: 'resolved' }), 'Checked the identity for Packet B')
     assert.strictEqual(
-      identity({ resolution: 'unresolved', mpn: 'BC547B' }),
+      identity({ resolution: 'unresolved' }),
       'Couldn’t confirm the identity for Packet B',
     )
     assert.strictEqual(title({ schema_version: 'research/1' }), 'Researched Packet B')

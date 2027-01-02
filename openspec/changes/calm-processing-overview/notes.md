@@ -30,6 +30,8 @@ None.
 
 - **2027-01-03T23:10+11:00, PR-B, round 4 (GPT-6.2 Sol on fb45e9ef1):** One blocking, three not. The blocking one was the same class: "confirmed" was said of an MPN that Match disputes. The history can't tell a settled proposal from a disputed one, so "confirmed" is gone and Research only proposes. This departs from the approved board's "Research confirmed BC547B". A patch that changes nothing was called an update, so kept output is now "reused" either way. A held Enter no longer opens the menu when focus returns to it. Not changed: the session page's short rows for Research and Images, whose words are true and match their groups; the design said otherwise and is corrected.
 
+- **2027-01-04T00:20+11:00, PR-B, round 5 (GPT-6.2 Sol on f4cb59319):** None blocking, three not, all fixed. Focus is now handed over on the command's own answer, which replaces the tracking added in rounds 1 and 3, so a refusal of any kind leaves nothing waiting. An Examine group says "Identified" only when each of its rows does, through the shared rule. An unresolved identity that carries an MPN names it as proposed.
+
 ## Open items
 
 - Pre-existing: #2008, a failed attention read drops a Match question from Needs you.

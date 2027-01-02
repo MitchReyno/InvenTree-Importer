@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
 import styled from 'styled-components'
 import { batchHref, type BatchRoute, type ProcessingStep } from '#/navigation/batch-route'
@@ -39,7 +39,8 @@ type BatchHeaderProps = {
   busy: boolean
   /** The batch the page edits is archived, so the button resumes it; `batch` can be newer. */
   archived?: boolean
-  onArchive: () => void
+  /** Archives or resumes the batch, answering whether the change was accepted. */
+  onArchive: () => Promise<boolean>
 }
 
 const STEPS: { id: ProcessingStep; label: string }[] = [
@@ -197,38 +198,25 @@ export function BatchHeader({
   const compactStatus = useCompactStatus()
   const menu = useRef<HTMLButtonElement>(null)
   const resume = useRef<HTMLButtonElement>(null)
-  // Whether archived when the operator last used either, so the other takes the focus it held.
-  const handoff = useRef<boolean | null>(null)
-
-  const sent = useRef(false)
+  // Set once the operator's own change is accepted: its control is gone, so the other takes focus.
+  const [changed, setChanged] = useState(false)
 
   useEffect(() => {
-    if (handoff.current === null) {
+    // The replacement can't take the focus until it is enabled.
+    if (!changed || busy) {
       return
     }
-    // Waits for the answer, which also enables the replacement.
-    if (busy) {
-      sent.current = true
-      return
-    }
-    if (handoff.current === archived) {
-      // Answered without the change, so a later one from elsewhere takes no focus.
-      if (sent.current) {
-        handoff.current = null
-      }
-      return
-    }
-    handoff.current = null
+    setChanged(false)
     // Focus moved elsewhere since stays there.
     if (document.activeElement === document.body) {
       ;(archived ? resume : menu).current?.focus()
     }
-  }, [archived, busy])
+  }, [changed, archived, busy])
 
-  function changeArchived() {
-    handoff.current = archived
-    sent.current = false
-    onArchive()
+  async function changeArchived() {
+    if (await onArchive()) {
+      setChanged(true)
+    }
   }
 
   // While the fixed row shows, focused content scrolls clear of it.
@@ -265,7 +253,7 @@ export function BatchHeader({
               variant="ghost"
               size="sm"
               disabled={busy}
-              onClick={changeArchived}
+              onClick={() => void changeArchived()}
             >
               Resume archived batch
             </Button>
@@ -273,7 +261,9 @@ export function BatchHeader({
             <ActionsMenu
               label="Batch actions"
               triggerRef={menu}
-              items={[{ label: 'Archive batch', onSelect: changeArchived, disabled: busy }]}
+              items={[
+                { label: 'Archive batch', onSelect: () => void changeArchived(), disabled: busy },
+              ]}
             />
           )}
         </TitleLine>

@@ -58,15 +58,16 @@ describe('proposalAction', () => {
     assert.strictEqual(research({}).what, 'no Part details')
   })
 
-  test('a researched identity is only ever proposed, however sure', () => {
+  test('a researched identity is only ever proposed, settled or not', () => {
     const identity = (fields: object) =>
       action({ schema_version: 'research-identity/1', ...fields })
 
-    for (const confidence of ['high', 'medium', 'low']) {
-      assert.deepEqual(
-        identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence } }),
-        { did: 'proposed', what: 'BC547B', named: true },
-      )
+    for (const resolution of ['resolved', 'unresolved']) {
+      assert.deepEqual(identity({ resolution, mpn: 'BC547B' }), {
+        did: 'proposed',
+        what: 'BC547B',
+        named: true,
+      })
     }
     assert.strictEqual(identity({ resolution: 'resolved' }).did, 'checked')
     assert.strictEqual(identity({ resolution: 'unresolved' }).did, 'couldn’t confirm')

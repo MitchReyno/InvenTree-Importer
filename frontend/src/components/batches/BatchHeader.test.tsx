@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { fireEvent, act, render, screen, within } from '@testing-library/react'
 import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts'
@@ -73,7 +74,7 @@ function header(route: Parameters<typeof BatchHeader>[0]['route'], unusedFiles?:
       unusedFiles={unusedFiles}
       activeLotCount={8}
       busy={false}
-      onArchive={vi.fn()}
+      onArchive={vi.fn(async () => true)}
     />,
   )
 }
@@ -111,7 +112,7 @@ describe('BatchHeader', () => {
         }}
         activeLotCount={8}
         busy={false}
-        onArchive={vi.fn()}
+        onArchive={vi.fn(async () => true)}
       />,
     )
     const tabs = within(screen.getByRole('navigation', { name: 'Batch' }))
@@ -165,7 +166,7 @@ describe('BatchHeader', () => {
         }}
         activeLotCount={8}
         busy={false}
-        onArchive={vi.fn()}
+        onArchive={vi.fn(async () => true)}
       />,
     )
     const tabs = within(screen.getByRole('navigation', { name: 'Batch' }))
@@ -195,7 +196,7 @@ describe('BatchHeader', () => {
           attention={attention}
           activeLotCount={8}
           busy={false}
-          onArchive={vi.fn()}
+          onArchive={vi.fn(async () => true)}
         />,
       )
       expect(screen.queryByText('Nothing needs you')?.textContent).toBe(none)
@@ -213,7 +214,7 @@ describe('BatchHeader', () => {
         attentionUnavailable
         activeLotCount={8}
         busy={false}
-        onArchive={vi.fn()}
+        onArchive={vi.fn(async () => true)}
       />,
     )
 
@@ -290,7 +291,7 @@ describe('BatchHeader', () => {
         }}
         activeLotCount={8}
         busy={false}
-        onArchive={vi.fn()}
+        onArchive={vi.fn(async () => true)}
       />,
     )
     const steps = within(screen.getByRole('navigation', { name: 'Processing steps' }))
@@ -377,7 +378,7 @@ describe('BatchHeader at phone width', () => {
           attention={waiting}
           activeLotCount={8}
           busy={false}
-          onArchive={vi.fn()}
+          onArchive={vi.fn(async () => true)}
         />
       </CompactStatusContext.Provider>,
     )
@@ -452,7 +453,7 @@ describe('BatchHeader condensed row focus and scrolling', () => {
         }}
         activeLotCount={8}
         busy={false}
-        onArchive={vi.fn()}
+        onArchive={vi.fn(async () => true)}
       />,
     )
   }
@@ -491,7 +492,7 @@ describe('BatchHeader condensed row focus and scrolling', () => {
 })
 
 describe('archiving from the header', () => {
-  const shown = (archived: boolean, onArchive = vi.fn(), busy = false) => (
+  const shown = (archived: boolean, onArchive = vi.fn(async () => true), busy = false) => (
     <BatchHeader
       standing="current"
       batch={batch}
@@ -504,24 +505,37 @@ describe('archiving from the header', () => {
     />
   )
 
-  it('keeps Archive in the menu, and Resume in view', async () => {
-    const user = userEvent.setup()
-    const onArchive = vi.fn()
-    const view = render(shown(false, onArchive))
-    expect(screen.queryByText('Archive batch')).toBeNull()
-    await archiveBatch(user)
-    expect(onArchive).toHaveBeenCalledOnce()
+  /** As `Batch` does: busy while saving, and changed before the command answers. */
+  function Saving({ until }: { until: () => Promise<void> }) {
+    const [archived, setArchived] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const change = vi.fn(async () => {
+      setBusy(true)
+      await until()
+      setArchived(!archived)
+      setBusy(false)
+      return true
+    })
+    return shown(archived, change, busy)
+  }
 
-    // The menu that held the focus is gone, so Resume takes it once it can, and gives it back.
-    view.rerender(shown(true, onArchive, true))
+  it('keeps Archive in the menu and Resume in view, each taking the focus the other held', async () => {
+    const user = userEvent.setup()
+
+    let save = () => {}
+
+    render(<Saving until={() => new Promise((resolve) => (save = resolve))} />)
+    expect(screen.queryByText('Archive batch')).toBeNull()
+
+    await archiveBatch(user)
+    await act(async () => save())
     const resume = screen.getByRole('button', { name: 'Resume archived batch' })
-    expect(resume).toBeDisabled()
-    view.rerender(shown(true, onArchive))
     expect(resume).toHaveFocus()
     expect(screen.queryByRole('button', batchActions)).toBeNull()
+
     expect(fireEvent.keyDown(resume, { key: 'Enter', repeat: true })).toBe(false)
     await user.keyboard('{Enter}')
-    view.rerender(shown(false, onArchive))
+    await act(async () => save())
     expect(screen.getByRole('button', batchActions)).toHaveFocus()
   })
 
@@ -533,17 +547,18 @@ describe('archiving from the header', () => {
 
   it('takes no focus from a change made elsewhere after its own was refused', async () => {
     const user = userEvent.setup()
-    const view = render(shown(false))
+    const refused = vi.fn(async () => false)
+    const view = render(shown(false, refused))
     await archiveBatch(user)
-    view.rerender(shown(false, vi.fn(), true))
-    view.rerender(shown(false))
-    view.rerender(shown(true))
-    expect(screen.getByRole('button', { name: 'Resume archived batch' })).not.toHaveFocus()
+    act(() => (document.activeElement as HTMLElement).blur())
+
+    view.rerender(shown(true, refused))
+    expect(document.body).toHaveFocus()
   })
 
   it('archives nothing while another change is being saved', async () => {
     const user = userEvent.setup()
-    const onArchive = vi.fn()
+    const onArchive = vi.fn(async () => true)
     render(shown(false, onArchive, true))
     await archiveBatch(user)
     expect(onArchive).not.toHaveBeenCalled()

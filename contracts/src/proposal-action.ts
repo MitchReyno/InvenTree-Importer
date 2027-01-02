@@ -90,11 +90,11 @@ export function proposalAction(proposal: StageProposalDto, carried: Carried = {}
     case 'examine-facts/1':
       return factsAction(proposal)
     case 'research-identity/1':
-      if (proposal.resolution === 'unresolved') {
-        return { did: 'couldn’t confirm', what: 'the identity' }
+      if (proposal.mpn) {
+        return { did: 'proposed', what: proposal.mpn, named: true }
       }
-      return proposal.mpn
-        ? { did: 'proposed', what: proposal.mpn, named: true }
+      return proposal.resolution === 'unresolved'
+        ? { did: 'couldn’t confirm', what: 'the identity' }
         : { did: 'checked', what: 'the identity' }
     case 'research/1':
       return researchAction(proposal)

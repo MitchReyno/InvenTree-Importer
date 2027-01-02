@@ -1068,7 +1068,9 @@ export function Batch({
           activeLotCount={activeLots.length}
           busy={restoredHeader || readOrCommandBusy || readUnavailable || draftDirty}
           archived={headerBatch.archived}
-          onArchive={() => void edit({ kind: 'batch', archived: !headerBatch.archived })}
+          onArchive={async () =>
+            Boolean(await edit({ kind: 'batch', archived: !headerBatch.archived }))
+          }
         />
       )}
       <PageContent $width={batchRoute?.tab === 'review' ? 'review' : 'content'}>
