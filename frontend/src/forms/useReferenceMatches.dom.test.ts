@@ -48,6 +48,21 @@ test('what InvenTree finds joins the loaded records, an exact ID first', async (
   expect(found()).toEqual(['7'])
 })
 
+test('a loaded record InvenTree no longer has under the ID typed is not offered', async () => {
+  const candidates = [category('7', 'Relays'), category('70', 'Diodes')]
+  const { found, ask } = matching(
+    async () => ({ results: [category('7', 'Relays 7')], exact: null, absent: '7' }),
+    { candidates },
+  )
+  ask({ input: '7', candidates })
+  expect(found()).toContain('7')
+  await settle()
+  expect(found()).not.toContain('7')
+
+  ask({ input: '', candidates })
+  expect(found()).toEqual(['7', '70'])
+})
+
 test('a word of the path finds a record', async () => {
   const { found, ask } = matching(async () => ({
     results: [category('2', 'Modules/Memory')],

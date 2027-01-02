@@ -222,12 +222,12 @@ async function loadFixtures(api, fixtures) {
   return summary
 }
 
-function restApi(token) {
+function restApi(authorization) {
   async function request(method, path, body) {
     const response = await fetch(`${ORIGIN}${path}`, {
       method,
       headers: {
-        Authorization: `Token ${token}`,
+        Authorization: authorization,
         Accept: 'application/json',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -262,6 +262,14 @@ function runCommand({ command, args, env }, cwd) {
   })
 }
 
+/**
+ * Keeps InvenTree from completing an order once its lines are received: a batch can add to its order
+ * over several rounds. Only an admin can change a global setting.
+ */
+async function keepOrdersOpen(api) {
+  await api.patch('/api/settings/global/PURCHASEORDER_AUTO_COMPLETE/', { value: false })
+}
+
 /** Makes the instance match backend/config, then loads the fixture records exactly once. */
 async function seed(ctx, state, deps = {}) {
   const run = deps.run ?? ((command) => runCommand(command, ctx.repository))
@@ -291,7 +299,9 @@ async function seed(ctx, state, deps = {}) {
     JSON.parse(
       await readFile(join(ctx.repository, 'tooling/inventree-dev/seed/fixtures.json'), 'utf8'),
     )
-  const summary = await loadFixtures(deps.api ?? restApi(state.tokens.writer), fixtures)
+  const admin = Buffer.from(`admin:${state.admin_password}`).toString('base64')
+  await keepOrdersOpen(deps.adminApi ?? restApi(`Basic ${admin}`))
+  const summary = await loadFixtures(deps.api ?? restApi(`Token ${state.tokens.writer}`), fixtures)
   ctx.log?.(
     `Seeded from backend/config (${report.categories} categories, ${report.templates} templates, ${report.units} units) and fixtures (${summary.created} created, ${summary.existing} existing, ${summary.adopted} adopted).`,
   )

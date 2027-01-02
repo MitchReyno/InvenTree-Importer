@@ -35,7 +35,6 @@ function reads(
   const scope = {
     drafts: catalogue,
     madeBefore: () => NOTHING_MADE,
-    changesExistingParts: true,
     ...(datasheetLots ? { datasheetLots } : {}),
   }
   return changeReads(material, standings, scope).get(LOT)
@@ -55,25 +54,22 @@ describe('change-requests', () => {
     ])
   })
 
-  test('a fill an earlier round made is read again, and is all an older deployment reads', () => {
+  test('a fill an earlier round made is read again', () => {
     const material = {
       partChanges: new Map([[LOT, changes([maker])]]),
       partFills: new Map([[LOT, [fill, { ...fill, template_pk: '14' }]]]),
     }
     const made = { runId: testId('b', 1), round: '1', confirmedSince: false }
-    const read = (changesExistingParts: boolean, round: typeof made | undefined = made) =>
-      changeReads(material, standings, {
-        drafts: [],
-        madeBefore: () => ({
-          parameter: (part, template, value) =>
-            part === '144' && template === '13' && value === '5 V' ? round : undefined,
-        }),
-        changesExistingParts,
-      }).get(LOT)
+    const read = changeReads(material, standings, {
+      drafts: [],
+      madeBefore: () => ({
+        parameter: (part, template, value) =>
+          part === '144' && template === '13' && value === '5 V' ? made : undefined,
+      }),
+    }).get(LOT)
     const again = { template: '13', value: '5 V', expected: null, made: true }
-    const [, ...fills] = read(true)!.parameters
+    const [, ...fills] = read!.parameters
     assert.deepEqual(fills, [again, { template: '14', value: '5 V', expected: null }])
-    assert.deepEqual(read(false), { part: '144', parameters: [again], companies: [] })
   })
 
   test('a drafted maker is read only once an earlier run made it, whatever its name is now', () => {

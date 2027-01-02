@@ -14,7 +14,7 @@ A plan adds stock with an exact positive canonical decimal quantity, an explicit
 `effects/effects-plan.ts` checks canonical bytes, build, scalar patterns, fields and capability before reservation or transport, with the primitives in `plan.ts`.
 
 InvenTree's stock serializer has no writable barcode and its `barcode_hash` is read-only, so a barcode is linked after its item is created.
-Deterministic barcodes attribute contributions and cannot make creates idempotent. See [plan 4](effects.md#effects-plan-4-barcode-attribution-real-replies-and-stock-attachments) for scan, link and read-back.
+Deterministic barcodes attribute contributions and cannot make creates idempotent. See [barcode attribution](effects.md#barcode-attribution-replies-and-stock-attachments) for scan, link and read-back.
 Check [target designation](#designated-targets) and the exact capability before any send. A new real profile needs reviewed endpoint and effect rules and observed disposable HTTP evidence.
 
 ## Authority and server-internal integration
@@ -100,7 +100,7 @@ The executor exposes no browser API.
 
 ## One inventory and one gate per target
 
-A target on an earlier effects version is provisioned again, never switched.
+A target is never switched to another effects version. It is provisioned again.
 
 An origin serves one target. A trigger from migration `0065` records each listener's target in `executor_origin_target` and refuses a deployment on an origin another target uses (`deployment_origin_bound_to_another_target`).
 The table's primary key also catches a concurrent insert. `executor_origin_listener` compares loopback spellings by the listener they name.
@@ -117,17 +117,17 @@ Checking an effect or attachment again is a request of its run. It goes through 
 
 A target is writable through one of two profiles. An **owned-disposable** target is a loopback fake this project runs; its origin check groups the loopback spellings of one listener.
 A **designated-inventree** target is a real InvenTree server an operator has designated; the transport compares its origin exactly (`requireWritableTarget`) and refuses one that is also a protected origin.
-Which kinds of send each capability admits, and which profile may hold it, is the gate table in `effects/effects-capability.ts` (`CAPABILITY_GATES`), kept beside the effects manifests because their digests are sealed in retained approvals.
-`inventree-effects/1` and `inventree-effects/2` are held only by a designated profile and admit the same kinds as `owned-fake-effects/4` and `owned-fake-effects/5`.
-Only `bench-effects-plan/4` and `/5` run on a designated deployment, each on its own capability: an earlier plan version is refused when it is decoded (`unsupported_effects_plan`).
+Each has one capability, and each capability admits every kind of send: `owned-fake-effects/5` is held only by an owned profile and `inventree-effects/2` only by a designated one.
+`effects/effects-capability.ts` holds that table (`CAPABILITY_HOLDERS`), kept beside the effects manifests because their digests are sealed in retained approvals.
+Both run `bench-effects-plan/5` alone: an earlier plan version is refused when it is decoded (`unsupported_effects_plan`).
 
 Designation is the trusted provisioning step for a designated target (`operations/designate.service.ts`, run as `pnpm apply:designate`).
-It reads identity only: `GET /api/` first and alone (each capability's supported API version, series and oldest patch are in `contracts/src/inventree-versions.ts`), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
+It reads identity only: `GET /api/` first and alone (the capability's supported API version, series and oldest patch are in `contracts/src/inventree-versions.ts`), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
 An external origin must be canonical HTTPS that the origin trigger admits, retyped by the operator; the only HTTP origin is the local development stack at `http://127.0.0.1:4320`.
 Before any write it also refuses a target that is owned, deployed or without a context, an origin another target uses (`designation_origin_in_use`), a gate that exists and holds anything but an empty `witnesses/` (`designation_gate_refused`) and a gate path another target claims (`designation_gate_in_use`).
 One transaction then marks the target `designated-inventree` and inserts the `bench-effects/5` deployment, its `deployment_designation` row (writer user, API version, label) and the target's claim location.
 Only then is the gate created, and `activation.json` is published last, synced in a temporary file and hard-linked into place, so it is whole or absent.
-A crash before it leaves a deployment the gate refuses; designating again with the same server, writer and gate finishes it, and any other attempt is refused (`designation_exists`). So is a target designated on an earlier effects version, before any request: it is wiped and designated again, never moved.
+A crash before it leaves a deployment the gate refuses; designating again with the same server, writer and gate finishes it, and any other attempt is refused (`designation_exists`).
 Refusals carry a fixed code and, for missing permissions, the ruleset names; never a token or token file path.
 
 Migration `0069` keeps the binding in the database: a designated capability needs a designated target and the reverse (`deployment_target_profile_mismatch`), a designated origin is `http://127.0.0.1:4320` or canonical HTTPS (`deployment_origin_not_canonical`), a designated deployment needs its designation by commit (`designated_deployment_without_designation`), a designation is immutable and one per target, and a target's profile can't change once it has a deployment (`target_profile_bound_to_deployment`).
@@ -168,10 +168,7 @@ The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dis
 
 An attempt checks the runner's stop in its claim's transaction just before it writes the claim: a stop seen there means nothing is claimed (`runner_stopping`) and the dispatch stays queued, but a claim already under way may still commit and launch. The runner stops DBOS with a 30 s drain, then waits for every attempt still running (`drainRunner` in `review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits (`exitOnceStopped`). DBOS resumes a pending wait at the next start; the workflow's recovery limit is raised so a long wait is never dead-lettered.
 
-Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
-It is held by an owned-disposable target. Only tests provision it, with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
-
-### Effects plan 5
+### Effects deployments
 
 Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each on build `bench-effects/5` only, and extends every `0069` rule for a designated capability to `inventree-effects/2`.
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
@@ -179,7 +176,8 @@ Migration `0098` admits the three changes to an existing Part and their conflict
 Migration `0117` admits how a purchase order's steps settle, and a provenance file on the order.
 The `record_files` migration adds the tables for a round's provenance files, their requests and what the preparation knew, and `evidence_archive` those for an order's archive.
 Designation makes the designated one. `pnpm dev`'s mock and `manualFixture()` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
-Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
+Migration `0133` removes effects plan `/4`: it deletes the owned deployments on it, and refuses a database designated on `inventree-effects/1`.
+Execution effects describes [stock details, tags and notes](effects.md#stock-details-tags-and-notes) and [catalogue creates](effects.md#catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 
 ## Qualification on a real server
 
@@ -187,17 +185,19 @@ A recorded run against a real server is the only evidence for a real-server clai
 
 ### `/5` on InvenTree 1.7
 
-**Qualified.** On 2026-12-29, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated as `inventree-effects/2` and served through its media proxy, at commit `4739b6684`. All 109 checks were made and passed; [the output](https://github.com/MitchReyno/InvenTree-Importer/pull/1524#issuecomment-8152841469) is on the pull request. It covered:
+**Qualified.** On 2027-01-01, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated `inventree-effects/2`, served through its media proxy, at `f6e884a2d`. All 173 checks passed ([output](https://github.com/MitchReyno/InvenTree-Importer/pull/1721#issuecomment-8276994696)). It covered:
 
-- a new Part and what it needs, each created and read back: a category and its parameter, a manufacturer, the Part with a tag and an image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and on its manufacturer part;
-- stock for it with a batch code, packaging, a tag, a zero price and a currency, one note, a photo and its barcode;
+- a new Part and what it needs, each read back: a category and its parameter, a manufacturer, the Part's tag and image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and its manufacturer part;
+- its stock, with a batch code, packaging, tag, zero price, currency, note, photo and barcode;
 - the next round on that Part: a changed parameter, an added manufacturer part and supplier part, and more stock;
-- every file downloaded as the writer and as the reader, with the approved bytes;
-- one provenance file on each company, Part, manufacturer part, supplier part and stock item a round wrote to;
-- the apply child killed while it sent those files: **Try again** completed them, with one on each record and nothing else written;
-- a run that waited, with nothing sent, while the server said a version `/5` doesn't support, and then started by itself;
+- every file's approved bytes, downloaded as writer and reader;
+- a purchase order over two rounds with its note and one zip of photos, each choice for a lot with no supplier part number, and an order InvenTree completes by itself;
+- a lost reply to each of an order's writes, with nothing made twice;
+- one provenance file from each round on each company, Part, manufacturer part, supplier part, stock item and order it wrote to;
+- the apply child killed while sending those files: **Try again** completed them, one on each record, writing nothing else;
+- a run that waited, sending nothing, while the server's version was unsupported, then started by itself;
 - a drafted template blocked before approval, since the writer isn't staff;
-- what `/5` relies on in InvenTree itself: newest files first, the suffix a taken file name gets, an empty list with a 200 for a record the writer may not view while its own read is a 403, and a deleted company part's 404.
+- what `/5` relies on in InvenTree: newest files first, the suffix a taken file name gets, an empty list for a record the writer may not view, whose own read is a 403, and a deleted company part's 404.
 
 **Not qualified on 1.7:**
 
@@ -205,14 +205,15 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a new supplier company or location, a company's logo, and a new Part's description;
 - creating a parameter template, which needs a staff writer;
 - a stock item's condition, which sets its status;
-- a lost reply, and `verify_effect`, `resume_effect`, `resend_link` or `settle_without_link` after one, which rest on the mock;
+- an order line's price, an order in more than one currency, and supplier parts sold in packs;
+- a lost reply to a write that isn't an order's, every answer but naming the record, and `verify_effect`, `resend_link` or `settle_without_link`, which rest on the mock;
 - a permission missing from the writer's role, and any server other than the local stack.
 
-[The qualification's guide](../dev/qualification/README.md) says how to run it again. Do so when a write kind or the local InvenTree's version changes, and replace this result.
+Run it again, as [its guide](../dev/qualification/README.md) says, when a write kind or the local InvenTree's version changes, and replace this result.
 
-### `/4` on InvenTree 1.5.0
+### InvenTree 1.5.0
 
-No deployment can be designated on `/4` any more, and its results count for neither `/5` nor 1.7. BI-042's [notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md) hold them.
+Effects plan `/4` was qualified on InvenTree 1.5.0 before it was removed. Those results don't count for `/5` or 1.7. BI-042's [notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md) hold them.
 
 ## Reproducible checks
 

@@ -398,7 +398,7 @@ function run(argv) {
     ...list('Over budget (not failing)', named('notices')),
     ...jobs.flatMap((job) => jobSection(job, budgets)),
     '',
-    "Every file's time, and each test's, is in each test job's `test-speed-*` artifact.",
+    "Every file's time, and each test's, is in its test job's `test-speed-*` artifact. A deep run's own jobs and repeats are not timed.",
   ]
   return { text: `${lines.join('\n')}\n`, violations, absent }
 }

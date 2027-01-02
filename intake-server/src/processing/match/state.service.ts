@@ -9,12 +9,14 @@ import {
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { identityContent, identityProposals, searchKeysOf } from './identity.service.ts'
+import { distinctKeys } from './keys.ts'
 import type { processingMatches } from './schema.ts'
 import {
   insertSearch,
   selectKeysDigest,
   selectRequestBytes,
   selectRequestOf,
+  searchedForExamine,
 } from './searches.repository.ts'
 import {
   lockMatchRow,
@@ -68,6 +70,8 @@ export interface MatchRequest {
   keys: MatchKeyDto[]
   /** The identity's own keys, beside an identity with match notes, whose keys `keys` adds. */
   core_keys?: MatchKeyDto[]
+  /** The operator's own identifiers, when their revision was made with Research's amendments in it. */
+  operator_keys?: MatchKeyDto[]
   reason: MatchRequestReason
   chosen_part_pk?: string
 }
@@ -122,6 +126,48 @@ export async function identityContentAt(
   return contentOf(client, request.identity, request.core_keys ?? request.keys)
 }
 
+/** What a search request names the lot by: its identity, and the keys with and without its notes. */
+type Searched = {
+  identity: MatchIdentityDto
+  keys: readonly MatchKeyDto[]
+  coreKeys?: readonly MatchKeyDto[] | undefined
+}
+
+/**
+ * The identity and keys a request is committed with. Research's match notes stand while the
+ * identity says the same under the same binding, whoever asks: a new revision or binding is
+ * searched by its core alone, the notes' keys left out.
+ */
+async function withStandingNotes(
+  client: PoolClient,
+  existing: MatchRow | undefined,
+  identityRevision: bigint,
+  { identity, keys, coreKeys = keys }: Searched,
+) {
+  const known = existing ? (decodeIdentity(existing).notes ?? []) : []
+  if (!existing || !(identity.notes?.length || known.length)) {
+    return { identity, keys }
+  }
+  const stand =
+    identityRevision === existing.identityRevision &&
+    sameBinding(existing.binding, await currentBinding(client, existing.lotId))
+  if (!stand) {
+    return { identity: coreOf(identity), keys: coreKeys }
+  }
+  if (identity.notes?.length) {
+    return { identity, keys }
+  }
+  const noted = { ...identity, notes: known }
+  return { identity: noted, keys: (await searchKeysOf(client, noted, coreKeys)).keys }
+}
+
+/** The keys a search request for this identity would search with (`withStandingNotes`). */
+export async function keysToSearch(client: PoolClient, lotId: string, input: Searched) {
+  const row = await readMatch(client, lotId)
+  const digest = await contentDigest(client, input.identity, input.coreKeys ?? input.keys)
+  return (await withStandingNotes(client, row, nextIdentityRevision(row, digest), input)).keys
+}
+
 /** Whether a search request for this identity would advance the lot's identity revision. */
 export async function movesIdentity(
   client: PoolClient,
@@ -153,6 +199,8 @@ export async function requestSearch(
      * to. The same as `keys` for an identity with no notes.
      */
     coreKeys?: readonly MatchKeyDto[]
+    /** The operator's own, for a new revision of theirs that keeps Research's amendments. */
+    operatorKeys?: readonly MatchKeyDto[]
     reason: MatchRequestReason
     chosenPartPk?: string
     /** The job whose own identity work this applies: its session is told by that work's settlement. */
@@ -166,21 +214,7 @@ export async function requestSearch(
   const coreKeys = input.coreKeys ?? input.keys
   const digest = await contentDigest(client, input.identity, coreKeys)
   const identityRevision = nextIdentityRevision(existing, digest)
-  // Research's match notes stand while the identity says the same under the same binding, whoever
-  // asks: a new revision or binding is searched by its core alone, the notes' keys left out.
-  const known = existing ? (decodeIdentity(existing).notes ?? []) : []
-  if (existing && (input.identity.notes?.length || known.length)) {
-    const stand =
-      identityRevision === existing.identityRevision &&
-      sameBinding(existing.binding, await currentBinding(client, input.lotId))
-    if (!stand) {
-      input = { ...input, identity: coreOf(input.identity), keys: coreKeys }
-    } else if (!input.identity.notes?.length) {
-      const identity = { ...input.identity, notes: known }
-      const { keys } = await searchKeysOf(client, identity, coreKeys)
-      input = { ...input, identity, keys }
-    }
-  }
+  input = { ...input, ...(await withStandingNotes(client, existing, identityRevision, input)) }
   const identity = Buffer.from(canonicalRecord(input.identity))
   // A new lot's stages wait for its first search; a known lot keeps its waits and state until
   // the new search settles, since claims and answers already wait for a pending search.
@@ -221,6 +255,7 @@ export async function requestSearch(
     identity: input.identity,
     keys: [...input.keys],
     ...(input.identity.notes?.length ? { core_keys: [...coreKeys] } : {}),
+    ...(input.operatorKeys ? { operator_keys: [...input.operatorKeys] } : {}),
     reason: input.reason,
     ...(chosenPartPk ? { chosen_part_pk: chosenPartPk } : {}),
   }
@@ -251,6 +286,15 @@ export async function requestSearch(
 }
 
 /**
+ * Whether the keys Match stores as the operator's may be ones Examine gave, taken when the lot's
+ * photos left. A correction's never are: Match searched it while Examine still had the lot.
+ * TODO(#1325): goes once Match takes none of Examine's.
+ */
+export async function keysMayBeExamines(client: PoolClient, row: MatchRow) {
+  return row.binding.operator && (await searchedForExamine(client, row.lotId))
+}
+
+/**
  * The operator's identifiers alone, as this revision of their identity was searched before
  * Research's amendments and notes joined it: a revision that kept earlier notes was never searched
  * without them, so its request says which keys were its own. Capture no longer has them once a decision puts the
@@ -270,7 +314,21 @@ export async function operatorKeysOf(
     return []
   }
   const request = decodeRequest(rows.rows[0].request_bytes)
-  return request.core_keys ?? request.keys
+  return request.operator_keys ?? request.core_keys ?? request.keys
+}
+
+/**
+ * Whether this revision of the operator's identity was made from these identifiers of theirs,
+ * whatever Research has merged into it since. One they took back may be an amendment's key too.
+ */
+export async function madeFromOperatorKeys(
+  client: PoolClient,
+  lotId: string,
+  identity: MatchIdentityDto,
+  keys: readonly MatchKeyDto[],
+) {
+  const held = await operatorKeysOf(client, lotId, identity)
+  return keysDigest(distinctKeys(held)).equals(keysDigest(distinctKeys(keys)))
 }
 
 /** A key set as an outcome is pinned to it: whatever the order the keys were derived in. */
@@ -341,13 +399,14 @@ export function decodeRequest(bytes: Buffer): MatchRequest {
     typeof value.generation !== 'string' ||
     !Array.isArray(value.keys) ||
     !(value.core_keys === undefined || Array.isArray(value.core_keys)) ||
+    !(value.operator_keys === undefined || Array.isArray(value.operator_keys)) ||
     typeof value.reason !== 'string' ||
     !REQUEST_REASONS.includes(value.reason)
   ) {
     throw new DecodeError('match_request_corrupt')
   }
   validate('MatchIdentity', value.identity)
-  for (const key of [...value.keys, ...(value.core_keys ?? [])]) {
+  for (const key of [...value.keys, ...(value.core_keys ?? []), ...(value.operator_keys ?? [])]) {
     validate('MatchKey', key)
   }
   return value as MatchRequest

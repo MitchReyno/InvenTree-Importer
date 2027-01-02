@@ -76,7 +76,7 @@ describe('evidence-observation-read.service', () => {
     assert.deepEqual([...result.activeByLot], [['lot-1', ['kept']]])
   })
 
-  test('a same-item mark counts only while both are active in one lot', async () => {
+  test('a same-item mark counts only while both are in one lot, or both in none', async () => {
     const marked = async (members: Member[]) => {
       const { observations } = await read([observation('a'), observation('b', 'a')], members)
       return observations[1]!.same_item_as
@@ -101,6 +101,23 @@ describe('evidence-observation-read.service', () => {
         ['lot-1', 'b', 'active'],
       ]),
     )
-    assert.isUndefined(await marked([]))
+    assert.strictEqual(await marked([]), 'a')
+  })
+
+  test('a group whose first observation is on removed evidence shows under the oldest left', async () => {
+    const { observations } = await read(
+      [observation('b', 'removed'), observation('c', 'removed'), observation('d', 'removed')],
+      [
+        ['lot-1', 'removed', 'active'],
+        ['lot-1', 'b', 'active'],
+        ['lot-1', 'c', 'active'],
+        ['lot-2', 'd', 'active'],
+      ],
+    )
+
+    assert.deepEqual(
+      observations.map((item) => item.same_item_as),
+      [undefined, 'b', undefined],
+    )
   })
 })

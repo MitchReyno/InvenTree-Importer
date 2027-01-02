@@ -87,6 +87,7 @@ function reviewedProposal(
   return {
     proposal_id: row.id,
     job_id: row.job_id,
+    attempt_id: row.attempt_id,
     lot_id: proposal.subject_id,
     summary: proposal.summary,
     created_at: row.created_at.toISOString(),

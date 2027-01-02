@@ -66,10 +66,10 @@ describe('identifiers', () => {
     // A SKU with its supplier Match didn't search, and one it did.
     const sku = { kind: 'sku' as const, sku: 'RH-1', supplier: 'Reel House', supplier_pk: '62' }
     assert.strictEqual(confirmedSearched([sku], weak), false)
-    assert.strictEqual(
-      confirmedSearched([sku], [{ kind: 'sku', sku: 'rh-1', house_number: true }]),
-      true,
-    )
+    // A house number is searched only beside a key that can find a Part alone.
+    const house = { kind: 'sku' as const, sku: 'rh-1', house_number: true as const }
+    assert.strictEqual(confirmedSearched([sku], [house]), false)
+    assert.strictEqual(confirmedSearched([sku], [house, { kind: 'ipn', ipn: 'RES-1' }]), true)
     // Nothing confirmed changes nothing.
     assert.strictEqual(confirmedSearched([], weak), true)
   })

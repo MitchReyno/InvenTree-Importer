@@ -144,14 +144,24 @@ export function accessChecks(context: AccessContext, needed: ReturnType<typeof n
     return status === 'access_denied' ? { status, missing: session.checkMissing! } : { status }
   }
 
-  // TODO(#1781): a caller that read its session before the last check was stored starts another.
+  /** Whether to ask InvenTree before the stored check is used. */
+  function isCheckDue(session: SessionRow) {
+    const { result, ageMs } = storedCheck(session)
+    return isDue(result, ageMs) && clock.now() >= quietUntil
+  }
+
+  /** Reads the session again: another check may have been stored since the caller read it. */
+  async function checkIfStillDue(idHash: Buffer) {
+    const session = await liveSession(context, idHash)
+    if (session && isCheckDue(session)) {
+      await check(idHash)
+    }
+  }
+
+  /** Requests that find a check due share one, from that second read until its answer is stored. */
   function sharedCheck(idHash: Buffer) {
     const key = idHash.toString('hex')
-    const run =
-      running.get(key) ??
-      check(idHash)
-        .then(() => undefined)
-        .finally(() => running.delete(key))
+    const run = running.get(key) ?? checkIfStillDue(idHash).finally(() => running.delete(key))
     running.set(key, run)
     return run
   }
@@ -163,8 +173,7 @@ export function accessChecks(context: AccessContext, needed: ReturnType<typeof n
       if (!session) {
         return { status: 'sign_in_required' }
       }
-      const { result, ageMs } = storedCheck(session)
-      if (isDue(result, ageMs) && clock.now() >= quietUntil) {
+      if (isCheckDue(session)) {
         await sharedCheck(idHash)
       }
       return storedAccess(idHash)

@@ -13,6 +13,7 @@ import { intakeClient } from '@invimport/contracts/client'
 import { usingLatestAccess } from '#/access/latest-access'
 import { signInMode } from '#/access/page-access'
 import { useAccess } from '#/access/useAccess'
+import { forgetNotFound } from '#/processing/agent-requests'
 import { discardUnsavedStores, hasUnsavedStores, subscribeUnsavedStores } from './unsaved-work'
 import {
   createWriteGate,
@@ -282,6 +283,7 @@ export function useBootstrapLifecycle({
       if (noDatabase) {
         writeGate.latch('no_database')
       }
+      forgetNotFound()
       writeGate.adoptHistory(noDatabase ? undefined : historyId)
     },
     [writeGate, accessStore],

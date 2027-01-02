@@ -8,7 +8,8 @@ import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from './runner/runner.service.ts'
-import { approval } from '#test/support/batch-routes.ts'
+import { approval, observe } from '#test/support/batch-routes.ts'
+import { applyInProcess } from '#test/support/in-process-apply.ts'
 
 useSystemClock()
 
@@ -115,6 +116,35 @@ describe('manual', () => {
           (SELECT count(*)::int FROM manual_dispatch) AS dispatches`,
       )
       assert.deepEqual(kept.rows[0], { approvals: 1, dispatches: 0 })
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a Part with no category in InvenTree can be chosen, and takes the lot’s stock', async () => {
+    const fixture = await manualFixture()
+    try {
+      // InvenTree answers `category: null` for it (`part_read_without_category.json`).
+      await fixture.fake.seedMatch({ parts: [{ pk: 31, name: 'Loose part', category: null }] })
+      const capture = await fixture.seedCapture()
+      const value = await observe(fixture, capture.batch.id, 'part', '31')
+      await capture.edit({ kind: 'part', id: capture.partId, choice: { mode: 'set', value } })
+
+      const { batch, a } = capture
+      const preview = await reviewedPreparation(fixture, batch.id, batch.revision, a.id)
+      assert.deepInclude(preview.effects[0], { part_id: '31', part_label: 'Loose part' })
+      const approved = await fixture.http(
+        `/preparations/${preview.id}/approvals`,
+        approval(preview),
+      )
+      assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
+      const { state } = await applyInProcess(fixture, approved.value.run_id)
+
+      assert.strictEqual(state, 'settled_complete')
+      assert.deepEqual(
+        (await fixture.fake.items()).map(({ part, quantity }) => [part, Number(quantity)]),
+        [['31', 17]],
+      )
     } finally {
       await fixture.dispose()
     }
@@ -374,8 +404,7 @@ describe('manual', () => {
 
   test('unavailable preparation reads retain intents/results without a plan; changed facts during reads block publication', async (t) => {
     const log = captureLogs(t)
-    // Only `/4`'s fake can hold a read open.
-    const fixture = await manualFixture({ fourth: true })
+    const fixture = await manualFixture()
     try {
       const capture = await fixture.seedCapture()
       const scope = {
@@ -543,7 +572,7 @@ describe('manual', () => {
         (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
         0,
       )
-      assert.deepEqual(await fixture.fake.stocks(), [])
+      assert.deepEqual(await fixture.fake.items(), [])
     } finally {
       await fixture.dispose()
     }

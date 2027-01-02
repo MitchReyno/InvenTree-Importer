@@ -51,7 +51,7 @@ describe('the archive of a round’s order', () => {
     /** The zips InvenTree has on orders. */
     async function zips() {
       const { rows } = await pool.query<{ filename: string; bytes: Buffer; comment: string }>(
-        `SELECT filename, bytes, comment FROM fake_part_attachment
+        `SELECT filename, bytes, comment FROM fake_attachment
          WHERE model_type='purchaseorder' AND filename LIKE '%.zip' ORDER BY pk`,
       )
       return rows

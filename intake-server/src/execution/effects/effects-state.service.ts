@@ -6,7 +6,7 @@ import type { EffectsPlan } from './effects-plan.ts'
 import { answerFacts } from './answer-facts.service.ts'
 import type { AnswerFacts } from './create-answers.ts'
 import { attributedCreatePks } from './catalogue-body.ts'
-import { deletedRecords } from './deleted-records.ts'
+import { deletedRecords, type TargetRecord } from './deleted-records.ts'
 import { existingRecord, type ExistingRecord } from './existing-record.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
@@ -69,18 +69,18 @@ export interface SupportedState {
   conflict: SupportedConflictReason | null
   /** When that conflict was recorded. */
   conflictAt: Date | null
-  /** The item a `/4` conflict names, read from the conflict's own retained reply. */
+  /** The item a conflict names, read from the conflict's own retained reply. */
   keyOwner: string | null
   /**
    * What a refused change to an existing Part found there, or the item that may be an earlier run's,
    * read from the conflict's own reply.
    */
   existingRecord: ExistingRecord | null
-  /** A `/4` stock line with no create whose latest key scan answered nothing provable. */
+  /** A stock line with no create whose latest key scan answered nothing provable. */
   attributionUnreadable: boolean
-  /** A `/4` link's recovery facts; null for every other kind. */
+  /** A link's recovery facts; null for every other kind. */
   linkFacts: LinkFacts | null
-  /** A `/5` tags step's recovery facts; null for every other kind. */
+  /** A tags step's recovery facts; null for every other kind. */
   tagsFacts: TagsFacts | null
   /** The recovery facts of an order's line, issue, completion or receive; null for every other step. */
   orderFacts: OrderFacts | null
@@ -100,6 +100,8 @@ export interface SupportedState {
   ruledOutBy: RuledOutBy | null
   /** Confirmed, and the record it was written to is proven deleted since, or a datasheet's Part is. */
   parentDeleted: boolean
+  /** With `parentDeleted`, the Part its record was moved to, when that is the one deleted. */
+  movedToPart: string | null
   /** What the operator can answer for an unknown effect; null for a link, tags or a settled one. */
   answerFacts: AnswerFacts | null
 }
@@ -265,6 +267,7 @@ export async function supportedStates(
       targetDeleted: false,
       ruledOutBy: null,
       parentDeleted: false,
+      movedToPart: null,
       answerFacts: null,
     }
   })
@@ -355,10 +358,12 @@ export async function provenDeleted(client: Pool | PoolClient, runId: string) {
 /**
  * The records any run of a source, or its files' pass, last found deleted. One a later read has again isn't among them.
  * Only what is shown uses this: a run settles its own steps by its own journal (`provenDeleted`).
+ * `owned` are the records asked about that could have gone with their owner (`ownedRecords`).
  */
 export async function lastFoundDeleted(
   client: Pool | PoolClient,
   source: { targetId: string; originalKey: string },
+  owned: readonly TargetRecord[],
 ) {
   const missing = await selectSourceLooks(client, source, { statuses: [404] })
   verifyReplies(missing)
@@ -366,7 +371,8 @@ export async function lastFoundDeleted(
   if (!deleted.pks.length) {
     return deleted
   }
-  const looks = await selectSourceLooks(client, source, { statuses: [200, 404], pks: deleted.pks })
+  const pks = [...new Set([...deleted.pks, ...owned.map(({ pk }) => pk)])]
+  const looks = await selectSourceLooks(client, source, { statuses: [200, 404], pks })
   verifyReplies(looks)
   return deletedRecords(looks)
 }
@@ -386,7 +392,7 @@ function verifyReplies(replies: readonly JournalledReply[]) {
   }
 }
 
-/** Each `/4` stock line's latest pre-create key scan reply, or null when none was received. */
+/** Each stock line's latest pre-create key scan reply, or null when none was received. */
 async function latestScans(client: Pool | PoolClient, runId: string) {
   const rows = await selectScanReplies(client, runId)
   const scans = new Map<string, ScanOutcome>()

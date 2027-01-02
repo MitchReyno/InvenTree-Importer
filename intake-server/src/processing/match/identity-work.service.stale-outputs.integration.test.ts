@@ -12,7 +12,7 @@ import type {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { toldStale, wakingSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { fieldsSuperseded } from '#/processing/currentness.service.ts'
@@ -31,7 +31,7 @@ import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { replace } from '#test/support/continuation.ts'
 import { wake } from '#test/support/identify-lots.ts'
-import { catalogue } from '#test/support/field-figures.ts'
+import { catalogue, observeMaker } from '#test/support/field-figures.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
@@ -1034,6 +1034,36 @@ describe('identity work beside stale outputs', () => {
     })
   }
 
+  test('a stale amendment whose MPN the lot’s draft confirmed leaves that MPN the operator’s, and is told', async (t) => {
+    const lot = await researched(t)
+    const { batch, batchId, fixture, lotId } = lot
+    const maker = randomUUID()
+    await observeMaker(batch, maker, '7', 'Diodes')
+    const { category, company } = await catalogue(batch)
+    const spec = {
+      ...{ name: 'Diode', category, parameters: [], supplier: null, tags: [] },
+      manufacturer: { company: { ...company, observation_id: maker, pk: '7' }, mpn: '1N4148W-7-F' },
+    }
+    await edit(fixture, batchId, { kind: 'start_part', label: 'Diode', lot_ids: [lotId], spec })
+    await lot.settle()
+    const before = decodeIdentity(await lot.row())
+    assert.deepInclude(before, { kind: 'examine', amendments: [lot.amendment] })
+
+    await staleAmendments(lot)
+    assert.deepEqual(await lot.sweep(), [lotId])
+    await lot.settle()
+    assert.deepEqual(decodeIdentity(await lot.row()), { kind: 'operator', revision: '1' })
+    assert.deepEqual(await lot.searchedKeys(), ['1N4148W-7-F'])
+    for (const lineage of [lot.job.job_id, batch.leadJob]) {
+      const told = (await toldDropped(lot, lineage)).map(({ key }) => key.split(':').at(-1))
+      assert.deepEqual(told, [lot.amendment])
+    }
+    // Check again and the sweep leave it so.
+    assert.deepEqual(await lot.sweep(), [])
+    await checkAgain(lot, 'keep')
+    assert.deepEqual(decodeIdentity(await lot.row()), { kind: 'operator', revision: '1' })
+  })
+
   test('an amendment that goes stale while its question’s lot is searched is told once the question goes', async (t) => {
     const lot = await researched(t)
     const other = await lot.amend({}, { mpn: 'BC547B' })
@@ -1451,7 +1481,7 @@ describe('identity work beside stale outputs', () => {
        WHERE b.batch_id=$1 AND m.lot_id=$2 LIMIT 1`,
       [lot.batchId, lot.lotId],
     )
-    await editMedia(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
+    await confirmedEdit(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -1538,7 +1568,7 @@ describe('identity work beside stale outputs', () => {
        JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.kind='original'`,
       [lot.batchId],
     )
-    await editMedia(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
+    await confirmedEdit(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: media.rows.map((row) => row.evidence_id) },
     })

@@ -16,6 +16,7 @@ function show(props: Partial<ReviewTableProps> = {}) {
       review={operatorReview}
       lotIds={[a, b, d]}
       selected={new Set()}
+      selectable={() => true}
       disabled={false}
       {...calls}
       {...props}

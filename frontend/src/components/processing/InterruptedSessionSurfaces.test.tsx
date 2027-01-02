@@ -15,6 +15,7 @@ import { H, at, attemptHeader, history } from '#/test/session-history'
 import { LotStatusPill } from './LotStatusPill'
 import { ProcessingJobCard } from './ProcessingJobCard'
 import { SessionDrawerHeader } from './session/SessionDrawerHeader'
+import { shownSession } from '#/processing/shown-session'
 import { SessionPageHeader } from './session/SessionPageHeader'
 
 // An attempt the runner settles `resume_unavailable` leaves its job `interrupted`
@@ -75,6 +76,7 @@ function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
     batch_id: H.batch,
     capture_revision: '8',
     runner_status: 'native_unverified',
+    archived: false,
     cursor: { stream_id: 'f3000000-0000-4000-8000-00000000000f', sequence: '8' },
     jobs: [job(H.job, H.lot), job(jobB, lotB)],
   }
@@ -125,12 +127,26 @@ describe.each(Object.keys(EXPECTED) as Pair[])('an interrupted job whose session
     )
     expect(screen.getByText(expected.word, { selector: 'span *, span' })).toBeVisible()
     card.unmount()
-    const page = render(<SessionPageHeader title="Research · 2 lots" session={session(pair)} />)
+    const page = render(
+      <SessionPageHeader
+        title="Research · 2 lots"
+        session={session(pair)}
+        shown={shownSession(session(pair), 'current', { job: undefined, standing: 'current' })}
+        standing="current"
+      />,
+    )
     expect(
       screen.getByRole('heading', { name: 'Research · 2 lots' }).parentElement,
     ).toHaveTextContent(expected.word)
     page.unmount()
-    render(<SessionDrawerHeader session={session(pair)} fullSession="#" />)
+    render(
+      <SessionDrawerHeader
+        session={session(pair)}
+        shown={shownSession(session(pair), 'current', { job: undefined, standing: 'current' })}
+        historyStanding="current"
+        fullSession="#"
+      />,
+    )
     expect(screen.getAllByText(expected.word).length).toBeGreaterThan(0)
   })
 

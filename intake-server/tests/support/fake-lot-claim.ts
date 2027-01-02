@@ -1,9 +1,5 @@
-import type {
-  MatchBindingDto,
-  MatchIdentityDto,
-  MatchOutcomeDto,
-  MatchPartCandidateDto,
-} from '@invimport/contracts'
+import type { MatchBindingDto, MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
+import type { MatchRequest } from '#/processing/match/state.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -157,6 +153,15 @@ export function fakeLotClaim({
       ...routes,
       // `selectSearchedAmendments`: Research never amended these lots
       { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
+      // `searchedForExamine`
+      {
+        match: 'SELECT 1 FROM public.processing_match_search',
+        reply: ([lot_id]) =>
+          work.find('processing_match_search', { lot_id }).filter(({ request_bytes }) => {
+            const { identity } = JSON.parse(String(request_bytes)) as MatchRequest
+            return identity.kind === 'examine'
+          }),
+      },
       // `selectLeadJobOfBatch`
       {
         match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",
@@ -288,15 +293,17 @@ export function fakeLotClaim({
       },
       // `selectRequestOf`, `selectRequestBytes` and `selectSearchResult`
       {
-        match: "::jsonb->'identity')-'notes'=$2::jsonb",
+        match: "(request.value->'identity')-'notes'-'amendments'=$2::jsonb",
         reply: ([lot_id, identity]) =>
           work
             .find('processing_match_search', { lot_id })
             .filter(({ request_bytes }) => {
-              const { notes: _notes, ...searched } = (
-                JSON.parse(String(request_bytes)) as { identity: MatchIdentityDto }
-              ).identity
-              return canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+              const request = JSON.parse(String(request_bytes)) as MatchRequest
+              const { notes: _notes, amendments, ...searched } = request.identity
+              return (
+                (!amendments || request.operator_keys !== undefined) &&
+                canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+              )
             })
             .slice(-1),
       },
@@ -536,14 +543,18 @@ export function fakeLotClaim({
       waits: outcomeWaits(outcome),
     })
   }
-  /** Examine, not the operator, said what the lot is, in this proposal. */
-  const examine = (lot: string, proposal_id: string) => {
-    const { relies_on } = examineIdentity()
+  /** Examine, not the operator, said what the lot is, in this proposal: a 1N4148, or Yageo's MPN. */
+  const examine = (lot: string, proposal_id: string, mpn?: string) => {
+    const { relies_on, candidates } = examineIdentity()
     // An identity cites its own lot's observations (`agents/tools/handlers.service.ts`).
     const sources = relies_on.sources.map((source) =>
       source.kind === 'observation_set' ? { ...source, lot_id: lot } : source,
     )
-    const given = examineIdentity({ subject_id: lot, relies_on: { ...relies_on, sources } })
+    const given = examineIdentity({
+      subject_id: lot,
+      relies_on: { ...relies_on, sources },
+      candidates: candidates.map((item) => (mpn ? { ...item, mpn, manufacturer: 'Yageo' } : item)),
+    })
     examined.set(proposal_id, Buffer.from(canonicalRecord(given)))
     const identity = { kind: 'examine', proposal_id }
     work.find('processing_match', { lot_id: lot })[0]!.identity_bytes = Buffer.from(

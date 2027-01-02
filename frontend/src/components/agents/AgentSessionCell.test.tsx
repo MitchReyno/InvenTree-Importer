@@ -25,6 +25,7 @@ function show(session: Partial<AgentSessionDto>, props: Partial<Props> = {}) {
       title="Research · Packet A"
       subject="Packet A"
       names={undefined}
+      freshReason={undefined}
       {...props}
     />,
   )
@@ -79,10 +80,12 @@ test('a failed session can be started fresh from its page, and its failure opene
 })
 
 test('where it can’t be started fresh, the reason is given and nothing links there', () => {
-  show(failed)
+  show(failed, { freshReason: 'Updating…' })
   const actions = within(recovery()!)
   expect(actions.queryByRole('link', { name: 'Start fresh' })).toBeNull()
-  expect(actions.getByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(/./)
+  expect(actions.getByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(
+    'Updating…',
+  )
 })
 
 test('its lot is linked in Review only while the lot is live', () => {

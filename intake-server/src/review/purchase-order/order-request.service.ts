@@ -2,7 +2,6 @@ import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
 import type { ClaimsReader, ClaimSource } from '#/execution/claims.service.ts'
-import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { CompanyBinding, PartBinding } from '#/execution/effects/effects-plan.ts'
 import { orderSpecDigest, orderStepKey } from '#/execution/effects/purchase-order-plan.ts'
 import { findPriorRecord } from '#/review/effects-plan.service.ts'
@@ -18,7 +17,8 @@ export interface RequestScope {
   material: Pick<ManualMaterial, 'effects' | 'selected'>
   parts: readonly PartBinding[]
   companies: readonly CompanyBinding[]
-  capability: string | undefined
+  /** Whether the target has a deployment to make the order. */
+  deployed: boolean
 }
 
 export interface OrderRound {
@@ -91,7 +91,7 @@ export async function orderRound(
   claims: ClaimsReader,
   scope: RequestScope,
 ): Promise<OrderRound | null> {
-  const { source, snapshot, material, parts, companies, capability } = scope
+  const { source, snapshot, material, parts, companies, deployed } = scope
   const orders = await claims.orders(source)
   const asked = askedOrder(snapshot, companies)
   if (!asked && !orders.size) {
@@ -108,9 +108,10 @@ export async function orderRound(
   if (!ask) {
     return { request, otherLots: [], issues: [] }
   }
-  if (!capabilityAdmits(capability, 'purchase_order')) {
+  // TODO(#1896): no one is shown this message. Without a writer, preparation stops before it.
+  if (!deployed) {
     const text =
-      'This deployment can’t make a purchase order yet. Turn it off in Batch settings, or keep these lots for later.'
+      'This app isn’t set up to make purchase orders in InvenTree. Turn it off in Batch settings, or keep these lots for later.'
     return { request, otherLots: [], issues: [refusal('order_unavailable', text)] }
   }
   const onOrder = lots.some((lot) => lot.onOrder)

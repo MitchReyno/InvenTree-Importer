@@ -16,7 +16,7 @@ import {
 useSystemClock()
 
 describe('record-files-pass.service', () => {
-  async function fifth() {
+  async function ownFixture() {
     const fixture = await manualFixture()
     onTestFinished(() => fixture.dispose())
     return fixture
@@ -33,7 +33,7 @@ describe('record-files-pass.service', () => {
   }
 
   test('a finished round’s files are attached with no one asking, under the runner’s own role', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const { runId } = await appliedRound(fixture, { lots: ['a', 'b'] })
     const before = await readRun(fixture, runId)
     assert.deepInclude(before.record_files, { state: 'queued', total: 2, attached: 0 })
@@ -50,7 +50,7 @@ describe('record-files-pass.service', () => {
   })
 
   test('files InvenTree refuses wait for Try again, which asks once', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const { runId } = await appliedRound(fixture)
     await fixture.fake.fault('attachment_refused_stockitem')
     await sendFiles(fixture)
@@ -77,7 +77,7 @@ describe('record-files-pass.service', () => {
   })
 
   test('the next round starts once the one request that is out has ended', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const capture = await fixture.seedCapture()
     const first = await appliedRound(fixture, { capture, lots: ['a'] })
     // Another batch's round, approved while the first file's reply is awaited.
@@ -105,7 +105,7 @@ describe('record-files-pass.service', () => {
   })
 
   test('Stop ends files being sent and before they are, and Try again sends the rest', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const { runId } = await appliedRound(fixture, { lots: ['a', 'b'] })
     let pressed = false
     const checkpoint = async () => {
@@ -135,7 +135,7 @@ describe('record-files-pass.service', () => {
   })
 
   test('a round cancelled before it started ends its files too', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const dispatch = await startedDispatch(fixture)
     await requestCancel(fixture, dispatch.runId)
     await applyDispatched(fixture, dispatch)
@@ -146,7 +146,7 @@ describe('record-files-pass.service', () => {
   })
 
   test('a runner that was killed leaves its request to the next, which ends it', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const { runId } = await appliedRound(fixture)
     let killed = false
     const pool = new Proxy(fixture.runner.pool, {
@@ -169,11 +169,11 @@ describe('record-files-pass.service', () => {
   })
 
   test('a deployment whose capability or target has changed is sent nothing', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const { runId } = await appliedRound(fixture)
     const sent = await uploads(fixture)
 
-    await sendFiles(fixture, { profile: { effectsCapability: 'owned-fake-effects/4' } })
+    await sendFiles(fixture, { profile: { effectsCapability: 'inventree-effects/2' } })
     assert.deepInclude(await read(fixture, runId), { ended: 'unavailable', attached: 0 })
 
     await pressFiles(fixture, runId, 'attach')
@@ -186,7 +186,7 @@ describe('record-files-pass.service', () => {
   })
 
   test('a request left by a deployment the app no longer uses promises nothing', async () => {
-    const fixture = await fifth()
+    const fixture = await ownFixture()
     const { runId } = await appliedRound(fixture)
     await sendFiles(fixture, { checkWriter: writer('writer_identity_unreadable') }).catch(
       () => undefined,

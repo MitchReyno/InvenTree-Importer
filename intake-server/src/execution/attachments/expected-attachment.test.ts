@@ -33,7 +33,7 @@ describe('expected-attachment', () => {
     })
   })
 
-  test('a `/5` datasheet is expected under its comment, on a Part or a manufacturer part', () => {
+  test('a datasheet is expected under its comment, on a Part or a manufacturer part', () => {
     const { plan: files } = datasheetPlan('new')
     const [pages, book] = placedKeys('new')
     for (const [document, key] of [pages, book].entries()) {

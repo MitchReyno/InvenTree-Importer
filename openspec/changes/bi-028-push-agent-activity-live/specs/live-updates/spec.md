@@ -191,7 +191,7 @@ Batch snapshots SHALL return their stream cursor from the same repeatable-read v
 
 ### Requirement: Live client reconciliation and polling fallback
 
-The browser SHALL pause routine polling while the channel is live and refetch retained reads after relevant hints, and SHALL fall back to polling and reconnect whenever the channel fails. Processing status lines, agent session lists and Settings session totals SHALL use the retained polling interval. Header work, whose lane occupancy includes a foreign-scope contribution no subscribed stream carries, SHALL also attempt a verification read every 45 seconds while the channel is live. Unsaved drafts, pinned identities and command keys MUST be preserved.
+The browser SHALL pause routine polling while the channel is live and refetch retained reads after relevant hints, and SHALL fall back to polling and reconnect whenever the channel fails. Processing status lines, agent session lists and Settings session totals SHALL use the retained polling interval. Header work, whose slot occupancy has to stay current without a hint, SHALL also attempt a verification read every 45 seconds while the channel is live. Unsaved drafts, pinned identities and command keys MUST be preserved.
 
 #### Scenario: Disconnect while editing
 
@@ -231,9 +231,9 @@ The browser SHALL pause routine polling while the channel is live and refetch re
 
 #### Scenario: Lane occupancy outside the subscription
 
-- **GIVEN** a healthy channel and the actor's processing lane held by a session in another target context
-- **WHEN** that lane is released
-- **THEN** the header's lane state reflects it after the next successful verification read, and the scoped session totals never counted the foreign claim.
+- **GIVEN** a healthy channel and a slot held by the actor's session in another target context
+- **WHEN** that slot is released
+- **THEN** neither the header nor the scoped session totals change, because neither read counts another target context's session.
 
 #### Scenario: No frame for thirty seconds
 
@@ -282,7 +282,6 @@ When a tracked stream leaves a subscription that remains authorized, the server 
 ### Requirement: Restored history boundary
 
 The server SHALL report the database's history identity in bootstrap, in every `ready` frame and on every HTTP response, and a restore SHALL give the database a new one. When the client sees a different history identity, it SHALL treat the whole scope as a restored-history boundary. Earlier reads lose their proof, queued writes and waiters from before the boundary are abandoned, and drafts are kept for comparison. The server SHALL refuse a command naming an earlier history identity.
-
 
 #### Scenario: Server running without a database
 

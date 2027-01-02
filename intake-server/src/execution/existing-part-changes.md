@@ -1,6 +1,6 @@
 # Changes to an existing Part
 
-**Purpose** — Check what a `/5` plan may change on a Part InvenTree already has, and what stops each change.
+**Purpose** — Check what a plan may change on a Part InvenTree already has, and what stops each change.
 
 **Include** — New parameter values, added company parts, the reads before each write and how each settles.
 
@@ -8,7 +8,7 @@
 
 ## Steps
 
-A `/5` plan's `existingPartChanges` holds what its lots change on Parts InvenTree already has (`effects/existing-part-changes.ts`). There are three kinds, all admitted as `existing_part_change`:
+A plan's `existingPartChanges` holds what its lots change on Parts InvenTree already has (`effects/existing-part-changes.ts`). There are three kinds:
 
 - `parameter_change` gives a parameter that has a value a new one. It expects the row and the exact value the operator was shown.
 - `add_manufacturer_part` and `add_supplier_part` expect the Part to have none of that company. The company may be a draft of that role, and a supplier part may name a manufacturer part the same run adds.
@@ -29,7 +29,7 @@ Just before each write the executor checks what the change expects. Preparation 
 | The Part's parts from the company | `manufacturer_part_present` or `supplier_part_present`, whatever its number   |
 
 A conflict is final for its run and sends nothing; the run goes on. The result's `existing_record` names what InvenTree holds instead, unless that read was over the 64 KiB the journal keeps. A supplier part whose manufacturer part conflicted is ruled out with it (`not_sent_because`).
-A lock doesn't stop company parts, which InvenTree lets a locked Part have. `/5` gaps fills make the lock and template checks too.
+A lock doesn't stop company parts, which InvenTree lets a locked Part have. Gaps fills make the lock and template checks too.
 
 A list is read up to 512 KiB, as in preparation (`performListRead`), so a Part that passed there can be read again. It proves something is there from any page, and that nothing is there only when it is complete. InvenTree answers 400, not an empty list, for a deleted Part, a company without the role or a Part that isn't purchaseable. The company and the Part are read first, so the last two are named. Any reply but a 200 stops the run and leaves the step to resume.
 

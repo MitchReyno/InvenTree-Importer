@@ -21,7 +21,6 @@ import {
   UNPROVING_OWN_READS,
   UNPROVING_PART_READS,
   type PartEffects,
-  type PartEffectsVersion,
 } from '#test/support/part-effects.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 
@@ -123,7 +122,7 @@ describe('deleted-created-records-sequence', () => {
       return !world.deletedAt.has('create_part')
     }
     if (kind === 'create_stock') {
-      return (await fake.stocks()).some((item: { pk: string }) => String(item.pk) === pk)
+      return (await fake.items()).some((item: { pk: string }) => String(item.pk) === pk)
     }
     const model =
       kind === 'create_location' ? 'location' : kind === 'create_company' ? 'company' : kind
@@ -296,7 +295,7 @@ describe('deleted-created-records-sequence', () => {
     assert.ok(unknowns.length <= 1, 'a run holds at most one unknown effect')
     assert.strictEqual(required, unknowns.length === 1)
     const [unknown] = unknowns
-    // A `/4` link has recoveries of its own, which its own sequence test covers.
+    // A link has recoveries of its own, which its own sequence test covers.
     if (unknown && unknown.kind !== 'link_stock_barcode') {
       assert.strictEqual(
         choices.find((choice) => choice.key === unknown.operationKey)?.action,
@@ -397,16 +396,16 @@ describe('deleted-created-records-sequence', () => {
     await laterRun(f)
   }
 
-  async function sequence(version: PartEffectsVersion, seed: number) {
+  async function sequence(seed: number) {
     const random = generator(seed)
     const log: string[] = []
-    const f = await partEffectsFixture(version)
+    const f = await partEffectsFixture()
     try {
       const made = await createdPartPlan(f, {
         files: 'none',
         companies: true,
         records: true,
-        details: version === 5 ? STOCK_DETAILS : undefined,
+        details: STOCK_DETAILS,
       })
       const { runId } = await f.reserve(made.fields)
       const world: World = {
@@ -466,37 +465,33 @@ describe('deleted-created-records-sequence', () => {
       await drain(f, runId, world, log)
       await assertModelled(f, runId)
       if (process.env.CREATED_RECORD_TRACE) {
-        console.log(
-          `/${version} seed ${seed} reached ${[...world.reached].sort().join()}:\n${log.join('\n')}`,
-        )
+        console.log(`seed ${seed} reached ${[...world.reached].sort().join()}:\n${log.join('\n')}`)
       }
       return world.reached
     } catch (error) {
-      assert.fail(`/${version} seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
+      assert.fail(`seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
     } finally {
       await f.dispose()
     }
   }
 
-  for (const version of [4, 5] as const) {
-    test(
-      `seeded /${version} sequences send each create once, on records InvenTree still held at its last check`,
-      { timeout: 900000 },
-      async () => {
-        const reached = new Set<string>()
-        for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-          for (const outcome of await sequence(version, seed)) {
-            reached.add(outcome)
-          }
+  test(
+    `seeded sequences send each create once, on records InvenTree still held at its last check`,
+    { timeout: 900000 },
+    async () => {
+      const reached = new Set<string>()
+      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+        for (const outcome of await sequence(seed)) {
+          reached.add(outcome)
         }
-        if (FIRST_SEED === 1 && SEEDS >= FOCUSES.length) {
-          assert.deepEqual(
-            REACHED.filter((outcome) => reached.has(outcome)),
-            REACHED,
-            'the default seeds reach every outcome',
-          )
-        }
-      },
-    )
-  }
+      }
+      if (FIRST_SEED === 1 && SEEDS >= FOCUSES.length) {
+        assert.deepEqual(
+          REACHED.filter((outcome) => reached.has(outcome)),
+          REACHED,
+          'the default seeds reach every outcome',
+        )
+      }
+    },
+  )
 })

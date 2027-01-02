@@ -12,9 +12,8 @@ import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { claimNameChanged, type NamedRecord } from '#/execution/effects/claimed-names.ts'
 import { fail } from '#/capture/model.ts'
 import {
-  EFFECTS_VERSIONS,
-  FIFTH_EFFECTS_VERSION,
-  effectsVersionFor,
+  EFFECTS_BUILD,
+  EFFECTS_VERSION,
   companyCreateKey,
   namedSuppliers,
   locationCreateKey,
@@ -25,7 +24,7 @@ import {
   type RecordPrior,
   partSpecDigest,
   partEffects,
-  type EffectsPlan,
+  type PlanBeforeFiles,
   type EffectsStockOperation,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
@@ -92,7 +91,7 @@ export async function knownPartBindings(
 export interface RecordBindings {
   locations: LocationBinding[]
   companies: CompanyBinding[]
-  /** The catalogue drafts the Parts need, in creation order; only a `/5` plan holds them. */
+  /** The catalogue drafts the Parts need, in creation order. */
   catalogue?: CatalogueBinding[]
 }
 
@@ -229,12 +228,10 @@ type Drafted = Pick<RecordBindings, 'locations'>
 
 /** The stock lines of a plan, each with its Part and location as the plan has them. */
 export function plannedOperations(
-  capability: EffectsDeployment['capability'],
   { effects }: Pick<ManualMaterial, 'effects'>,
   parts: PartBinding[],
   { locations }: Drafted,
 ): EffectsStockOperation[] {
-  const fifth = effectsVersionFor(capability) === FIFTH_EFFECTS_VERSION
   return effects.map((effect) => {
     const target = resolvedTarget(effect, parts)
     const draft = locations.find(
@@ -250,7 +247,7 @@ export function plannedOperations(
       locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null,
       quantity: effect.quantity,
       barcode: effect.barcode,
-      ...(fifth ? plannedStockDetails(effect.stock_details) : {}),
+      ...plannedStockDetails(effect.stock_details),
     }
   })
 }
@@ -268,13 +265,11 @@ export function supportedPlan(
   records: RecordBindings = { locations: [], companies: [] },
   /** The Part images, gaps fills and stock images, built from its lots. */
   stage: StageScope = EMPTY_STAGE_SCOPE,
-  /** Only a deployment that can make an order has one. */
+  /** Only a batch that asks for an order has one. */
   { order, additions }: PlannedOrder = { order: null, additions: [] },
-): EffectsPlan {
+): PlanBeforeFiles {
   const partAttachments = plannedPartTransfers(transfers, stage.gapsFills)
-  const version = effectsVersionFor(binding.capability)
-  const fifth = version === FIFTH_EFFECTS_VERSION
-  const changes = fifth ? [...stage.existingPartChanges, ...additions] : []
+  const changes = [...stage.existingPartChanges, ...additions]
   const suppliers = namedSuppliers(parts, changes)
   const companies = records.companies.filter(
     ({ draftId, onlyForParts }) => !onlyForParts || suppliers.has(draftId),
@@ -286,10 +281,9 @@ export function supportedPlan(
     ...logos.flatMap((company) => company.logoVersions ?? []),
     ...stage.versions,
   ])
-  const datasheets = fifth ? stage.manufacturerDatasheets : []
   // A draft only a change InvenTree already holds named has no use in the plan.
-  const catalogue = fifth ? catalogueFor(records.catalogue ?? [], parts, changes) : []
-  const operations = plannedOperations(binding.capability, material, parts, records)
+  const catalogue = catalogueFor(records.catalogue ?? [], parts, changes)
+  const operations = plannedOperations(material, parts, records)
   const attachments = [...selectedAttachments(material, evidence), ...stage.attachments].sort(
     (left, right) => left.artifactKey.localeCompare(right.artifactKey),
   )
@@ -301,13 +295,13 @@ export function supportedPlan(
     ...partTransferEffects(partAttachments),
     ...stageEffects(stage.partImages, stage.gapsFills),
     ...existingPartEffects(changes, catalogue, companies),
-    ...manufacturerDatasheetEffects(datasheets),
+    ...manufacturerDatasheetEffects(stage.manufacturerDatasheets),
     ...(order ? orderEffects(order, { originalSourceKey, operations, parts, companies }) : []),
     ...stockSteps(operations, attachments, receivedLots(order ?? undefined)),
   ]
   return {
-    version,
-    build: EFFECTS_VERSIONS[version].build,
+    version: EFFECTS_VERSION,
+    build: EFFECTS_BUILD,
     capability: binding.capability,
     deploymentId: binding.deploymentId,
     targetId: binding.targetId,
@@ -324,9 +318,9 @@ export function supportedPlan(
     operations,
     locations: records.locations,
     companies,
-    ...(fifth
-      ? { catalogue, existingPartChanges: changes, manufacturerDatasheets: datasheets }
-      : {}),
+    catalogue,
+    existingPartChanges: changes,
+    manufacturerDatasheets: stage.manufacturerDatasheets,
     // Left out rather than null: a plan without an order says nothing of one.
     ...(order ? { purchaseOrder: order } : {}),
     partImages: stage.partImages,

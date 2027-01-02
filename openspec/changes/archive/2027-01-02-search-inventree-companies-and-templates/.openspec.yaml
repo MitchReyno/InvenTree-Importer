@@ -1,0 +1,18 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Fix
+  priority: Medium
+  size: M
+  decision: Done
+  delivery:
+    mergedImplementation: "#1853"
+    acceptance: Every CI job, including the PostgreSQL, functional and end-to-end
+      tiers, passed on 671322b6f, the head that merged, and its last review found
+      nothing blocking.
+  prerequisites: []
+  conditions: None.
+  intent: Manufacturer, supplier and parameter template pickers are empty in a
+    new batch. Search InvenTree from them, as the category pickers do, and read
+    the chosen record into the batch.
+  evidence: "Known issue #1531."

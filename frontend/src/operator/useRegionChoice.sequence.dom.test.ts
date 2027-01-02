@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { expect, test } from 'vitest'
+import { sameShownRegion, shownRegion, type ShownRegionDto } from '@invimport/contracts'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { regionPlace, useRegionChoice } from './useRegionChoice'
 
@@ -32,48 +33,74 @@ function captureServer() {
     return regions.filter((item) => item.id === root || item.root === root)
   }
 
+  /** The region a group shows under: its first, or the oldest whose photo is there. */
+  const headOf = (id: string) => {
+    const group = groupOf(id).filter((item) => !item.photoRemoved)
+    return group.find((item) => item.root === null) ?? group[0]
+  }
+
+  /** `hiddenWith`: the regions on removed photos that go where the group's head goes. */
+  const hiddenWith = (id: string) =>
+    headOf(id)?.id === id ? groupOf(id).filter((item) => item.photoRemoved) : []
+
+  /** `readEvidenceObservations`: leaves out removed photos, and shows each group under its head. */
+  const read = () =>
+    regions
+      .filter((item) => !item.photoRemoved)
+      .map((item) => {
+        const head = headOf(item.id).id
+        return {
+          id: item.id,
+          status: 'active' as const,
+          lot_id: item.lot,
+          revision: `${item.revision}`,
+          ...(head === item.id ? {} : { same_item_as: head }),
+        }
+      })
+
   return {
     get,
     groupOf,
+    read,
     revision: () => revision,
-    /** `observation_move`: raises the region's revision, then ends the marks between lots. */
+    /** `requireShown`: refuses a region that isn't as the page showed it. */
+    isAsShown(id: string, was: ShownRegionDto) {
+      const now = shownRegion(read(), id)
+      return now !== null && sameShownRegion(now, was)
+    },
+    /** `moveRegion`: takes the group's hidden regions along, then ends the marks between lots. */
     move(id: string, lot: string) {
       revision += 1
-      Object.assign(get(id), { lot, revision })
+      const along = get(id).lot === lot ? [] : hiddenWith(id)
+      for (const item of [get(id), ...along]) {
+        Object.assign(item, { lot, revision })
+      }
       for (const item of regions) {
         if (item.root && get(item.root).lot !== item.lot) {
           item.root = null
         }
       }
     },
-    /** `markSameItem`: the region and its followers join the target's root; the target is edited too. */
+    /** `markSameItem`: a head brings its group to the target's root; the target is edited too. */
     mark(id: string, sameAs: string) {
-      const root = get(sameAs).root ?? sameAs
-      if (
-        id === sameAs ||
-        get(id).lot !== get(sameAs).lot ||
-        root === id ||
-        get(id).root === root
-      ) {
+      // `same_item_self`: refused before anything is saved.
+      if (id === sameAs) {
         return false
       }
+      const root = get(sameAs).root ?? sameAs
+      if (get(id).lot !== get(sameAs).lot) {
+        return false
+      }
+      // `editBatch`: a mark that changes nothing is still a saved edit.
       revision += 1
-      for (const item of regions.filter((each) => each.id === id || each.root === id)) {
+      if (root === (get(id).root ?? id)) {
+        return false
+      }
+      for (const item of headOf(id).id === id ? groupOf(id) : [get(id)]) {
         Object.assign(item, { root, revision })
       }
       get(sameAs).revision = revision
       return true
-    },
-    /** `readEvidenceObservations`: leaves out regions of removed photos, and marks that name one. */
-    read() {
-      const visible = regions.filter((item) => !item.photoRemoved)
-      return visible.map((item) => ({
-        id: item.id,
-        status: 'active' as const,
-        lot_id: item.lot,
-        revision: `${item.revision}`,
-        ...(item.root && !get(item.root).photoRemoved ? { same_item_as: item.root } : {}),
-      }))
     },
   }
 }
@@ -98,6 +125,7 @@ const step = fc.oneof(
 )
 
 test('a move is only sent while nobody moved or marked its region since the choice', async () => {
+  let refused = 0
   await check(
     'frontend/region-choice',
     'move',
@@ -114,9 +142,15 @@ test('a move is only sent while nobody moved or marked its region since the choi
         { initialProps: page },
       )
 
+      /** The lot of a choice the server refused, until the page shows region one there. */
+      let droppedLot: string | null = null
+
       const read = () => {
         page = { at: server.revision(), regions: server.read() }
         rerender(page)
+        if (page.regions.some((item) => item.id === 'one' && item.lot_id === droppedLot)) {
+          droppedLot = null
+        }
       }
 
       /** Whether the page shows this region as the same item as region one, or as one itself. */
@@ -146,6 +180,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
               act(() => result.current.choose(each.lot))
               chosen = { lot: each.lot, at: page.at }
               mayDrop = false
+              droppedLot = null
             }
             break
           case 'read':
@@ -186,8 +221,13 @@ test('a move is only sent while nobody moved or marked its region since the choi
               break
             }
             expect(chosen!.at).toBeGreaterThanOrEqual(touchedAt)
+            const taken = server.isAsShown('one', shownRegion(page.regions, 'one')!)
             await act(() =>
               result.current.send(async () => {
+                // A photo removed or restored since the read is for the server to notice.
+                if (!taken) {
+                  return false
+                }
                 if (each.answer !== 'refused') {
                   server.move('one', value)
                   touchedAt = server.revision()
@@ -199,7 +239,13 @@ test('a move is only sent while nobody moved or marked its region since the choi
               }),
             )
             read()
-            if (each.answer === 'saved') {
+            if (!taken) {
+              // The page now shows what changed, so the operator chooses again.
+              expect(result.current).toMatchObject({ value: '', dropped: true })
+              chosen = null
+              droppedLot = value
+              refused += 1
+            } else if (each.answer === 'saved') {
               chosen = null
             }
             break
@@ -211,10 +257,12 @@ test('a move is only sent while nobody moved or marked its region since the choi
           expect(result.current.value).toBe(chosen.lot)
         }
         if (!chosen) {
-          expect(result.current).toMatchObject({ value: '', dropped: false })
+          expect(result.current).toMatchObject({ value: '', dropped: droppedLot !== null })
         }
       }
       unmount()
     },
   )
+  // The steps reach a photo removed or restored between a choice and its save.
+  expect(refused).toBeGreaterThan(0)
 })

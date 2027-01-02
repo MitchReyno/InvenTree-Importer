@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Pool, PoolClient } from 'pg'
 import { saidNotMade } from '#/execution/claims.service.ts'
 import {
@@ -30,10 +31,16 @@ import {
   recordInstruction,
   type StructuralOutcome,
 } from '#/capture/operator-commands.service.ts'
+import { matchFollowsReview } from '#/processing/match/match.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { batchMaterials } from '#/review/media/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'
-import { operatorImpact, pendingPreparations, type PendingPreparation } from './impact.service.ts'
+import {
+  operatorImpact,
+  pendingPreparations,
+  previewedImpact,
+  type PendingPreparation,
+} from './impact.service.ts'
 import { operatorReview, sourceHistory } from './projection.service.ts'
 import { batchDependencies, retainedReviews } from './review-state.service.ts'
 
@@ -76,6 +83,7 @@ async function preparationCurrency(
 }
 
 /** Facts needed to measure exactly what a command changes. */
+// TODO(#1821): agent settings are read unlocked, so a save between two measures counts as a change.
 async function dependencyState(
   client: PoolClient,
   config: ManualConfig,
@@ -119,7 +127,7 @@ async function measuredCommand(
   client: PoolClient,
   config: ManualConfig,
   batchId: string,
-  input: { expected_revision: string; preview: boolean },
+  input: BulkEditDto | RestructureDto,
   apply: (scope: OperatorCommandScope) => Promise<StructuralOutcome>,
 ): Promise<OperatorOutcome> {
   const scope = await lockCaptureForOperatorCommand(
@@ -137,7 +145,10 @@ async function measuredCommand(
   }
 
   const outcome = await apply(scope)
-  const afterSnapshot = await scope.commit(input)
+  const afterSnapshot = await scope.commit(input, { publish: false })
+  // Takes Match and job locks, so it comes before the event takes the stream head.
+  await matchFollowsReview(client, afterSnapshot)
+  await scope.publish()
   const after = await dependencyState(client, config, afterSnapshot)
   const preparationsAfter = await preparationCurrency(client, config, afterSnapshot, preparations)
   const impact = operatorImpact({
@@ -152,6 +163,10 @@ async function measuredCommand(
   })
 
   if (!input.preview) {
+    // A review or preparation made since the preview leaves the revision, so it is measured again.
+    if (!isDeepStrictEqual(previewedImpact(impact), input.previewed)) {
+      fail('impact_changed', 409)
+    }
     const applied: OperatorOutcomeDto = {
       status: 'applied',
       revision: afterSnapshot.revision,
@@ -161,15 +176,10 @@ async function measuredCommand(
     return applied
   }
   await client.query(`ROLLBACK TO SAVEPOINT ${PREVIEW_SAVEPOINT}`)
-  // A preview has no identities: nothing it describes exists.
   const previewed: OperatorOutcomeDto = {
     status: 'previewed',
     revision: input.expected_revision,
-    impact: {
-      ...impact,
-      created_lots: impact.created_lots.map((lot) => ({ lot_id: null, label: lot.label })),
-      created_part: impact.created_part && { part_id: null, label: impact.created_part.label },
-    },
+    impact: previewedImpact(impact),
   }
   validate('RestructureResult', previewed)
   return previewed

@@ -5,6 +5,7 @@ import type {
 } from './processing.ts'
 import type {
   FlagResolutionDto,
+  SessionInboxQueryDto,
   SessionInboxSubmissionDto,
   SessionReplacementDto,
 } from './sessions.ts'
@@ -204,10 +205,16 @@ export function processingClient(
         }),
       ),
 
-    chat: (id: string, jobId: string, input: SessionInboxSubmissionDto, key: string) =>
+    chat: (
+      id: string,
+      jobId: string,
+      input: SessionInboxSubmissionDto,
+      key: string,
+      query: SessionInboxQueryDto = {},
+    ) =>
       successfulData(
         client.POST('/api/v1/batches/{id}/processing/{jobId}/inbox', {
-          params: { path: { id, jobId } },
+          params: { path: { id, jobId }, query },
           body: input,
           headers: commandHeaders(key),
         }),

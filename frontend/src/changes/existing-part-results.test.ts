@@ -110,10 +110,13 @@ it('says what a change without a result may have done, and what settles a value'
 })
 
 it('names the Part a change is on, by its number when the batch hasn’t read it', () => {
-  expect(changedPart(effectOf('tolerance'), partBatch)).toEqual({ pk: '144', name: 'RES-0144' })
+  expect(changedPart(effectOf('tolerance'), partBatch)).toEqual({
+    name: 'RES-0144',
+    path: 'web/part/144/',
+  })
   expect(changedPart(effectOf('tolerance'), { ...partBatch, observations: [] })).toEqual({
-    pk: '144',
     name: 'Part 144',
+    path: 'web/part/144/',
   })
   const [maker] = partRun({}, { drafted: true }).supported_effects!
   expect(changedPart(maker, partBatch)).toBeUndefined()

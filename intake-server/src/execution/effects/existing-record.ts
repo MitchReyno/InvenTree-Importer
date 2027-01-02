@@ -47,7 +47,7 @@ export function existingRecord(
     return shown(responsePk(pk), typeof status === 'string' ? status : null)
   }
   if (conflict.reason === 'existing_value_changed') {
-    const change = plan.existingPartChanges?.find(
+    const change = plan.existingPartChanges.find(
       (item) => existingPartChangeKey(item) === operationKey,
     )
     const row =

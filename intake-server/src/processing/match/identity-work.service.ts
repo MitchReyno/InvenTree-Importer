@@ -31,13 +31,13 @@ import {
   MAX_AMENDMENTS,
   identityProposals,
   mergeIdentity,
-  operatorFields,
   pinsOf,
   searchKeysOf,
   withAmendment,
   withNote,
 } from './identity.service.ts'
-import { addsKey, operatorKeys, noteKeys, searchable } from './keys.ts'
+import { addsKey, noteKeys, searchable } from './keys.ts'
+import { judgedFields, mergedIdentityOf } from './operator-identity.service.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
@@ -250,20 +250,6 @@ async function proposalOf(client: PoolClient, proposalId: string) {
   return strictJson(found.value_bytes.toString('utf8'))
 }
 
-/**
- * The identifiers the operator confirmed on the lot's draft Part, whoever's identity the lot has:
- * an MPN with the company they chose. A draft's bare name isn't a confirmed identifier.
- */
-function confirmedKeysOf(snapshot: CaptureSnapshotDto, lotId: string) {
-  const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  if (!lot) {
-    return []
-  }
-  return operatorKeys(snapshot, lot).filter(
-    (key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined,
-  )
-}
-
 /** Whether any of these proposals is a research/1 or images/1 published for the lot. */
 async function restsOnLotOutput(client: PoolClient, proposalIds: readonly string[], lotId: string) {
   if (!proposalIds.length) {
@@ -388,10 +374,10 @@ function conflictNotes(
   before: ReturnType<typeof mergeIdentity>,
   amendment: ResearchIdentityV1Dto,
 ): MatchQuestionNoteDto[] {
-  const examine = before
+  const named = before
     .filter((field) => field.field === 'mpn' || field.field === 'manufacturer')
     .map((field) => field.value)
-    .join(' ')
+  const examine = [...new Set(named)].join(' ')
   const research = [amendment.mpn, amendment.manufacturer].filter(Boolean).join(' ')
   const text = `Research says this is ${research || 'a different part'}; the identity so far is ${examine || 'unnamed'}.`
   const conflict: MatchQuestionNoteDto = {
@@ -420,15 +406,10 @@ async function applyAmendment(
   if ((identity.amendments?.length ?? 0) >= MAX_AMENDMENTS) {
     return { settlement: 'ignored' as const, revision: row.identityRevision }
   }
-  const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const operator = await operatorKeysOf(client, row.lotId, identity)
-  const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
-  // The operator's confirmed identifiers on the lot's draft are checked as confirmed, whatever
-  // the identity's origin and whatever earlier amendments merged over them.
-  const judged = [...before, ...operatorFields(confirmedKeysOf(snapshot, row.lotId))]
+  const judged = await judgedFields(client, snapshot, row)
   const kind = amendmentKind(judged, amendment)
   const amended = withAmendment(identity, work.proposalId)
-  const proposals = await identityProposals(client, amended)
   const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
   if (kind === 'replacing') {
     // Not merged: the identity stands until the operator decides.
@@ -460,7 +441,7 @@ async function applyAmendment(
     reason: 'amendment',
     asker: await workJob(client, work),
   })
-  const label = identifiedLabel(mergeIdentity(proposals, baseId, operator))
+  const label = identifiedLabel(await mergedIdentityOf(client, row, amended, operator, snapshot))
   return { settlement: 'merged' as const, revision: requested.identityRevision, label }
 }
 

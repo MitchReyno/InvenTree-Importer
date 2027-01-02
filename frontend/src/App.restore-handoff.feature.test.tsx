@@ -7,6 +7,7 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import App from './App'
 import { HISTORY_HEADER, type CaptureSnapshotDto } from '@invimport/contracts'
 import {
+  continuationFor,
   healthReply,
   liveReady,
   nextCapture,
@@ -168,6 +169,8 @@ function sessionJob(state: 'running' | 'cancelled' = 'running') {
     revision: '2',
     state,
     session_state: state,
+    chat_eligible: state === 'running',
+    continuation: continuationFor({ session_state: state, attempt_state: state, current: true }),
     attempt_id: H.attempt,
     // Only a live job can be cancelled (`processing/state.service.ts`).
     can_cancel: state === 'running',

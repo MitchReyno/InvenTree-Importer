@@ -8,7 +8,7 @@
 
 ## The steps
 
-`purchaseOrder` in a `/5` plan says what the round does with the batch's one order (`effects/purchase-order-plan.ts`). Its steps run in this order, each only when the round needs it:
+`purchaseOrder` in a plan says what the round does with the batch's one order (`effects/purchase-order-plan.ts`). Its steps run in this order, each only when the round needs it:
 
 1. `create_order`, then `order_note` with the batch's order notes.
 2. `create_order_line`, one for each lot whose line isn't there. No lot is received until each has settled.

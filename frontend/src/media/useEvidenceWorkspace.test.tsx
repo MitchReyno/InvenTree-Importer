@@ -8,6 +8,14 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { MediaClient } from './types'
 import { useEvidenceWorkspace } from './useEvidenceWorkspace'
 
+/** These files are on no lot, so deleting them changes nothing else. */
+const NO_IMPACT = {
+  lot_ids: [],
+  sole_evidence_lot_ids: [],
+  cleared_image_lot_ids: [],
+  selected_attachment_of: [],
+}
+
 const batchId = '10000000-0000-4000-8000-000000000001'
 const front = '60000000-0000-4000-8000-000000000006'
 const back = '70000000-0000-4000-8000-000000000007'
@@ -109,7 +117,11 @@ test('a change refused because another change is unconfirmed is not reported as 
   expect(first).toBe('unconfirmed')
   let second: string | undefined
   await act(async () => {
-    second = await result.current.send({ kind: 'remove', evidence_ids: [back] })
+    second = await result.current.send({
+      kind: 'remove',
+      evidence_ids: [back],
+      confirmed_impact: NO_IMPACT,
+    })
   })
 
   expect(second).toBe('not_sent')
@@ -125,7 +137,11 @@ test('a selection taken at another revision keeps it after a confirmed delete', 
 
   vi.mocked(media.snapshot).mockResolvedValue(withoutFront('5'))
   await act(async () => {
-    await result.current.send({ kind: 'remove', evidence_ids: [front] })
+    await result.current.send({
+      kind: 'remove',
+      evidence_ids: [front],
+      confirmed_impact: NO_IMPACT,
+    })
   })
   expect(result.current.selected).toEqual([back])
   await act(async () => {
@@ -145,7 +161,11 @@ test('a selection never takes in a change made between a delete and its retry', 
   act(() => result.current.select([front, back], '4'))
 
   await act(async () => {
-    await result.current.send({ kind: 'remove', evidence_ids: [front] })
+    await result.current.send({
+      kind: 'remove',
+      evidence_ids: [front],
+      confirmed_impact: NO_IMPACT,
+    })
   })
   vi.mocked(media.snapshot).mockResolvedValue(withoutFront('6'))
   await act(async () => {
@@ -197,7 +217,11 @@ test('files the batch no longer has leave the selection', async () => {
   const { result } = await mount(media)
   act(() => result.current.select([front, back]))
   await act(async () => {
-    await result.current.send({ kind: 'remove', evidence_ids: [front] })
+    await result.current.send({
+      kind: 'remove',
+      evidence_ids: [front],
+      confirmed_impact: NO_IMPACT,
+    })
   })
   vi.mocked(media.snapshot).mockResolvedValue(empty)
   await act(async () => {
@@ -274,7 +298,9 @@ test('a command’s own conflict message is never shown for the command after it
   const answer = heldRead(media)
   let first: Promise<unknown> = Promise.resolve()
   await act(async () => {
-    first = result.current.move([front], group, '4', { conflictMessage: 'The first was refused' })
+    first = result.current.move([front], group, '4', {
+      refusals: { revision_conflict: 'The first was refused' },
+    })
     await vi.waitFor(() => expect(media.snapshot).toHaveBeenCalledTimes(2))
   })
   vi.mocked(media.edit).mockRejectedValueOnce(new Error('lost'))
@@ -315,7 +341,9 @@ test.each([
   })
   vi.mocked(media.edit).mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
   await act(async () => {
-    await result.current.move([back], group, '3', { conflictMessage: 'It was refused' })
+    await result.current.move([back], group, '3', {
+      refusals: { revision_conflict: 'It was refused' },
+    })
   })
   await act(async () => {
     settle(end === 'fails' ? Promise.reject(new Error('offline')) : snapshot('5'))
@@ -336,7 +364,9 @@ test('a refusal is shown even when something newer has started since its command
   const { result } = await mount(media)
   let undone: Promise<unknown> = Promise.resolve()
   act(() => {
-    undone = result.current.move([front], group, '3', { conflictMessage: 'It was refused' })
+    undone = result.current.move([front], group, '3', {
+      refusals: { revision_conflict: 'It was refused' },
+    })
   })
   vi.mocked(media.snapshot).mockResolvedValue(snapshot('5'))
   const crop: MediaEditDto = {

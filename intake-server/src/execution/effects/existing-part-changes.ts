@@ -69,7 +69,7 @@ export function supplierRef({ supplier }: Pick<SupplierPartAddition, 'supplier'>
 
 const refId = (reference: CatalogueRef) => ('pk' in reference ? reference.pk : reference.draftId)
 
-/** No plan holds more: each is an effect, and a `/5` plan has 300. */
+/** No plan holds more: each is an effect, and a plan takes at most 300. */
 const MAX_EXISTING_PART_CHANGES = 300
 
 export function existingPartChangeKey(change: ExistingPartChange) {

@@ -181,7 +181,7 @@ export function draftedPart(records: CatalogueRecords = {}) {
   }
 }
 
-/** A `/5` plan that makes a Part from the batch's catalogue drafts, and one stock line on it. */
+/** A plan that makes a Part from the batch's catalogue drafts, and one stock line on it. */
 export function cataloguePlan(records: CatalogueRecords = {}) {
   const { lines = 0 } = records
   const { binding, catalogue, part: held, partOperationKey } = draftedPart(records)

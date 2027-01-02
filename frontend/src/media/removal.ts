@@ -14,10 +14,10 @@ export function fileNames(snapshot: Pick<MediaSnapshotDto, 'evidence' | 'removed
   return evidenceDisplayNames(snapshot.evidence, snapshot.removed)
 }
 
-/** What a delete changes, from the item's own fields or the combined read for several. */
+/** What a delete changes, as the operator confirms it and the delete sends it. */
 export type RemovalImpact = Pick<
   MediaRemovalImpactDto,
-  'lot_ids' | 'sole_evidence_lot_ids' | 'selected_attachment_of'
+  'lot_ids' | 'sole_evidence_lot_ids' | 'selected_attachment_of' | 'cleared_image_lot_ids'
 >
 
 const approvalDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
@@ -49,13 +49,14 @@ export function bulkApprovalRefusal(
   return `${list} ${verb} used by an approval. ${KEPT_AS_RECORD}`
 }
 
-/** One item's impact, from the fields the operator's snapshot gives it. */
-export function itemImpact(item: MediaEvidenceDto): RemovalImpact {
-  return {
-    lot_ids: item.lot_ids ?? [],
-    sole_evidence_lot_ids: item.sole_evidence_lot_ids ?? [],
-    selected_attachment_of: item.selected_attachment_of ?? [],
+/** The impact a read gave, without the files it was asked about. */
+export function removalImpact(read: MediaRemovalImpactDto | undefined): RemovalImpact | undefined {
+  if (!read) {
+    return undefined
   }
+  const { evidence_ids: _, ...impact } = read
+
+  return impact
 }
 
 /** A lot's or Part's label; an id the capture read doesn't hold says so rather than vanishing. */

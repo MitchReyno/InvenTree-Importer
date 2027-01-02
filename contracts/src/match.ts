@@ -358,10 +358,14 @@ export const MatchAnswerReceipt = object({
   capture_revision: Revision,
 })
 
-/** Asks Match to search the lots again. */
-export const MatchCheck = object({
-  lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
-})
+/**
+ * Asks Match to search lots again: these, or every live lot the batch has when it is applied,
+ * which can include one the page hasn't read yet.
+ */
+export const MatchCheck = Type.Union([
+  object({ lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }) }),
+  object({ scope: Type.Literal('batch') }),
+])
 
 /** Decide again: asks a decided lot's question afresh from its latest search. */
 export const MatchReopen = object({})

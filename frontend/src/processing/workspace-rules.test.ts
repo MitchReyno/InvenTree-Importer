@@ -47,8 +47,9 @@ const ready: StartFreshContext = {
   replaceable: true,
   archived: false,
   offline: false,
-  runnerDisabled: false,
-  waitReason: undefined,
+  blocked: false,
+  source: { current: true, failed: false },
+  settings: { revision: '5', current: true, failed: false },
 }
 const allowed = { allowed: true } as const
 const notReplaceable = { allowed: false, reason: 'session_not_replaceable' } as const
@@ -65,26 +66,36 @@ describe('freshUnavailable', () => {
     expect(freshUnavailable(undefined, ready)).toBeUndefined()
   })
 
-  it('names the setup, then the archive, then the job, then the read', () => {
+  it('names the setup, then the archive, then the read, then what is waited for, then the job', () => {
     const job = { start_fresh: retired }
-    const failed = { ...ready, offline: true, runnerDisabled: true }
+    const waiting = { ...ready, blocked: true }
+    const failed = { ...waiting, offline: true }
     const archived = { ...failed, archived: true }
 
     expect(freshUnavailable(job, { ...archived, replaceable: false })).toBe(
       'Start fresh is not available for this setup.',
     )
     expect(freshUnavailable(job, archived)).toMatch(ARCHIVED)
-    expect(freshUnavailable(job, failed)).toMatch(RETIRED)
-    expect(freshUnavailable({ start_fresh: allowed }, failed)).toBe(
-      'Processing status is unavailable.',
-    )
+    expect(freshUnavailable(job, failed)).toBe('Processing status is unavailable.')
+    expect(freshUnavailable(job, waiting)).toBe('Updating…')
+    expect(freshUnavailable(job, ready)).toMatch(RETIRED)
   })
 
-  it('says it is updating while the runner is held, in the page’s words when it has them', () => {
-    const held = { ...ready, runnerDisabled: true }
-    expect(freshUnavailable(undefined, held)).toBe('Updating…')
-    expect(freshUnavailable(undefined, { ...held, waitReason: 'Reading…' })).toBe('Reading…')
-    expect(freshUnavailable(undefined, { ...ready, waitReason: 'Reading…' })).toBeUndefined()
+  it('waits for the read a decision came from, and for the settings it used', () => {
+    const decided = { start_fresh: { ...allowed, settings_revision: '5' } }
+    const settings = { revision: '5', current: true, failed: false }
+
+    expect(freshUnavailable(decided, ready)).toBeUndefined()
+    expect(freshUnavailable(decided, { ...ready, settings: undefined })).toBeUndefined()
+    expect(freshUnavailable(decided, { ...ready, source: { current: false, failed: false } })).toBe(
+      'Updating…',
+    )
+    expect(freshUnavailable(decided, { ...ready, settings: { ...settings, revision: '6' } })).toBe(
+      'Updating…',
+    )
+    expect(freshUnavailable(decided, { ...ready, settings: { ...settings, failed: true } })).toBe(
+      'Status unavailable',
+    )
   })
 })
 
@@ -100,6 +111,11 @@ describe('lastingRefusal', () => {
     expect(lastingRefusal(undefined, { ...ready, offline: true }, none)).toBe(
       'Processing status is unavailable.',
     )
+  })
+
+  it('doesn’t give a refusal decided with other settings as the reason', () => {
+    const overtaken = { ...job, start_fresh: { ...noMedia, settings_revision: '4' } }
+    expect(lastingRefusal(overtaken, ready, none)).toBe('Updating…')
   })
 
   it('knows a retired lot whatever its job says, but the archive comes first', () => {

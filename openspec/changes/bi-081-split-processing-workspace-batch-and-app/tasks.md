@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-081-split-processing-workspace-batch-and-app` (appears in every delivering branch and commit/PR subject).
-- Related changes: `bi-028-push-agent-activity-live` (its remaining frontend bundles change the same files; whichever lands second takes the other in), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (its PR-E has merged).
+- Related changes: `bi-028-push-agent-activity-live` (its remaining frontend bundles change the same files; whichever lands second takes the other in), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (archived).
 - Artifacts: [proposal](proposal.md), [design](design.md); `skip_specs: true` (behaviour-preserving refactor).
 - Reuse decision: plain functions and hooks over contiguous hook runs only (design); no new dependency.
 
@@ -39,7 +39,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: none.
 
-- Acceptance: the ProcessingWorkspace suites pass unchanged; `workspace-rules.test.ts` covers each function; the screenshot diff shows no change on the pages it can capture (#1782).
+- Acceptance: the ProcessingWorkspace suites pass unchanged; `workspace-rules.test.ts` covers each function; the screenshot diff shows no change.
 
 - TDD approach: write `workspace-rules.test.ts` against the extracted functions with hand-written expected values; show one case discriminates by flipping a condition, then restore it from a backup.
 
@@ -57,13 +57,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-B.
 
-- Outcome: `useBatchStores` replaces the run of four store memos; `useSavedValuesRetry` lives in its own file; `manualStage` and `stageRoute` live in `stage-route.ts`.
+- Outcome: `useBatchStores` replaces the run of three store memos; `useSavedValuesRetry` lives in its own file; `manualStage` and `stageRoute` live in `stage-route.ts`.
 
 - Scope and approach: verbatim moves; the hook is called where the run was.
 
 - Prerequisites: none.
 
-- Acceptance: the Batch tests in the design pass unchanged; the new tests pass; the screenshot diff shows no change on the pages it can capture (#1782).
+- Acceptance: the Batch tests in the design pass unchanged; the new tests pass; the screenshot diff shows no change.
 
 - TDD approach: write the new tests against the moved code first with hand-written expected values.
 
@@ -90,7 +90,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - Acceptance:
   - Every existing case in the thirteen `App.*.feature` suites, `ProcessingShell.feature` and `write-gate.dom.test.ts` passes unchanged. The restore-handoff and write-gate suites gain the cases the design describes.
   - The new hook tests and the latch regression the design describes pass.
-  - The screenshot diff shows no change on the pages it can capture (#1782).
+  - The screenshot diff shows no change.
 
 - TDD approach: on today's code first, write the `blocked()` characterization case and the latch regression; both pass before and after the move. Then add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
 

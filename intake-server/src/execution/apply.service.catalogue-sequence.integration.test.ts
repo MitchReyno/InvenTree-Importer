@@ -19,15 +19,15 @@ import { catalogueRunFixture, draftedRun } from '#test/support/catalogue-run.ts'
 import { generator } from '#test/support/continuation.ts'
 import { answerEffect, type AnswerOptions } from '#test/support/create-answers.ts'
 import type { InProcessApply } from '#test/support/in-process-apply.ts'
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { id } from '#test/support/effects-run-plan.ts'
-import type { FourthEffects } from '#test/support/fourth-effects.ts'
+import type { Effects } from '#test/support/effects-fixture.ts'
 import { assertModelled, assertRefusalsSettled, laterRun } from '#test/support/part-effects.ts'
 
 useSystemClock()
 
 /**
- * Seeded `/5` runs that create a batch's catalogue records, then a Part and stock on them. Events
+ * Seeded runs that create a batch's catalogue records, then a Part and stock on them. Events
  * land between attempts and between any two calls an attempt makes.
  */
 describe('catalogue-creates-sequence', () => {
@@ -94,7 +94,7 @@ describe('catalogue-creates-sequence', () => {
     stock: ['createPart'],
     secondStock: ['secondPart'],
   }
-  /** What InvenTree deletes along with a record (`inventree-1.5.0-catalogue-delete.ts`). */
+  /** What InvenTree deletes along with a record (`mock-inventree/catalogue-delete.ts`). */
   const CASCADES: Partial<Record<RecordName, readonly RecordName[]>> = {
     eprom: ['resistanceLink'],
     resistance: ['resistanceLink', 'resistanceValue'],
@@ -249,7 +249,7 @@ describe('catalogue-creates-sequence', () => {
     })
   }
 
-  async function deleteRecord(f: FourthEffects, name: RecordName, pk: string) {
+  async function deleteRecord(f: Effects, name: RecordName, pk: string) {
     const { fake } = f.fixture
     switch (name) {
       case 'memory':
@@ -277,12 +277,7 @@ describe('catalogue-creates-sequence', () => {
   }
 
   /** Someone makes the same record in InvenTree, unless what it goes in isn't there yet. */
-  async function makeTwin(
-    f: FourthEffects,
-    states: SupportedState[],
-    world: World,
-    name: RecordName,
-  ) {
+  async function makeTwin(f: Effects, states: SupportedState[], world: World, name: RecordName) {
     const { fake } = f.fixture
     const pk = 5801 + RECORDS.indexOf(name)
     const parents = needsOf(world, name).map((needed) => Number(pkOf(states, world, needed)))
@@ -310,7 +305,7 @@ describe('catalogue-creates-sequence', () => {
     world.twins.add(name)
   }
 
-  async function land(f: FourthEffects, runId: string, step: Event, world: World) {
+  async function land(f: Effects, runId: string, step: Event, world: World) {
     if (step.kind === 'fault') {
       await f.fixture.fake.fault(step.value)
     } else if (step.kind === 'twin') {
@@ -383,7 +378,7 @@ describe('catalogue-creates-sequence', () => {
 
   /** The creates InvenTree received for one record; two of a kind differ by name, or by Part. */
   function sendsOf(
-    requests: Awaited<ReturnType<FourthEffects['requests']>>,
+    requests: Awaited<ReturnType<Effects['requests']>>,
     states: SupportedState[],
     world: World,
     name: RecordName,
@@ -414,7 +409,7 @@ describe('catalogue-creates-sequence', () => {
    * Every create is sent at most once, naming only confirmed records, each read since the last
    * write and while InvenTree still held it.
    */
-  async function assertSends(f: FourthEffects, states: SupportedState[], world: World) {
+  async function assertSends(f: Effects, states: SupportedState[], world: World) {
     const requests = await f.requests()
     const written = (index: number) =>
       requests[index]!.method === 'POST' &&
@@ -460,7 +455,7 @@ describe('catalogue-creates-sequence', () => {
    * - a run holds at most one unknown effect, which leaves it requiring recovery. With one record
    *   attributed it offers a check, and without one it takes the operator's answer.
    */
-  async function invariants(f: FourthEffects, runId: string, world: World) {
+  async function invariants(f: Effects, runId: string, world: World) {
     const states = await f.states(runId)
     await assertSends(f, states, world)
     await assertRefusalsSettled(f, runId, states)
@@ -558,15 +553,15 @@ describe('catalogue-creates-sequence', () => {
   }
 
   const TABLES: Partial<Record<RecordName, string>> = {
-    memory: 'fake_match_category',
-    eprom: 'fake_match_category',
+    memory: 'fake_category',
+    eprom: 'fake_category',
     resistance: 'fake_template',
-    resistanceLink: 'fake_match_category_parameter',
+    resistanceLink: 'fake_category_parameter',
     acme: 'fake_company',
   }
 
   /** The newest record InvenTree gave a PK itself, which a lost create's is unless it was deleted. */
-  async function newestMade(f: FourthEffects, states: SupportedState[], name: RecordName) {
+  async function newestMade(f: Effects, states: SupportedState[], name: RecordName) {
     const table = TABLES[name]
     if (!table) {
       return null
@@ -581,7 +576,7 @@ describe('catalogue-creates-sequence', () => {
 
   /** What the operator can say of the unknown effect now, or null when it has a check to run. */
   async function answerFor(
-    f: FourthEffects,
+    f: Effects,
     states: SupportedState[],
     world: World,
     random: Random,
@@ -607,7 +602,7 @@ describe('catalogue-creates-sequence', () => {
 
   /** Notes what the operator says, then applies it. */
   function give(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     { key, answer }: { key: string; answer: GivenAnswer },
     world: World,
@@ -628,7 +623,7 @@ describe('catalogue-creates-sequence', () => {
       .join(' ')
 
   async function attempt(
-    f: FourthEffects,
+    f: Effects,
     dispatch: (options: InProcessApply) => Promise<unknown>,
     runId: string,
     world: World,
@@ -667,13 +662,7 @@ describe('catalogue-creates-sequence', () => {
    * every effect is confirmed, settled or barred. A confirmed record InvenTree moved when its
    * category went, or someone renamed, still holds whatever needs it until it is put back.
    */
-  async function drain(
-    f: FourthEffects,
-    runId: string,
-    world: World,
-    random: Random,
-    log: string[],
-  ) {
+  async function drain(f: Effects, runId: string, world: World, random: Random, log: string[]) {
     const tried = new Set<string>()
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
       const states = await f.states(runId)
@@ -725,7 +714,7 @@ describe('catalogue-creates-sequence', () => {
   }
 
   /** The run a plan reserves; in `shared`, both lots' Parts go in the one new category. */
-  async function plannedRun(f: FourthEffects, plan: PlanName) {
+  async function plannedRun(f: Effects, plan: PlanName) {
     const first = await draftedRun(f, PLANS[plan])
     const own = { ...first.keys, secondPart: '', secondStock: '' }
     if (plan !== 'shared') {

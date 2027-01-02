@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -13,11 +14,11 @@ describe('regroup.service', () => {
     const crystalBefore = await successors(crystal.id)
     const snapshot = await read()
     const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
-    const moved = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
+    await edit(fixture, batchId, {
+      kind: 'observation_move',
+      observation_id: observation.id,
+      lot_id: crystal.id,
     })
-    assert.strictEqual(moved.status, 200)
     // Both lots' observation sets changed: their queued successors wait for a new identity. The
     // LED identity cited the moved observation, so it is stale for that reason.
     for (const [lotId, reason] of [

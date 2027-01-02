@@ -6,6 +6,7 @@ import { RUN } from '#test/support/fake-executor.ts'
 import { chosen, fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH, PART } from '#test/support/fake-manual-run.ts'
 import type { Tables } from '#test/support/fake-tables.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { operatorReviewService } from './operator-review.service.ts'
 
 useSystemClock()
@@ -18,13 +19,14 @@ const RETAINED_LIMIT = 256 * 1024
 function operator() {
   const batch = fakeManualBatch()
   const service = operatorReviewService(batch.pool, batch.config)
+  const commands = previewedCommands(batch.pool, batch.config)
   const revision = () => String(batch.tables.capture_batch![0]!.revision)
   const read = () => service.read(BATCH)
   const active = async () => (await read()).lots
-  return { ...batch, active, read, revision, service }
+  return { ...batch, active, commands, read, revision, service }
 }
 type World = ReturnType<typeof operator>
-type Restructure = Parameters<World['service']['restructure']>[2]
+type Restructure = Parameters<World['commands']['restructure']>[2]
 const SPLIT: Restructure['change'] = {
   kind: 'split_lot',
   lot_id: FIRST,
@@ -46,15 +48,14 @@ const move = (destination: object, lot_ids = [FIRST]): Restructure['change'] =>
   ({ kind: 'move_lots', lot_ids, destination }) as Restructure['change']
 
 const restructure = (
-  { service }: World,
+  { commands }: World,
   change: Restructure['change'],
-  { key = 'key', revision = '1', preview = false } = {},
+  { key = 'key', revision = '1' } = {},
 ): Promise<OperatorOutcomeDto> =>
-  service.restructure(BATCH, key, { expected_revision: revision, preview, change })
+  commands.restructure(BATCH, key, { expected_revision: revision, change })
 
-const twelve = (preview: boolean, lot_ids = [FIRST]) => ({
+const twelve = (lot_ids = [FIRST]) => ({
   expected_revision: '1',
-  preview,
   lot_ids,
   change: { quantity: { mode: 'set' as const, value: '12' } },
 })
@@ -65,7 +66,7 @@ describe('operator-review.service', () => {
       const world = operator()
       const { preparation } = await world.prepared()
 
-      const result = await world.service.bulkEdit(BATCH, 'key', twelve(false))
+      const result = await world.commands.bulkEdit(BATCH, 'key', twelve())
 
       assert.deepInclude(result, { status: 'applied', revision: '2' })
       assert.deepInclude(result.impact, {
@@ -88,13 +89,18 @@ describe('operator-review.service', () => {
       await world.prepared()
       const before = await world.read()
 
-      const preview = await world.service.bulkEdit(BATCH, 'key', twelve(true))
+      const preview = await world.service.bulkEdit(BATCH, 'key', { ...twelve(), preview: true })
 
       assert.deepInclude(preview, { status: 'previewed', revision: '1' })
       assert.deepEqual(await world.read(), before)
       assert.lengthOf(world.tables.capture_revision!, 0)
-      const applied = await world.service.bulkEdit(BATCH, 'key', twelve(false))
-      assert.deepEqual(preview.impact, applied.impact)
+      const previewed = preview.impact
+      const applied = await world.service.bulkEdit(BATCH, 'key', {
+        ...twelve(),
+        preview: false,
+        previewed,
+      })
+      assert.deepEqual(previewed, applied.impact)
     })
 
     test('reads the batch once for each measure, however many lots and preparations it has', async () => {
@@ -107,7 +113,7 @@ describe('operator-review.service', () => {
       }
       const read = world.queries.length
 
-      await world.service.bulkEdit(BATCH, 'key', twelve(true))
+      await world.service.bulkEdit(BATCH, 'key', { ...twelve(), preview: true })
 
       // Every shared read asks once whether the batch has a job.
       const batchReads = world.queries
@@ -118,17 +124,33 @@ describe('operator-review.service', () => {
     })
 
     test('is applied once under its key', async () => {
-      const { revision, service } = operator()
-      const applied = await service.bulkEdit(BATCH, 'key', twelve(false))
+      const { review, revision, service } = operator()
+      const { impact } = await service.bulkEdit(BATCH, 'key', { ...twelve(), preview: true })
+      const apply = () =>
+        service.bulkEdit(BATCH, 'key', { ...twelve(), preview: false, previewed: impact })
+      const applied = await apply()
+      // By now it would undo this review, which an exact retry doesn't.
+      await review('after', { expected_batch_revision: '2', selected_lot_ids: LOTS })
 
-      assert.deepEqual(await service.bulkEdit(BATCH, 'key', twelve(false)), applied)
+      assert.deepEqual(await apply(), applied)
       assert.strictEqual(revision(), '2')
+    })
+
+    test('is refused once it would undo a review its preview didn’t name', async () => {
+      const world = operator()
+      const { impact } = await world.service.bulkEdit(BATCH, 'key', { ...twelve(), preview: true })
+      assert.deepEqual(impact.invalidated_review_subject_ids, [])
+      await world.review()
+
+      await expect(
+        world.service.bulkEdit(BATCH, 'key', { ...twelve(), preview: false, previewed: impact }),
+      ).rejects.toMatchObject({ code: 'impact_changed', statusCode: 409 })
     })
 
     test('is refused on another revision, an archived batch or a lot not in it', async () => {
       const world = operator()
       const edit = (change: object = {}) =>
-        world.service.bulkEdit(BATCH, 'key', { ...twelve(false), ...change })
+        world.commands.bulkEdit(BATCH, 'key', { ...twelve(), ...change })
 
       await expect(edit({ expected_revision: '2' })).rejects.toMatchObject({
         code: 'revision_conflict',
@@ -180,7 +202,8 @@ describe('operator-review.service', () => {
     test('previewed names what it would make, without identities', async () => {
       const world = operator()
 
-      const { impact } = await restructure(world, SPLIT, { preview: true })
+      const split = { expected_revision: '1', preview: true as const, change: SPLIT }
+      const { impact } = await world.service.restructure(BATCH, 'key', split)
 
       assert.deepEqual(impact.created_lots, [
         { lot_id: null, label: 'Loose' },
@@ -218,9 +241,8 @@ describe('operator-review.service', () => {
 
     test('of lots in two places has none until the operator chooses', async () => {
       const world = operator()
-      await world.service.bulkEdit(BATCH, 'clear', {
+      await world.commands.bulkEdit(BATCH, 'clear', {
         expected_revision: '1',
-        preview: false,
         lot_ids: [SECOND],
         change: { location: { mode: 'unset' } },
       })
@@ -328,10 +350,10 @@ describe('operator-review.service', () => {
     })
 
     test('no longer holds once the lot has changed', async () => {
-      const { dismiss, service, warning } = await warned()
+      const { commands, dismiss, warning } = await warned()
       await dismiss()
 
-      await service.bulkEdit(BATCH, 'edit', { ...twelve(false, [SECOND]), expected_revision: '2' })
+      await commands.bulkEdit(BATCH, 'edit', { ...twelve([SECOND]), expected_revision: '2' })
 
       assert.isNull((await warning()).disposition)
     })
@@ -422,12 +444,11 @@ describe('operator-review.service', () => {
   })
 
   test('another place chosen for a lot is used only once it was read', async () => {
-    const { active, service, tables } = operator()
+    const { active, commands, tables } = operator()
     const read = testId('8', 99)
     const edit = (key: string) =>
-      service.bulkEdit(BATCH, key, {
+      commands.bulkEdit(BATCH, key, {
         expected_revision: '1',
-        preview: false,
         lot_ids: [FIRST],
         change: { location: chosen(read, 'location', '44') },
       })

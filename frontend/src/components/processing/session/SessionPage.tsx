@@ -6,22 +6,17 @@ import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import type { RawOutputReader } from '#/components/agents/RawOutputDialog'
 import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
-import {
-  conversation,
-  filterCount,
-  sessionSendReason,
-  type ConversationFilter,
-} from '#/processing/session-history'
+import { conversation, filterCount, type ConversationFilter } from '#/processing/session-history'
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
+import { shownSession } from '#/processing/shown-session'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { space } from '#/theme/generated/tokens'
-import { startFreshReason } from '#/processing/start-fresh'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
-import { SessionChatPanel } from './SessionChatPanel'
+import { SessionComposer, type ComposerGate } from './SessionComposer'
 import { continuationEnded } from '#/processing/continuation'
 import {
-  newestInboxSeq,
   unreadPendingSends,
   UNPINNED_SESSION,
   usePendingSendKey,
@@ -32,6 +27,7 @@ import { SessionPageHeader } from './SessionPageHeader'
 import { SessionLots } from './SessionLots'
 import { SessionPagePanels } from './SessionPagePanels'
 import { SessionSkeleton } from './SessionSkeleton'
+import { UnreadSessionState } from './UnreadSessionState'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 
 const FILTERS: { id: ConversationFilter; label: string }[] = [
@@ -64,12 +60,11 @@ type Props = {
   answered?: (attemptIds: ReadonlySet<string>) => ReactNode
   /** A question's answer form on this page holds an unsaved draft. */
   isAnswerDirty: (questionId: string) => boolean
-  /** Why a message can't be sent now; absent when it can. */
-  sendUnavailable?: string
-  startFresh: () => void
-  freshDisabled: boolean
-  /** Why Start fresh would be refused now, from the batch's Processing read. */
-  freshReason?: string
+  composer: ComposerGate
+  /** Whether the batch's Processing read is this page's own, so `job` names its real session. */
+  verified: boolean
+  /** How that Processing read stands. */
+  standing: Standing
 }
 
 const isNotFound = (error: unknown) =>
@@ -82,12 +77,13 @@ const isNotFound = (error: unknown) =>
  */
 export function SessionPage(props: Props) {
   const { batchId, jobId, step, client } = props
-  const { query, loadOlder, older, refreshFailed } = useSessionPageHistory(
-    client.history,
-    batchId,
-    jobId,
-    props.attemptId,
-  )
+  const {
+    query,
+    loadOlder,
+    older,
+    refreshFailed,
+    standing: historyStanding,
+  } = useSessionPageHistory(client.history, batchId, jobId, props.attemptId)
   const [filter, setFilter] = useState<ConversationFilter>('all')
   // An entry to bring into view once the filter that showed it has been cleared.
   const [reveal, setReveal] = useState<string | null>(null)
@@ -105,11 +101,16 @@ export function SessionPage(props: Props) {
   // A page of one session shows that session alone: its header, dividers and answers.
   const held = query.data && props.attemptId ? onlySession(query.data, props.attemptId) : query.data
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
-  // The session a message goes to: the one shown, or the job's newest the history reads as current.
-  const sendAttempt = props.attemptId ?? query.data?.session.current_attempt_id ?? undefined
-  // TODO(#1359): without a named session, a newer one changes this key and hides the typed draft.
+  // The session a message goes to: the one this page names, or the job's own by Processing.
+  const sendAttempt =
+    props.attemptId ?? (props.verified ? props.job?.attempt_id : undefined) ?? undefined
   const storeKey = usePendingSendKey(batchId, sendAttempt ?? UNPINNED_SESSION)
-  const pending = usePendingSends(storeKey)
+  // The transcript shows what was sent to the session it shows, which can lag behind Processing.
+  const transcriptKey = usePendingSendKey(
+    batchId,
+    props.attemptId ?? held?.session.current_attempt_id ?? sendAttempt ?? UNPINNED_SESSION,
+  )
+  const pending = usePendingSends(transcriptKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.
   if (isNotFound(query.error)) {
     return (
@@ -118,15 +119,63 @@ export function SessionPage(props: Props) {
       </div>
     )
   }
+  const stepLabel = STEP_LABEL[step] ?? 'Processing'
+
+  const composer = (
+    <SessionComposer
+      {...props.composer}
+      // A link to another session starts its box afresh; a read naming a newer one doesn't.
+      key={props.attemptId ?? jobId}
+      storeKey={storeKey}
+      batchId={batchId}
+      jobId={jobId}
+      job={props.verified ? props.job : undefined}
+      attemptId={sendAttempt}
+      label={`Message ${stepLabel}`}
+      chat={client.chat}
+      history={held}
+      onScreen={props.attemptId ? undefined : held?.session.current_attempt_id}
+      refresh={() => void query.refetch()}
+    />
+  )
+  const back = (
+    <Link href={batchHref(batchId, { tab: 'processing', step })}>Back to {stepLabel}</Link>
+  )
+
+  // One frame for every state of the history, so the message box stays mounted as it loads.
+  const frame = (parts: { header?: ReactNode; main: ReactNode; side?: ReactNode }) => (
+    <Page>
+      {parts.header}
+      <Columns>
+        <Main>
+          {parts.main}
+          {composer}
+          {back}
+        </Main>
+        {parts.side}
+      </Columns>
+    </Page>
+  )
+
   if (!held) {
-    if (query.isError || query.fetchStatus === 'paused') {
-      return (
+    const unavailable = historyStanding === 'unavailable'
+
+    return frame({
+      header: (
+        <UnreadSessionState
+          job={props.verified ? props.job : undefined}
+          standing={props.standing}
+          attemptId={props.attemptId}
+        />
+      ),
+      main: unavailable ? (
         <div role="alert">
           <Banner tone="bad">Session history is unavailable.</Banner>
         </div>
-      )
-    }
-    return <SessionSkeleton />
+      ) : (
+        <SessionSkeleton />
+      ),
+    })
   }
   const { session, entries } = held
   const context = {
@@ -143,125 +192,101 @@ export function SessionPage(props: Props) {
         ({ details }) => details.kind === 'proposal' && details.proposal_id === proposalId,
       )?.id,
   }
-  const stepLabel = STEP_LABEL[step] ?? 'Processing'
   const current = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
   const lots = groupLots(current, props.subjectLabel)
   const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
   const shown = shownLots(lots)
-  const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
+  const state = shownSession(session, historyStanding, {
+    job: props.verified ? props.job : undefined,
+    standing: props.standing,
+  })
   const shownPending = unreadPendingSends(pending, held)
-  const freshReason = props.freshReason ?? startFreshReason(session.start_fresh)
-  // The shown session's continuation, pinned or not: one its lot moved on from is history.
-  const continuation = current?.continuation
-  const ended = continuationEnded(continuation)
-  return (
-    <Page>
-      <SessionPageHeader
-        title={title}
-        session={session}
-        rawOutput={props.rawOutput}
-        lotHref={
-          props.isLot(session.subject_id)
-            ? batchHref(batchId, { tab: 'review', view: 'lots', lotId: session.subject_id! })
-            : undefined
-        }
-      />
-      {shown && (
-        <SessionLots lots={shown} paused={props.paused === true} label={`Lots in ${title}`} />
-      )}
-      {refreshFailed && (
-        <Small role="status">Session history could not be refreshed; showing the last copy.</Small>
-      )}
-      <Columns>
-        <Main>
-          <Controls>
-            <FilterChips
-              label="Show"
-              value={filter}
-              onChange={(id) => setFilter(id as ConversationFilter)}
-              options={FILTERS.map((option) => ({
-                ...option,
-                count: filterCount(entries, option.id),
-              }))}
-            />
-            {held.before && (
-              <Button size="sm" disabled={older === 'loading'} onClick={() => void loadOlder()}>
-                Load older
-              </Button>
-            )}
-            {older === 'failed' && <Small role="alert">Older entries couldn’t be loaded.</Small>}
-          </Controls>
-          <SessionConversation
-            label="Session conversation"
-            items={conversation({ ...held, entries: questions.entries })}
-            working={sessionState === 'running'}
-            pending={shownPending}
-            filter={filter}
-            context={context}
-            answerForm={props.answerForm}
-            loadFailure={props.loadFailure}
-            rawOutput={props.rawOutput}
-            loadBrief={client.brief}
-            lotLabel={props.subjectLabel}
-            startFresh={
-              ended
-                ? undefined
-                : {
-                    attemptId: session.current_attempt_id,
-                    run: props.startFresh,
-                    disabled:
-                      props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
-                    reason: freshReason,
-                  }
-            }
+  const { startFresh, freshDisabled } = props.composer
+  // One its lot moved on from, pinned or not, is history.
+  const ended = continuationEnded(current?.continuation)
+
+  return frame({
+    header: (
+      <>
+        <SessionPageHeader
+          title={title}
+          session={session}
+          shown={state}
+          // The lots below come from the history.
+          standing={shown ? worstStanding([state.standing, historyStanding]) : state.standing}
+          rawOutput={props.rawOutput}
+          lotHref={
+            props.isLot(session.subject_id)
+              ? batchHref(batchId, { tab: 'review', view: 'lots', lotId: session.subject_id! })
+              : undefined
+          }
+        />
+        {shown && (
+          <SessionLots lots={shown} paused={props.paused === true} label={`Lots in ${title}`} />
+        )}
+        {refreshFailed && (
+          <Small role="status">
+            Session history could not be refreshed; showing the last copy.
+          </Small>
+        )}
+      </>
+    ),
+    main: (
+      <>
+        <Controls>
+          <FilterChips
+            label="Show"
+            value={filter}
+            onChange={(id) => setFilter(id as ConversationFilter)}
+            options={FILTERS.map((option) => ({
+              ...option,
+              count: filterCount(entries, option.id),
+            }))}
           />
-          {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
-          <SessionChatPanel
-            // A link to another session starts its box afresh; a read naming a newer one doesn't.
-            key={props.attemptId ?? jobId}
-            storeKey={storeKey}
-            batchId={batchId}
-            jobId={jobId}
-            attemptId={sendAttempt ?? 'unpinned'}
-            state={sessionState}
-            continuation={continuation}
-            lotLabel={(lotId) => props.subjectLabel(lotId)}
-            grouped={(lots?.length ?? 0) > 1}
-            label={`Message ${stepLabel}`}
-            newestInboxSeq={newestInboxSeq(held, jobId)}
-            send={(text, key, lotJobId) =>
-              client.chat(
-                batchId,
-                lotJobId,
-                { idempotency_key: key, text, attempt_id: sendAttempt! },
-                key,
-              )
-            }
-            refresh={() => void query.refetch()}
-            startFresh={props.startFresh}
-            freshReason={freshReason}
-            retryUnavailable={props.sendUnavailable}
-            sendUnavailable={
-              props.sendUnavailable ??
-              pageSendReason(sendAttempt, props.job?.attempt_id, props.attemptId !== undefined) ??
-              sessionSendReason(session)
-            }
-            freshDisabled={
-              props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id
-            }
-          />
-          <Link href={batchHref(batchId, { tab: 'processing', step })}>Back to {stepLabel}</Link>
-        </Main>
-        <Side>
-          <SessionPagePanels
-            entries={entries}
-            olderRemain={held.before !== undefined}
-            context={context}
-          />
-        </Side>
-      </Columns>
-    </Page>
-  )
+          {held.before && (
+            <Button size="sm" disabled={older === 'loading'} onClick={() => void loadOlder()}>
+              Load older
+            </Button>
+          )}
+          {older === 'failed' && <Small role="alert">Older entries couldn’t be loaded.</Small>}
+        </Controls>
+        <SessionConversation
+          label="Session conversation"
+          items={conversation({ ...held, entries: questions.entries })}
+          working={state.running && state.standing === 'current'}
+          pending={shownPending}
+          filter={filter}
+          context={context}
+          answerForm={props.answerForm}
+          loadFailure={props.loadFailure}
+          rawOutput={props.rawOutput}
+          loadBrief={client.brief}
+          lotLabel={props.subjectLabel}
+          startFresh={
+            ended || !props.job?.attempt_id
+              ? undefined
+              : {
+                  // Processing names the session to replace; its divider offers it.
+                  attemptId: props.job.attempt_id,
+                  run: startFresh,
+                  disabled: freshDisabled === true,
+                  reason: props.composer.freshReason,
+                }
+          }
+        />
+        {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
+      </>
+    ),
+    side: (
+      <Side>
+        <SessionPagePanels
+          entries={entries}
+          olderRemain={held.before !== undefined}
+          context={context}
+        />
+      </Side>
+    ),
+  })
 }
 
 const Page = styled.div`
@@ -298,24 +323,6 @@ const Controls = styled.div`
   align-items: center;
   gap: ${space[3]};
 `
-
-/**
- * Why the page can't message the session it would send to: the Processing read, verified before
- * any send, must show the lot in that session now.
- */
-function pageSendReason(
-  sendAttempt: string | undefined,
-  lotAttempt: string | null | undefined,
-  pinned: boolean,
-) {
-  if (sendAttempt !== undefined && sendAttempt === lotAttempt) {
-    return undefined
-  }
-
-  return pinned
-    ? 'This lot has moved on from this session. Open its newest session to send a message.'
-    : 'This session has changed. Wait for its history to refresh before sending.'
-}
 
 /** The read as one session's: its attempt headers narrowed to that session's. */
 function onlySession<T extends { session: SessionHistoryDto['session'] }>(

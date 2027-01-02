@@ -5,7 +5,7 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { noteEffectKey } from '#/execution/effects/stock-steps.ts'
 import { FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { assertModelled } from '#test/support/part-effects.ts'
 
 useSystemClock()
@@ -16,7 +16,7 @@ describe('apply.service stock notes', () => {
 
   /** One reserved run of a stock line with notes. */
   async function noted(t: TestContext, notes = NOTES) {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { runId } = await f.reserve({ operations: [f.stock('a', { details: { notes } })] })
     const key = noteEffectKey(f.capture.a.id)

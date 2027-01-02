@@ -304,13 +304,13 @@ For a selected `/7` lot the operator decided as new Part with no strong key, pas
 
 ### Requirement: Validation searches are preparation reads
 
-Match's validation searches SHALL be preparation target reads, each with its committed intent and retained result, and an unavailable read SHALL block. Unselected lots and lots of earlier-profile batches SHALL be neither searched nor blocked by this gate.
+Match's validation searches SHALL be preparation target reads, each with its committed intent and retained result, and an unavailable read SHALL block. Unselected lots SHALL be neither searched nor blocked by this gate.
 
 #### Scenario: Partial selection with retained work
 
-- **GIVEN** a `/7` batch with lots A and B, where only A is selected, and a retained earlier-profile batch selected in another preparation
-- **WHEN** both preparations run
-- **THEN** only lot A is searched, lot B's open match question doesn't block A's preparation, and the earlier-profile preparation runs without Match's gate.
+- **GIVEN** a batch with lots A and B, where only A is selected
+- **WHEN** the preparation runs
+- **THEN** only lot A is searched, and lot B's open match question doesn't block A's preparation.
 
 ### Requirement: Validation compares the resolved target
 
@@ -340,7 +340,7 @@ Every fact pass 3 records about a lot's target (its image, its datasheet and the
 
 ### Requirement: Approval checks the latest search
 
-A preparation SHALL record each selected `/7` lot's validation search generation. Approval SHALL refuse it when a newer search for a lot has been requested, settled or not, when the validation read failed, or when the batch's pipeline version, by the same rule Start uses, is now `/7` and a selected lot has no recorded successful validation. An approval that already committed SHALL replay unchanged.
+A preparation SHALL record each selected `/7` lot's validation search generation. Approval SHALL refuse it when a newer search for a lot has been requested, settled or not, when the validation read failed, or when a selected lot has no recorded successful validation. An approval that already committed SHALL replay unchanged.
 
 #### Scenario: Check again before approval
 
@@ -350,8 +350,8 @@ A preparation SHALL record each selected `/7` lot's validation search generation
 
 #### Scenario: Evidence-free batch prepared before activation
 
-- **GIVEN** a preparation of an evidence-free batch with no lead, made before its configuration sealed `/7`
-- **WHEN** the configuration now seals `/7` and the operator approves that preparation
+- **GIVEN** a preparation of an evidence-free batch whose selected lot has no recorded successful validation
+- **WHEN** the operator approves that preparation
 - **THEN** approval is refused, and a fresh preparation after Match is accepted.
 
 ### Requirement: Approval checks the lot's Match state
@@ -650,3 +650,13 @@ From when a merged amendment goes stale until the lot has been matched again wit
 - **WHEN** the first goes stale and is dropped, and the new match lets Research run
 - **THEN** Research starts again on the new identity, once.
 - **AND** the same holds when its session had failed after finishing, whichever of the drop and the recovery comes first.
+
+### Requirement: Placeholder part numbers identify nothing
+
+Match SHALL NOT use a placeholder supplier part number as a key, whether a lot, a proposal or InvenTree holds it, and SHALL NOT count two equal ones as agreement.
+
+#### Scenario: Placeholder in InvenTree
+
+- **GIVEN** a Part in InvenTree whose supplier part number is a placeholder, and a lot whose label was read as the same text
+- **WHEN** Match searches
+- **THEN** the number finds nothing, and the lot is searched by its other keys

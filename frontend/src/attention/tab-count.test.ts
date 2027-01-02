@@ -30,7 +30,7 @@ function attention(overrides: Partial<BatchAttentionDto> = {}): BatchAttentionDt
       },
     },
     review: { to_check: 8, changed_after_review: 1, needs_answer: 3, to_decide: 3, records: 46 },
-    changes: { ready: 6, failed: 1, uncertain: 1, runs: 4 },
+    changes: { ready: 6, failed: 1, uncertain: 1, to_queue: 0, runs: 4 },
     items: [],
     items_truncated: false,
     ...overrides,
@@ -54,7 +54,7 @@ const quiet: TabCountInput = {
       },
     },
     review: { to_check: 0, changed_after_review: 2, needs_answer: 0, to_decide: 0, records: 46 },
-    changes: { ready: 0, failed: 0, uncertain: 0, runs: 4 },
+    changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 4 },
   }),
   activeLotCount: 12,
   unusedFiles: 0,
@@ -85,6 +85,11 @@ describe('tabCount follows the one-count table', () => {
   ] as const)('%s reads %s with work to act on, else %s', (tab, withWork, without) => {
     expect(read(tab, busy)).toBe(withWork)
     expect(read(tab, quiet)).toBe(without)
+  })
+
+  it('counts a round nobody queued on Added with the others that need attention', () => {
+    const changes = { ready: 0, failed: 0, uncertain: 1, to_queue: 1, runs: 2 }
+    expect(read('changes/added', { ...quiet, attention: attention({ changes }) })).toBe('2 bad')
   })
 
   it('names each count in words for its accessible name', () => {

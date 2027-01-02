@@ -22,7 +22,7 @@ describe('evidence-archive.service', () => {
     const zips = async () =>
       (
         await fixture.db.pool.query<{ filename: string; bytes: Buffer }>(
-          `SELECT filename, bytes FROM fake_part_attachment
+          `SELECT filename, bytes FROM fake_attachment
            WHERE model_type='purchaseorder' AND filename LIKE '%.zip'`,
         )
       ).rows

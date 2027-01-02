@@ -2,11 +2,13 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { SessionFailureSummaryDto } from '@invimport/contracts'
+import { composerGate } from '#/test/composer'
 import { render } from '#/test/render'
 import { S, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history, sentAttempt } from '#/test/session-history'
 import { debugModeController } from '#/debug/debug-mode'
 import { SessionRowItem } from '#/components/processing/session/SessionRowItem'
+import { shownSession } from '#/processing/shown-session'
 import { SessionPageHeader } from '#/components/processing/session/SessionPageHeader'
 import { AttemptDivider } from '#/components/processing/session/AttemptDivider'
 import { SessionPanel } from '#/components/processing/session/SessionPanel'
@@ -41,6 +43,7 @@ test('a failed Agents row offers Raw output with debug mode off, with no code or
   const user = userEvent.setup()
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Sessions"
       rows={[sessionRow({ state: 'failed', session_state: 'failed', failure: FAILURE })]}
       names={{ title: 'Batch', subjects: new Map([[S.lot(1), 'Lot one']]) }}
@@ -62,6 +65,7 @@ test('a failed Agents row offers Raw output with debug mode off, with no code or
 test('a running Agents row offers no Raw output', () => {
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Sessions"
       rows={[sessionRow({ state: 'running', session_state: 'running' })]}
       names={{ title: 'Batch', subjects: new Map() }}
@@ -112,19 +116,22 @@ function header(
     ...(failure ? { failure } : {}),
   })
   const attempt = sentAttempt(given)
+  const session: Parameters<typeof SessionPageHeader>[0]['session'] = {
+    batch_id: H.batch,
+    job_id: H.job,
+    stage: 'research',
+    subject_id: H.lot,
+    current_attempt_id: H.attempt,
+    inbox_acked_seq: '0',
+    attempts: [attempt],
+    start_fresh: { allowed: false, reason: 'session_not_replaceable' },
+  }
   return (
     <SessionPageHeader
       title="Research · Lot one"
-      session={{
-        batch_id: H.batch,
-        job_id: H.job,
-        stage: 'research',
-        subject_id: H.lot,
-        current_attempt_id: H.attempt,
-        inbox_acked_seq: '0',
-        attempts: [attempt],
-        start_fresh: { allowed: false, reason: 'session_not_replaceable' },
-      }}
+      session={session}
+      shown={shownSession(session, 'current', { job: undefined, standing: 'current' })}
+      standing="current"
       rawOutput={read}
     />
   )
@@ -188,7 +195,8 @@ test("a failed session's drawer offers Raw output for its current attempt", asyn
       batchId="batch"
       job={{ id: H.job, stage: 'research', attempt_id: H.attempt } as never}
       client={client}
-      startFresh={vi.fn()}
+      composer={composerGate()}
+      standing="current"
     />,
   )
 

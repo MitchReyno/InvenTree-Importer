@@ -37,16 +37,18 @@ export const initial: AgentSettingsDto = agentSettings('7', {
 export function client() {
   // The credential dialogs go through a real agents client, which checks each reply against the contract.
   const credentials = credentialClient((...request) => send(...request))
+  // A read after a save answers with what it saved, as the server's does.
+  let held = initial
   const api = {
-    settings: vi.fn(async () => initial),
+    settings: vi.fn(async () => held),
     saveSettings: vi.fn(
       async ({
         expected_revision: _,
         ...fields
-      }: AgentSettingsUpdateDto): Promise<AgentSettingsDto> => ({
-        ...fields,
-        revision: '8',
-      }),
+      }: AgentSettingsUpdateDto): Promise<AgentSettingsDto> => {
+        held = { ...fields, revision: '8' }
+        return held
+      },
     ),
     // The meter reads the server's totals, which count sessions on no page this list holds.
     sessions: vi.fn(async (): Promise<AgentSessionListDto> =>
@@ -122,6 +124,8 @@ export function noneInUse(settingsRevision = '7'): NonNullable<ProviderStatusDto
 export function versionsInUse(
   key: 'saved' | 'refused' | 'unknown',
   settingsRevision = initial.revision,
+  versionId = KEY_VERSION,
+  checkedAt = CHECKED_AT,
 ): NonNullable<ProviderStatusDto['credentials']> {
   const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
   return {
@@ -130,9 +134,9 @@ export function versionsInUse(
       subscription: TOKEN_VERSION,
       api_key: {
         state: key,
-        version_id: KEY_VERSION,
-        saved_at: CHECKED_AT,
-        checked_at: CHECKED_AT,
+        version_id: versionId,
+        saved_at: checkedAt,
+        checked_at: checkedAt,
       },
     },
     codex: { api_key: none },

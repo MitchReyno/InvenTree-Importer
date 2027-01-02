@@ -2,7 +2,9 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { bootstrapReply, healthReply, signInBootstrapReply } from '@invimport/contracts/testing'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { keyFor, sendRequest } from '#/processing/agent-requests'
 import { deferred } from '#/test/deferred'
 import { fail, fakeIntake, raw } from '#/test/fake-intake'
 import { fixtureHistory } from '#/test/render'
@@ -85,6 +87,20 @@ test('unsaved input holds the earlier bootstrap until the operator loads the res
   expect(onDirtyChange).toHaveBeenCalledWith(false)
   expect(now().bootstrap?.history_id).toBe(HISTORY_B)
   expect(now().boundaryHandoff).toBeNull()
+})
+
+test('loading a restored history forgets the keys of messages the earlier one never found', async () => {
+  const { now, restore } = await openPage({ unsaved: true })
+  const message = { jobId: 'job', attemptId: 'attempt', text: 'Before the restore' }
+  const miss = new IntakeRequestError(409, 'message_not_committed')
+  const lookup = sendRequest(() => Promise.reject(miss), 'batch', { ...message, key: 'old' }, true)
+  await expect(lookup).rejects.toBe(miss)
+
+  restore(HISTORY_B)
+  await waitFor(() => expect(now().boundaryHandoff?.state).toBe('read'))
+  expect(keyFor(message)).toBe('old')
+  act(() => now().boundaryHandoff!.onLoad())
+  expect(keyFor(message)).not.toBe('old')
 })
 
 test('a second restore drops the bootstrap prepared for the first, even for a load already offered', async () => {

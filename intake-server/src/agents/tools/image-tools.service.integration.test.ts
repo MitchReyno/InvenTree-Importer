@@ -22,7 +22,7 @@ import type { SessionImageOperations } from '#/agents/tools/image-tools.service.
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { transaction } from '#/db/database.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -393,12 +393,11 @@ describe('image-tools', () => {
               'SELECT revision::text FROM capture_batch WHERE id=$1',
               [batch.batchId],
             )
-            await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+            await previewedCommands(fixture.db.pool, fixture.config).restructure(
               batch.batchId,
               randomUUID(),
               {
                 expected_revision: revision.rows[0].revision,
-                preview: false,
                 change: {
                   kind: 'split_lot',
                   lot_id: a.lot.id,

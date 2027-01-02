@@ -28,7 +28,7 @@ export function suppliedSpec(draftId = SUPPLIER.draftId): CapturePartSpecDto {
 }
 
 /**
- * A `/5` plan of a Part supplied by the new supplier, a stock line on it, and another line on a Part
+ * A plan of a Part supplied by the new supplier, a stock line on it, and another line on a Part
  * InvenTree already has. Only the Part names the supplier unless `fields` says otherwise.
  */
 export function suppliedPlan(

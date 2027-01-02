@@ -187,6 +187,7 @@ const asking: ProcessingSnapshotDto = {
   // A native agent profile with its channel secret set (`configuredRunnerStatus` in
   // `processing/read.service.ts`).
   runner_status: 'native_unverified',
+  archived: false,
   cursor: reviewedBatch.cursor,
   jobs: [
     {
@@ -327,7 +328,7 @@ const attentionBefore: BatchAttentionDto = {
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 1, to_decide: 0, records: 2 },
-  changes: { ready: 1, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 1, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [
     {
       key: `question:${questionId}`,
@@ -355,7 +356,7 @@ const attentionAfter: BatchAttentionDto = {
     steps: { ...attentionBefore.processing.steps, images: { ...idleStep, jobs: 1, waiting: 1 } },
   },
   review: { to_check: 1, changed_after_review: 1, needs_answer: 0, to_decide: 0, records: 2 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [
     {
       key: `changed:${lotId}`,
@@ -411,6 +412,7 @@ const researched: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: twoReels.revision,
   runner_status: 'native_unverified',
+  archived: false,
   cursor: twoReels.cursor,
   jobs: [
     { ...jobBase, ...finished, input_sha256: INPUT.researchedA },

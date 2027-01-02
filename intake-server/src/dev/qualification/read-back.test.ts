@@ -52,7 +52,7 @@ describe('read-back', () => {
       [
         'the app says every provenance file is attached',
         'it counts the records the round wrote to',
-        'one provenance file on stockitem 7',
+        'one provenance file a round on stockitem 7',
       ],
     )
   })

@@ -52,7 +52,7 @@ const attention: BatchAttentionDto = {
   revision: '3',
   processing: { questions: 3, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },
   review: { to_check: 8, changed_after_review: 2, needs_answer: 0, to_decide: 3, records: 46 },
-  changes: { ready: 6, failed: 1, uncertain: 1, runs: 1 },
+  changes: { ready: 6, failed: 1, uncertain: 1, to_queue: 0, runs: 1 },
   items: [],
   items_truncated: false,
 }
@@ -64,6 +64,7 @@ function precedes(first: Element, second: Element) {
 function header(route: Parameters<typeof BatchHeader>[0]['route'], unusedFiles?: number) {
   return render(
     <BatchHeader
+      standing="current"
       batch={batch}
       route={route}
       attention={attention}
@@ -79,6 +80,7 @@ describe('BatchHeader', () => {
   it('counts Processing by its questions only; a failed step shows a cross, not a count', () => {
     render(
       <BatchHeader
+        standing="current"
         batch={batch}
         route={{ tab: 'processing', step: 'overview' }}
         attention={{
@@ -122,6 +124,7 @@ describe('BatchHeader', () => {
   it('marks each step running or done with an icon, and counts its progress or questions', () => {
     render(
       <BatchHeader
+        standing="current"
         batch={batch}
         route={{ tab: 'processing', step: 'research' }}
         attention={{
@@ -175,9 +178,33 @@ describe('BatchHeader', () => {
     expect(steps.getByRole('link', { name: 'Images' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['current', 'Nothing needs you', undefined],
+    ['updating', undefined, 'Updating…'],
+    ['unavailable', undefined, 'Status unavailable'],
+  ] as const)(
+    'says nothing needs you only when its counts are current: %s',
+    (standing, none, said) => {
+      render(
+        <BatchHeader
+          standing={standing}
+          batch={batch}
+          route={{ tab: 'capture' }}
+          attention={attention}
+          activeLotCount={8}
+          busy={false}
+          onArchive={vi.fn()}
+        />,
+      )
+      expect(screen.queryByText('Nothing needs you')?.textContent).toBe(none)
+      expect(screen.queryByText(/Updating…|Status unavailable/)?.textContent).toBe(said)
+    },
+  )
+
   it('says when the attention read is unavailable instead of showing nothing to do', () => {
     render(
       <BatchHeader
+        standing="current"
         batch={batch}
         route={{ tab: 'capture' }}
         attention={undefined}
@@ -252,6 +279,7 @@ describe('BatchHeader', () => {
   it('counts Match’s questions and searches on its step', () => {
     render(
       <BatchHeader
+        standing="current"
         batch={batch}
         route={{ tab: 'processing', step: 'match' }}
         attention={{
@@ -341,6 +369,7 @@ describe('BatchHeader at phone width', () => {
     return render(
       <CompactStatusContext.Provider value={<button type="button">Compact status</button>}>
         <BatchHeader
+          standing="current"
           batch={batch}
           route={{ tab: 'processing', step: 'overview' }}
           attention={waiting}
@@ -403,6 +432,7 @@ describe('BatchHeader condensed row focus and scrolling', () => {
   function phone() {
     return render(
       <BatchHeader
+        standing="current"
         batch={batch}
         route={{ tab: 'processing', step: 'research' }}
         attention={{

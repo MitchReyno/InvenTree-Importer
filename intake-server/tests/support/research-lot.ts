@@ -13,7 +13,7 @@ import { citations, result, tools } from './stage-outputs.ts'
 import { inputOf, running } from './stage-sessions.ts'
 import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { transaction } from '#/db/database.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from './previewed-commands.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 
 const EVIDENCE = { confidence: 'medium' as const }
@@ -255,12 +255,11 @@ export async function researchingLot(t: TestHooks, { grouped = false } = {}) {
     },
     retire: async () => {
       const half = (label: string) => ({ label, quantity: '10' })
-      const split = await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+      const split = await previewedCommands(fixture.db.pool, fixture.config).restructure(
         batchId,
         randomUUID(),
         {
           expected_revision: (await snapshotOf(fixture, batchId)).revision,
-          preview: false,
           change: { kind: 'split_lot', lot_id: lotId, children: [half('One'), half('Two')] },
         },
       )

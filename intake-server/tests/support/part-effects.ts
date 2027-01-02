@@ -9,8 +9,8 @@ import {
 import { answerOffered } from '#/execution/effects/create-answers.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fifthEffectsFixture, fourthEffectsFixture } from './fourth-effects.ts'
-import { stateOf } from './fourth-effects-runs.ts'
+import { effectsFixture } from './effects-fixture.ts'
+import { stateOf } from './effects-runs.ts'
 
 /** The existing Part whose effects are left unknown before someone deletes it. */
 export const PART = '144'
@@ -23,9 +23,8 @@ export const PART_EFFECT_KINDS = [
   'parameter_create',
 ] as const
 export type PartEffectKind = (typeof PART_EFFECT_KINDS)[number]
-export type PartEffectsVersion = 4 | 5
 
-/** An image upload is refused without its type's signature (`/5`'s fake), and nothing reads further. */
+/** An image upload is refused without its type's signature, and nothing reads further. */
 export function pngOf(text: string) {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from(text)])
 }
@@ -52,27 +51,24 @@ export function ownModel(kind: string): 'attachment' | 'parameter' | null {
   return kind === 'parameter_fill' || kind === 'parameter_create' ? 'parameter' : 'attachment'
 }
 
-const FIXTURES = { 4: fourthEffectsFixture, 5: fifthEffectsFixture }
-
 /** A fixture with an existing Part that has one empty parameter row and no image. */
-export async function partEffectsFixture(version: PartEffectsVersion) {
-  const f = await FIXTURES[version]()
+export async function partEffectsFixture() {
+  const f = await effectsFixture()
   await f.fixture.fake.seedMatch({
     parameters: [{ pk: 5501, model_type: 'part', model_id: Number(PART), template: 202, data: '' }],
   })
-  if (version === 5) {
-    // `/5`'s fake takes a parameter or company part only of a template or company it holds.
-    await f.fixture.fake.seedCatalogue({
-      templates: [
-        { pk: 201, name: 'Frequency' },
-        { pk: 202, name: 'Tolerance' },
-      ],
-      companies: [
-        { pk: 601, name: 'Maker', is_manufacturer: true, is_supplier: false },
-        { pk: 602, name: 'Seller', is_manufacturer: false, is_supplier: true },
-      ],
-    })
-  }
+  // The fake takes a parameter or company part only of a template or company it holds.
+  await f.fixture.fake.seedCatalogue({
+    templates: [
+      { pk: 201, name: 'Frequency' },
+      { pk: 202, name: 'Tolerance' },
+    ],
+    companies: [
+      { pk: 601, name: 'Maker', is_manufacturer: true, is_supplier: false },
+      { pk: 602, name: 'Seller', is_manufacturer: false, is_supplier: true },
+    ],
+  })
+
   return f
 }
 
@@ -145,6 +141,7 @@ export async function partEffect(
     destinationKey: `existing:${PART}`,
     partOperationKey: null,
     version: evidence,
+    comment: null,
     prior: null,
   }
   return {

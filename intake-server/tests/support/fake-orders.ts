@@ -42,7 +42,7 @@ interface Store {
 
 /**
  * The purchase orders of `fakeInventory`, answered as 1.7.8 was recorded to, each supplier part's
- * pack being one piece. `tests/fixtures/inventree-1.7.8-orders.ts` has the source of each rule.
+ * pack being one piece. `tests/fixtures/mock-inventree/orders.ts` has the source of each rule.
  */
 export function fakeOrders({ records, store }: Store) {
   const settings = { ...SETTINGS }

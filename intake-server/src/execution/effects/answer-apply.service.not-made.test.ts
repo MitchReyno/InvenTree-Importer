@@ -92,7 +92,7 @@ describe('answer-apply.service “nothing was made”', () => {
 
   test('an item in its Part’s default location contradicts it, though none was asked for', async (t) => {
     const run = await lostRun(t, {
-      records: { version: 4, makes: 'stock', unplaced: true },
+      records: { makes: 'stock', unplaced: true },
       defaultLocation: '55',
     })
     run.time.advance(6 * MINUTE)

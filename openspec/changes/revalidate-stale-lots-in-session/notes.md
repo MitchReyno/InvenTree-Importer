@@ -574,7 +574,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - `native-agent/3` also runs Research and Images, so its packs change too (design D12, tasks 6 and 10).
 - `LOT_ONLY` and the session runner's tool lists replace `STAGE_LOT_ONLY` and `STAGE_ONLY`. A new tool must be in both files.
 - A patch path's index goes to 99, not 63: `sources` holds up to 100 entries.
-- The `/6` pipeline is gone, so the non-goal about earlier inputs is removed. The `processing-coordination` delta keeps the main spec's words about them; BI-011 owns removing those.
+- The `/6` pipeline is gone, so the non-goal about earlier inputs is removed. BI-011 removed the words about them from the `processing-coordination` delta and the main spec when it was archived.
 - `RESPONSE_GUIDANCE` and "override judgement" were BI-072's planned names. The code has `valueNotices`, which a kept output must reach through `publish`'s shared store. Task 4.1 finds the notices' current response wording.
 
 **Answered since the plan was written:** a message that arrives after a turn's last tool call is not lost (BI-072's live check, with a chat message on Claude; Codex was not checked).
@@ -732,3 +732,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - `drop-stale-amendments` must be archived before this change: PR-C's `processing-match` delta modifies a requirement it adds.
 - The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.
+- Task 13.2 has three more points, found while archiving `restart-finished-lots-for-notices` (#1800) and `show-lots-too-large-to-process`:
+  - "Lots leave a group only for these causes" says that a failed session's incomplete lots are requeued one by one. The main spec's "Lots leave a group individually", which it replaces, now adds "each once in a row". Add that before the sync.
+  - Re-copy "Evidence-based currentness" from the main spec even though BI-072's text is there already. #1800 added the lot's Capture binding to the pins of `research/1` and `images/1`, and this change's copy predates it.
+  - The main specs still say in four requirements that an identity change releases a lot, which stopped being true in #1645: "Lots leave a group individually", "Selective rework from answers and edits", "Evidence-based currentness" (the moved region) and "Changed facts leave the identity alone". This change's delta corrects all four, so check each after the sync.

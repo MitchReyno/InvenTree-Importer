@@ -29,7 +29,12 @@ const {
 
 const FRONTEND = join(__dirname, '..')
 const VITE = join(FRONTEND, 'node_modules', 'vite', 'bin', 'vite.js')
-/** How long a page may keep loading modules and starting requests before it is judged. */
+/**
+ * How long a route may take to show its own page. The dev server compiles each module on its first
+ * request, so a slow machine needs far longer than `SETTLE_MS`; speed is not what this checks.
+ */
+const SHOW_LIMIT_MS = 60_000
+/** How long a shown page may keep loading modules and starting requests before it is judged. */
 const SETTLE_MS = 4000
 /**
  * The routes loaded on each page, so lazily loaded route chunks are fetched as well, each with
@@ -179,6 +184,20 @@ async function answerApi(cdp, origin, api) {
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/v1/*' }] })
 }
 
+/** Loads a route, lets it settle once it shows, and returns whether its own page is there. */
+async function loadRoute(cdp, url, shows) {
+  await cdp.send('Page.navigate', { url })
+  const deadline = Date.now() + SHOW_LIMIT_MS
+  while (!(await evaluate(cdp, shows))) {
+    if (Date.now() >= deadline) {
+      return false
+    }
+    await delay(150)
+  }
+  await delay(SETTLE_MS)
+  return evaluate(cdp, shows)
+}
+
 /** Loads each route on `origin` and returns the page's network events and the routes that never mounted. */
 async function recordLoads(cdp, origin, { setup, api }) {
   const events = []
@@ -196,9 +215,7 @@ async function recordLoads(cdp, origin, { setup, api }) {
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: setup })
   }
   for (const route of ROUTES) {
-    await cdp.send('Page.navigate', { url: origin + route.path })
-    await delay(SETTLE_MS)
-    if (!(await evaluate(cdp, route.shows))) {
+    if (!(await loadRoute(cdp, origin + route.path, route.shows))) {
       unmounted.push(route.path)
     }
   }
@@ -297,7 +314,7 @@ async function main() {
   }
 }
 
-module.exports = { isIntakeTarget, offendingRequests }
+module.exports = { isIntakeTarget, loadRoute, offendingRequests }
 
 if (require.main === module) {
   main().then(

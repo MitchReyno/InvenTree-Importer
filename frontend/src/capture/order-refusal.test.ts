@@ -32,7 +32,6 @@ test('an order that can’t be left says how to leave it, or why that isn’t kn
 
 test('a change that stays as entered says what to do about it', () => {
   expect(orderWords(refused('order_number_too_long'))).toMatch(/64 characters.*Shorten it/)
-  expect(orderWords(refused('purchase_order_unavailable'))).toMatch(/can’t make purchase orders/)
   expect(orderWords(refused('batch_archived'))).toBeUndefined()
   expect(orderWords(null)).toBeUndefined()
 })

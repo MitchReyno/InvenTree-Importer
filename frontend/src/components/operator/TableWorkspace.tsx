@@ -21,10 +21,14 @@ interface Props {
   lotIds: string[]
   activeLotIds: string[]
   disabled: boolean
+  /** The same for what is being typed, which a newer batch doesn't lock. */
+  typedDisabled: boolean
   maxReviewLots: number
   /** The selection shared with the Workspace view. */
   selected: string[]
   setSelection: (ids: string[]) => void
+  /** Whether a lot can join it now, which the batch held for what is typed may not show. */
+  selectable: (lotId: string) => boolean
   inspect: (lotId: string) => void
   reviewLots: (lotIds: string[]) => void
   onDirtyChange?: (dirty: boolean) => void
@@ -50,17 +54,20 @@ export function TableWorkspace({
   lotIds,
   activeLotIds,
   disabled,
+  typedDisabled,
   maxReviewLots,
   selected: shared,
   setSelection,
+  selectable,
   inspect,
   reviewLots,
   onDirtyChange,
 }: Props) {
-  const { reload } = useBatchCommands()
+  const { read, reload, reviewUnread } = useBatchCommands()
   const drafts = useDirtySources(onDirtyChange)
   const selection: ReadonlySet<string> = new Set(shared)
   const [dialog, setDialog] = useState<'merge' | 'move' | null>(null)
+  // TODO(#1815): a lot `review` already says is approved stays in until the workspace is read.
   const selected = activeLotIds.filter((id) => selection.has(id))
   const approvedSelected = review.lots.some((lot) => lot.approved && selection.has(lot.lot_id))
   const blocker = reviewBlocker(review, selected, maxReviewLots)
@@ -138,7 +145,8 @@ export function TableWorkspace({
         media={media}
         lotIds={lotIds}
         selected={selection}
-        disabled={disabled}
+        selectable={selectable}
+        disabled={typedDisabled}
         toggle={toggle}
         toggleAll={toggleAll}
         inspect={inspect}
@@ -146,9 +154,9 @@ export function TableWorkspace({
       <BulkEditPanel
         batch={batch}
         selectedIds={selected}
-        activeLotIds={activeLotIds}
         client={client}
-        disabled={disabled || drafts.isDirty('restructure')}
+        disabled={typedDisabled || drafts.isDirty('restructure')}
+        read={read}
         reload={reload}
         onDirtyChange={drafts.forSource('bulk')}
       />
@@ -157,9 +165,10 @@ export function TableWorkspace({
           kind={dialog}
           batch={batch}
           lotIds={selected}
-          excludedLotIds={activeLotIds.filter((id) => !selection.has(id))}
           client={client}
-          disabled={disabled}
+          disabled={typedDisabled}
+          reviewUnread={reviewUnread}
+          read={read}
           reload={reload}
           onClose={() => setDialog(null)}
           onDirtyChange={drafts.forSource('restructure')}

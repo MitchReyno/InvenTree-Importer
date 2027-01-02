@@ -1,142 +1,67 @@
-import { assert, test, describe } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import {
-  CAPABILITY_GATES,
+  CAPABILITY_HOLDERS,
   DESIGNATED_EFFECTS_MANIFEST,
-  DESIGNATED_FIFTH_EFFECTS_MANIFEST,
-  FIFTH_EFFECTS_MANIFEST,
-  FOURTH_EFFECTS_MANIFEST,
-  capabilityAdmits,
+  EFFECTS_MANIFEST,
   capabilityHeldBy,
-  catalogueCreationAdmitted,
+  effectsCapable,
   effectsManifestDigestFor,
-  datasheetPlacementAdmitted,
-  existingPartChangesAdmitted,
-  stockDetailsAdmitted,
-  type CapabilityKind,
-} from '#/execution/effects/effects-capability.ts'
+  templateCreationAdmitted,
+} from './effects-capability.ts'
+
+const PROFILES = ['owned-disposable', 'designated-inventree', 'protected-read-only']
 
 describe('effects-capability', () => {
-  const BASE: CapabilityKind[] = [
-    'create_part',
-    'parameter',
-    'manufacturer',
-    'supplier',
-    'create_stock',
-    'part_attachment',
-  ]
-  const RECORD: CapabilityKind[] = ['create_location', 'create_company']
-  const STAGE: CapabilityKind[] = ['part_image', 'datasheet_fill', 'parameter_fill']
-
-  const FOURTH: CapabilityKind[] = [
-    ...BASE,
-    ...RECORD,
-    ...STAGE,
-    'stock_attachment',
-    'link_stock_barcode',
-  ]
-  const FIFTH: CapabilityKind[] = [
-    ...FOURTH,
-    'stock_details',
-    'stock_note',
-    'stock_tags',
-    'catalogue_create',
-    'existing_part_change',
-    'manufacturer_datasheet',
-    'record_file',
-    'purchase_order',
-  ]
-
   /** The spec's "Target effect capability gating" table, written out independently. */
-  const EXPECTED: Record<string, { holder: string; admits: CapabilityKind[] }> = {
-    'owned-fake-effects/4': {
-      holder: 'owned-disposable',
-      admits: FOURTH,
-    },
-    'owned-fake-effects/5': { holder: 'owned-disposable', admits: FIFTH },
-    'inventree-effects/2': { holder: 'designated-inventree', admits: FIFTH },
-    'inventree-effects/1': {
-      holder: 'designated-inventree',
-      admits: FOURTH,
-    },
+  const HOLDERS: Record<string, string> = {
+    'owned-fake-effects/5': 'owned-disposable',
+    'inventree-effects/2': 'designated-inventree',
   }
-  const EVERY_KIND = FIFTH
-
-  test('each capability admits exactly the kinds the gating table lists', () => {
-    assert.deepEqual(Object.keys(CAPABILITY_GATES).sort(), Object.keys(EXPECTED).sort())
-    for (const [capability, expected] of Object.entries(EXPECTED)) {
-      for (const kind of EVERY_KIND) {
-        assert.strictEqual(
-          capabilityAdmits(capability, kind),
-          expected.admits.includes(kind),
-          `${capability} ${kind}`,
-        )
-      }
-    }
-  })
 
   test('a capability is held only by its profile kind', () => {
-    for (const [capability, expected] of Object.entries(EXPECTED)) {
-      for (const profile of ['owned-disposable', 'designated-inventree', 'protected-read-only']) {
+    assert.sameMembers(Object.keys(CAPABILITY_HOLDERS), Object.keys(HOLDERS))
+    for (const [capability, holder] of Object.entries(HOLDERS)) {
+      assert.isTrue(effectsCapable(capability))
+      for (const profile of PROFILES) {
         assert.strictEqual(
           capabilityHeldBy(capability, profile),
-          expected.holder === profile,
+          holder === profile,
           `${capability} on ${profile}`,
         )
       }
     }
   })
 
-  test('an unknown or earlier capability admits nothing and is held by no profile', () => {
-    for (const capability of [undefined, '', 'owned-fake-effects/3', 'inventree-effects/3']) {
-      for (const kind of EVERY_KIND) {
-        assert.strictEqual(capabilityAdmits(capability, kind), false, `${capability} ${kind}`)
+  test('an unknown or earlier capability is no capability, and no profile holds it', () => {
+    for (const capability of [
+      undefined,
+      '',
+      'toString',
+      'owned-fake-effects/4',
+      'inventree-effects/1',
+      'inventree-effects/3',
+    ]) {
+      assert.isFalse(effectsCapable(capability), capability)
+      for (const profile of PROFILES) {
+        assert.isFalse(capabilityHeldBy(capability, profile), `${capability} on ${profile}`)
       }
-      assert.strictEqual(capabilityHeldBy(capability, 'owned-disposable'), false)
     }
   })
 
-  test('only the fifth version adds stock details, a batch’s drafts, existing-Part changes and datasheets', () => {
-    for (const capability of ['owned-fake-effects/5', 'inventree-effects/2']) {
-      assert.ok(stockDetailsAdmitted(capability))
-      assert.ok(catalogueCreationAdmitted(capability))
-      assert.ok(existingPartChangesAdmitted(capability))
-      assert.ok(datasheetPlacementAdmitted(capability))
-    }
-    for (const capability of [undefined, 'owned-fake-effects/4', 'inventree-effects/1']) {
-      assert.ok(!stockDetailsAdmitted(capability))
-      assert.ok(!catalogueCreationAdmitted(capability))
-      assert.ok(!existingPartChangesAdmitted(capability))
-      assert.ok(!datasheetPlacementAdmitted(capability))
-    }
+  test('only the owned target takes a new parameter template', () => {
+    assert.isTrue(templateCreationAdmitted('owned-fake-effects/5'))
+    assert.isFalse(templateCreationAdmitted('inventree-effects/2'))
   })
 
-  test('each fifth manifest is the fourth’s scope with its own name, build and additions', () => {
-    const added = {
-      version: 'bench-effects-capability/5',
-      build: 'bench-effects/5',
-      sourceVersion: 'InvenTree/1.7.8',
-      replyDecoding: 'inventree_1_7_8',
-      stockDetails: 'batch_packaging_status_price_on_create',
-      stockNotes: 'html_note_after_link',
-      stockTags: 'read_set_after_link_read_back',
-      catalogueEffectsPerPlan: '300',
-      categoryTemplateCompanyCreation: true as const,
-      catalogueCreation: 'category_template_link_manufacturer_from_batch_drafts' as const,
-      existingPartChange: 'parameter_expected_value_or_absent_company_part' as const,
-      manufacturerPartDatasheet: 'attachment_commented_datasheet_when_none' as const,
-      provenanceFiles: 'json_attachment_per_written_record_after_the_round' as const,
-    }
-    assert.deepEqual(FIFTH_EFFECTS_MANIFEST, {
-      ...FOURTH_EFFECTS_MANIFEST,
-      ...added,
-      capability: 'owned-fake-effects/5',
-    })
-    assert.deepEqual(DESIGNATED_FIFTH_EFFECTS_MANIFEST, {
-      ...DESIGNATED_EFFECTS_MANIFEST,
-      ...added,
+  test('the designated manifest is the owned one’s scope under its own name', () => {
+    assert.deepEqual<object>(DESIGNATED_EFFECTS_MANIFEST, {
+      ...EFFECTS_MANIFEST,
       capability: 'inventree-effects/2',
+      qualification: 'designated_server',
     })
-    const keys = ['owned-fake-effects/4', 'owned-fake-effects/5', 'inventree-effects/2'] as const
-    assert.strictEqual(new Set(keys.map(effectsManifestDigestFor)).size, 3)
+    assert.notStrictEqual(
+      effectsManifestDigestFor('owned-fake-effects/5'),
+      effectsManifestDigestFor('inventree-effects/2'),
+    )
   })
 })

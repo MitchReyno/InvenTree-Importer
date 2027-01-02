@@ -185,7 +185,7 @@ test('the panel has the simplified fields, no explicit save and the disabled PO 
   const po = within(panel).getByRole('checkbox', { name: 'Create a purchase order in InvenTree' })
   const tags = within(panel).getByRole('textbox', { name: 'Add a tag to every Part' })
   expect(po).toHaveAttribute('aria-disabled', 'true')
-  expect(po).toHaveAccessibleDescription(/Purchase-order creation is not yet available/)
+  expect(po).toHaveAccessibleDescription(/doesn’t know yet whether it can make purchase orders/)
   expect(supplier.compareDocumentPosition(po) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(po.compareDocumentPosition(tags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(within(panel).getByRole('combobox', { name: 'Default location' })).toBeVisible()
@@ -468,7 +468,7 @@ test('a fuzzy supplier suggestion is observed before retention; No supplier keep
   await user.type(within(panel).getByRole('combobox', { name: 'Supplier' }), 'Mousr')
   await user.click(await screen.findByRole('option', { name: /Mouser Electronics · #7/ }))
   await settle()
-  expect(observe).toHaveBeenCalledWith('company', '7')
+  expect(observe).toHaveBeenCalledWith('company', '7', undefined, expect.any(Function))
   expect(saves[0].change.intent.supplier).toEqual({
     absent: false,
     selection: {

@@ -96,7 +96,7 @@ function decodeBinding(item: unknown, subjects: Set<string>) {
   return binding as unknown as CatalogueBinding
 }
 
-/** Checks a `/5` plan's catalogue drafts by themselves; `checkCatalogueUse` checks who uses them. */
+/** Checks a plan's catalogue drafts by themselves; `checkCatalogueUse` checks who uses them. */
 export function decodeCatalogue(value: unknown, subjects: Set<string>): CatalogueBinding[] {
   if (!Array.isArray(value) || value.length > MAX_CATALOGUE_DRAFTS) {
     throw new Error('invalid_effects_scope')

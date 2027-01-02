@@ -284,3 +284,28 @@ test('changing search scope discards prior remote results immediately', async ()
   expect(screen.queryByRole('option', { name: /Scope A Supplier · #9/ })).not.toBeInTheDocument()
   expect(await screen.findByRole('option', { name: /Scope B Supplier · #10/ })).toBeVisible()
 })
+
+test('a list that fails to load says nothing beside a search InvenTree answered', async () => {
+  const user = userEvent.setup()
+
+  const search: PickerSearch = async () => ({ results: [suppliers[0]!], exact: null })
+
+  const at = (status: 'loading' | 'unavailable') => (
+    <SearchableReferencePicker
+      label="Supplier"
+      value={null}
+      candidates={[]}
+      coverage={null}
+      status={status}
+      search={search}
+      onChange={vi.fn()}
+    />
+  )
+
+  const { rerender } = render(at('loading'))
+  await user.type(screen.getByRole('combobox', { name: 'Supplier' }), 'mouser')
+  expect(await screen.findByRole('option', { name: /Mouser Electronics/ })).toBeVisible()
+  rerender(at('unavailable'))
+  expect(screen.getByRole('option', { name: /Mouser Electronics/ })).toBeVisible()
+  expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument()
+})

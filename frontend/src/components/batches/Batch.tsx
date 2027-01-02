@@ -9,7 +9,6 @@ import { Paragraph, Banner, Button, DebugDetails, DisplayOnly, ReadState } from 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
-import { useCachedData } from '#/queries/useCachedData'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useFreshRead, useRecoveryInterval } from '#/queries/useFreshRead'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
@@ -28,18 +27,20 @@ import type {
   FieldAnswerDto,
   CaptureSnapshotDto,
   CaptureObservationDto,
-  MediaSnapshotDto,
 } from '@invimport/contracts'
+import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
-import type { Replan, SettingsPorts } from '#/capture/types'
+import type { EditBasis, Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
+import { isLaterRead } from '#/capture/later-read'
+import { batchStanding, worstStanding, type Standing } from '#/queries/standing'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
 import type { ManualClient, ManualStage } from '#/manual/types'
-import { clearPending } from '#/processing/pending-messages'
+import { clearDrafts } from '#/processing/pending-messages'
 import { forgetSent } from '#/records/sent-answers'
 import { ProcessingStage } from '#/components/processing/ProcessingStage'
 import { ManualWorkspace } from '#/components/review/ManualWorkspace'
@@ -57,7 +58,6 @@ import {
   useServerScope,
   useRetainedPollInterval,
   useReportRefreshing,
-  useUpdateHealth,
   useWriteGate,
   BatchCommandsProvider,
   ReloadContext,
@@ -124,7 +124,7 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  const { sharperRequests, drawerRestore, answerOutcomes, savedStatus } = useBatchStores(id)
+  const { drawerRestore, answerOutcomes, savedStatus } = useBatchStores(id)
   if (batchRoute?.tab === 'changes' && batchRoute.view === 'ready' && batchRoute.preparationId) {
     shownPreparation.current = batchRoute.preparationId
   }
@@ -144,7 +144,6 @@ export function Batch({
   )
 
   const pollInterval = useRetainedPollInterval()
-  const updateHealth = useUpdateHealth()
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const gate = useWriteGate()
@@ -230,19 +229,26 @@ export function Batch({
    */
   function publishSaved(value: CaptureSnapshotDto) {
     const held = queryClient.getQueryData<CaptureSnapshotDto>(queryKey)
-    if (held !== value && !isNewer(held, value)) {
+    if (held !== value && !(held && isLaterRead(held, value))) {
       queryClient.setQueryData(queryKey, value)
     }
   }
 
   function acceptSavedBatch(value: CaptureSnapshotDto) {
     publishSaved(value)
-    setAccepted({ batch: value, shownAt: Date.now(), loaded: value.revision })
+    const shownAt = Date.now()
+    setAccepted((current) => ({
+      batch: withKeptReads(value, current?.batch),
+      shownAt,
+      loaded: value.revision,
+    }))
   }
 
   /** Takes a newer batch without remounting Processing, so what is open there stays open. */
   function followBatch(value: CaptureSnapshotDto, shownAt: number) {
-    setAccepted((current) => current && { ...current, batch: value, shownAt })
+    setAccepted(
+      (current) => current && { ...current, batch: withKeptReads(value, current.batch), shownAt },
+    )
   }
 
   // A reply that landed on Processing, which takes it once nothing is unsaved there. The cache
@@ -258,7 +264,9 @@ export function Batch({
       return
     }
     setAccepted((current) =>
-      isNewer(current?.batch, value) ? current : { batch: value, shownAt, loaded: value.revision },
+      isNewer(current?.batch, value)
+        ? current
+        : { batch: withKeptReads(value, current?.batch), shownAt, loaded: value.revision },
     )
   }
 
@@ -329,7 +337,7 @@ export function Batch({
     const clean = processingSelected
       ? !draftDirty && !unanswered
       : (stage === 'capture' && !captureDirty.current) || (reviewing && !draftDirty)
-    if (clean && batch && latest && isNewer(latest, batch)) {
+    if (clean && batch && latest && isLaterRead(latest, batch)) {
       followBatch(latest, captureQuery.dataUpdatedAt)
     }
   }, [
@@ -344,13 +352,17 @@ export function Batch({
     busy,
   ])
 
-  async function edit(
+  /** As `editOrUnknown`, for callers that need only know it isn't confirmed. */
+  const edit = async (...args: Parameters<typeof editOrUnknown>) =>
+    (await editOrUnknown(...args)) ?? false
+
+  async function editOrUnknown(
     change: CaptureEditDto['change'],
     expectedRevision?: string,
-    fieldBasis?: CaptureEditDto['field_basis'],
+    basis?: EditBasis,
     replan?: Replan,
     given?: string,
-  ): Promise<CaptureSnapshotDto | false> {
+  ): Promise<CaptureSnapshotDto | false | null> {
     if (!batch) {
       return false
     }
@@ -358,7 +370,7 @@ export function Batch({
     const request = {
       expected_revision: expectedRevision ?? batch.revision,
       change,
-      ...(fieldBasis ? { field_basis: fieldBasis } : {}),
+      ...basis,
     }
     return commit(
       'edit',
@@ -384,18 +396,20 @@ export function Batch({
       return false
     }
     const request = { ...answer, expected_capture_revision: batch.revision }
-    return commit(
+    const saved = await commit(
       'answer',
       request,
       (sent, key) => client.answerField(id, sent, key),
       (latest) => ({ ...request, expected_capture_revision: latest.revision }),
     )
+    return saved ?? false
   }
 
   /**
    * Sends one capture command, keeping its exact input and key until it is confirmed or definitely
-   * refused, so an unconfirmed send can only be retried as it was. `rebase` gives the command for a
-   * batch that moved on, which is sent in its place.
+   * refused, so an unconfirmed send can only be retried as it was. Gives false when this command
+   * applied nothing, and null when that isn't known. `rebase` gives the command for a batch that
+   * moved on, which is sent in its place.
    */
   async function commit<T extends CaptureEditDto | FieldAnswerDto>(
     command: 'edit' | 'answer',
@@ -403,7 +417,7 @@ export function Batch({
     send: (request: T, key: string) => Promise<CaptureSnapshotDto>,
     rebase?: (latest: CaptureSnapshotDto) => T | { problem: string },
     given?: string,
-  ): Promise<CaptureSnapshotDto | false> {
+  ): Promise<CaptureSnapshotDto | false | null> {
     let request = first
     try {
       validate(command === 'edit' ? 'CaptureEdit' : 'FieldAnswer', request)
@@ -430,6 +444,7 @@ export function Batch({
     const accessHeld = gate?.watchAccess()
     // An earlier send of this intent got no answer, so it may have applied.
     let unanswered = editIntent.current !== null
+    let outcome: false | null
     editIntent.current ??= { command, asked, request, key: crypto.randomUUID() }
     request = editIntent.current.request as T
     editPending.current = true
@@ -474,6 +489,9 @@ export function Batch({
       }
     } catch (error) {
       const refusal = captureCommandRefusal(error)
+      const held = refusal.kind === 'refused' && unanswered && leavesEarlierSendUnknown(error)
+      // Kept here, because a reload can clear the intent while this is in flight.
+      outcome = refusal.kind === 'unknown' || held ? null : false
       if (refusal.kind === 'conflict') {
         // It applied nothing, so changed input is a new save.
         editIntent.current = null
@@ -490,6 +508,16 @@ export function Batch({
         editIntent.current = null
         setError('The question changed since it was shown. Read it again before answering.')
         reread = true
+      } else if (refusal.kind === 'region_changed') {
+        // Nothing was applied. The page takes the regions as they are now, to choose again from.
+        editIntent.current = null
+        setError(refusal.message)
+        void queryClient.invalidateQueries({ queryKey })
+      } else if (refusal.kind === 'not_offered') {
+        // Nothing was applied. Records is read again for what the agents propose now.
+        editIntent.current = null
+        setError(refusal.message)
+        void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'records', id) })
       } else if (refusal.kind === 'company_ambiguous') {
         // Nothing was applied: the answer stays, and its form offers the companies this reads.
         editIntent.current = null
@@ -501,7 +529,6 @@ export function Batch({
       } else if (refusal.kind === 'refused') {
         // A definite refusal applied nothing, so a corrected edit may be sent with a new key,
         // unless an earlier send of this one may still have been saved.
-        const held = unanswered && leavesEarlierSendUnknown(error)
         if (!held) {
           editIntent.current = null
         }
@@ -520,18 +547,25 @@ export function Batch({
       // The answer stays: a full reload would remount Processing and drop it.
       await retrySavedValues()
     }
-    return false
+    return outcome
   }
 
   /** Takes the records the batch has read since, so a kept answer can choose from them. */
   function takeObservations({ observations }: CaptureSnapshotDto) {
-    setAccepted((current) => current && { ...current, batch: { ...current.batch, observations } })
+    setAccepted(
+      (current) =>
+        current && {
+          ...current,
+          batch: withKeptReads({ ...current.batch, observations }, current.batch),
+        },
+    )
   }
 
   async function observe(
     model: import('@invimport/contracts').InventoryModelDto,
     pk: string,
     targetContextId?: string,
+    isCurrent: () => boolean = () => true,
   ): Promise<CaptureObservationDto | null> {
     setBusy(true)
     setError('')
@@ -556,6 +590,9 @@ export function Batch({
       )
       return observed
     } catch (error) {
+      if (!isCurrent()) {
+        return null
+      }
       setError(
         refusedForAccess(error)
           ? failureMessage(classifyFailure(error))
@@ -662,20 +699,21 @@ export function Batch({
   async function discardLocalEdits() {
     if (await reloadSavedValues()) {
       // Unsent Ask messages are record drafts, wherever the batch is shown.
-      clearPending(`${id}:ask:`)
+      clearDrafts(`${id}:ask:`)
       forgetSent(id)
       setDiscarded((count) => count + 1)
     }
   }
 
-  const currentOperatorReview =
-    batch &&
+  const operatorReviewFailed = operatorQuery.isError || operatorQuery.fetchStatus === 'paused'
+  const readOperatorReview =
     operatorQuery.isFetchedAfterMount &&
     operatorQuery.isSuccess &&
-    operatorQuery.fetchStatus !== 'paused' &&
-    operatorQuery.data?.revision === batch.revision
+    operatorQuery.fetchStatus !== 'paused'
       ? operatorQuery.data
       : undefined
+  const currentOperatorReview =
+    batch && readOperatorReview?.revision === batch.revision ? readOperatorReview : undefined
   const acceptedOperatorReview = useAcceptedOperatorReview(currentOperatorReview)
   // Keep draft owners mounted, but fence new commands when the latest projection is unavailable.
   const operatorReview =
@@ -713,46 +751,71 @@ export function Batch({
     [batch, retired],
   )
 
-  const attentionQuery = useBatchAttention(attention, id, batch?.revision)
-  // A refresh that failed keeps the old data; it is withheld, so nothing old reads as current.
-  const attentionUnavailable = attentionQuery.isError || attentionQuery.fetchStatus === 'paused'
-  const attentionCurrent = attentionUnavailable ? undefined : attentionQuery.data
-  // The Overview lists items as current, so it takes only a read of this batch at the revision on
-  // screen: never the previous revision's carried over, nor a newer one read under this key.
-  const attentionForRevision =
-    !attentionQuery.isPlaceholderData &&
-    attentionCurrent?.batch_id === id &&
-    attentionCurrent.revision === batch?.revision
-      ? attentionCurrent
-      : undefined
-  // Capture, the Map, Lots and Images own the media read and its polling on untruncated channels.
-  // On a truncated channel an older batch receives no live hints, so keep this shared observer
-  // active at the retained interval whenever a media client is present so the Map badge stays fresh
-  // across tabs such as Records that do not mount their own media reader.
-  const mediaKey = serverQueryKey(scope, 'media', id)
-  const pollMedia = updateHealth.truncated && media !== undefined
-  useFreshRead({
-    queryKey: mediaKey,
-    queryFn: () => media!.snapshot(id),
-    enabled: pollMedia,
-    refetchInterval: pollMedia ? pollInterval : false,
-  })
-  const mediaCurrent = useCachedData<MediaSnapshotDto>(mediaKey)
-  const lineageReview = currentOperatorReview ?? acceptedOperatorReview
-  const predecessors = useMemo(() => predecessorLotIds(lineageReview), [lineageReview])
-  const rounds = useMemo(() => lastRounds(lineageReview), [lineageReview])
-  // While lineage is unknown, inherited files would read as unused, as the Map also holds.
-  const unusedFiles = useMemo(
-    () =>
-      batch && mediaCurrent && !(operatorUnavailable && retired.size > 0)
-        ? unusedEvidenceCount(batch, mediaCurrent.evidence, retired, predecessors)
-        : undefined,
-    [batch, mediaCurrent, retired, predecessors, operatorUnavailable],
-  )
   const readUnavailable =
     captureQuery.isError ||
     captureQuery.fetchStatus === 'paused' ||
     registry.unavailableSinceRead(queryKey)
+  // A draft holds `batch` at an older read, so the header counts the newest one's lots.
+  const newest =
+    batch && captureQuery.data && isLaterRead(captureQuery.data, batch) ? captureQuery.data : batch
+  // Either read can be first to see the change, or the only one that still can.
+  const changedSince = batchChanged || (newest !== null && batch !== null && isNewer(newest, batch))
+  const gone = useMemo(
+    () =>
+      new Set([
+        ...retired,
+        ...(newest?.lots ?? []).flatMap((lot) => (lot.retired ? [lot.id] : [])),
+      ]),
+    [retired, newest],
+  )
+
+  const attentionFresh = useBatchAttention(attention, id, batch?.revision)
+  // A refresh that failed keeps the old data; it is withheld, so nothing old reads as current.
+  const attentionUnavailable = attentionFresh.standing === 'unavailable'
+  const attentionShown =
+    !attentionUnavailable && attentionFresh.data?.batch_id === id ? attentionFresh.data : undefined
+  // An older revision's items can hold a question answered since, so the Overview lists none.
+  const attentionListed =
+    attentionShown &&
+    newest &&
+    !attentionFresh.query.isPlaceholderData &&
+    BigInt(attentionShown.revision) >= BigInt(newest.revision)
+      ? attentionShown
+      : undefined
+  // The Map tab counts unused files from any Review view. Live hints refresh this read there.
+  const mediaFresh = useFreshRead({
+    queryKey: serverQueryKey(scope, 'media', id),
+    queryFn: () => media!.snapshot(id),
+    enabled: media !== undefined && reviewing,
+    refetchInterval: pollInterval,
+  })
+  const mediaShown = mediaFresh.standing === 'unavailable' ? undefined : mediaFresh.data
+  const lineageReview = currentOperatorReview ?? acceptedOperatorReview
+  const predecessors = useMemo(() => predecessorLotIds(lineageReview), [lineageReview])
+  const rounds = useMemo(() => lastRounds(lineageReview), [lineageReview])
+  // While lineage is unknown, inherited files would read as unused, as the Map also holds.
+  const newestReview =
+    newest && readOperatorReview?.revision === newest.revision ? readOperatorReview : undefined
+  const lineageUnknown = operator !== undefined && !newestReview && gone.size > 0
+  // For the header and the Map. Lots don't change without a revision, so Capture's read is judged by
+  // the newest revision any read names and by whether it failed.
+  const lotsStanding = newest
+    ? batchStanding(
+        [{ revision: newest.revision, standing: readUnavailable ? 'unavailable' : 'current' }],
+        [readOperatorReview?.revision, attentionShown?.revision],
+      )
+    : 'updating'
+  let historyStanding: Standing = 'current'
+  if (lineageUnknown) {
+    historyStanding = operatorReviewFailed ? 'unavailable' : 'updating'
+  }
+  const unusedFiles = useMemo(
+    () =>
+      reviewing && newest && mediaShown && !lineageUnknown
+        ? unusedEvidenceCount(newest, mediaShown.evidence, gone, predecessorLotIds(newestReview))
+        : undefined,
+    [reviewing, newest, mediaShown, gone, newestReview, lineageUnknown],
+  )
   const applicationAvailable = useApplicationAvailable(captureQuery.dataUpdatedAt, readUnavailable)
   // Values are shown but can't be read now: only a network read started since clears this.
   const savedValuesUnavailable = accepted !== null && registry.unavailableSinceRead(queryKey)
@@ -801,9 +864,8 @@ export function Batch({
           }
           sessionId={parsed.kind === 'route' ? sessionFromQuery(parsed.query) : null}
           focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
-          attention={attentionForRevision}
-          attentionUnavailable={attentionUnavailable}
-          sharperRequests={sharperRequests}
+          attention={attentionListed}
+          attentionStanding={attentionFresh.standing}
           drawerRestore={drawerRestore}
           answerOutcomes={answerOutcomes}
           savedStatus={savedStatus}
@@ -815,7 +877,7 @@ export function Batch({
             text: instructionsReview
               ? (instructionsReview.instructions.find((item) => item.group_id === null)?.text ?? '')
               : undefined,
-            unavailable: operatorQuery.isError || operatorQuery.fetchStatus === 'paused',
+            unavailable: operatorReviewFailed,
             instruct: settingsPorts.instruct
               ? async (text, revision, key) => {
                   await settingsPorts.instruct?.(text, revision, key)
@@ -850,6 +912,7 @@ export function Batch({
         retiredLotIds={retired}
         predecessors={predecessors}
         restructureUnavailable={operatorUnavailable}
+        standing={worstStanding([lotsStanding, historyStanding])}
         approvedLotIds={approvedLotIds(currentOperatorReview, acceptedOperatorReview)}
         onDirtyChange={reportDirty}
       />
@@ -876,7 +939,7 @@ export function Batch({
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
         reloading={reloads > 0}
-        operatorReviewFailed={operatorQuery.isError || operatorQuery.fetchStatus === 'paused'}
+        operatorReviewFailed={operatorReviewFailed}
         onDirtyChange={reportDirty}
       />
     )
@@ -932,32 +995,55 @@ export function Batch({
   const headerBatch =
     batch ?? (content && !visibleError && shownBeforeRead ? shownBeforeRead : null)
   const restoredHeader = !batch && headerBatch !== null
+  const activeLots = restoredHeader
+    ? headerBatch.lots.filter((lot) => !lot.retired)
+    : (newest?.lots.filter((lot) => !gone.has(lot.id)) ?? [])
+  // Everything the header counts, by the reads it is shown from.
+  const headerStanding =
+    newest && !restoredHeader
+      ? worstStanding([
+          lotsStanding,
+          attentionShown
+            ? batchStanding(
+                [{ revision: attentionShown.revision, standing: attentionFresh.standing }],
+                [newest.revision],
+              )
+            : 'current',
+          // A missing count reads as none, so a read still to come is said too. The header names a
+          // failed attention read itself.
+          attention && !attentionShown && !attentionUnavailable ? 'updating' : 'current',
+          reviewing && media ? mediaFresh.standing : 'current',
+          reviewing && media ? historyStanding : 'current',
+        ])
+      : 'updating'
 
   return (
     <>
       {headerBatch && batchRoute && (
         <BatchHeader
-          batch={headerBatch}
+          batch={(!restoredHeader && newest) || headerBatch}
           route={batchRoute}
-          attention={restoredHeader ? undefined : attentionCurrent}
+          attention={restoredHeader ? undefined : attentionShown}
           attentionUnavailable={restoredHeader ? false : attentionUnavailable}
           unusedFiles={restoredHeader ? undefined : unusedFiles}
-          activeLotCount={headerBatch.lots.length - retired.size}
+          standing={headerStanding}
+          activeLotCount={activeLots.length}
           busy={restoredHeader || readOrCommandBusy || readUnavailable || draftDirty}
+          archived={headerBatch.archived}
           onArchive={() => void edit({ kind: 'batch', archived: !headerBatch.archived })}
         />
       )}
       <PageContent $width={batchRoute?.tab === 'review' ? 'review' : 'content'}>
         {operatorUnavailable &&
           !operatorReviewPending &&
-          (acceptedOperatorReview || batchChanged) &&
+          (acceptedOperatorReview || changedSince) &&
           !visibleError &&
           // The saved values notice covers it: a review at the values shown can't be read either.
           !savedValuesUnavailable && (
             <div role="status">
               <Banner tone="bad">
                 <Paragraph>
-                  {batchChanged
+                  {changedSince
                     ? draftDirty
                       ? 'The batch has changed since you started editing. Save or discard your changes to see the latest version. If a save is refused, it says why.'
                       : 'The batch has changed. Load the saved values to see the latest version.'
@@ -1022,7 +1108,23 @@ export function Batch({
             </Banner>
           </div>
         )}
-        <BatchCommandsProvider value={{ edit, answerField, observe, reload: reloadForStage }}>
+        <BatchCommandsProvider
+          value={{
+            edit,
+            answerField,
+            editOrUnknown,
+            observe,
+            problem: error,
+            reviewUnread: operatorReviewFailed
+              ? {
+                  reading: operatorQuery.fetchStatus === 'fetching',
+                  retry: () => void queryClient.invalidateQueries({ queryKey: operatorKey }),
+                }
+              : null,
+            read: () => client.read(id),
+            reload: reloadForStage,
+          }}
+        >
           {content}
         </BatchCommandsProvider>
       </PageContent>

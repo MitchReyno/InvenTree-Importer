@@ -16,7 +16,6 @@ import {
   UNPROVING_OWN_READS,
   UNPROVING_PART_READS,
   type PartEffects,
-  type PartEffectsVersion,
 } from '#test/support/part-effects.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 
@@ -79,7 +78,6 @@ describe('deleted-part-effects-sequence', () => {
 
   /** What happened outside the journal, and what the journal may not go back on. */
   interface World {
-    version: PartEffectsVersion
     deleted: boolean
     stopping: boolean
     /** Whether this attempt's misread write keeps its fault, so nothing confirms it at once. */
@@ -288,7 +286,7 @@ describe('deleted-part-effects-sequence', () => {
       world.orphan ||=
         world.deleted && !!own && (await f.fixture.fake.ownRecordExists(own.model, own.pk))
       const action = offered(states, true).find((choice) => choice.key === unknown.operationKey)
-      // A `/4` link has recoveries of its own (`linkRecovery`), which its own sequence test covers.
+      // A link has recoveries of its own (`linkRecovery`), which its own sequence test covers.
       if (unknown.kind !== 'link_stock_barcode') {
         assert.ok(
           !world.updates.has(unknown.operationKey) || unknown.remotePks.length === 1,
@@ -431,10 +429,10 @@ describe('deleted-part-effects-sequence', () => {
     return states
   }
 
-  async function sequence(version: PartEffectsVersion, seed: number) {
+  async function sequence(seed: number) {
     const random = generator(seed)
     const log: string[] = []
-    const f = await partEffectsFixture(version)
+    const f = await partEffectsFixture()
     try {
       // Which effects run before which varies, since the first unknown one stops the rest.
       const kinds = PART_EFFECT_KINDS.filter(() => random.chance(0.6))
@@ -448,7 +446,6 @@ describe('deleted-part-effects-sequence', () => {
         gapsFills: effects.flatMap((effect) => effect.plan.gapsFills ?? []),
       })
       const world: World = {
-        version,
         deleted: false,
         stopping: false,
         misreading: false,
@@ -512,38 +509,36 @@ describe('deleted-part-effects-sequence', () => {
       const states = await drain(f, runId, world, random, log)
       await assertModelled(f, runId)
       if (process.env.DELETED_PART_TRACE) {
-        console.log(`/${version} seed ${seed}:\n${log.join('\n')}`)
+        console.log(`seed ${seed}:\n${log.join('\n')}`)
       }
       const conflicts: string[] = states.flatMap((state) => state.conflict ?? [])
       const barred = states.some((state) => state.targetDeleted) ? ['barred'] : []
       const refused = states.some((state) => state.rejected) ? ['refused'] : []
       return [...conflicts, ...barred, ...refused, ...(world.orphan ? ['orphan'] : [])]
     } catch (error) {
-      assert.fail(`/${version} seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
+      assert.fail(`seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
     } finally {
       await f.dispose()
     }
   }
 
-  for (const version of [4, 5] as const) {
-    test(
-      `seeded /${version} sequences send each Part write once and settle it once what it wrote is deleted`,
-      { timeout: 900000 },
-      async () => {
-        const reached = new Set<string>()
-        for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-          for (const conflict of await sequence(version, seed)) {
-            reached.add(conflict)
-          }
+  test(
+    `seeded sequences send each Part write once and settle it once what it wrote is deleted`,
+    { timeout: 900000 },
+    async () => {
+      const reached = new Set<string>()
+      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+        for (const conflict of await sequence(seed)) {
+          reached.add(conflict)
         }
-        if (FIRST_SEED === 1 && SEEDS >= 12) {
-          assert.deepEqual(
-            REACHED.filter((outcome) => reached.has(outcome)),
-            REACHED,
-            'the default seeds reach every outcome, an orphan and an effect barred by a deleted Part',
-          )
-        }
-      },
-    )
-  }
+      }
+      if (FIRST_SEED === 1 && SEEDS >= 12) {
+        assert.deepEqual(
+          REACHED.filter((outcome) => reached.has(outcome)),
+          REACHED,
+          'the default seeds reach every outcome, an orphan and an effect barred by a deleted Part',
+        )
+      }
+    },
+  )
 })

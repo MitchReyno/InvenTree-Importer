@@ -544,7 +544,14 @@ async function main() {
         post: post('SessionReplacement', 'ProcessingCommandReceipt', '202', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/processing/{jobId}/inbox': {
-        post: post('SessionInboxSubmission', 'SessionInboxReceipt', '200', CAPTURE_TIMEOUT_MS),
+        post: {
+          ...post('SessionInboxSubmission', 'SessionInboxReceipt', '200', CAPTURE_TIMEOUT_MS),
+          parameters: ['receipt_only', 'record_key', 'capture_revision'].map((name) => ({
+            name,
+            in: 'query',
+            schema: schemas.SessionInboxQuery.properties[name],
+          })),
+        },
       },
       '/api/v1/batches/{id}/questions/{questionId}/answers': {
         post: post('ProcessingAnswer', 'ProcessingAnswerReceipt'),

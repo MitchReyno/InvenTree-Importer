@@ -16,7 +16,7 @@ import type { Save } from '#/components/review/records/draft'
 import { deferred } from '#/test/deferred'
 import { pickOption } from '#/test/picker'
 import { batch as records, id, partA, partC, ref } from '#/test/records-stage'
-import { fixtureScope, render } from '#/test/render'
+import { render } from '#/test/render'
 
 const batch = records as unknown as CaptureSnapshotDto
 const spec = (batch.parts[0].choice as { spec: CapturePartSpecDto }).spec
@@ -106,7 +106,7 @@ test.each(Object.entries(forms))(
     const save = vi.fn<Save>(async () => true)
     render(form(save), {
       clients: {
-        catalogue: categoryCatalogue([category('34', 'Relays')], fixtureScope.targetContextId),
+        catalogue: categoryCatalogue([category('34', 'Relays')], batch),
       },
       commands: { observe: () => reading.promise },
     })

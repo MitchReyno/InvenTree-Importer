@@ -89,14 +89,14 @@ describe('preparation-tree', () => {
       plan_sha256: 'a'.repeat(64),
       review_fingerprint: 'b'.repeat(64),
       target_revision: '1',
-      capability: 'owned-fake-effects/4',
+      capability: 'owned-fake-effects/5',
       effects,
       ...extra,
     } as unknown as ManualPreviewDto
   }
 
   const shape = (nodes: ReturnType<typeof preparationTree>) =>
-    nodes?.map((node) => [node.kind, node.label, node.state, node.parent_key, node.location_key])
+    nodes.map((node) => [node.kind, node.label, node.state, node.parent_key, node.location_key])
 
   /** A plan of stock on an existing Part, which makes no other record. */
   function stockPlan(lines: object[], attachments: object[] = []) {
@@ -106,13 +106,15 @@ describe('preparation-tree', () => {
       partOperationKey: null,
       locationOperationKey: null,
       barcode: `x${index}`,
+      details: {},
+      tags: [],
       ...line,
     }))
     return {
       ...header,
-      version: 'bench-effects-plan/4',
-      build: 'bench-effects/4',
-      capability: 'owned-fake-effects/4',
+      version: 'bench-effects-plan/5',
+      build: 'bench-effects/5',
+      capability: 'owned-fake-effects/5',
       mediaConfigured: false,
       manifestDigest: 'd'.repeat(64),
       parts: [],
@@ -121,6 +123,9 @@ describe('preparation-tree', () => {
       partAttachments: [],
       partImages: [],
       gapsFills: [],
+      catalogue: [],
+      existingPartChanges: [],
+      manufacturerDatasheets: [],
       effects: stockSteps(operations as never, attachments as never),
       operations,
       attachments,
@@ -148,7 +153,7 @@ describe('preparation-tree', () => {
       ['stock_item', 'Lot A · 10', 'new', 'part:pk:29', 'location:43'],
       ['stock_item', 'Lot B · 5', 'new', 'part:pk:29', null],
     ])
-    assert.strictEqual(nodes?.find((node) => node.kind === 'stock_item')?.lot_id, lotA)
+    assert.strictEqual(nodes.find((node) => node.kind === 'stock_item')?.lot_id, lotA)
     validate('PreparationTree', {
       preparation_id: id(50),
       plan_version: plan.version,
@@ -177,6 +182,8 @@ describe('preparation-tree', () => {
         locationOperationKey: drafts ? locationCreateKey(draft) : null,
         quantity: '10',
         barcode: 'x',
+        details: {},
+        tags: [],
       },
     ]
     const location = { name: 'Shelf B', description: '', parent: null }
@@ -184,15 +191,18 @@ describe('preparation-tree', () => {
     const made = { specDigest: 'f'.repeat(64), prior: null }
     return {
       ...header,
-      version: 'bench-effects-plan/4',
-      build: 'bench-effects/4',
-      capability: 'owned-fake-effects/4',
+      version: 'bench-effects-plan/5',
+      build: 'bench-effects/5',
+      capability: 'owned-fake-effects/5',
       mediaConfigured: false,
       manifestDigest: 'd'.repeat(64),
       parts: [binding],
       partAttachments: [],
       partImages: [],
       gapsFills: [],
+      catalogue: [],
+      existingPartChanges: [],
+      manufacturerDatasheets: [],
       effects: [...partEffects(binding), ...stockSteps(operations as never, [])],
       operations,
       evidence: [],
@@ -266,7 +276,7 @@ describe('preparation-tree', () => {
       ],
     )
     assert.strictEqual(
-      nodes?.find((node) => node.kind === 'stock_item')?.location_key,
+      nodes.find((node) => node.kind === 'stock_item')?.location_key,
       `location:new:${draft}`,
     )
   })
@@ -318,15 +328,7 @@ describe('preparation-tree', () => {
 
   test('names fall back to the primary key when no observation is retained', () => {
     const nodes = preparationTree(effectsPlan(), preview([newPartEffect()]), () => undefined)
-    assert.strictEqual(nodes?.[0].label, 'Category 81')
-  })
-
-  test('an unknown plan version gives no tree', () => {
-    const plan = { ...header, version: 'bench-future-plan/9' } as unknown as EffectsPlan
-    assert.strictEqual(
-      preparationTree(plan, preview([stockEffect(lotA, { part_id: '29' })]), label),
-      null,
-    )
+    assert.strictEqual(nodes[0].label, 'Category 81')
   })
 
   test('a new record carries what else it sets, and a long name is cut without splitting a character', () => {
@@ -342,16 +344,16 @@ describe('preparation-tree', () => {
     }
     plan.locations[0].spec = { ...plan.locations[0].spec, description: 'Top shelf', parent: '43' }
     const nodes = preparationTree(plan as unknown as EffectsPlan, preview([newPartEffect()]), label)
-    const part = nodes?.find((node) => node.kind === 'part')
+    const part = nodes.find((node) => node.kind === 'part')
     assert.strictEqual(part?.detail, 'Through-hole · Tags: SMD, 0603')
     assert.strictEqual(Array.from(part!.label).length, 512)
     assert.ok(part!.label.endsWith('😀'))
     assert.strictEqual(
-      nodes?.find((node) => node.key === `location:new:${id(30)}`)?.detail,
+      nodes.find((node) => node.key === `location:new:${id(30)}`)?.detail,
       'Top shelf · Inside location 43',
     )
-    assert.strictEqual(nodes?.find((node) => node.key === `company:new:${id(31)}`)?.detail, null)
-    assert.strictEqual(nodes?.find((node) => node.kind === 'stock_item')?.detail, null)
+    assert.strictEqual(nodes.find((node) => node.key === `company:new:${id(31)}`)?.detail, null)
+    assert.strictEqual(nodes.find((node) => node.kind === 'stock_item')?.detail, null)
   })
 
   test('a new supplier a Part names is shown once as new, and as existing once made', () => {
@@ -394,7 +396,7 @@ describe('preparation-tree', () => {
       label,
     )
     assert.deepEqual(
-      nodes?.filter((node) => node.kind === 'location').map((node) => [node.key, node.state]),
+      nodes.filter((node) => node.kind === 'location').map((node) => [node.key, node.state]),
       [['location:88', 'exists']],
     )
     assert.deepEqual(
@@ -404,7 +406,7 @@ describe('preparation-tree', () => {
       [['company:91', 'exists']],
     )
     assert.strictEqual(
-      nodes?.find((node) => node.kind === 'stock_item')?.location_key,
+      nodes.find((node) => node.kind === 'stock_item')?.location_key,
       'location:88',
     )
   })
@@ -415,7 +417,7 @@ describe('preparation-tree', () => {
       { lot_id: lotB, label: 'Lot B', reason: 'Changed since review', part_subject_id: subject },
       { lot_id: id(103), label: 'Lot C', reason: 'Needs review', part_subject_id: id(11) },
     ])
-    const left = nodes?.filter((node) => node.state === 'not_ticked')
+    const left = nodes.filter((node) => node.state === 'not_ticked')
     assert.deepEqual(
       left?.map((node) => [node.kind, node.label, node.detail, node.parent_key, node.lot_id]),
       [
@@ -454,9 +456,9 @@ describe('preparation-tree', () => {
       [],
       names,
     )
-    const file = nodes?.find((node) => node.key === `attachment:${id(70)}`)
+    const file = nodes.find((node) => node.key === `attachment:${id(70)}`)
     assert.strictEqual(file?.label, 'Image · Crystal crop')
-    const part = nodes?.find((node) => node.key === `part:${subject}`)
+    const part = nodes.find((node) => node.key === `part:${subject}`)
     assert.strictEqual(part?.state, 'update')
     assert.deepEqual(part?.changes, [{ field: 'Image', before: null, after: 'Crystal crop' }])
     // An attachment an earlier run already added changes nothing.
@@ -590,7 +592,7 @@ describe('preparation-tree', () => {
   test('a plan shows every Part image, gaps fill and stock attachment with where it goes', () => {
     const plan = stagePlan()
     const nodes = preparationTree(plan, stagePreview(), label, [], names)
-    const fill = (key: string) => nodes?.find((node) => node.key === key)
+    const fill = (key: string) => nodes.find((node) => node.key === key)
     const created = `part:${subject}`
     const existing = 'part:pk:29'
     assert.deepEqual(
@@ -654,7 +656,6 @@ describe('preparation-tree', () => {
     )
     const missing = shown!.filter((node) => !node.key.startsWith('datasheet:'))
     assert.strictEqual(accountsForPlan(plan as unknown as EffectsPlan, missing), false)
-    assert.strictEqual(accountsForPlan(plan as unknown as EffectsPlan, null), false)
     // One without images or fills is accounted for by the records it shows.
     const earlier = effectsPlan({ drafts: true })
     assert.strictEqual(
@@ -676,7 +677,7 @@ describe('preparation-tree', () => {
     )
   })
 
-  test('a /5 stock item shows its details, and counts as shown only with exactly the plan’s', () => {
+  test('a stock item shows its details, and counts as shown only with exactly the plan’s', () => {
     const line = (details: object, tags: string[]) => {
       const plan = effectsPlan({ drafts: true }) as unknown as {
         operations: object[]
@@ -713,7 +714,7 @@ describe('preparation-tree', () => {
       )
     const nodes = tree(details)
 
-    assert.deepEqual(nodes?.find((node) => node.kind === 'stock_item')?.stock_details, details)
+    assert.deepEqual(nodes.find((node) => node.kind === 'stock_item')?.stock_details, details)
     validate('PreparationTree', {
       preparation_id: id(50),
       plan_version: plan.version,

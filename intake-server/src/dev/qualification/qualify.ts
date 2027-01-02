@@ -8,6 +8,7 @@ import { crashedFiles, versionHold } from './interruptions.ts'
 import type { Processes } from './apply-child.ts'
 import { requireLocalWrites, type LocalApp, type LocalCredentials } from './local-app.ts'
 import { lotFiles } from './lot-files.ts'
+import { completesItself, largestFile, lostReplies, missingNumbers, twoRounds } from './orders.ts'
 import type { QualificationReport } from './report.ts'
 import {
   draftedTemplate,
@@ -38,10 +39,14 @@ async function seeded(user: InventreeUser, path: string, name: string) {
 const search = (path: string, name: string, more = '') =>
   `/api/${path}/?search=${encodeURIComponent(name)}&limit=100&offset=0${more}`
 
-/** Finds the seed's records, and makes the second supplier the seed has none of. */
+/** Finds the seed's records, and makes the two suppliers the seed has none of. */
 export async function knownRecords(writer: InventreeUser, stamp: string): Promise<KnownRecords> {
-  const supplier = { name: `Qualification supplier ${stamp}`, is_supplier: true }
-  const made = record(await writer.send('POST', '/api/company/', supplier), 201, 'a supplier')
+  const makeSupplier = async (name: string) => {
+    const supplier = { name: `Qualification ${name} ${stamp}`, is_supplier: true }
+    const made = await writer.send('POST', '/api/company/', supplier)
+    return responsePk(record(made, 201, 'a supplier').pk)
+  }
+
   return {
     // A leaf: InvenTree refuses a Part in a category that only holds others.
     category: await seeded(writer, search('part/category', 'Comparators'), 'Comparators'),
@@ -49,7 +54,8 @@ export async function knownRecords(writer: InventreeUser, stamp: string): Promis
     supplier: await seeded(writer, search('company', 'Seed Supply'), 'Seed Supply'),
     location: await seeded(writer, search('stock/location', 'Seed Bench'), 'Seed Bench'),
     otherMaker: await seeded(writer, search('company', 'Seed Passives'), 'Seed Passives'),
-    otherSupplier: responsePk(made.pk),
+    otherSupplier: await makeSupplier('supplier'),
+    unknownSeller: await makeSupplier('seller'),
   }
 }
 
@@ -121,7 +127,8 @@ export async function qualify(given: Qualification): Promise<boolean> {
     await using(report, title, made, 'the records weren’t made', check)
   }
 
-  const { writer, reader } = accounts
+  const { writer, reader, admin } = accounts
+  const frontDoor = { ...given.frontDoor, say }
   const tools: RoundTools = {
     app,
     files: lotFiles(app, stamp),
@@ -140,12 +147,19 @@ export async function qualify(given: Qualification): Promise<boolean> {
     ['A round that changes that Part', (on) => existingPartRound(tools, on)],
     [
       'A round while InvenTree’s version isn’t supported',
-      (on) => versionHold(tools, on, { ...given.frontDoor, say }),
+      (on) => versionHold(tools, on, frontDoor),
     ],
     [
       'A round whose provenance files a crash cuts short',
       (on) => crashedFiles(tools, on, { ...local, system }),
     ],
+    [
+      'Two rounds of one purchase order',
+      async (on) => largestFile(tools, await twoRounds(tools, on)),
+    ],
+    ['Lots with no supplier part number', (on) => missingNumbers(tools, on)],
+    ['An order InvenTree completes by itself', (on) => completesItself(tools, on, { admin, say })],
+    ['A purchase order whose replies are lost', (on) => lostReplies(tools, on, frontDoor)],
   ] as [string, (on: string) => Promise<void>][]) {
     await using(report, title, part, 'the new Part wasn’t made', check)
   }

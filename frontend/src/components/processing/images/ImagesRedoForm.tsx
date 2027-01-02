@@ -3,7 +3,6 @@ import styled from 'styled-components'
 import type { ProcessingImagesProposalDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { Form, Label, Select, TextArea } from '#/forms'
-import { failureMessage, isAccessFailure, type CommandFailure } from '#/operator/command-failure'
 import { cropSourceLine, ROLE_LABEL } from '#/processing/images-review'
 import { color, radius, space } from '#/theme/generated/tokens'
 
@@ -24,17 +23,14 @@ type Props = {
   /** Moves the draft to the lot's newer proposal; absent while the draft's proposal is newest. */
   onRetarget?: () => void
   onDraftChange: (draft: RedoDraft) => void
-  /** A request awaiting its outcome: the form is locked to it until Retry or Discard. */
+  /** A request awaiting its outcome: the form is locked to it until the section's Retry or Discard. */
   pending: boolean
   busy: boolean
-  failure: CommandFailure | null
-  sent: boolean
   /** Why sending waits, quietly, such as a read still landing. */
   waitReason?: string
   /** Why sending is closed, such as an archived batch. */
   closedReason?: string
   onSend: () => void
-  onDiscard: () => void
   /** Drops an edited draft that hasn't been sent. */
   onDiscardDraft: () => void
   onClose: () => void
@@ -43,16 +39,6 @@ type Props = {
 /** Matches the chat's message limit, less room for the sentence naming the crop. */
 const MAX_CHANGE_CHARACTERS = 3500
 
-function failureText(failure: CommandFailure) {
-  if (failure.kind === 'uncertain') {
-    return 'Couldn’t send for certain. Retry sends the same request, so Images gets it once.'
-  }
-  if (failure.kind === 'boundary' || isAccessFailure(failure)) {
-    return failureMessage(failure)
-  }
-  return 'Couldn’t send: the session didn’t accept it. It may have finished; open the session to check.'
-}
-
 /** Asks the lot's Images session to redo one crop, naming it and, optionally, what to change. */
 export function ImagesRedoForm({
   draft,
@@ -60,12 +46,9 @@ export function ImagesRedoForm({
   onDraftChange,
   pending,
   busy,
-  failure,
-  sent,
   waitReason,
   closedReason,
   onSend,
-  onDiscard,
   onDiscardDraft,
   onClose,
 }: Props) {
@@ -117,19 +100,17 @@ export function ImagesRedoForm({
           onChange={(event) => onDraftChange({ ...draft, change: event.target.value })}
         />
       </Pair>
-      {failure && <Failure role="alert">{failureText(failure)}</Failure>}
       <Actions>
         <Button
           type="submit"
           variant="primary"
           busy={busy}
-          disabled={failure?.kind === 'boundary'}
+          disabled={pending && !busy}
           disabledReason={closedReason ?? waitReason}
           reasonDisplay={closedReason ? 'beside' : 'quiet'}
         >
-          {pending ? 'Retry' : 'Send to Images'}
+          Send to Images
         </Button>
-        {pending && !busy && <Button onClick={onDiscard}>Discard request</Button>}
         {draft.edited && !locked && (
           <Button variant="ghost" onClick={onDiscardDraft}>
             Discard draft
@@ -139,9 +120,6 @@ export function ImagesRedoForm({
           Close
         </Button>
       </Actions>
-      <Small role="status" aria-label="Redo request">
-        {sent ? 'Sent to Images. Its reply shows in the session.' : ''}
-      </Small>
     </RedoForm>
   )
 }
@@ -170,9 +148,4 @@ const Actions = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: ${space[4]};
-`
-
-const Failure = styled.p`
-  margin: 0;
-  color: ${color.bad};
 `

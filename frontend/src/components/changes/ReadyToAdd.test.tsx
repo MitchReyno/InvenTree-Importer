@@ -136,6 +136,7 @@ function setup(
   options: {
     shown?: ManualPreviewDto | null
     current?: ManualPreviewDto[]
+    /** Null when its read fails. */
     tree?: PreparationNodeDto[] | null
     complete?: boolean
     /** Null while the connection read has not said where approvals write. */
@@ -145,12 +146,18 @@ function setup(
   const shown = options.shown === undefined ? preview(lots) : options.shown
   const prepareLots = vi.fn()
   const approve = vi.fn()
-  const readTree = vi.fn(async (preparationId: string): Promise<PreparationTreeDto> => ({
-    preparation_id: preparationId,
-    plan_version: 'bench-effects-plan/5',
-    nodes: options.tree === undefined ? treeNodes : options.tree,
-    complete: options.complete ?? options.tree !== null,
-  }))
+  const { tree = treeNodes } = options
+  const readTree = vi.fn(async (preparationId: string): Promise<PreparationTreeDto> => {
+    if (!tree) {
+      throw new Error('the tree read failed')
+    }
+    return {
+      preparation_id: preparationId,
+      plan_version: 'bench-effects-plan/5',
+      nodes: tree,
+      complete: options.complete ?? true,
+    }
+  })
   const props = {
     batch,
     workspace: workspace(options.current ?? (shown ? [shown] : [])),

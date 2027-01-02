@@ -3,18 +3,29 @@ import { expect, test } from 'vitest'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource } from '#/processing/source'
+import type { Standing } from '#/queries/standing'
 import { render } from '#/test/render'
 import { H } from '#/test/session-history'
 import { NeedsYouCard } from './NeedsYouCard'
 
 type Question = ProcessingSource['questions'][number]
 
-function show(questions: Partial<Question>[], unavailable = false) {
+function show(
+  questions: Partial<Question>[],
+  standing: Standing = 'updating',
+  sourceStanding: Standing = 'current',
+) {
   // The card reads only the source's questions.
   const source = { questions } as unknown as ProcessingSource
 
-  return render(<NeedsYouCard batchId={H.batch} unavailable={unavailable} source={source} />)
-    .container
+  return render(
+    <NeedsYouCard
+      batchId={H.batch}
+      standing={standing}
+      source={source}
+      sourceStanding={sourceStanding}
+    />,
+  ).container
 }
 
 const question: Partial<Question> = {
@@ -38,8 +49,8 @@ test('before the counts are read, the agents’ own questions are shown and link
 })
 
 test('a failed read says what is missing, and never that nothing is', () => {
-  expect(show([question], true)).toHaveTextContent('Agent questions are shown.')
-  const none = show([], true)
+  expect(show([question], 'unavailable')).toHaveTextContent('Agent questions are shown.')
+  const none = show([], 'unavailable')
   expect(none).toHaveTextContent(/so Review and Changes items are not listed\.$/)
 })
 
@@ -48,7 +59,13 @@ test('once read, the counted items replace the agents’ own', () => {
   const attention = { items: [] as unknown[] } as BatchAttentionDto
   const source = { questions: [question] } as unknown as ProcessingSource
   const { container } = render(
-    <NeedsYouCard batchId={H.batch} attention={attention} unavailable source={source} />,
+    <NeedsYouCard
+      batchId={H.batch}
+      attention={attention}
+      standing="current"
+      source={source}
+      sourceStanding="current"
+    />,
   )
 
   expect(container).toHaveTextContent(/^Nothing needs you\.$/)
@@ -56,4 +73,24 @@ test('once read, the counted items replace the agents’ own', () => {
 
 test('a read under way says it is updating', () => {
   expect(show([])).toHaveTextContent(/^Updating…$/)
+})
+
+test('the agents’ own questions say the rest of the list is still to come', () => {
+  expect(show([question])).toHaveTextContent(/^Updating…/)
+  expect(show([question], 'unavailable', 'unavailable')).toHaveTextContent('Status unavailable')
+})
+
+test('a list being read again says so, and never that nothing needs you', () => {
+  const attention = { items: [] as unknown[] } as BatchAttentionDto
+  const source = { questions: [question] } as unknown as ProcessingSource
+  const { container } = render(
+    <NeedsYouCard
+      batchId={H.batch}
+      attention={attention}
+      standing="updating"
+      source={source}
+      sourceStanding="current"
+    />,
+  )
+  expect(container).toHaveTextContent(/^Updating…$/)
 })

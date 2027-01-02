@@ -1,5 +1,6 @@
 import { lotItemCount, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
+import { distinctNames } from './observation-names'
 import { regionLabel } from './value-evidence'
 
 /**
@@ -31,12 +32,30 @@ function ancestors(predecessors: ReadonlyMap<string, readonly string[]>, lotId: 
 /** A region of a file that an observation records, and the lot it supports. */
 export type MapRegion = {
   id: string
+  /** Its reading, which several regions can share; `name` tells them apart. */
   label: string
+  name: string
   lotId: string | null
   /** A photo region shows the item; a document line only supports it. */
   kind: 'pixels' | 'lines'
   /** The region of the same lot that shows the same physical item. */
   sameItemAs?: string
+}
+
+/** A file's regions: the batch's active observations on any of its versions, with their labels. */
+function regionsOn(batch: CaptureSnapshotDto, file: MediaSnapshotDto['evidence'][number]) {
+  const versions = new Set((file.versions ?? []).map((version) => version.id))
+  return batch.evidence_observations
+    .filter((item) => item.status === 'active' && versions.has(item.evidence_version_id))
+    .map((item, index) => ({ id: item.id, label: regionLabel(item.readings, index), item }))
+}
+
+/** The regions the Map draws, each by a name no other has. */
+export function drawnRegionNames(
+  batch: CaptureSnapshotDto,
+  evidence: MediaSnapshotDto['evidence'] = [],
+) {
+  return distinctNames(evidence.flatMap((file) => regionsOn(batch, file)))
 }
 
 /** A drawn connector: solid where the file shows the lot, dotted where it only supports it. */
@@ -101,21 +120,20 @@ export function reviewMap(
   const active = new Set(lots.map((lot) => lot.id))
   const observations = batch.evidence_observations.filter((item) => item.status === 'active')
 
-  const regionsOf = (file: MediaSnapshotDto['evidence'][number]): MapRegion[] => {
-    const versions = new Set((file.versions ?? []).map((version) => version.id))
-    return observations
-      .filter((item) => versions.has(item.evidence_version_id))
-      .map((item, index) => ({
-        id: item.id,
-        label: regionLabel(item.readings, index),
-        lotId:
-          item.lot_id !== null && item.lot_id !== undefined && active.has(item.lot_id)
-            ? item.lot_id
-            : null,
-        kind: item.region.kind,
-        ...(item.same_item_as ? { sameItemAs: item.same_item_as } : {}),
-      }))
-  }
+  const regionNames = drawnRegionNames(batch, evidence)
+
+  const regionsOf = (file: MediaSnapshotDto['evidence'][number]): MapRegion[] =>
+    regionsOn(batch, file).map(({ id, label, item }) => ({
+      id,
+      label,
+      name: regionNames.get(id) ?? label,
+      lotId:
+        item.lot_id !== null && item.lot_id !== undefined && active.has(item.lot_id)
+          ? item.lot_id
+          : null,
+      kind: item.region.kind,
+      ...(item.same_item_as ? { sameItemAs: item.same_item_as } : {}),
+    }))
 
   const names = evidenceDisplayNames(evidence, removed)
   const files: MapFile[] = evidence.map((file) => {

@@ -1,4 +1,4 @@
-import type { MediaEditDto, RevisionChangeDto } from '@invimport/contracts'
+import type { RevisionChangeDto } from '@invimport/contracts'
 import { runs } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { acknowledgeSessionInbox } from '#/agents/tools/inbox.service.ts'
@@ -8,7 +8,7 @@ import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { isLeadEvidence } from '#/media/lead-evidence.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { markFetched } from '#test/support/fetched-media.ts'
-import { mediaEditor } from '#test/support/media-removal.ts'
+import { mediaEditor, type UnconfirmedChange } from '#test/support/media-removal.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
@@ -103,7 +103,7 @@ async function leadWorld(fixture: Fixture, labels: readonly string[]) {
     return { last, gone }
   }
 
-  const change = async (made: MediaEditDto['change']) => {
+  const change = async (made: UnconfirmedChange) => {
     const next = await media.edit(made, { revision: shown.revision })
     if ('refused' in next) {
       throw new Error(`media_edit_refused:${next.refused}`)

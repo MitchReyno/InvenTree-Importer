@@ -1,12 +1,12 @@
 /** Raising flags and blocking questions as sessions do, and what Review's material then says. */
 import { randomUUID } from 'node:crypto'
 import { transaction } from '#/db/database.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from './previewed-commands.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import type { LotFlagsDto } from '@invimport/contracts'
 
-import { snapshotOf } from './batch-routes.ts'
+import { snapshotOf, type BatchHttp } from './batch-routes.ts'
 import type { Batch } from './lot-pipeline.ts'
 
 export const suggestion = (
@@ -55,13 +55,20 @@ export function resolve(
   return batch.fixture.http(`/batches/${batch.batchId}/flags/${flagId}/resolution`, body, key)
 }
 
+type ReviewConfig = Parameters<typeof previewedCommands>[1]
+
 /** The operator splits the lot in two, which retires it. */
-export async function splitLot(batch: Batch, lotId: string) {
+export async function splitLot(
+  batch: {
+    fixture: BatchHttp & { db: Pick<Batch['fixture']['db'], 'pool'>; config: ReviewConfig }
+    batchId: string
+  },
+  lotId: string,
+) {
   const { fixture, batchId } = batch
   const current = await snapshotOf(fixture, batchId)
-  return operatorReviewService(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+  return previewedCommands(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
     expected_revision: current.revision,
-    preview: false,
     change: {
       kind: 'split_lot',
       lot_id: lotId,
