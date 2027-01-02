@@ -22,7 +22,7 @@ import { orderRun } from '#test/support/order-run.ts'
 import {
   batchLotRounds,
   lotRounds,
-  plansSamePlace,
+  plansSameStep,
   preparedAgain,
   type LotRounds,
 } from './round-outcomes.service.ts'
@@ -149,12 +149,12 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
 }
 
 describe('round-outcomes.service', () => {
-  test('a later round plans for the same place whatever it puts there, and a file wherever it goes', () => {
+  test('a later round plans the same step whatever its value, and a file wherever it goes', () => {
     const { plan: change } = changesPlan([parameterChange()])
     const [{ kind, operationKey }] = change.effects
     const { plan: others } = changesPlan([supplierPartAddition()])
-    assert.isTrue(plansSamePlace(change, { kind, operationKey }, structuredClone(change)))
-    assert.isFalse(plansSamePlace(change, { kind, operationKey }, others))
+    assert.isTrue(plansSameStep(change, { kind, operationKey }, structuredClone(change)))
+    assert.isFalse(plansSameStep(change, { kind, operationKey }, others))
 
     const { plan: sheets } = datasheetPlan('held')
     const sheet = sheets.effects.find((effect) => effect.kind === 'manufacturer_datasheet')!
@@ -166,16 +166,16 @@ describe('round-outcomes.service', () => {
         manufacturerPart: { pk: '99' },
       })),
     })
-    assert.isTrue(plansSamePlace(sheets, sheet, onAnother()))
-    assert.isFalse(plansSamePlace(sheets, sheet, onAnother(BOOK)))
+    assert.isTrue(plansSameStep(sheets, sheet, onAnother()))
+    assert.isFalse(plansSameStep(sheets, sheet, onAnother(BOOK)))
 
     const { plan: files } = newRecordsPlan()
     const upload = files.effects.find((effect) => effect.kind === 'part_attachment')!
     const moved = { ...files, effects: [{ ...upload, operationKey: 'another place' }] }
-    assert.isTrue(plansSamePlace(files, upload, moved))
+    assert.isTrue(plansSameStep(files, upload, moved))
     const input = { ...upload.input, blob_sha256: 'e'.repeat(64) }
     const replaced = { ...files, effects: [{ ...upload, operationKey: 'another place', input }] }
-    assert.isFalse(plansSamePlace(files, upload, replaced))
+    assert.isFalse(plansSameStep(files, upload, replaced))
   })
 
   test('stock goes once any round finds its Part deleted, and its lot stays claimed', async () => {

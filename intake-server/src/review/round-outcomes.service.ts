@@ -440,12 +440,11 @@ async function madeDrafts(
 }
 
 /**
- * Whether a later round planned for the place a step was for, whatever it put there, as long as it
- * was for the same Part of the batch: two of those can be one Part in InvenTree. A key names
- * that place without its value, but leaves out which Part or manufacturer part a file has become
- * one of. What InvenTree has there by now isn't known here, so no lot is offered the step.
+ * Whether a later plan has the same kind of step at the same place for the same Part of the batch,
+ * as a key says, whatever its value. A file's key also names where it goes, which may have changed,
+ * so a file is found by its bytes. What InvenTree has by now isn't read here.
  */
-export function plansSamePlace(
+export function plansSameStep(
   plan: EffectsPlan,
   state: Pick<SupportedState, 'operationKey' | 'kind'>,
   later: EffectsPlan,
@@ -581,7 +580,7 @@ export async function preparedAgain(
     const isTaken =
       Boolean(own?.live) ||
       besideMadePages(plan, states, state) ||
-      later.some((claim) => plansSamePlace(plan, state, claim.plan))
+      later.some((claim) => plansSameStep(plan, state, claim.plan))
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
     found.push({
       state,
