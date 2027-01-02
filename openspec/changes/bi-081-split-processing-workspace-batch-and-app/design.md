@@ -8,7 +8,7 @@ Nontrivial: each file mixes state owners whose timing (render order, Effect orde
 
 ## Goals and constraints
 
-- Each of the three components keeps its props and the markup it renders, so every test that mounts them is unchanged.
+- Each of the three components keeps its props and the markup it renders, so every existing test case that mounts them is unchanged.
 - No behaviour change:
   - the same requests at the same moments, focus moves and dirty-guard reports;
   - the same hooks in the same order, so the same Effects run in the same order with the same dependencies.

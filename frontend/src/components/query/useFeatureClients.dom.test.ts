@@ -38,12 +38,25 @@ test('a configured bootstrap gives every feature its client, and media only wher
     targetContextId: bootstrapReply().target_context_id,
     historyId: fixtureHistory,
   })
-  const { media, ...others } = plain.apiClients
-  expect(media).toBeUndefined()
-  expect(Object.values(others).every((client) => client !== undefined)).toBe(true)
+  const features = {
+    agents: expect.any(Object),
+    attention: expect.any(Object),
+    batchDefaults: expect.any(Object),
+    catalogue: expect.any(Object),
+    operator: expect.any(Object),
+    processing: expect.any(Object),
+    records: expect.any(Object),
+  }
+  expect(plain).toMatchObject({
+    client: { read: expect.any(Function) },
+    agents: expect.any(Object),
+    manual: expect.any(Object),
+    header: expect.any(Object),
+  })
+  expect(plain.apiClients).toEqual({ ...features, media: undefined })
 
   const withMedia = mount(bootstrapReply({ media_enabled: true })).result.current
-  expect(withMedia.apiClients.media).toBeDefined()
+  expect(withMedia.apiClients).toEqual({ ...features, media: expect.any(Object) })
 })
 
 test('clients are kept while nothing changes, and those of an earlier history can no longer send', async () => {
