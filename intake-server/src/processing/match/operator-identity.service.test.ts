@@ -346,75 +346,44 @@ describe('operator-identity.service', () => {
     )
   })
 
-  test('a lot Examine once identified is merged as before, as its keys may be Examine’s', async () => {
-    for (const examined of [false, true]) {
-      const lot = operatorLotStore(undefined, examined)
-      await lot.move()
-      await lot.draft({ mpn: EARLIER })
-      await lot.research({ mpn: EARLIER, maker: 'Yageo' })
-      await lot.fillGaps()
-      const closer = await lot.research({ mpn: MPN, maker: 'Yageo' })
-      assert.strictEqual(closer.outcome, examined ? 'merges' : 'asks')
-      assert.strictEqual((await lot.part()).mpn, examined ? MPN : EARLIER)
-    }
-  })
-
   test('no closer reading from before overrides the operator once the later one goes stale', async () => {
-    for (const examined of [false, true]) {
-      const lot = operatorLotStore(undefined, examined)
-      await lot.move()
-      await lot.research({ mpn: EARLIER, maker: 'Yageo' })
-      await lot.research({ mpn: MPN, maker: 'Yageo' })
-      const again = await lot.research({ mpn: EARLIER, maker: 'Yageo' })
-      assert.ok(again.outcome === 'merges')
-      await lot.draft({ mpn: EARLIER })
-      await lot.goesStale(again.id)
-      assert.deepEqual(await lot.part(), { mpn: EARLIER, maker: 'Yageo' })
-      // The merge protects a lot Examine never identified, so nothing else has to go.
-      assert.lengthOf(lot.amendments(), examined ? 0 : 2)
-    }
+    const lot = operatorLotStore()
+    await lot.move()
+    await lot.research({ mpn: EARLIER, maker: 'Yageo' })
+    await lot.research({ mpn: MPN, maker: 'Yageo' })
+    const again = await lot.research({ mpn: EARLIER, maker: 'Yageo' })
+    assert.ok(again.outcome === 'merges')
+    await lot.draft({ mpn: EARLIER })
+    await lot.goesStale(again.id)
+    assert.deepEqual(await lot.part(), { mpn: EARLIER, maker: 'Yageo' })
+    assert.lengthOf(lot.amendments(), 2)
   })
 
   test('nor when Research named another maker that agrees with the operator’s', async () => {
-    for (const examined of [false, true]) {
-      const lot = operatorLotStore(undefined, examined)
-      const maker = 'National Instruments'
-      await lot.move()
-      await lot.research({ mpn: EARLIER, maker })
-      await lot.research({ mpn: MPN, maker })
-      const again = await lot.research({ mpn: EARLIER, maker })
-      assert.ok(again.outcome === 'merges')
-      await lot.draft({ mpn: EARLIER, from: maker })
-      await lot.research({ maker: 'National Semiconductor' })
-      await lot.goesStale(again.id)
-      assert.strictEqual((await lot.part()).mpn, EARLIER)
-    }
-  })
-
-  test('findings on a lot Examine once identified stay only while its search keys do', async () => {
-    const lot = operatorLotStore(undefined, true)
+    const lot = operatorLotStore()
+    const maker = 'National Instruments'
     await lot.move()
-    const read = await lot.research({ mpn: MPN, maker: 'New Maker', ipn: 'IPN-9' })
-    assert.ok(read.outcome === 'merges')
-    await lot.draft({ mpn: MPN, by: 'New Maker' })
-    assert.deepEqual(lot.amendments(), [read.id])
-    await lot.draft({ mpn: MPN, by: 'New Maker', sku: 'SHOP-22K' })
-    assert.isEmpty(lot.amendments())
+    await lot.research({ mpn: EARLIER, maker })
+    await lot.research({ mpn: MPN, maker })
+    const again = await lot.research({ mpn: EARLIER, maker })
+    assert.ok(again.outcome === 'merges')
+    await lot.draft({ mpn: EARLIER, from: maker })
+    await lot.research({ maker: 'National Semiconductor' })
+    await lot.goesStale(again.id)
+    assert.strictEqual((await lot.part()).mpn, EARLIER)
   })
 
   test('a reading that goes stale takes no current one with it, nor the decision', async () => {
-    for (const examined of [false, true]) {
-      const lot = operatorLotStore(undefined, examined)
-      await lot.move()
-      await lot.draft({ mpn: MPN, from: 'National Instruments' })
-      const reading = { mpn: MPN, maker: 'National Semiconductor', ipn: 'IPN-9' }
-      const [first, second] = [await lot.research(reading), await lot.research(reading)]
-      assert.ok(first.outcome === 'merges' && second.outcome === 'merges')
-      await lot.newPart()
-      await lot.goesStale(first.id)
-      assert.deepEqual(lot.amendments(), [second.id])
-      assert.isTrue(lot.stands())
-    }
+    const lot = operatorLotStore()
+    await lot.move()
+    await lot.draft({ mpn: MPN, from: 'National Instruments' })
+    const reading = { mpn: MPN, maker: 'National Semiconductor', ipn: 'IPN-9' }
+    const [first, second] = [await lot.research(reading), await lot.research(reading)]
+    assert.ok(first.outcome === 'merges' && second.outcome === 'merges')
+    await lot.newPart()
+    await lot.goesStale(first.id)
+    assert.deepEqual(lot.amendments(), [second.id])
+    assert.isTrue(lot.stands())
   })
 
   test('no maker that only agrees replaces one the operator gave a lot Examine identified', async () => {
@@ -448,6 +417,22 @@ describe('operator-identity.service', () => {
     assert.deepEqual(lot.identity(), { kind: 'operator', revision: '1', amendments: [ipn] })
     assert.deepEqual(await lot.own(), [`Yageo ${MPN}`])
     assert.include(JSON.stringify(lot.keys()), 'IPN-9')
+  })
+
+  test('an MPN the operator confirmed stays the lot’s when only an alias of Examine’s still gives it', async () => {
+    const lot = operatorLotStore(undefined, 'now')
+    await lot.examine('', 'Yageo', MPN)
+    await lot.settle()
+    const read = await lot.research({ mpn: MPN, maker: 'Yageo' })
+    assert.ok(read.outcome === 'merges')
+    await lot.settle()
+    await lot.draft({ mpn: MPN })
+    await lot.settle()
+    assert.strictEqual(lot.identity().kind, 'examine')
+    await lot.goesStale(read.id)
+    await lot.settle()
+    assert.isEmpty(lot.amendments())
+    assert.deepEqual(await lot.part(), { mpn: MPN, maker: 'Yageo' })
   })
 
   test('on an existing Part, a closer MPN than a corrected one is asked about', async () => {

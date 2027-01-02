@@ -1,15 +1,20 @@
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { sameValue, type CaptureSnapshotDto } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
 import { categoryChoices } from '#/records/catalogue-drafts'
+import { specOf } from '#/records/model'
 import { Link, Small } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { Input, Label } from '#/forms'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
+type Subject = { partId: string } | { lotIds: readonly string[] }
+
 type Props = {
   batch: CaptureSnapshotDto
+  /** The batch as last read, which `batch` can be behind once the form is kept as it was. */
+  latest: CaptureSnapshotDto
   /** The Part with no spec, or for an agent-made lot with no Part, the lots the new one is for. */
-  subject: { partId: string } | { lotIds: readonly string[] }
+  subject: Subject
   /** The proposed start, which prefills the form. */
   proposed?: { name: string; categoryId?: string }
   save: Save
@@ -17,14 +22,36 @@ type Props = {
   report: (dirty: boolean) => void
 }
 
+/** What the Part started for each of `subject` holds, or null for one without a new Part. */
+function startedFor(batch: CaptureSnapshotDto, subject: Subject) {
+  if ('partId' in subject) {
+    return [specOf(batch, subject.partId)]
+  }
+  return subject.lotIds.map((lotId) => {
+    const partId = batch.lots.find((lot) => lot.id === lotId)?.part_subject_id
+    return partId ? specOf(batch, partId) : null
+  })
+}
+
 /** A Part with no spec: choose an existing Part, or start a new one from a name and category. */
-export function PartDecision({ batch, subject, proposed, save, disabled, report }: Props) {
+export function PartDecision({ batch, latest, subject, proposed, save, disabled, report }: Props) {
+  const categoryOf = (value: string) =>
+    categoryChoices(batch).find((item) => item.value === value)?.reference
+
   const [draft, setDraft, , reset, { reading, setReading }] = useDraft(
     { name: proposed?.name ?? '', category: proposed?.categoryId ?? '' },
     report,
+    // The answer to a start can be lost, and the Part then shows up in the next read.
+    ({ name, category }) =>
+      startedFor(latest, subject).every(
+        (spec) =>
+          spec !== null &&
+          spec.name === name.trim() &&
+          sameValue(spec.category, categoryOf(category)),
+      ),
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const category = categoryChoices(batch).find((item) => item.value === draft.category)
+  const category = categoryOf(draft.category)
   return (
     <>
       <Small>
@@ -72,7 +99,7 @@ export function PartDecision({ batch, subject, proposed, save, disabled, report 
           }
           const spec = {
             name: draft.name.trim(),
-            category: category.reference,
+            category,
             parameters: [],
             manufacturer: null,
             supplier: null,

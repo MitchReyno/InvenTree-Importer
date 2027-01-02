@@ -16,6 +16,7 @@ import { ENDED_SESSIONS } from '#/processing/source'
 import { clearDrafts } from '#/processing/pending-messages'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
+import { useFocusOnLeaving } from '#/navigation/focus-after'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { recordForKey } from '#/records/catalogue-drafts'
 import { forgetSent, sentKey } from '#/records/sent-answers'
@@ -168,6 +169,7 @@ export function RecordsStage({
   }
   const dropped = !found && chosenKey === lastOpen.key && drafts.dirty ? lastOpen.record : null
   const selected = found ?? dropped
+  const { ref: detail } = useFocusOnLeaving(list)
   const wasDropped = useRef(false)
   useEffect(() => {
     // Discarding its last change closes a dropped record, and the button pressed goes with it.
@@ -484,7 +486,7 @@ export function RecordsStage({
                   >
                     {dropped.label} isn’t one of this batch’s records any more. It is shown as it
                     was last read, and nothing in it can be saved. Copy any unsaved change you still
-                    need, since loading current values may drop it.
+                    need before you discard it.
                     {blocked && ' Discard its changes before opening another record.'}
                   </Banner>
                 </div>
@@ -515,75 +517,75 @@ export function RecordsStage({
                   reportFor={drafts.forSource}
                 />
               )}
-              {selected && (
-                <RecordNav aria-label="Record">
-                  <Link href={batchHref(batch.id, { tab: 'review', view: 'records' })}>
-                    Records
-                  </Link>
-                  <span aria-hidden="true">›</span>
-                  <span>{TYPE_LABELS[type]}</span>
-                  <span aria-hidden="true">›</span>
-                  <strong>{selected.label}</strong>
-                  <Steps>
-                    {(() => {
-                      const index = shown.findIndex((record) => record.key === selected.key)
-                      const previous = index > 0 ? shown[index - 1] : undefined
-                      const next = index >= 0 ? shown[index + 1] : undefined
-                      return (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={!previous}
-                            aria-label={`Previous record${previous ? `: ${previous.label}` : ''}`}
-                            onClick={() => previous && choose(type, previous.key)}
-                          >
-                            ‹
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={!next}
-                            aria-label={`Next record${next ? `: ${next.label}` : ''}`}
-                            onClick={() => next && choose(type, next.key)}
-                          >
-                            ›
-                          </Button>
-                        </>
-                      )
-                    })()}
-                  </Steps>
-                </RecordNav>
-              )}
               {selected ? (
-                <RecordDetail
-                  key={`${selected.key}:${discards}:${discarded}`}
-                  batch={batch}
-                  record={selected}
-                  records={records.records}
-                  save={save}
-                  disabled={disabled || dropped !== null}
-                  dropped={dropped !== null}
-                  reportFor={drafts.forSource}
-                  dirty={drafts.dirty}
-                  ask={askFor(selected)}
-                  questions={fieldQuestions}
-                  // The server refuses to read a Part the batch no longer uses.
-                  readPart={
-                    displayOnly || fromSnapshot || dropped ? undefined : client?.existingPart
-                  }
-                  readBoughtAs={
-                    displayOnly || fromSnapshot || dropped ? undefined : client?.boughtAs
-                  }
-                  titleRef={title}
-                  rounds={rounds}
-                  // A new location's path comes from its parent's existing values.
-                  existing={
-                    (selected.mapped || selected.type === 'location') && client?.existingLookup
-                      ? existing
-                      : undefined
-                  }
-                />
+                <Shown ref={detail}>
+                  <RecordNav aria-label="Record">
+                    <Link href={batchHref(batch.id, { tab: 'review', view: 'records' })}>
+                      Records
+                    </Link>
+                    <span aria-hidden="true">›</span>
+                    <span>{TYPE_LABELS[type]}</span>
+                    <span aria-hidden="true">›</span>
+                    <strong>{selected.label}</strong>
+                    <Steps>
+                      {(() => {
+                        const index = shown.findIndex((record) => record.key === selected.key)
+                        const previous = index > 0 ? shown[index - 1] : undefined
+                        const next = index >= 0 ? shown[index + 1] : undefined
+                        return (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={!previous}
+                              aria-label={`Previous record${previous ? `: ${previous.label}` : ''}`}
+                              onClick={() => previous && choose(type, previous.key)}
+                            >
+                              ‹
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={!next}
+                              aria-label={`Next record${next ? `: ${next.label}` : ''}`}
+                              onClick={() => next && choose(type, next.key)}
+                            >
+                              ›
+                            </Button>
+                          </>
+                        )
+                      })()}
+                    </Steps>
+                  </RecordNav>
+                  <RecordDetail
+                    key={`${selected.key}:${discards}:${discarded}`}
+                    batch={batch}
+                    record={selected}
+                    records={records.records}
+                    save={save}
+                    disabled={disabled || dropped !== null}
+                    dropped={dropped !== null}
+                    reportFor={drafts.forSource}
+                    dirty={drafts.dirty}
+                    ask={askFor(selected)}
+                    questions={fieldQuestions}
+                    // The server refuses to read a Part or a lot the batch no longer uses.
+                    readPart={
+                      displayOnly || fromSnapshot || dropped ? undefined : client?.existingPart
+                    }
+                    readBoughtAs={
+                      displayOnly || fromSnapshot || dropped ? undefined : client?.boughtAs
+                    }
+                    titleRef={title}
+                    rounds={rounds}
+                    // A new location's path comes from its parent's existing values.
+                    existing={
+                      (selected.mapped || selected.type === 'location') && client?.existingLookup
+                        ? existing
+                        : undefined
+                    }
+                  />
+                </Shown>
               ) : (
                 <Empty>Choose a record to see its values and who set them.</Empty>
               )}
@@ -744,6 +746,11 @@ const RecordButton = styled.button`
     border-radius: ${radius.btn};
   }
 `
+/** Only tells where the focus is when the record goes, so it is laid out as part of the page. */
+const Shown = styled.div`
+  display: contents;
+`
+
 /** An empty state sits in a muted card, never as bare text beside the columns. */
 const Empty = styled.p`
   margin: 0;

@@ -1,0 +1,13 @@
+schema: bench-intake
+created: 2027-01-02
+x-planning:
+  type: Fix
+  priority: Medium
+  size: M
+  decision: In progress
+  prerequisites: []
+  conditions: None.
+  intent: Another tab or session can take away what a form edits, and unsaved
+    work in it is then lost, or an empty form stays. Keep a form exactly while
+    it has unsaved work, and say why it can't be saved.
+  evidence: "Known issues #1427 and #1476."

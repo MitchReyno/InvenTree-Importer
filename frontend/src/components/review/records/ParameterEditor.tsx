@@ -28,7 +28,8 @@ type Props = {
 
 const trimmed = (value: string) => value.trim()
 
-const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
+/** What a parameter is called, by its template. */
+export const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
   specReferenceLabel(batch, parameter.template) ?? 'A template no longer in this batch'
 
 /** The record a parameter is, by its template's PK or draft identity. */
@@ -46,6 +47,15 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
   const { saving } = useRecordSaving()
   const name = templateLabel(batch, parameter)
   const target = parameterTarget(partId, parameter.template)
+
+  async function remove() {
+    const operation = { op: 'remove_parameter' as const, base: parameter }
+    // A removed parameter takes what was typed for it.
+    if (await send({ kind: 'record', target, operation })) {
+      draft.reset()
+    }
+  }
+
   return (
     <>
       <Label>
@@ -92,13 +102,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
           size="sm"
           variant="ghost"
           disabled={disabled || busy || saving}
-          onClick={() =>
-            void send({
-              kind: 'record',
-              target,
-              operation: { op: 'remove_parameter', base: parameter },
-            })
-          }
+          onClick={() => void remove()}
         >
           Remove {name}
         </Button>

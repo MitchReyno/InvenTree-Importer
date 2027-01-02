@@ -223,7 +223,7 @@ export function operatorFields(operatorKeys: readonly MatchKeyDto[]): MergedIden
  * A lot's merged identity: Examine's base (or the operator's identifiers), then each applied
  * amendment in order. An amendment's MPN or manufacturer takes that field over, keeping its own
  * source, but never puts another value over one `held` has: another MPN is then an alias, and
- * their manufacturer stays the lot's (`withHeldMaker`).
+ * theirs stay the lot's (`withHeld`).
  * Aliases accumulate. Each field names the stage and proposal it came from.
  */
 export function mergeIdentity(
@@ -247,21 +247,26 @@ const allowsMaker = (held: readonly MatchKeyDto[], maker: string | undefined) =>
   )
 
 /**
- * The merged fields with the operator's manufacturer as the lot's, which is the first one: whoever
- * names that company, or else the operator's own in place of every other.
+ * The merged fields with the operator's MPN and manufacturer as the lot's, which are the first of
+ * each: whoever gives that one, or else the operator's own in place of every other.
  */
-function withHeldMaker(fields: MergedIdentityFieldDto[], held: readonly MatchKeyDto[]) {
-  const own = operatorFields(held).filter((field) => field.field === 'manufacturer')
-  if (!own.length) {
-    return fields
+function withHeld(fields: MergedIdentityFieldDto[], held: readonly MatchKeyDto[]) {
+  const own = operatorFields(held)
+
+  const theirs = (name: 'mpn' | 'manufacturer') => {
+    const all = fields.filter(({ field }) => field === name)
+    const given = own.filter(({ field }) => field === name)
+    const allows = name === 'mpn' ? allowsMpn : allowsMaker
+    const same = all.filter(({ value }) => allows(held, value))
+    return given.length && !same.length
+      ? given
+      : [...same, ...all.filter((field) => !same.includes(field))]
   }
-  const makers = fields.filter((field) => field.field === 'manufacturer')
-  const same = makers.filter((field) => allowsMaker(held, field.value))
-  const others = makers.filter((field) => !same.includes(field))
+
   return [
-    ...fields.filter((field) => field.field === 'mpn'),
-    ...(same.length ? [...same, ...others] : own),
-    ...fields.filter((field) => !['mpn', 'manufacturer'].includes(field.field)),
+    ...theirs('mpn'),
+    ...theirs('manufacturer'),
+    ...fields.filter(({ field }) => !['mpn', 'manufacturer'].includes(field)),
   ]
 }
 
@@ -305,7 +310,7 @@ function mergedFields(
       }
     }
   }
-  return withHeldMaker(fields, held)
+  return withHeld(fields, held)
 }
 
 /**

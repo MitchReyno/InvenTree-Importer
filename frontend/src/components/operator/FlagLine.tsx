@@ -19,6 +19,8 @@ type Props = {
   name: string
   /** Still open by the latest read; a line with something unsent stays when it isn't. */
   open: boolean
+  /** Nothing can be sent from here, not even again. */
+  closed: boolean
   /** Whether the batch takes changes at all. */
   canSettle: boolean
   /** Why settling waits, such as a read still landing. */
@@ -42,6 +44,7 @@ export function FlagLine({
   flag,
   name,
   open,
+  closed,
   canSettle,
   waitReason,
   readyNow,
@@ -138,9 +141,11 @@ export function FlagLine({
   const failure = command.failure && (
     <div role="alert">
       <Banner tone="bad">
-        {command.failure.kind === 'uncertain'
-          ? 'This may not have been saved. Try again: it can’t be applied twice.'
-          : command.message}
+        {command.failure.kind !== 'uncertain'
+          ? command.message
+          : closed
+            ? 'This may not have been saved, and it can’t be sent again from here.'
+            : 'This may not have been saved. Try again: it can’t be applied twice.'}
       </Banner>
     </div>
   )
@@ -152,7 +157,7 @@ export function FlagLine({
       busy={command.busy}
       reasonDisplay="quiet"
       disabledReason={command.pending || command.busy ? undefined : waitReason}
-      disabled={command.pending ? command.boundary : problem && (!open || !reason.trim())}
+      disabled={command.pending ? command.boundary || closed : problem && (!open || !reason.trim())}
       aria-describedby={problem ? undefined : textId}
       onClick={retrying ? () => void settle(() => command.retry()) : submit}
     >
@@ -203,6 +208,8 @@ export function FlagLine({
               autoFocus
               value={reason}
               maxLength={FLAG_TEXT_MAX_CHARACTERS}
+              // Not disabled, which would take the focus from a reason being typed.
+              readOnly={!open}
               disabled={command.pending || command.busy}
               onChange={(event) => type(event.target.value)}
             />
@@ -210,7 +217,7 @@ export function FlagLine({
           {failure}
           {!open && !command.pending && (
             <Small role="status">
-              This problem is no longer open, so your reason can’t be sent.
+              This problem can’t be resolved here any more, so your reason can’t be sent.
             </Small>
           )}
           <Actions>

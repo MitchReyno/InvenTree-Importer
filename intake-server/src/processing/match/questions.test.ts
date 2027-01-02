@@ -1,4 +1,4 @@
-import { validate, type MatchCandidateDto } from '@invimport/contracts'
+import { validate, type MatchCandidateDto, type MatchKeyDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { lotCandidate, partCandidate } from '#test/support/match-results.ts'
@@ -152,6 +152,17 @@ describe('questions', () => {
     for (const kind of ['candidates', 'unresolved', 'target_lost', 'conflict'] as const) {
       assert.isTrue(other(kind), kind)
     }
+  })
+
+  test('a lost Part with nothing to search with says so, and what a lot without photos can do', () => {
+    const lost = (keys: MatchKeyDto[]) =>
+      matchQuestion('target_lost', 'Packet A', { keys, candidates: [], notes: [] }).reason
+
+    assert.include(lost([]), 'If the lot has no photos')
+    assert.include(
+      lost([{ kind: 'mpn', mpn: 'RC0603', manufacturer: 'Yageo' }]),
+      'found no candidates',
+    )
   })
 
   test('the title says how sure Match is, and of how many', () => {
