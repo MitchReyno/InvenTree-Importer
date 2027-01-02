@@ -70,7 +70,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.2 RED then GREEN: add the picker and use it in the three forms.
 
-- [ ] 2.3 Check by keyboard in a headless browser, record the demo and time the changed tests.
+- [x] 2.3 Check by keyboard in a headless browser, record the demo and time the changed tests.
 
 ## 3. Sync specs and archive
 
