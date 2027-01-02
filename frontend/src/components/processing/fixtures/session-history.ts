@@ -585,6 +585,8 @@ function examineHistory(ids: Ids, answer: Entry | undefined): SessionHistoryDto 
     } as Entry['details'], [
       { kind: 'question', question_id: ids.id(45), label: 'About the 10 kΩ packets' },
       { kind: 'lot', lot_id: ids.lot(1), label: '10 kΩ resistor 0603 — packet A' },
+        // A live lot links to the map too (`lotLinks` in `history-entries.service.ts`).
+        { kind: 'map', lot_id: ids.lot(1) },
     ]),
     step(5, 14, 'Formed 10 kΩ resistor 0603, packet B'),
     agentEntry(attemptId, 1, 4, 13, 'Replied: Thanks, I’ll keep them apart.', {

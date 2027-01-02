@@ -12,7 +12,9 @@ type QuestionCardProps = {
   /** The assumption the agent is working with until the operator answers. */
   assumption?: string
   closeups?: Closeup[]
-  /** The agent's pictures, first in the card's body. */
+  /** What the question is about, across the card's width, such as Match's candidates. */
+  details?: ReactNode
+  /** The agent's pictures, beside the answer where the card is wide enough. */
   pictures?: ReactNode
   answer: ReactNode
   secondary?: ReactNode
@@ -24,6 +26,7 @@ export function QuestionCard({
   why,
   assumption,
   closeups = [],
+  details,
   pictures,
   answer,
   secondary,
@@ -37,6 +40,7 @@ export function QuestionCard({
       </Question>
       <Why>{why}</Why>
       <Body>
+        {details && <Details>{details}</Details>}
         {pictures && <Pictures data-pictures>{pictures}</Pictures>}
         <Answer>
           {closeups.length > 0 && (
@@ -119,6 +123,14 @@ const Body = styled.div`
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: start;
     }
+  }
+`
+
+const Details = styled.div`
+  grid-column: 1 / -1;
+  min-width: 0;
+  &:empty {
+    display: none;
   }
 `
 

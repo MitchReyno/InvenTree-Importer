@@ -39,7 +39,9 @@ export type SteppedAnswerFormProps<Input> = {
   disabled: boolean
   readOnly: boolean
   captureHref?: string
-  /** Shown above the answer: an agent's pictures, or Match's candidates. */
+  /** Shown above the answer across the card, such as Match's candidates. */
+  details?: ReactNode
+  /** An agent's pictures, beside the answer where there is room. */
   pictures?: ReactNode
   label: string
   blockedReason?: string
@@ -82,6 +84,7 @@ export function SteppedAnswerForm<Input>({
   disabled,
   readOnly,
   captureHref,
+  details,
   pictures,
   label,
   blockedReason,
@@ -238,6 +241,7 @@ export function SteppedAnswerForm<Input>({
         }
         question={stepped && current ? current.prompt : view.title}
         why={view.reason}
+        details={details}
         pictures={pictures}
         assumption={current?.assumption ? assumptionText(current.assumption) : undefined}
         answer={
