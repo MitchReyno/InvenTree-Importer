@@ -13012,6 +13012,10 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "number";
+                suggestions?: {
+                    value: string;
+                    detail?: string;
+                }[];
             } | {
                 /** @constant */
                 kind: "text";

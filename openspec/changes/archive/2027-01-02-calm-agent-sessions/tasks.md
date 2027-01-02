@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `calm-agent-sessions`.
-- Related changes: [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md).
+- Related changes: [bi-028-push-agent-activity-live](../../bi-028-push-agent-activity-live/proposal.md).
 - Artifacts: [proposal](proposal.md), [design](design.md), [spec delta](specs/processing-workspace/spec.md).
 - Reuse decision: extend the existing history read and rows.
 
@@ -55,14 +55,14 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-C.
 
-- [ ] 3.1 Add the spec delta for fixed quantity answers.
+- [x] 3.1 Add the spec delta for fixed quantity answers.
 
-- [ ] 3.2 Let a number step carry suggested values, and guide agents to give them.
+- [x] 3.2 Let a number step carry suggested values, and guide agents to give them.
 
-- [ ] 3.3 Show the question once, with its answer beside its picture.
+- [x] 3.3 Show the question once, with its answer beside its picture.
 
 ## 4. Sync and archive
 
 - PR delivery: PR-Z.
 
-- [ ] 4.1 Sync the delta into the main specs, validate strictly and archive the change.
+- [x] 4.1 Sync the delta into the main specs, validate strictly and archive the change.

@@ -105,6 +105,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.4 RED then GREEN: refuse an edit to a new record that the settings wouldn't use, in contracts and on the server, so that the merge is always asked. Run every PostgreSQL file that saves one.
 
+- [x] 3.5 RED then GREEN: compare, send and keep a supplier or location whole, with its new record, and remove the merging of two clients' details. Run the random orders with two new suppliers.
+
 ## 4. The page names what each edit was made from
 
 - PR delivery: PR-C.
@@ -137,7 +139,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.7 Follow the saved values whenever nothing is unsaved, at the same revision too.
 
-- [x] 4.8 RED then GREEN: a conflict over the supplier names the operator's and the saved one, and keeps what was typed.
+- [ ] 4.8 RED then GREEN: a conflict over the supplier or location names each detail that Keep would replace, a logo included, or says that it can't tell yet, and keeps what was typed.
 
 ## 5. Sync specs and archive
 

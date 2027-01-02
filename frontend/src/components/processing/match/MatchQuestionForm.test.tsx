@@ -44,7 +44,10 @@ const addStock = () => screen.getByRole('radio', { name: /Add stock to IC-1/ })
 test('the question shows its candidates, and what an answer changes', () => {
   show()
   expect(screen.getByText('Packet A · Examine')).toBeVisible()
-  expect(screen.getByRole('list', { name: 'Candidates' })).toHaveTextContent('IC-1')
+  const candidates = screen.getByRole('list', { name: 'Candidates' })
+  expect(candidates).toHaveTextContent('IC-1')
+  // Only pictures share a wide card's width with the answer.
+  expect(candidates.closest('[data-pictures]')).toBeNull()
   expect(screen.getByText(/It changes nothing in InvenTree/)).toBeVisible()
 })
 

@@ -532,7 +532,7 @@ An image tool and an ask preview follow the same budget rule as the fetch that p
 
 ### Requirement: Structured session questions
 
-The `ask` tool SHALL take one question: its subject, its reason, the fields it affects and 1–4 steps. Each step SHALL carry a prompt, an answer kind (choice, number or text) and the assumption the agent continues with. A choice step SHALL carry 2–6 options, each with a stable ID, a label of up to 80 characters and an optional detail of up to 160, and whether "Something else" is allowed. A number step SHALL be about one live lot.
+The `ask` tool SHALL take one question: its subject, its reason, the fields it affects and 1–4 steps. Each step SHALL carry a prompt, an answer kind (choice, number or text) and the assumption the agent continues with. A choice step SHALL carry 2–6 options, each with a stable ID, a label of up to 80 characters and an optional detail of up to 160, and whether "Something else" is allowed. A number step SHALL be about one live lot and MAY suggest 1–5 different quantities, most likely first, each with an optional reason of up to 160 characters.
 
 #### Scenario: Valid choice question
 
@@ -542,7 +542,7 @@ The `ask` tool SHALL take one question: its subject, its reason, the fields it a
 
 #### Scenario: Invalid structure
 
-- **GIVEN** an ask with duplicate option IDs, an option label over 80 characters, or a step without an assumption
+- **GIVEN** an ask with duplicate option IDs or suggested quantities, an option label over 80 characters, or a step without an assumption
 - **WHEN** the tool server validates it
 - **THEN** it returns a correctable validation result with issues naming the step and field, and nothing is stored.
 
@@ -2072,7 +2072,7 @@ A field question's assumption SHALL name the agent's value when that value is us
 
 ### Requirement: A field question's step
 
-A field question's values to choose from SHALL be those the field's operator edit accepts: the agent's value as "Keep" when it does, then the alternatives it accepts. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity.
+A field question's values to choose from SHALL be those the field's operator edit accepts: the agent's value as "Keep" when it does, then the alternatives it accepts. With two to six it SHALL be a choice of them, taking a typed answer when the field is the quantity, the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity.
 
 #### Scenario: Nothing to choose from
 

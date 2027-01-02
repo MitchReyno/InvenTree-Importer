@@ -26,6 +26,7 @@ import { CompanyDecision } from './CompanyDecision'
 import { BatchCommandsProvider, WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
+import { ReadsBatch } from '#/test/live-batch'
 import { pickOption } from '#/test/picker'
 import { batch, context, open, partA, partC, readBatch, records } from '#/test/records-stage'
 import {
@@ -67,7 +68,7 @@ function LiveStage({
       return false
     }
     const { specs } = applyRecordChange(current, change)
-    setCurrent({
+    const saved = {
       ...current,
       revision: String(Number(current.revision) + 1),
       parts: current.parts.map((item) =>
@@ -75,12 +76,14 @@ function LiveStage({
           ? { ...item, choice: { mode: 'create', spec: specs.get(item.id)! } }
           : item,
       ),
-    } as CaptureSnapshotDto)
-    return true
+    } as CaptureSnapshotDto
+    setCurrent(saved)
+    return saved
   }
 
   return (
     <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+      <ReadsBatch batch={current} />
       <RecordsStage
         batch={current}
         client={{
@@ -257,10 +260,12 @@ describe('RecordsStage with saves that move the revision', () => {
     await user.type(name, 'Carbon resistor')
     await user.click(screen.getByRole('button', { name: 'Save name' }))
 
-    await waitFor(() => expect(screen.getByLabelText('Name')).toBeDisabled())
+    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeDisabled())
+    // Its edit compares the newest read itself, so it needn't wait for Records.
+    expect(screen.getByLabelText('Name')).toBeEnabled()
     expect(screen.queryByText(/Records may be out of date/)).not.toBeInTheDocument()
     arrive()
-    await waitFor(() => expect(screen.getByLabelText('Name')).toBeEnabled())
+    await waitFor(() => expect(screen.getByLabelText('Composition')).toBeEnabled())
   })
 
   it('ignores an unknown record type in the route', async () => {

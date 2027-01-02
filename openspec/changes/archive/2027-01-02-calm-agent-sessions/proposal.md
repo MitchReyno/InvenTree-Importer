@@ -9,7 +9,7 @@ The operator should see at a glance what an agent did, what it needs from them a
 ## Change identity and linked items
 
 - Canonical change name: `calm-agent-sessions`.
-- Related changes: [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md) changes how the same history is read and refreshed. This change alters only how it is titled, grouped and shown.
+- Related changes: [bi-028-push-agent-activity-live](../../bi-028-push-agent-activity-live/proposal.md) changes how the same history is read and refreshed. This change alters only how it is titled, grouped and shown.
 - The Records, Review, Processing, Capture and Changes designs from the same audit are separate changes.
 
 ## Current behavior and evidence
@@ -37,10 +37,11 @@ None.
 ### Modified capabilities
 
 - `processing-workspace`
+- `processing-agent-sessions`
 
 ## Impact and dependencies
 
-`contracts` gains one optional field on a history entry. The server and frontend ship together. No migration is needed.
+`contracts` gains one optional field on a history entry and one on a number step, which moves the client level to 30. The server and frontend ship together. No migration is needed.
 
 ## Open decisions and assumptions
 

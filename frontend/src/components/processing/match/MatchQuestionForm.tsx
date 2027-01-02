@@ -54,7 +54,7 @@ export function MatchQuestionForm({
         standing={matchStanding(question, current, answeredHere)}
         disabled={disabled}
         readOnly={readOnly}
-        pictures={<MatchQuestionDetails question={question} lot={lot} source={source} />}
+        details={<MatchQuestionDetails question={question} lot={lot} source={source} />}
         label={`Match question: ${question.title}`}
         blockedReason={blockedReason}
         assumptionText={(assumption) => assumption}

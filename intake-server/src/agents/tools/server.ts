@@ -101,7 +101,7 @@ const TOOLS = {
   },
   ask: {
     schema: 'SessionStageAskArgs',
-    description: `${ASK_GUIDANCE} Name the fields it affects, use a number step only for a lot's quantity, and keep working. When an open or answered question already covers the same lot and fields, ask returns that question and its answer instead; name new_evidence or the conflict it settles if yours is different, or replaces for the open question it replaces. Set blocks_approval when the operator must answer before the lot is approved: the question must be about one live lot, and a repeat with it set marks the open question it matches.`,
+    description: `${ASK_GUIDANCE} Name the fields it affects, use a number step only for a lot's quantity, suggesting each count the evidence supports, and keep working. When an open or answered question already covers the same lot and fields, ask returns that question and its answer instead; name new_evidence or the conflict it settles if yours is different, or replaces for the open question it replaces. Set blocks_approval when the operator must answer before the lot is approved: the question must be about one live lot, and a repeat with it set marks the open question it matches.`,
   },
   flag: {
     schema: 'SessionFlagArgs',

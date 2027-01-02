@@ -198,7 +198,7 @@ test('a lost save is sent again as it was, though the defaults it stood on were 
 test('a default the operator changed that was saved since can be taken in place of theirs', async () => {
   const { user, panel } = setup({ read: async () => withCurrency('AUD', '5') })
   const changed = await changedBoth(user, panel)
-  await user.click(within(changed).getByRole('button', { name: 'Take the new value' }))
+  await user.click(within(changed).getByRole('button', { name: 'Use the saved one' }))
   await idle()
   const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
   expect(within(stock).getByRole('textbox', { name: 'Currency' })).toHaveValue('AUD')

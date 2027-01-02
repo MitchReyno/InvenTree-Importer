@@ -99,6 +99,17 @@ describe('asking a stepped question', () => {
           '/steps/0/answer/options/1/id',
         ],
         [
+          'a suggested quantity given twice',
+          stepped(lot, [
+            {
+              ...numberStep,
+              answer: { kind: 'number', suggestions: [{ value: '33' }, { value: '33' }] },
+            },
+          ]),
+          /Step 1 \(left\).*33 twice/,
+          '/steps/0/answer/suggestions/1/value',
+        ],
+        [
           'two number steps',
           stepped(lot, [numberStep, choiceStep, { ...numberStep, id: 'more' }]),
           /Step 3 \(more\)/,

@@ -1,10 +1,10 @@
 import {
   supplierDraft,
   type CaptureAssignedLocationChangeDto,
-  type CaptureEditDto,
   type CaptureLotContextDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
+import type { FormChange } from '#/edits/kinds'
 import type { Snapshot, Quantity, Reference } from './types'
 
 import { linkChoices, referenceChoice } from '#/records/catalogue-drafts'
@@ -121,7 +121,7 @@ export function captureEditorChange(
   selected: string,
   values: CaptureEditorValues,
   names: readonly string[],
-): CaptureEditDto['change'] {
+): FormChange {
   const lot = batch.lots.find((candidate) => candidate.id === selected)
   const part = batch.parts.find((candidate) => candidate.id === selected)
   const { label, quantity, location, choice, partId, text } = values

@@ -2,7 +2,7 @@
 
 ### Requirement: A settings save replaces only what the operator saw
 
-A save from Batch settings SHALL carry only the settings the operator changed, each with the value it replaces. The server SHALL compare that value with the saved one in the save's own transaction, and SHALL refuse the whole save, naming the settings, when any was changed to something else since. A setting already saved as the new value SHALL NOT count as changed. A new supplier or location that a save starts, changes or stops using SHALL be compared in the same way. A save that edits a new supplier or location SHALL also be refused when the settings wouldn't use it afterwards, even if a Part still does.
+A save from Batch settings SHALL carry only the settings the operator changed, each with the value it replaces. The server SHALL compare that value with the saved one in the save's own transaction, and SHALL refuse the whole save, naming the settings, when any was changed to something else since. A setting already saved as the new value SHALL NOT count as changed. A supplier or location and the new record it names SHALL be one setting: a save that changes either SHALL name both. A new record that a save stops using SHALL be compared in the same way. A save that edits a new supplier or location SHALL also be refused when the settings wouldn't use it afterwards, even if a Part still does.
 
 #### Scenario: Another client changed a different setting
 
@@ -52,7 +52,7 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 
 ### Requirement: Keep my edits replaces one saved value with one draft
 
-**Keep my edits** SHALL read the saved settings, and the saved instructions when those were changed here, before it sends anything. Settings the operator didn't change SHALL take their saved values. For a setting both clients changed, it SHALL allow exactly the draft shown at the press to replace exactly the value it read.
+**Keep my edits** SHALL read the saved settings, and the saved instructions when those were changed here, before it sends anything. Settings the operator didn't change SHALL take their saved values. For a setting both clients changed, it SHALL allow exactly the draft shown at the press to replace exactly the value it read. A supplier or location SHALL be kept whole, with every detail of its new record. Before **Keep my edits** can be pressed over another client's supplier or location, the page SHALL name each detail it would replace, or say that it can't tell yet.
 
 #### Scenario: Untouched settings follow
 
@@ -72,11 +72,18 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 - **WHEN** the page asks the operator what to do
 - **THEN** it names both suppliers, and the form still shows what the operator typed
 
+#### Scenario: What was saved since isn't known yet
+
+- **GIVEN** a refused supplier, and a batch the page hasn't read again since
+- **WHEN** the page asks the operator what to do
+- **THEN** it says that it can't tell yet what would be replaced
+
 #### Scenario: One new supplier edited by both clients
 
-- **GIVEN** a new supplier whose description the operator changed, and whose manufacturer setting another client changed
-- **WHEN** the operator keeps their edits
-- **THEN** both changes are saved if both clients give the supplier the same name, and otherwise the operator's whole record is
+- **GIVEN** a new supplier whose description the operator changed, and whose logo another client changed
+- **WHEN** the save is refused
+- **THEN** the page names the description and the logo that would be replaced
+- **AND** **Keep my edits** saves the operator's whole supplier, and leaves every other setting as the other client saved it
 
 #### Scenario: A logo still uploading
 
