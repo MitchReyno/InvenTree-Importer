@@ -197,7 +197,8 @@ async function world() {
         match: 'INSERT INTO public.agent_session_inbox_release',
         reply: ([ids]) => {
           released.push(...(ids as unknown[]))
-          return []
+          // No item here names a session, so none is a message.
+          return [{ message: false }]
         },
       },
       // `selectGroupLaneCursor`

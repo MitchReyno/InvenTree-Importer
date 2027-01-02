@@ -14787,6 +14787,8 @@ export interface components {
                     })[];
                     who: "operator" | "app";
                     read: boolean;
+                    /** @constant */
+                    delivered?: true;
                     undelivered?: "not_delivered" | "unconfirmed";
                     moved_from?: string;
                     moved_to?: string | null;
@@ -15366,6 +15368,8 @@ export interface components {
                 })[];
                 who: "operator" | "app";
                 read: boolean;
+                /** @constant */
+                delivered?: true;
                 undelivered?: "not_delivered" | "unconfirmed";
                 moved_from?: string;
                 moved_to?: string | null;

@@ -896,7 +896,7 @@ describe('session-history', () => {
         state: 'provisional',
         question_ids: [own.id!, leads.id!].sort(),
       })
-      assert.strictEqual(older.summary, 'Proposed ATmega328P-AU · provisional')
+      assert.strictEqual(older.summary, 'Researched Packet A · provisional')
       const questionLinks = older.links.filter((link) => link.kind === 'question')
       assert.deepEqual(questionLinks.map((link) => link.kind === 'question' && link.label).sort(), [
         'Is packet A one reel?',
@@ -1690,9 +1690,11 @@ describe('session-history', () => {
 
       const history = await readHistory(fixture, capture.batch.id, session.job)
       const proposals = entriesOf(history, 'proposal')
-      const bySummary = new Map(proposals.map((entry) => [entry.summary, entry]))
-      const first = bySummary.get('Proposed Committed first')!
-      const second = bySummary.get('Proposed Started first')!
+      const bySummary = new Map(
+        proposals.map((entry) => [details(entry, 'proposal').proposal.summary, entry]),
+      )
+      const first = bySummary.get('Committed first')!
+      const second = bySummary.get('Started first')!
       assert.ok(Date.parse(second.at) < Date.parse(first.at), 'created earlier, sequenced later')
       const [read] = entriesOf(history, 'web_read')
       assert.strictEqual(entriesOf(history, 'web_read').length, 1)

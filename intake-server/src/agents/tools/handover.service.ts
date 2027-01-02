@@ -67,7 +67,7 @@ interface LotReader {
 /** What a history shows of a message that names its session. */
 export type NamedDelivery = Pick<
   Extract<SessionHistoryEntryDto, { read: boolean }>,
-  'read' | 'undelivered' | 'moved_from' | 'moved_to'
+  'read' | 'delivered' | 'undelivered' | 'moved_from' | 'moved_to'
 >
 
 /**
@@ -105,7 +105,7 @@ export function namedDelivery(
     return { read: true, ...movedFrom }
   }
   if (lot?.reader === holder) {
-    return { read: false, ...movedFrom }
+    return { read: false, ...(item.given ? { delivered: true as const } : {}), ...movedFrom }
   }
   return {
     read: false,

@@ -51824,6 +51824,10 @@
                         "read": {
                           "type": "boolean"
                         },
+                        "delivered": {
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "undelivered": {
                           "anyOf": [
                             {
@@ -55747,6 +55751,10 @@
                       ]
                     },
                     "read": {
+                      "type": "boolean"
+                    },
+                    "delivered": {
+                      "const": true,
                       "type": "boolean"
                     },
                     "undelivered": {

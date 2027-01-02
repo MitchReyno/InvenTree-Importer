@@ -16,8 +16,9 @@ function show(extra: Extra) {
 }
 
 test.each<[string, Extra, string]>([
-  ['read', {}, ''],
-  ['waiting', { read: false }, 'Not read yet'],
+  ['read', {}, '✓✓ Read'],
+  ['waiting', { read: false }, '✓ Sent'],
+  ['with the agent', { read: false, delivered: true }, '✓✓ Delivered · unread'],
   [
     'never given',
     { read: false, undelivered: 'not_delivered' },
@@ -36,12 +37,12 @@ test.each<[string, Extra, string]>([
   [
     'moved here and read',
     { moved_from: H.attempt2 },
-    'Start fresh moved this here from an earlier session',
+    'Start fresh moved this here from an earlier session✓✓ Read',
   ],
   [
     'moved here and waiting',
     { read: false, moved_from: H.attempt2 },
-    'Start fresh moved this here from an earlier sessionNot read yet',
+    'Start fresh moved this here from an earlier session✓ Sent',
   ],
 ])('a message that is %s says only that', (_state, extra, text) => {
   expect(show(extra).textContent).toBe(text)

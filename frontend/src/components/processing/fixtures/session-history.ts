@@ -209,7 +209,7 @@ function researchPages(ids: Ids) {
     2,
     3,
     14,
-    'Proposed LM358P dual op-amp, DIP-8 · provisional',
+    'Researched LM358P op-amp tube · provisional',
     {
       kind: 'proposal',
       proposal_id: ids.id(60),

@@ -3,10 +3,11 @@ import { Link } from '#/components/ui'
 import type { HistoryContext } from '#/components/processing/history/HistoryLink'
 import { sessionPageHref } from '#/navigation/batch-route'
 import { inboxRowJob } from '#/processing/pending-sends'
+import { DeliveryMark, deliveryOf } from './DeliveryMark'
 
 type Input = Exclude<SessionHistoryEntryDto, { who: 'agent' }>
 
-/** Where the operator's message stands: waiting, moved by Start fresh, or never confirmed read. */
+/** Where the operator's message stands: sent, delivered, read, moved or never confirmed read. */
 export function ChatDelivery({ entry, context }: { entry: Input; context: HistoryContext }) {
   // A lot of the session has its own later sessions, so a move is followed through that lot.
   const jobId = inboxRowJob(entry.id) ?? context.jobId
@@ -34,8 +35,8 @@ export function ChatDelivery({ entry, context }: { entry: Input; context: Histor
       {entry.undelivered === 'unconfirmed' && (
         <span>Not confirmed: the session was given this but stopped before saying it read it</span>
       )}
-      {!entry.read && !entry.undelivered && entry.moved_to === undefined && (
-        <span>Not read yet</span>
+      {!entry.undelivered && entry.moved_to === undefined && (
+        <DeliveryMark state={deliveryOf(entry)} />
       )}
     </>
   )
