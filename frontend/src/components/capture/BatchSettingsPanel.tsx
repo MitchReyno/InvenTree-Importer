@@ -18,6 +18,7 @@ import {
 import { TextField, SharedTagsInput, Fieldset, Form, Input, Label, TextArea } from '#/forms'
 import {
   stockDefaults,
+  type CaptureBatchSettingsChangeDto,
   type CaptureDefaultLocationSettingDto,
   type CaptureReferenceDraftDto,
   type MediaReceiptDto,
@@ -26,17 +27,22 @@ import {
 } from '@invimport/contracts'
 import type {
   CaptureObserve,
+  InstructionText,
   CaptureWorkspaceProps,
   SettingsPorts,
   Snapshot,
 } from '#/capture/types'
 import {
-  referenceLabel,
-  changesOrder,
-  settingsChange,
-  settingsValues,
+  changedFields,
+  discardedForm,
   followedStockDefaults,
   orderProblems,
+  referenceLabel,
+  savedValues,
+  settingsChange,
+  settingsDraft,
+  settingsForm,
+  settingsValues,
   stockDefaultConflicts,
   stockDefaultFields,
   stockDefaultsProblem,
@@ -44,11 +50,22 @@ import {
   supplierUnset,
   unsavableSettings,
   withOrder,
-  withSavedOrder,
-  withStockBase,
-  type SettingsPayload,
+  type SettingsForm,
   type SettingsValues,
 } from '#/capture/settings-model'
+import {
+  SETTINGS_UNITS,
+  afterChange,
+  afterInstructions,
+  afterSave,
+  mergeSaved,
+  putBack,
+  sameUnit,
+  withLogo,
+  withPermissionsEnded,
+  type SettingsDraft,
+  type Unit,
+} from '#/capture/settings-merge'
 import { heldFields, orderRefusal, orderWords } from '#/capture/order-refusal'
 import type { QueueState } from '#/capture/save-queue'
 import { useBatchOrder } from '#/capture/useBatchOrder'
@@ -91,8 +108,14 @@ const LOGO_UNCONFIRMED = 'Logo upload not confirmed. Retry the same upload or re
 const LOGO_HELD = 'The logo isn’t uploaded yet. It goes with Try again, once you have access.'
 const LOGO_REFUSED = 'The logo was refused. Choose a PNG or JPEG image within the size limit.'
 
+/** The settings an order is made with. */
+const ORDER_MADE_WITH = ['supplier', 'order_number', 'purchase_date'] as const
+
 const latestInstructions = (review: OperatorReviewDto | undefined) =>
   review?.instructions.find((item) => item.group_id === null)
+
+const instructionsIn = (review: OperatorReviewDto | undefined) =>
+  latestInstructions(review)?.text ?? ''
 
 const newer = (candidate: string, current: string) => BigInt(candidate) > BigInt(current)
 
@@ -119,25 +142,26 @@ export function BatchSettingsPanel({
   reload,
   onDirty,
 }: Props) {
-  const initial = useRef(settingsValues(batch))
   const [queue, state] = useSaveQueue(batch.revision)
   const noAccess = useWritesBlocked() === 'no_access'
   useEffect(() => {
     queue.setAccess(!noAccess)
   }, [noAccess, queue])
-  const { control, register, getValues, setValue, reset, watch } = useForm<SettingsValues>({
-    defaultValues: initial.current,
+  const [initial] = useState(() => settingsForm(batch, instructionsIn(operatorReview)))
+  const { control, register, getValues, setValue, reset, watch } = useForm<SettingsForm>({
+    defaultValues: initial,
   })
   const instructionRecord = latestInstructions(operatorReview)
-  const [instructions, setInstructions] = useState(instructionRecord?.text ?? '')
   const [logo, setLogo] = useState<LogoUpload>({ state: 'idle' })
   const composing = useRef(false)
   const [composingText, setComposingText] = useState(false)
+  // Keep my edits is reading what is saved.
+  const [keeping, setKeeping] = useState(false)
   const [tagPending, setTagPending] = useState(false)
   // Remounting the tag input clears text typed but not yet added.
   const [tagInput, setTagInput] = useState(0)
   const textEdit = useRef(false)
-  const instructionsTouched = useRef(false)
+  const reviewRead = useRef(operatorReview !== undefined)
   const files = useRef(new Map<string, File>())
   const connected = ports?.connected ?? false
   // The mounting read is current; only a later reconnection must reconcile before writes.
@@ -156,30 +180,21 @@ export function BatchSettingsPanel({
   // Why the last change to the order was put back, until the next change to a setting.
   const [orderRefused, setOrderRefused] = useState<string | null>(null)
 
-  // Batch rebuilds its ports on every render, so Effects read the latest through this ref. It is
-  // updated before the Effects below run, so a lane registered now starts from this commit's text.
-  const instructionText = instructionRecord?.text ?? ''
-
-  const stockBase = () => getValues('stockBase')
-
+  // Batch rebuilds its ports on every render, so Effects read the latest through this ref.
   const latest = useRef({
     ports,
-    adoptRead,
     attachLogo,
-    instructionText,
     batch,
-    stockBase,
+    savedInstructions,
     savedSettings,
     refusedSettings,
   })
   useEffect(() => {
     latest.current = {
       ports,
-      adoptRead,
       attachLogo,
-      instructionText,
       batch,
-      stockBase,
+      savedInstructions,
       savedSettings,
       refusedSettings,
     }
@@ -193,57 +208,38 @@ export function BatchSettingsPanel({
     if (!hasPorts) {
       return
     }
-    queue.register<SettingsPayload | null, Snapshot>(
-      'settings',
-      {
-        // The base is the one the fields hold as this is sent, after any save acknowledged since.
-        send: (change, revision, key) =>
-          latest.current.ports!.save(
-            withStockBase(change!, latest.current.stockBase()),
+    queue.register<CaptureBatchSettingsChangeDto, Snapshot>('settings', {
+      send: (change, revision, key) => latest.current.ports!.save(change, revision, key),
+      revisionOf: (snapshot) => snapshot.revision,
+      onAcknowledged: (snapshot, change) => latest.current.savedSettings(snapshot, change),
+      onRejected: () => void latest.current.refusedSettings(),
+    })
+    if (instructionLane) {
+      queue.register<InstructionText, OperatorReviewDto>('instructions', {
+        send: (edit, revision, key) => latest.current.ports!.instruct!(edit, revision, key),
+        revisionOf: (_review, revision) => revisionAfter(revision),
+        onAcknowledged: (review, edit) => latest.current.savedInstructions(review, edit),
+      })
+    }
+    if (logoLane) {
+      queue.register<LogoPayload, LogoResult>('logo', {
+        send: async (payload, revision, key) => ({
+          receipt: await latest.current.ports!.uploadLogo!(
+            files.current.get(payload.upload_id)!,
+            'Supplier logo',
             revision,
             key,
           ),
-        revisionOf: (snapshot) => snapshot.revision,
-        onAcknowledged: (snapshot) => latest.current.savedSettings(snapshot),
-        onRejected: () => void latest.current.refusedSettings(),
-      },
-      settingsChange(initial.current, latest.current.batch),
-    )
-    if (instructionLane) {
-      queue.register<string, OperatorReviewDto>(
-        'instructions',
-        {
-          send: (text, revision, key) => latest.current.ports!.instruct!(text, revision, key),
-          revisionOf: (_review, revision) => revisionAfter(revision),
-          onAcknowledged: (review) => void latest.current.adoptRead(review.revision),
+          draftId: payload.draft_id,
+        }),
+        revisionOf: (_result, revision) => revisionAfter(revision),
+        onAcknowledged: (result) => latest.current.attachLogo(result),
+        onRejected: () => {
+          setLogo({ state: 'failed', message: LOGO_REFUSED })
+          queue.discard('logo')
         },
-        latest.current.instructionText,
-      )
+      })
     }
-    if (logoLane) {
-      queue.register<LogoPayload | null, LogoResult>(
-        'logo',
-        {
-          send: async (payload, revision, key) => ({
-            receipt: await latest.current.ports!.uploadLogo!(
-              files.current.get(payload!.upload_id)!,
-              'Supplier logo',
-              revision,
-              key,
-            ),
-            draftId: payload!.draft_id,
-          }),
-          revisionOf: (_result, revision) => revisionAfter(revision),
-          onAcknowledged: (result) => latest.current.attachLogo(result),
-          onRejected: () => {
-            setLogo({ state: 'failed', message: LOGO_REFUSED })
-            queue.discard('logo')
-          },
-        },
-        null,
-      )
-    }
-    // The registration-time saved values are read once; later changes go through adoption.
   }, [queue, hasPorts, instructionLane, logoLane])
 
   // Only drafts nothing has been sent for can be dropped here; sent or unconfirmed saves keep
@@ -272,44 +268,49 @@ export function BatchSettingsPanel({
         ? { state: 'failed', message: LOGO_HELD }
         : logo
 
-  // Instructions can arrive after Capture. A new saved version becomes the lane's acknowledged
-  // baseline; the textbox follows it until the operator types, otherwise the draft is compared again.
-  const instructionVersion = instructionRecord?.version
-  const savedInstructions = operatorReview
-    ? (latestInstructions(operatorReview)?.text ?? '')
-    : undefined
-  useEffect(() => {
-    if (savedInstructions === undefined) {
+  const currentDraft = () => settingsDraft(getValues())
+
+  /** Shows a step's outcome, leaving every field it didn't change as typed. */
+  function show(next: SettingsDraft) {
+    for (const [name, value] of Object.entries(changedFields(currentDraft(), next))) {
+      setValue(name as keyof SettingsForm, value)
+    }
+  }
+
+  // Instructions can arrive after Capture, and newer ones at any time. They follow until edited.
+  const followInstructions = useEffectEvent((review: OperatorReviewDto) => {
+    // A review read before this page's last save would bring back what that save replaced.
+    if (reviewRead.current && newer(state.revision, review.revision)) {
       return
     }
-    const text = savedInstructions
-    // A clean lane (no draft, nothing unacknowledged) follows the newer saved text without sending;
-    // an outstanding draft or a composition in progress keeps the operator's text.
-    const clean = queue.adoptSaved('instructions', text)
-    if ((clean || !instructionsTouched.current) && !composing.current) {
-      instructionsTouched.current = false
-      setInstructions(text)
+    reviewRead.current = true
+    const draft = currentDraft()
+    const saved = { ...draft.base, instructions: instructionsIn(review) }
+    const { draft: next } = mergeSaved(draft, saved, {
+      units: ['instructions'],
+      permitted: new Set(),
+    })
+    if (next.base.instructions !== draft.base.instructions) {
+      show(next)
+      restateInstructions()
     }
-    // Only a new saved version (or the projection's first arrival) is adopted.
-  }, [instructionVersion, savedInstructions, queue])
+  })
+  useEffect(() => {
+    // The page's own save answers for itself first, so its text isn't taken for someone else's.
+    if (operatorReview && !composingText && !queue.awaitsAnswer('instructions')) {
+      followInstructions(operatorReview)
+    }
+  }, [composingText, operatorReview, queue, state])
 
   // A clean editor follows newer saved values; a dirty one keeps its draft for explicit handling.
   useEffect(() => {
     // Composed text has not reached the queue yet, so composition also keeps the draft.
     if (!state.dirty && !composingText && newer(batch.revision, state.revision)) {
-      const next = settingsValues(batch)
-      // Unavailable instructions are not confirmed empty: keep their baseline until a projection arrives.
-      queue.reset(batch.revision, {
-        settings: settingsChange(next, batch),
-        ...(operatorReview && { instructions: latestInstructions(operatorReview)?.text ?? '' }),
-      })
-      reset(next)
-      if (operatorReview) {
-        instructionsTouched.current = false
-        setInstructions(latestInstructions(operatorReview)?.text ?? '')
-      }
+      queue.reset(batch.revision)
+      // The instructions follow their own read.
+      reset(settingsForm(batch, getValues('base.instructions')))
     }
-  }, [batch, composingText, operatorReview, queue, reset, state.dirty, state.revision])
+  }, [batch, composingText, getValues, queue, reset, state.dirty, state.revision])
 
   // The queue's connection gate: after a disconnect, current state is read before writes resume.
   useEffect(() => {
@@ -373,11 +374,44 @@ export function BatchSettingsPanel({
     if (composing.current) {
       return
     }
-    const change = settingsChange(getValues(), current)
-    if (change) {
-      queue.update('settings', change, { immediate })
-    } else {
+    show(afterChange(currentDraft()))
+    const values = getValues()
+    const change = settingsChange(values, values.base, current)
+    if (change === 'invalid') {
       queue.invalid('settings')
+    } else {
+      queue.update('settings', change, { immediate })
+    }
+  }
+
+  /** The lane stays once the review was read, though a newer batch leaves it unread for a while. */
+  const hasInstructions = () => queue.state().lanes.instructions !== undefined
+
+  const waitingLogo = () => queue.waiting<LogoPayload>('logo')
+
+  /** What saving the instructions would send, or null when they are as saved. */
+  function instructionsEdit(): InstructionText | null | 'invalid' {
+    const { instructions: text, base } = getValues()
+    if ([...text].length > MAX_INSTRUCTION_CHARACTERS) {
+      return 'invalid'
+    }
+    return text === base.instructions ? null : { text, base: base.instructions }
+  }
+
+  function queueInstructions({ immediate = false } = {}) {
+    show(afterChange(currentDraft()))
+    const edit = instructionsEdit()
+    if (edit === 'invalid') {
+      queue.invalid('instructions')
+    } else {
+      queue.update('instructions', edit, { immediate })
+    }
+  }
+
+  function restateInstructions() {
+    const edit = instructionsEdit()
+    if (hasInstructions() && edit !== 'invalid') {
+      queue.restate('instructions', edit)
     }
   }
 
@@ -387,16 +421,10 @@ export function BatchSettingsPanel({
   }
 
   function updateInstructions(text: string) {
-    instructionsTouched.current = true
-    setInstructions(text)
+    setValue('instructions', text)
     reportEdited()
-    if (composing.current) {
-      return
-    }
-    if ([...text].length > MAX_INSTRUCTION_CHARACTERS) {
-      queue.invalid('instructions')
-    } else {
-      queue.update('instructions', text)
+    if (!composing.current) {
+      queueInstructions()
     }
   }
 
@@ -419,25 +447,29 @@ export function BatchSettingsPanel({
 
   function attachLogo({ receipt, draftId }: LogoResult) {
     setLogo({ state: 'idle' })
-    const drafts = getValues('drafts').map((draft) =>
-      draft.draft_id === draftId && draft.kind === 'company'
-        ? {
-            ...draft,
-            value: {
-              ...draft.value,
-              logo: { evidence_id: receipt.evidence_id, version_id: receipt.version.id },
-            },
-          }
-        : draft,
-    )
-    setValue('drafts', drafts)
+    const { evidence_id, version } = receipt
+    show(withLogo(currentDraft(), draftId, { evidence_id, version_id: version.id }))
     schedule()
   }
 
-  /** The fields' stock defaults now stand on what this save left, which is their own values. */
-  function savedSettings(snapshot: Snapshot) {
+  /** What this save changed is now what those fields were taken from. */
+  function savedSettings(snapshot: Snapshot, change: CaptureBatchSettingsChangeDto) {
+    show(afterSave(currentDraft(), change, savedValues(snapshot, '')))
     setValue('stockBase', stockDefaults(snapshot.stock))
+    const values = getValues()
+    const waiting = settingsChange(values, values.base, snapshot)
+    if (waiting === 'invalid') {
+      queue.invalid('settings')
+    } else {
+      queue.restate('settings', waiting)
+    }
     ports!.accept(snapshot)
+  }
+
+  function savedInstructions(review: OperatorReviewDto, { text }: InstructionText) {
+    show(afterInstructions(currentDraft(), text))
+    restateInstructions()
+    void adoptRead(review.revision)
   }
 
   /** A default saved since the fields took it is read, so each one shows what it holds now. */
@@ -463,7 +495,6 @@ export function BatchSettingsPanel({
       // Defaults the operator left alone follow; only those they changed wait for a choice.
       if (followDefaults(snapshot)) {
         queueSettings(snapshot)
-        queue.resend('settings')
       }
     } catch {
       // The refusal stays shown; reading again on reconnection shows the defaults.
@@ -475,29 +506,13 @@ export function BatchSettingsPanel({
    * and sends whatever else was changed with them.
    */
   function putOrderBack(fields: readonly string[]) {
-    if (fields.length) {
-      restoreOrderFields((field) => fields.includes(field))
-    } else {
-      const saved = settingsValues(batch).intent.purchase_order!
-      const { draft_id, enabled } = saved
-      setValue('intent.purchase_order', {
-        ...saved,
-        ...getValues('intent.purchase_order'),
-        draft_id,
-        enabled,
-      })
-    }
-    queueSettings(batch)
+    const units = ORDER_MADE_WITH.filter((unit) => fields.includes(unit))
+    restoreOrder(units.length ? units : ['order'])
   }
 
-  function restoreOrderFields(restores: (field: string) => boolean) {
-    const back = withSavedOrder(getValues(), batch, {
-      supplier: restores('supplier'),
-      order_number: restores('order_number'),
-      purchase_date: restores('purchase_date'),
-    })
-    setValue('drafts', back.drafts)
-    setValue('intent', back.intent)
+  function restoreOrder(units: readonly Unit[]) {
+    show(putBack(currentDraft(), savedValues(batch, ''), units))
+    queueSettings(batch)
   }
 
   /** The order was left because it had ended, so turning it on again means another. */
@@ -509,9 +524,10 @@ export function BatchSettingsPanel({
 
   // A round approved elsewhere can take what was still being entered here.
   const heldNow = useEffectEvent(() => {
-    if (changesOrder(getValues(), batch)) {
-      restoreOrderFields(() => true)
-      queueSettings(batch)
+    const { values } = currentDraft()
+    const saved = savedValues(batch, '')
+    if (ORDER_MADE_WITH.some((unit) => !sameUnit(unit, values, saved))) {
+      restoreOrder(ORDER_MADE_WITH)
     }
   })
   useEffect(() => {
@@ -536,7 +552,6 @@ export function BatchSettingsPanel({
     const saved = stockDefaults(batch.stock)
     setValue('stockBase', { ...getValues('stockBase'), [field]: saved[field] })
     schedule()
-    queue.resend('settings')
   }
 
   /** Shows the default saved since in place of the operator's value. */
@@ -547,20 +562,58 @@ export function BatchSettingsPanel({
     }
     setValue('stockBase', { ...getValues('stockBase'), [field]: saved[field] })
     schedule()
-    queue.resend('settings')
   }
 
+  /**
+   * Allows each draft as it is at the press over the value read now. What wasn't changed here
+   * takes its saved value.
+   */
   async function keepEdits() {
+    setKeeping(true)
     try {
+      const pressed = { ...withPermissionsEnded(currentDraft()), logo: waitingLogo() }
+      // Read first, so that the batch is at least as new as the instructions.
+      const review = sameUnit('instructions', pressed.values, pressed.base)
+        ? undefined
+        : await ports!.readReview?.()
       const snapshot = await ports!.read()
       ports!.accept(snapshot)
-      followDefaults(snapshot)
-      // A default the operator changed that was saved since holds the draft until they choose.
-      queueSettings(snapshot)
-      queue.rebase(snapshot.revision)
+      if (queue.state().blocked === 'conflict' && !composing.current) {
+        replaceSaved(pressed, snapshot, review)
+      }
     } catch {
       // Remain blocked; the alert stays visible with its recovery actions.
+    } finally {
+      setKeeping(false)
     }
+  }
+
+  function replaceSaved(
+    pressed: SettingsDraft & { logo: LogoPayload | null },
+    snapshot: Snapshot,
+    review: OperatorReviewDto | undefined,
+  ) {
+    const now = withPermissionsEnded(currentDraft())
+    const units: Unit[] = [...SETTINGS_UNITS, ...(review ? (['instructions'] as const) : [])]
+    const { draft, conflicts } = mergeSaved(now, savedValues(snapshot, instructionsIn(review)), {
+      units,
+      permitted: new Set(units),
+      logoFor: waitingLogo()?.draft_id,
+    })
+    // A draft changed since the press wasn't the one allowed, so the conflict stays.
+    const changed = conflicts.some((unit) => !sameUnit(unit, now.values, pressed.values))
+    const choseLogo = waitingLogo()?.upload_id !== pressed.logo?.upload_id
+    if (changed || (choseLogo && conflicts.includes('supplier'))) {
+      return
+    }
+    show(draft)
+    followDefaults(snapshot)
+    // A default the operator changed that was saved since holds the draft until they choose.
+    queueSettings(snapshot)
+    if (hasInstructions()) {
+      queueInstructions({ immediate: true })
+    }
+    queue.rebase(snapshot.revision)
   }
 
   /**
@@ -579,12 +632,7 @@ export function BatchSettingsPanel({
       return
     }
     setTagInput((value) => value + 1)
-    reset(settingsValues(batch))
-    instructionsTouched.current = false
-    // The queue's acknowledged text can be newer than the last projection read.
-    setInstructions(
-      queue.savedValue<string>('instructions') ?? latestInstructions(operatorReview)?.text ?? '',
-    )
+    reset(discardedForm(getValues()))
     setLogo({ state: 'idle' })
   }
 
@@ -615,7 +663,7 @@ export function BatchSettingsPanel({
   }, [collapsible])
   const summary = settingsSummary(batch, values)
   const titleInvalid = !values.title.trim()
-  const unsavable = unsavableSettings(values, batch)
+  const unsavable = unsavableSettings(values, values.base, batch)
   // Whichever lane it holds, a logo's included, this line offers the way on.
   const heldForAccess = state.connected && state.blocked === 'no_access'
   const settingsStatus =
@@ -694,7 +742,7 @@ export function BatchSettingsPanel({
         />
       )}
       {state.blocked === 'conflict' && (
-        <Button onClick={() => void keepEdits()}>
+        <Button disabled={keeping} onClick={() => void keepEdits()}>
           Keep my edits and save them over the newer version
         </Button>
       )}
@@ -895,7 +943,7 @@ export function BatchSettingsPanel({
                 Custom instructions
                 <TextArea
                   data-lane="instructions"
-                  value={instructions}
+                  value={values.instructions}
                   maxLength={MAX_INSTRUCTION_CHARACTERS * 2}
                   onChange={(event) => updateInstructions(event.target.value)}
                 />

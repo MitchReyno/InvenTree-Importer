@@ -1,4 +1,5 @@
 import type {
+  InstructionEditDto,
   OperatorReviewDto,
   CaptureEditDto,
   CaptureSnapshotDto,
@@ -70,6 +71,9 @@ export type CaptureWorkspaceProps = {
   versionId?: string
 }
 
+/** Custom instructions with the saved text they were typed over. */
+export type InstructionText = Pick<InstructionEditDto, 'text' | 'base'>
+
 /** Raw retained commands for the autosave owner; it supplies revisions and delivery keys. */
 export type SettingsPorts = {
   connected: boolean
@@ -77,7 +81,9 @@ export type SettingsPorts = {
   /** Adopts an acknowledged or freshly read snapshot as edit authority without remounting. */
   accept: (snapshot: Snapshot) => void
   read: () => Promise<Snapshot>
-  instruct?: (text: string, revision: string, key: string) => Promise<OperatorReviewDto>
+  instruct?: (edit: InstructionText, revision: string, key: string) => Promise<OperatorReviewDto>
+  /** Reads the saved instructions, which Keep my edits needs before it replaces them. */
+  readReview?: () => Promise<OperatorReviewDto>
   uploadLogo?: (
     file: Blob,
     label: string,

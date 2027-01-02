@@ -61,9 +61,9 @@ The purchase order is three settings here: which order and whether it is on, Rec
 
 ### Keep my edits
 
-1. Take a copy of the form.
+1. Take a copy of the form, and of the logo waiting to upload.
 2. Read the review when the instructions were edited, then the batch.
-3. Merge. If a conflict's draft is not exactly the copy's, or text is being composed, stop there. The banner stays and Keep can be pressed again.
+3. Merge. If a conflict's draft is not exactly the copy's, a logo was chosen since for a supplier in conflict, or text is being composed, stop there. The banner stays and Keep can be pressed again.
 4. Otherwise move each conflict's `base`, and remember its draft and its earlier `base`.
 5. Send at the revision read.
 
@@ -100,6 +100,7 @@ Nothing new is persisted. On the page:
 | The same, for a kept edit                                  | The field shows the value Keep replaced, and that is sent                                     |
 | A kept edit is changed before its save is answered         | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again |
 | A put-back or an edit during either of Keep's reads        | Put back: it follows. Edited: the conflict stays                                              |
+| A logo chosen during either of Keep's reads                | The supplier's conflict stays, because the press didn't cover that logo                       |
 | Another save between Keep's reads, or after them           | Refused, by the revision or by the value                                                      |
 | Composing when Keep's reads answer                         | The conflict stays                                                                            |
 | Composing when a newer batch or review arrives             | Nothing follows until composing ends                                                          |

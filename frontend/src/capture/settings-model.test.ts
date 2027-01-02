@@ -1,17 +1,24 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
-import { emptySettingsIntent, type CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  emptySettingsIntent,
+  savedBatchSettings,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { describe, expect, it } from 'vitest'
 import { classifyFailure, failureMessage } from '#/operator/command-failure'
 import {
-  changesOrder,
   orderProblems,
   settingsChange,
+  settingsDraft,
+  settingsForm,
   settingsValues,
+  discardedForm,
+  changedFields,
   supplierUnset,
   unsavableSettings,
   withOrder,
-  withSavedOrder,
+  type SettingsValues,
 } from './settings-model'
 
 const batch = {
@@ -32,19 +39,26 @@ const batch = {
   cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '0' },
 } as unknown as CaptureSnapshotDto
 
+/** What the form's values would save on the batch they were taken from. */
+const change = (values: SettingsValues, from: CaptureSnapshotDto) =>
+  settingsChange(values, savedBatchSettings(from), from)
+
+const unsavable = (values: SettingsValues, from: CaptureSnapshotDto) =>
+  unsavableSettings(values, savedBatchSettings(from), from)
+
 describe('batch settings that cannot be saved', () => {
   it('say why when the contract refuses a value no field explains', () => {
     const values = { ...settingsValues(batch), batchNote: 'x'.repeat(9000) }
-    expect(settingsChange(values, batch)).toBeNull()
-    expect(unsavableSettings(values, batch)).toMatch(/can’t be saved as entered/)
-    expect(unsavableSettings(settingsValues(batch), batch)).toBeNull()
+    expect(change(values, batch)).toBe('invalid')
+    expect(unsavable(values, batch)).toMatch(/can’t be saved as entered/)
+    expect(unsavable(settingsValues(batch), batch)).toBeNull()
   })
 
   it('leave a stock defaults problem to the stock defaults', () => {
     const values = settingsValues(batch)
     values.stock.tags = 'NSN 12'
-    expect(settingsChange(values, batch)).toBeNull()
-    expect(unsavableSettings(values, batch)).toBeNull()
+    expect(change(values, batch)).toBe('invalid')
+    expect(unsavable(values, batch)).toBeNull()
   })
 })
 
@@ -88,19 +102,21 @@ describe('the order in a batch’s settings', () => {
   it('says beside the number why it can’t be saved, and nowhere else while it shows', () => {
     const long = numbered('A'.repeat(65))
     expect(orderProblems(long, saved(true)).number).toMatch(/keeps 64 characters .* has 65\./)
-    expect(settingsChange(long, saved(true))).toBeNull()
-    expect(unsavableSettings(long, saved(true))).toBeNull()
+    expect(change(long, saved(true))).toBe('invalid')
+    expect(unsavable(long, saved(true))).toBeNull()
     expect(orderProblems(numbered(' '), saved(true)).number).toMatch(/^Enter the order number/)
     expect(orderProblems(numbered(`${'A'.repeat(64)}  `), saved(true))).toEqual({})
     // While off, its fields don’t show.
     const off = numbered('A'.repeat(65), saved(false))
-    expect(unsavableSettings(off, saved(false))).toMatch(/can’t be saved as entered/)
+    expect(unsavable(off, saved(false))).toMatch(/can’t be saved as entered/)
   })
 
   it('keeps a number the batch already had, however long', () => {
     const had = saved(true, 'A'.repeat(65))
     expect(orderProblems(settingsValues(had), had)).toEqual({})
-    expect(settingsChange(settingsValues(had), had)).not.toBeNull()
+    expect(change(settingsValues(had), had)).toBeNull()
+    const values = { ...settingsValues(had), title: 'Renamed' }
+    expect(change(values, had)).toMatchObject({ settings: { title: { value: 'Renamed' } } })
   })
 
   it('turned on again is another order only once it was saved as off', () => {
@@ -132,49 +148,9 @@ describe('the order in a batch’s settings', () => {
       reference: { mode: 'manual', value: 'R-771' },
       purchase_date: { mode: 'none' },
     })
-    expect(settingsChange(off, had)).not.toBeNull()
-  })
-
-  it('puts back only the settings named, of those the order was made with', () => {
-    const had = saved(true, 'R-771')
-    const now = numbered('R-9', had)
-    now.intent.order.purchase_date = { mode: 'none' }
-    now.intent.purchase_order!.receiving = 'receive'
-    expect(changesOrder(now, had)).toBe(true)
-    const only = { supplier: false, order_number: true, purchase_date: false }
-    const back = withSavedOrder(now, had, only).intent
-    expect(back.order.reference).toEqual({ mode: 'manual', value: 'R-771' })
-    expect(back.order.purchase_date).toEqual({ mode: 'none' })
-    expect(back.purchase_order!.receiving).toBe('receive')
-    expect(changesOrder(settingsValues(had), had)).toBe(false)
-  })
-
-  it('puts a new supplier back as saved, and leaves another new record as entered', () => {
-    const supplier = { absent: false, selection: { mode: 'draft' as const, draft_id } }
-    const company = {
-      draft_id,
-      kind: 'company' as const,
-      value: { name: 'Rockby', description: '', also_manufacturer: false, logo: null },
-    }
-    const shelf = { draft_id: 'shelf', kind: 'location' } as unknown as typeof company
-    const had = {
-      ...batch,
-      settings_intent: {
-        value: { ...emptySettingsIntent(), supplier },
-        default_location_draft: null,
-      },
-      reference_drafts: [company],
-    } as unknown as CaptureSnapshotDto
-    const renamed = { ...company, value: { ...company.value, name: '' } }
-    const now = { ...settingsValues(had), drafts: [renamed, shelf] }
-    expect(changesOrder(now, had)).toBe(true)
-    const all = { supplier: true, order_number: true, purchase_date: true }
-    const back = { ...now, ...withSavedOrder(now, had, all) }
-    expect(back.drafts).toEqual([company, shelf])
-    const gone = { ...now, drafts: [shelf] }
-    expect(withSavedOrder(gone, had, all).drafts).toEqual([shelf, company])
-    expect(changesOrder(back, had)).toBe(false)
-    expect(withSavedOrder(now, had, { ...all, supplier: false }).drafts).toEqual(now.drafts)
+    expect(change(off, had)).toMatchObject({
+      settings: { purchase_date: { value: { mode: 'none' } }, purchase_order: {} },
+    })
   })
 
   it('needs a supplier the batch names', () => {
@@ -183,5 +159,66 @@ describe('the order in a batch’s settings', () => {
     const chosen = { absent: false, selection: { mode: 'draft' as const, draft_id } }
     expect(supplierUnset({ ...intent, supplier: chosen })).toBe(false)
     expect(supplierUnset({ ...intent, supplier: { ...chosen, absent: true } })).toBe(true)
+  })
+})
+
+describe('what a save of the settings sends', () => {
+  it('names only what differs from the value it was taken from', () => {
+    const values = settingsValues(batch)
+    expect(change(values, batch)).toBeNull()
+    expect(change({ ...values, batchNote: '  ' }, batch)).toBeNull()
+    expect(change({ ...values, title: 'Mine' }, batch)).toEqual({
+      kind: 'batch_settings',
+      settings: { title: { base: 'Two packets', value: 'Mine' } },
+      drafts: [],
+    })
+  })
+
+  it('takes each base from the form, whatever the newest batch holds', () => {
+    const values = { ...settingsValues(batch), title: 'Mine' }
+    const newest = { ...batch, title: 'Theirs' }
+    expect(settingsChange(values, savedBatchSettings(batch), newest)).toMatchObject({
+      settings: { title: { base: 'Two packets' } },
+    })
+  })
+
+  it('sends the stock defaults with their own base only when one changed', () => {
+    const values = settingsValues(batch)
+    values.stock.currency = 'aud'
+    expect(change(values, batch)).toMatchObject({
+      settings: {},
+      stock_defaults: {
+        currency: { mode: 'set', value: 'AUD' },
+        base: { currency: { mode: 'unset' } },
+      },
+    })
+  })
+
+  it('is a copy the form can’t change', () => {
+    const values = settingsValues(batch)
+    values.intent.shared_tags.manual = ['bench']
+    const sent = change(values, batch)
+    values.intent.shared_tags.manual.push('later')
+    expect(sent).toMatchObject({ settings: { shared_tags: { value: ['bench'] } } })
+  })
+})
+
+describe('the form', () => {
+  it('discarded shows what each value was taken from', () => {
+    const form = settingsForm(batch, 'Saved')
+    const typed = { ...form, title: 'Mine', instructions: 'Mine', batchNote: 'Mine' }
+    typed.stock = { ...form.stock, batch: 'L1' }
+    expect(discardedForm(typed)).toEqual(form)
+  })
+
+  it('takes from a step only the fields it changed, so a note of spaces stays typed', () => {
+    const form = { ...settingsForm(batch, ''), batchNote: '  ' }
+    const before = settingsDraft(form)
+    const values = { ...before.values, settings: { ...before.values.settings, title: 'Theirs' } }
+    expect(changedFields(before, { ...before, values })).toEqual({
+      title: 'Theirs',
+      base: before.base,
+      kept: {},
+    })
   })
 })

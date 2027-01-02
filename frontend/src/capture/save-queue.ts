@@ -13,6 +13,7 @@ export interface LaneSpec<P, R> {
   send: (payload: P, expectedRevision: string, key: string) => Promise<R>
   /** The batch revision that the acknowledged command produced from the expected revision. */
   revisionOf: (result: R, expectedRevision: string) => string
+  /** Runs once the sent draft is cleared, so the owner can restate what was changed since. */
   onAcknowledged?: (result: R, payload: P) => void
   /** The server definitely refused this payload; it is not resent until it changes. */
   onRejected?: (payload: P) => void
@@ -37,9 +38,10 @@ interface Request<P> {
 
 interface Lane<P, R> {
   spec: LaneSpec<P, R>
-  saved: P
+  /** What to send, or null when nothing differs from what is saved. */
   draft: { payload: P } | null
   invalid: boolean
+  /** The idle wait has passed since the last edit, with or without a draft to send. */
   ready: boolean
   timer: ReturnType<typeof setTimeout> | undefined
   rejected: { payload: P } | null
@@ -56,6 +58,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * Lost access holds every draft until the operator tries again, so none is sent by itself.
  * `held` says so: losing access or a refusal for it sets it, and trying again or having nothing
  * left to send, with access back, clears it.
+ * The owner says what differs from the saved values, and null for nothing; the queue keeps no copy
+ * of what is saved. A conflict with nothing left unsaved needs no choice, so it ends.
  */
 export class SaveQueue {
   private revision: string
@@ -80,7 +84,7 @@ export class SaveQueue {
     this.debounceMs = debounceMs
   }
 
-  register<P, R>(id: string, spec: LaneSpec<P, R>, saved: P) {
+  register<P, R>(id: string, spec: LaneSpec<P, R>) {
     const existing = this.lanes.get(id)
     if (existing) {
       existing.spec = spec as unknown as LaneSpec<unknown, unknown>
@@ -88,7 +92,6 @@ export class SaveQueue {
     }
     const lane: Lane<P, R> = {
       spec,
-      saved,
       draft: null,
       invalid: false,
       ready: false,
@@ -99,28 +102,33 @@ export class SaveQueue {
     this.changed()
   }
 
-  /** Records the latest valid input; it is sent after the idle debounce unless immediate. */
-  update<P>(id: string, payload: P, { immediate = false } = {}) {
+  /**
+   * Records the latest valid input, or null when it is as saved; it is sent after the idle debounce
+   * unless immediate. Null waits too: a save on its way can make it differ again.
+   */
+  update<P>(id: string, payload: P | null, { immediate = false } = {}) {
     const lane = this.lane<P>(id)
     lane.invalid = false
     clearTimeout(lane.timer)
-    // While a command is unacknowledged or conflicted, the saved value may already be stale.
-    const matchesSaved =
-      same(payload, lane.saved) &&
-      !this.isInflight(id) &&
-      this.uncertain?.lane !== id &&
-      this.blocked !== 'conflict'
-    lane.draft = matchesSaved ? null : { payload }
-    lane.ready = false
-    if (lane.draft) {
-      if (immediate) {
+    lane.draft = payload === null ? null : { payload }
+    lane.ready = immediate
+    if (!immediate) {
+      lane.timer = setTimeout(() => {
         lane.ready = true
-      } else {
-        lane.timer = setTimeout(() => {
-          lane.ready = true
-          this.pump()
-        }, this.debounceMs)
-      }
+        this.pump()
+      }, this.debounceMs)
+    }
+    this.changed()
+    this.pump()
+  }
+
+  /** Restates waiting input once what is saved has changed; when it is sent stays as it was. */
+  restate<P>(id: string, payload: P | null) {
+    const lane = this.lane<P>(id)
+    lane.draft = payload === null ? null : { payload }
+    if (lane.invalid) {
+      lane.invalid = false
+      lane.ready = true
     }
     this.changed()
     this.pump()
@@ -145,20 +153,14 @@ export class SaveQueue {
     this.pump()
   }
 
-  /** Adopts a newly observed saved value for a lane with no draft or unacknowledged request. */
-  adoptSaved<P>(id: string, saved: P) {
-    const lane = this.lanes.get(id)
-    if (!lane || lane.draft || lane.invalid || this.isInflight(id) || this.uncertain?.lane === id) {
-      return false
-    }
-    lane.saved = saved
-    this.changed()
-    return true
+  /** What the lane is waiting to send, if anything. */
+  waiting<P>(id: string) {
+    return (this.lanes.get(id)?.draft?.payload ?? null) as P | null
   }
 
-  /** The latest acknowledged value of a lane, for restoring it without a server read. */
-  savedValue<P>(id: string): P | undefined {
-    return this.lanes.get(id)?.saved as P | undefined
+  /** Whether the lane has sent a request that isn't answered yet, or whose answer was lost. */
+  awaitsAnswer(id: string) {
+    return this.isInflight(id) || this.uncertain?.lane === id
   }
 
   /** Unsent drafts can be discarded locally; anything sent or unconfirmed needs its own recovery. */
@@ -166,7 +168,7 @@ export class SaveQueue {
     return this.inflight === null && this.blocked === null && this.uncertain === null
   }
 
-  /** Drops every unsent draft, keeping saved values and the revision; needs no server read. */
+  /** Drops every unsent draft, keeping the revision; needs no server read. */
   discardDrafts() {
     if (!this.canDiscardLocally()) {
       return false
@@ -201,7 +203,7 @@ export class SaveQueue {
 
   flush(id: string) {
     const lane = this.lane(id)
-    if (lane.draft && !lane.invalid) {
+    if (!lane.invalid) {
       clearTimeout(lane.timer)
       lane.ready = true
       this.pump()
@@ -227,7 +229,7 @@ export class SaveQueue {
     this.failure = null
     for (const lane of this.lanes.values()) {
       clearTimeout(lane.timer)
-      lane.ready = lane.draft !== null && !lane.invalid
+      lane.ready = !lane.invalid
     }
     this.changed()
     this.pump()
@@ -250,22 +252,6 @@ export class SaveQueue {
     this.dispatch(request)
   }
 
-  /**
-   * Sends a refused draft again once the user has settled why it was refused in a way its payload
-   * doesn't show, such as what it was edited from. The revision is unchanged, so a save from
-   * another client still conflicts.
-   */
-  resend(id: string) {
-    const lane = this.lane(id)
-    if (!lane.rejected || this.isInflight(id)) {
-      return
-    }
-    lane.rejected = null
-    lane.ready = lane.draft !== null && !lane.invalid
-    this.changed()
-    this.pump()
-  }
-
   /** Explicit human decision to keep local drafts and send them against a newer revision. */
   rebase(revision: string) {
     if (this.inflight) {
@@ -277,23 +263,22 @@ export class SaveQueue {
     this.uncertain = null
     for (const lane of this.lanes.values()) {
       lane.rejected = null
-      lane.ready = lane.draft !== null && !lane.invalid
+      lane.ready = !lane.invalid
     }
     this.changed()
     this.pump()
   }
 
-  /** Explicit discard: adopt reloaded saved values and drop every local draft and intent. */
-  reset(revision: string, saved: Record<string, unknown>) {
+  /** Explicit discard: takes a newer revision and drops every local draft and intent. */
+  reset(revision: string) {
     this.generation += 1
     this.inflight = null
     this.uncertain = null
     this.blocked = null
     this.failure = null
     this.revision = revision
-    for (const [id, lane] of this.lanes) {
+    for (const lane of this.lanes.values()) {
       clearTimeout(lane.timer)
-      lane.saved = id in saved ? saved[id] : lane.saved
       lane.draft = null
       lane.invalid = false
       lane.ready = false
@@ -424,13 +409,9 @@ export class SaveQueue {
         this.inflight = null
         this.uncertain = null
         this.revision = lane.spec.revisionOf(result, request.revision)
-        lane.saved = request.payload
         lane.rejected = null
         if (lane.draft && same(lane.draft.payload, request.payload)) {
           lane.draft = null
-        }
-        if (lane.draft) {
-          lane.ready = lane.timer === undefined || lane.ready
         }
         lane.spec.onAcknowledged?.(result, request.payload)
         this.changed()
@@ -454,13 +435,11 @@ export class SaveQueue {
           // A retry's first attempt may still have applied, so only that exact request may follow.
           this.blocked = this.uncertain ? 'unconfirmed' : null
           this.held = true
-          lane.draft ??= { payload: request.payload }
         } else if (failure.kind === 'conflict') {
           this.blocked = 'conflict'
-          lane.draft ??= { payload: request.payload }
+          this.uncertain = null
         } else {
           this.uncertain = null
-          lane.draft ??= { payload: request.payload }
           lane.rejected = { payload: request.payload }
         }
         this.changed()
@@ -473,6 +452,11 @@ export class SaveQueue {
   }
 
   private changed() {
+    const undecided = [...this.lanes.values()].some((lane) => lane.draft !== null || lane.invalid)
+    if (this.blocked === 'conflict' && !undecided) {
+      this.blocked = null
+      this.failure = null
+    }
     if (this.access && !this.inflight && !this.hasDraft()) {
       this.held = false
     }

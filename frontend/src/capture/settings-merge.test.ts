@@ -1,0 +1,322 @@
+import { emptySettingsIntent, type CaptureReferenceDraftDto } from '@invimport/contracts'
+import { describe, expect, it } from 'vitest'
+import {
+  SETTINGS_UNITS,
+  afterChange,
+  afterInstructions,
+  afterSave,
+  mergeSaved,
+  putBack,
+  sameUnit,
+  withLogo,
+  withPermissionsEnded,
+  type Held,
+  type SettingsDraft,
+  type Unit,
+} from './settings-merge'
+
+const COMPANY = '60000000-0000-4000-8000-000000000006'
+const OTHER = '60000000-0000-4000-8000-000000000007'
+const SHELF = '70000000-0000-4000-8000-000000000007'
+const ORDER = '80000000-0000-4000-8000-000000000008'
+
+type Company = Extract<CaptureReferenceDraftDto, { kind: 'company' }>
+
+const company = (value: Partial<Company['value']> = {}, draft_id = COMPANY): Company => ({
+  draft_id,
+  kind: 'company',
+  value: { name: 'Rockby', description: '', also_manufacturer: false, logo: null, ...value },
+})
+
+const shelf = (name: string): CaptureReferenceDraftDto => ({
+  draft_id: SHELF,
+  kind: 'location',
+  value: { name, description: '', parent: null },
+})
+
+const names = (draft_id: string, absent = false) => ({
+  absent,
+  selection: { mode: 'draft' as const, draft_id },
+})
+
+const { supplier, order } = emptySettingsIntent()
+
+const held = (
+  settings: Partial<Held['settings']> = {},
+  drafts: CaptureReferenceDraftDto[] = [],
+  instructions = '',
+): Held => ({
+  settings: {
+    title: 'Title',
+    default_location: { mode: 'unset' },
+    supplier,
+    order_number: order.reference,
+    purchase_date: order.purchase_date,
+    shared_tags: [],
+    auto_tags: false,
+    purchase_order: null,
+    batch_note: null,
+    order_note: null,
+    ...settings,
+  },
+  drafts,
+  instructions,
+})
+
+const edited = (base: Held, values: Held): SettingsDraft => ({ base, values, kept: {} })
+
+const ALL: Unit[] = [...SETTINGS_UNITS, 'instructions']
+
+const merge = (draft: SettingsDraft, saved: Held, permitted: Unit[] = [], logoFor?: string) =>
+  mergeSaved(draft, saved, { units: ALL, permitted: new Set(permitted), logoFor })
+
+/** Every unit at one of three values. */
+const at = (which: 0 | 1 | 2) =>
+  held(
+    {
+      title: `Title ${which}`,
+      default_location: { mode: 'draft', draft_id: SHELF },
+      supplier: names(which === 0 ? OTHER : COMPANY),
+      order_number: { mode: 'manual', value: `R-${which}` },
+      purchase_date: { mode: 'manual', value: `2026-11-0${which + 1}` },
+      shared_tags: [`tag-${which}`],
+      auto_tags: which === 1,
+      purchase_order: {
+        draft_id: ORDER.replace(/.$/u, String(which)),
+        enabled: true,
+        receiving: which === 1 ? 'receive' : 'link',
+        missing_sku: which === 1 ? 'link' : 'ask',
+      },
+      batch_note: `Note ${which}`,
+      order_note: `Order ${which}`,
+    },
+    [
+      shelf(`Shelf ${which}`),
+      which === 0 ? company({}, OTHER) : company({ name: `Supplier ${which}` }),
+    ],
+    `Text ${which}`,
+  )
+
+/** `into` with one unit as `from` has it. */
+const taking = (unit: Unit, into: Held, from: Held) =>
+  putBack({ values: into, base: into, kept: {} }, from, [unit]).values
+
+describe('a setting saved by someone else', () => {
+  it.each(ALL)('%s follows unless it was edited here, and no other setting moves', (unit) => {
+    const base = at(0)
+    const saved = taking(unit, base, at(1))
+    const followed = merge(edited(base, base), saved)
+    expect(followed.conflicts).toEqual([])
+    expect(sameUnit(unit, followed.draft.values, saved)).toBe(true)
+    for (const other of ALL.filter((name) => name !== unit)) {
+      expect(sameUnit(other, followed.draft.values, base)).toBe(true)
+    }
+  })
+
+  it.each(ALL)('%s edited here stays beside what others changed', (unit) => {
+    const base = at(0)
+    const values = taking(unit, base, at(1))
+    const others = ALL.filter((name) => name !== unit)
+    const saved = others.reduce((into, other) => taking(other, into, at(1)), base)
+    const { draft, conflicts } = merge(edited(base, values), saved)
+    expect(conflicts).toEqual([])
+    for (const each of ALL) {
+      expect([each, sameUnit(each, draft.values, each === unit ? values : saved)]).toEqual([
+        each,
+        true,
+      ])
+    }
+    expect(sameUnit(unit, draft.base, base)).toBe(true)
+  })
+
+  // Two switches have no third value to conflict with.
+  const CLASHING = ALL.filter((unit) => !['auto_tags', 'receiving', 'missing_sku'].includes(unit))
+
+  it.each(CLASHING)('%s edited on both sides is the operator’s to allow', (unit) => {
+    const base = at(0)
+    const values = taking(unit, base, at(1))
+    const saved = taking(unit, base, at(2))
+    const refused = merge(edited(base, values), saved)
+    expect(refused.conflicts).toEqual([unit])
+    expect(sameUnit(unit, refused.draft.values, values)).toBe(true)
+    expect(sameUnit(unit, refused.draft.base, base)).toBe(true)
+
+    const kept = merge(edited(base, values), saved, [unit])
+    expect(sameUnit(unit, kept.draft.values, values)).toBe(true)
+    expect(sameUnit(unit, kept.draft.base, saved)).toBe(true)
+    expect(Object.keys(kept.draft.kept)).toEqual([unit])
+  })
+
+  it.each(ALL)('%s changed alike on both sides is no conflict', (unit) => {
+    const saved = taking(unit, at(0), at(1))
+    const { draft, conflicts } = merge(edited(at(0), saved), saved)
+    expect(conflicts).toEqual([])
+    expect(draft.base).toEqual(saved)
+  })
+})
+
+describe('a kept edit', () => {
+  const base = held({ title: 'Old' })
+
+  const allow = () => merge(edited(base, held({ title: 'Mine' })), held({ title: 'Theirs' }), ALL)
+
+  const typed = (title: string): SettingsDraft => {
+    const { draft } = allow()
+    return { ...draft, values: held({ title }) }
+  }
+
+  it('may replace the newer value while it stays as it was', () => {
+    const { draft } = allow()
+    expect(afterChange(draft)).toBe(draft)
+  })
+
+  it('put back shows the newer value', () => {
+    expect(afterChange(typed('Old'))).toEqual({
+      values: held({ title: 'Theirs' }),
+      base: held({ title: 'Theirs' }),
+      kept: {},
+    })
+  })
+
+  it('changed again is compared with what the operator first saw', () => {
+    expect(afterChange(typed('Mine!'))).toEqual(edited(base, held({ title: 'Mine!' })))
+  })
+
+  it('has to be allowed again over a later value', () => {
+    const { draft } = allow()
+    const ended = withPermissionsEnded(draft)
+    expect(ended).toEqual(edited(base, held({ title: 'Mine' })))
+    expect(merge(draft, held({ title: 'Later' })).conflicts).toEqual(['title'])
+  })
+})
+
+describe('a supplier and its new record', () => {
+  const named = (value: Partial<Company['value']>, absent = false) =>
+    held({ supplier: names(COMPANY, absent) }, [company(value)])
+
+  const base = named({})
+
+  it('merges each field while both sides give it the same name', () => {
+    const mine = named({ description: 'Mine' })
+    const { draft, conflicts } = merge(edited(base, mine), named({ also_manufacturer: true }))
+    expect(conflicts).toEqual([])
+    expect(draft.values.drafts).toEqual([company({ description: 'Mine', also_manufacturer: true })])
+  })
+
+  it('stays whole once another client gives it another name', () => {
+    const mine = named({ description: 'Mine' })
+    const theirs = named({ name: 'Element14', also_manufacturer: true })
+    expect(merge(edited(base, mine), theirs).conflicts).toEqual(['supplier'])
+    expect(merge(edited(base, mine), theirs, ALL).draft.values.drafts).toEqual(mine.drafts)
+  })
+
+  it('asks when one field changed on both sides, and keeps only that one', () => {
+    const mine = named({ description: 'Mine' })
+    const theirs = named({ description: 'Theirs', also_manufacturer: true })
+    const { draft, conflicts } = merge(edited(base, mine), theirs, ALL)
+    expect(conflicts).toEqual(['supplier'])
+    expect(draft.values.drafts).toEqual([company({ description: 'Mine', also_manufacturer: true })])
+    const back = { ...draft, values: named({ also_manufacturer: true }) }
+    expect(afterChange(back).values).toEqual(theirs)
+  })
+
+  it('goes with No supplier as one choice', () => {
+    const absent = named({}, true)
+    expect(sameUnit('supplier', base, absent)).toBe(false)
+    const theirs = held({ supplier: names(OTHER) }, [company({}, OTHER)])
+    const { draft, conflicts } = merge(edited(base, absent), theirs, ALL)
+    expect(conflicts).toEqual(['supplier'])
+    expect(draft.values.settings.supplier).toEqual(names(COMPANY, true))
+    expect(draft.values.drafts).toContainEqual(company())
+  })
+
+  it('edited here and dropped elsewhere is a conflict, and comes back with the edit', () => {
+    const mine = named({ description: 'Mine' })
+    expect(merge(edited(base, mine), held()).conflicts).toEqual(['supplier'])
+    const { draft } = merge(edited(base, mine), held(), ALL)
+    expect(draft.values).toEqual(mine)
+    expect(draft.base).toEqual(held())
+  })
+
+  it('doesn’t follow a rename while a logo is uploading for it', () => {
+    const renamed = named({ name: 'Element14' })
+    expect(merge(edited(base, base), renamed, [], COMPANY).conflicts).toEqual(['supplier'])
+    expect(merge(edited(base, base), renamed, [], OTHER).conflicts).toEqual([])
+    const { draft } = merge(edited(base, base), renamed, ALL, COMPANY)
+    const logo = { evidence_id: ORDER, version_id: SHELF }
+    const attached = withLogo(draft, COMPANY, logo)
+    expect(attached.values.drafts).toEqual([company({ logo })])
+    // The upload was allowed with the record, so it isn't a later change to it.
+    expect(afterChange(attached)).toEqual(attached)
+  })
+})
+
+it('a new record no setting names is as saved, in what is shown and compared', () => {
+  const part = company({ name: 'For a Part' }, OTHER)
+  const { draft } = merge(edited(held(), held({ title: 'Mine' })), held({}, [part]))
+  expect(draft.values.drafts).toEqual([part])
+  expect(draft.base.drafts).toEqual([part])
+})
+
+describe('a confirmed save', () => {
+  const sent = { settings: { title: { base: 'Title', value: 'Mine' } }, drafts: [] }
+
+  it('bases what it sent on that, and leaves a later edit of it waiting', () => {
+    const draft = edited(held(), held({ title: 'Mine!', batch_note: 'Note' }))
+    const after = afterSave(draft, sent, held({ title: 'Mine' }))
+    expect(after).toEqual(edited(held({ title: 'Mine' }), draft.values))
+  })
+
+  it('doesn’t allow an edit it didn’t send over what others saved', () => {
+    const draft = edited(held(), held({ title: 'Mine', batch_note: 'Mine' }))
+    const after = afterSave(draft, sent, held({ title: 'Mine', batch_note: 'Theirs' }))
+    expect(after.base.settings.batch_note).toBeNull()
+    expect(after.values.settings.batch_note).toBe('Mine')
+  })
+
+  it('takes the server’s form of what it sent, and ends its permission', () => {
+    const { draft } = merge(edited(held(), held({ title: 'Mine' })), held({ title: 'Theirs' }), ALL)
+    const after = afterSave(draft, sent, held({ title: 'Mine.' }))
+    expect(after).toEqual(edited(held({ title: 'Mine.' }), held({ title: 'Mine.' })))
+  })
+
+  it('bases a new record on what it sent of it', () => {
+    const values = held({ supplier: names(COMPANY) }, [company({ description: 'Later' })])
+    const saved = held({ supplier: names(COMPANY) }, [company()])
+    const change = {
+      settings: { supplier: { base: supplier, value: names(COMPANY) } },
+      drafts: [{ ...company(), base: null }],
+    }
+    const after = afterSave(edited(held(), values), change, saved)
+    expect(after).toEqual(edited(saved, values))
+  })
+
+  it('bases the instructions on the text sent', () => {
+    const draft = edited(held(), held({}, [], 'Mine, more'))
+    expect(afterInstructions(draft, 'Mine').base.instructions).toBe('Mine')
+  })
+})
+
+describe('settings put back as saved', () => {
+  it('are only those named', () => {
+    const base = at(0)
+    const back = putBack(edited(base, at(1)), base, ['order_number'])
+    expect(back.values.settings.order_number).toEqual(base.settings.order_number)
+    expect(back.values.settings.purchase_date).toEqual(at(1).settings.purchase_date)
+    expect(back.values.settings.purchase_order?.receiving).toBe('receive')
+  })
+
+  it('bring a supplier’s new record back, and leave another as entered', () => {
+    const saved = held({ supplier: names(COMPANY) }, [company()])
+    const renamed = { ...saved, drafts: [company({ name: '' }), shelf('Mine')] }
+    expect(putBack(edited(saved, renamed), saved, ['supplier']).values.drafts).toEqual([
+      company(),
+      shelf('Mine'),
+    ])
+    const gone = { ...saved, drafts: [shelf('Mine')] }
+    expect(putBack(edited(saved, gone), saved, ['supplier']).values.drafts).toEqual([
+      shelf('Mine'),
+      company(),
+    ])
+  })
+})

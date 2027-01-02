@@ -56,7 +56,12 @@ test('a confirmed save sends the loaded revision, releases the guard and reloads
   await user.click(screen.getByRole('button', { name: /save/i }))
   expect(instruct).toHaveBeenCalledWith(
     'batch-1',
-    { expected_revision: '4', group_id: 'group-1', text: 'Keep each reel apart' },
+    {
+      expected_revision: '4',
+      group_id: 'group-1',
+      base: 'Keep apart',
+      text: 'Keep each reel apart',
+    },
     expect.any(String),
   )
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)

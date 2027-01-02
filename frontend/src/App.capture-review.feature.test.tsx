@@ -153,27 +153,8 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
       expected_revision: '9007199254740993',
       change: {
         kind: 'batch_settings',
-        title: 'My unsaved title',
-        default_location: { mode: 'clear' },
-        intent: {
-          supplier: { absent: false, selection: { mode: 'unset' } },
-          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-          shared_tags: { manual: [], auto: false },
-        },
-        notes: { batch: null, order: null },
+        settings: { title: { base: 'Separate packets', value: 'My unsaved title' } },
         drafts: [],
-        stock_defaults: {
-          batch: { mode: 'unset' },
-          tags: { mode: 'unset' },
-          packaging: { mode: 'unset' },
-          currency: { mode: 'unset' },
-          base: {
-            batch: { mode: 'unset' },
-            tags: { mode: 'unset' },
-            packaging: { mode: 'unset' },
-            currency: { mode: 'unset' },
-          },
-        },
       },
     },
   ])

@@ -371,7 +371,7 @@ describe('InstructionField', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Save instructions' }))
     expect(instruct).toHaveBeenCalledWith(
-      'Keep packets apart. Check date codes.',
+      { base: 'Keep packets apart.', text: 'Keep packets apart. Check date codes.' },
       '4',
       expect.any(String),
     )

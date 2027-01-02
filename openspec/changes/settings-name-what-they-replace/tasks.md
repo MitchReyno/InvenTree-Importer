@@ -68,11 +68,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the seeded test's server cites the server code it follows.
 
-- [ ] 2.1 RED: reproduce #1676 and #1694 in the panel's tests.
+- [x] 2.1 RED: reproduce #1676 and #1694 in the panel's tests.
 
-- [ ] 2.2 GREEN: the merge, the queue, the panel and the other instruction forms.
+- [x] 2.2 GREEN: the merge, the queue, the panel and the other instruction forms.
 
-- [ ] 2.3 Add the seeded sequence test of two clients, and the cases in the design's list of event orders.
+- [x] 2.3 Add the seeded sequence test of two clients, and the cases in the design's list of event orders.
 
 ## 3. Sync specs and archive
 

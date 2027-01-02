@@ -4,6 +4,7 @@ import { Form, Label, TextArea } from '#/forms'
 import { useForm } from 'react-hook-form'
 import type { CaptureSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
 import type { OperatorReviewClient } from '#/operator/types'
+import type { InstructionText } from '#/capture/types'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
 import { useReportDirty } from '#/navigation/useReportDirty'
 
@@ -41,12 +42,9 @@ export function InstructionForm({
     getValues,
     formState: { errors, isDirty },
   } = useForm({ defaultValues: { text: savedText } })
-  const command = useRetainedCommand((input: { text: string; revision: string }, key: string) =>
-    client.instruct(
-      batch.id,
-      { expected_revision: input.revision, group_id: groupId, text: input.text },
-      key,
-    ),
+  const command = useRetainedCommand(
+    ({ revision, ...edit }: InstructionText & { revision: string }, key: string) =>
+      client.instruct(batch.id, { expected_revision: revision, group_id: groupId, ...edit }, key),
   )
 
   useReportDirty(isDirty || command.pending, onDirtyChange)
@@ -62,7 +60,9 @@ export function InstructionForm({
   }
 
   async function save(values: { text: string }) {
-    await finish(await command.submit({ text: values.text, revision: revision.current }))
+    await finish(
+      await command.submit({ text: values.text, base: savedText, revision: revision.current }),
+    )
   }
 
   async function retry() {
