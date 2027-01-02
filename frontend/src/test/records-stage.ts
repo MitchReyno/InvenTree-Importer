@@ -238,6 +238,18 @@ export const chooses = (
     parts: read.parts.map((part) => (part.id === partId ? { ...part, choice } : part)),
   }))
 
+/** Another operator takes the companies and parameters of a new Part away, and leaves it new. */
+export function emptied(before: CaptureSnapshotDto, partId: string) {
+  const { choice } = before.parts.find((part) => part.id === partId)!
+  if (choice.mode !== 'create') {
+    throw new Error('only a new Part has values to take away')
+  }
+  return chooses(before, partId, {
+    mode: 'create',
+    spec: { ...choice.spec, manufacturer: null, supplier: null, parameters: [] },
+  })
+}
+
 export const operatorOrigin = { kind: 'operator' as const }
 export const research = { kind: 'step' as const, step: 'research' as const, proposal_id: id(710) }
 

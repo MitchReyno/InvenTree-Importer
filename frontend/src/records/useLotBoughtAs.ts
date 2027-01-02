@@ -9,21 +9,25 @@ import type { RecordsClient } from './useBatchRecords'
  * revision is read anew, over what the last one showed. `ready` says this revision's read succeeded.
  */
 export function useLotBoughtAs(
-  readBoughtAs: NonNullable<RecordsClient['boughtAs']>,
+  readBoughtAs: RecordsClient['boughtAs'],
   batchId: string,
   lotId: string,
   revision: string,
+  /** False while the lot goes on no order, when there is nothing to read. */
+  ordered: boolean,
 ) {
   const scope = useServerScope()
   const closed = useWritesBlocked() === 'update_required'
   const read = useFreshRead<LotBoughtAsDto>({
     queryKey: serverQueryKey(scope, 'bought-as', batchId, lotId, revision),
-    queryFn: () => readBoughtAs(batchId, lotId),
-    enabled: !closed,
+    queryFn: () => readBoughtAs!(batchId, lotId),
+    enabled: ordered && readBoughtAs !== undefined && !closed,
     keepPrevious: true,
   })
   return {
     boughtAs: read.data,
+    /** `boughtAs` is what an earlier revision's read showed. */
+    earlier: read.query.isPlaceholderData,
     /** The page must be reloaded before it reads again. */
     closed,
     failed: read.phase === 'failed' || read.data?.state === 'unavailable',
