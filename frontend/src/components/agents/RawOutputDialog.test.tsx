@@ -1,6 +1,6 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import type {
   RawOutputMetaDto,
   RawOutputTurnDto,
@@ -393,6 +393,31 @@ test('a session isn’t said to have no turns while its list is read again', asy
   act(() => void cache.invalidateQueries())
   expect(await within(dialog).findByText('Updating…')).toBeVisible()
   expect(within(dialog).queryByText('This session has no turns yet.')).toBeNull()
+})
+
+test('output saved after the dialog opened shows by itself, and a failed check isn’t taken for none', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => void vi.useRealTimers())
+  const read = reader(
+    { turn_count: '1', turns: [{ turn: '1', available: false }] },
+    { '1': text('1') },
+  )
+  render(<RawOutputButton attemptId={ATTEMPT} reader={read} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Raw output' }))
+  const dialog = await screen.findByRole('dialog', { name: /Raw output/ })
+  expect(await within(dialog).findByText(/No output is saved for this turn/)).toBeVisible()
+
+  read.rawOutput.mockRejectedValueOnce(new Error('offline'))
+  await act(() => vi.advanceTimersByTimeAsync(3_000))
+  expect(within(dialog).getByText('Status unavailable')).toBeVisible()
+  expect(within(dialog).queryByText(/No output is saved for this turn/)).toBeNull()
+
+  read.rawOutput.mockResolvedValue({ turn_count: '1', turns: [summary('1')] })
+  await act(() => vi.advanceTimersByTimeAsync(3_000))
+  expect(await within(dialog).findByText('stdout of turn 1')).toBeVisible()
+  const reads = read.rawOutput.mock.calls.length
+  await act(() => vi.advanceTimersByTimeAsync(30_000))
+  expect(read.rawOutput).toHaveBeenCalledTimes(reads)
 })
 
 test('a refused copy says so', async () => {
