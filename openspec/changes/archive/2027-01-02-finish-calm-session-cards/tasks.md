@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `finish-calm-session-cards`.
-- Related changes: [calm-agent-sessions](../archive/2027-01-02-calm-agent-sessions/proposal.md).
+- Related changes: [calm-agent-sessions](../2027-01-02-calm-agent-sessions/proposal.md).
 - Artifacts: [proposal](proposal.md), [design](design.md), [spec delta](specs/processing-workspace/spec.md).
 - Reuse decision: the batch's media read and thumbnail route.
 
@@ -39,4 +39,4 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-Z.
 
-- [ ] 2.1 Sync the delta into the main specs, validate strictly and archive the change.
+- [x] 2.1 Sync the delta into the main specs, validate strictly and archive the change.

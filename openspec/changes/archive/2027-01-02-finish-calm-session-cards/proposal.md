@@ -9,7 +9,7 @@ The operator should recognise a photo at a glance and reach the answer sooner.
 ## Change identity and linked items
 
 - Canonical change name: `finish-calm-session-cards`.
-- Related changes: [calm-agent-sessions](../archive/2027-01-02-calm-agent-sessions/proposal.md) delivered the rest of the design.
+- Related changes: [calm-agent-sessions](../2027-01-02-calm-agent-sessions/proposal.md) delivered the rest of the design.
 
 ## Current behavior and evidence
 
