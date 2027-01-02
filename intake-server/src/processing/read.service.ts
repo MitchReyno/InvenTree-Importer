@@ -489,7 +489,9 @@ export async function processingSnapshot(
     )
 
   const jobs: ProcessingJobDto[] = []
-  const otherVersion = sessions ? await otherVersionAttempts(client, retainedJobs) : undefined
+  const otherVersion = sessions
+    ? await otherVersionAttempts(client, retainedJobs)
+    : new Set<string>()
   for (const job of retainedJobs) {
     const sessionState = sessionStates.get(job.attemptId)
     const continuation = continuations.get(viewKey({ attemptId: job.attemptId, jobId: job.id }))

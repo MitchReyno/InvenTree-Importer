@@ -97,13 +97,13 @@ export async function otherVersionAttempts(client: PoolClient, jobs: readonly Se
   return new Set(rows.map((row) => row.attemptId))
 }
 
-/** `otherVersion` is `otherVersionAttempts`, for a read that shows what blocks a job. */
+/** `otherVersion` is `otherVersionAttempts`, or empty for a read that never shows what blocks a job. */
 export function inputCurrency(
   config: ProcessingConfig,
   job: SelectedJob,
   capture: CaptureSnapshotDto,
   media: JobMedia,
-  otherVersion: ReadonlySet<string> = new Set(),
+  otherVersion: ReadonlySet<string>,
 ): InputCurrency {
   const input = decodeSessionInput(job.inputBytes, job.inputDigest)
   // Per-proposal currentness replaces whole-input sealing for sessions (design D5).

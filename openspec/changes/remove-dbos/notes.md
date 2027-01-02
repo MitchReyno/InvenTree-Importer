@@ -64,3 +64,5 @@ It also found one pre-existing problem, [#1941](https://github.com/MitchReyno/In
 - **Records read a session table.** The version check had joined `agent_session` into the jobs query that Records shares, which `agent-hints` forbids. It is now a query of its own.
 - **Two turns started together.** Until a guest reports the VM's memory it holds one turn. `concurrent-relay-turns` had relied on the claim's old wait for the second turn to start. It now tries again, as the worker's passes do.
 - **The fixture's logins.** A test counted four, one of them the scheduler's. There are three.
+
+**Round 3**, the same reviewer on `3f7fcc64a`: nothing blocking. Two of the three reads that show the version blocker had no test, and a caller could forget it silently. The argument is now required and both reads are tested. Two smoke-test comments still described the old wait.
