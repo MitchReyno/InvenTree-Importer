@@ -18,3 +18,6 @@
   - "Newest by revision" missed changes that raise no revision, such as a deleted photo.
   - \#1946 joined the fixes. A review of #1907 found it.
 - 2027-01-02T16:30:09+11:00 The owner approved PR-A to PR-C and the first answer to each choice. PR-D on waits for the measurements after PR-C.
+- 2027-01-02T16:35:59+11:00 Review round 5 of the plan (Claude Opus 5.6, `6bba58bdf`): one blocking, six not. All fixed in the plan. It found no missing form.
+  - Records disables every form once it is read at a newer revision than the page's batch. That would have hidden the main gain of PR-A to PR-C. Each form is now asked separately.
+  - The existing refusals answer 409 and not 412. `valueStanding` is in #1912 and not in #1942.

@@ -94,7 +94,7 @@ None yet. Each PR checks the specs of the page it moves, and changes a requireme
 
 Frontend, contracts and intake-server. No stored shape changes and no migration. Each PR that changes an edit's request raises the client level.
 
-The trial's first PR, #1942, must merge first, since it adds the shared rule. The moves of bi-081 (#1787, #1794 and #1797) have merged, and this builds on them.
+The trial's first PR, #1942, must merge first, since it adds `mayReplace` and the server's check. The page's half of the rule, `valueStanding`, is in #1912. PR-A takes it from there as it is, unless #1912 has merged by then. The moves of bi-081 (#1787, #1794 and #1797) have merged, and this builds on them.
 
 ## Open decisions and assumptions
 

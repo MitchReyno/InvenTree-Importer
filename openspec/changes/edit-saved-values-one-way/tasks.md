@@ -71,11 +71,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.5 Let input that replaces nothing join the store, and report the store's edits into each page's list as it is now.
 
-- [ ] 1.6 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
+- [ ] 1.6 Keep a moved form on when Records is read at a newer revision than the page's batch, and have the three old ways to discard end the store's edits. Test both on the page: type a name, let an unrelated save raise the revision, wait for Records, and save without a question. Then the same with the name itself changed, and **Keep mine**.
 
-- [ ] 1.7 Add the table that answers for every kind of change, the clients' types that follow it, and the lint list with every file that still uses an old hook.
+- [ ] 1.7 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
 
-- [ ] 1.8 Update `frontend/ARCHITECTURE.md` with who owns an edit.
+- [ ] 1.8 Add the table that answers for every kind of change, the clients' types that follow it, and the lint list with every file that still uses an old hook.
+
+- [ ] 1.9 Update `frontend/ARCHITECTURE.md` with who owns an edit.
 
 ## 2. The other Records fields
 
@@ -95,7 +97,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: A category with its parameters is one value.
 
-- [ ] 2.1 Settle what counts as one value for each form, and write it in the definition.
+- [ ] 2.1 Settle what counts as one value for each form, and write it in the definition. A category move is drawn from the newest read, so a parameter another tab adds meanwhile can be answered for. The company name sent with a company part moves with it.
 
 - [ ] 2.2 RED then GREEN: a choice whose new record was retired is still named (#1908), and one whose answer was lost is saved once it is read (#1946).
 
@@ -131,7 +133,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.3 Let MPN and manufacturer answers, messages, flag reasons and the datasheet fetch join the list. Test an MPN answer on Examine, and a flag reason in Lots.
 
-- [ ] 3.4 Take Records' unsaved work from the store, and remove the props that reported it there. Examine and Lots still report into their own lists.
+- [ ] 3.4 Take Records' unsaved work from the store, and remove the props that reported it there, and the check that turns Records off at a newer revision. Examine and Lots still report into their own lists.
 
 - [ ] 3.5 Read every `useState` in Records, and record each one left and why.
 

@@ -128,7 +128,7 @@ While a save has no answer, its edit stays even when the draft is put back to `b
 
 A form with several fields holds one edit for each, and sends those that changed in one request. The server compares all of them and saves all or none. Its refusal names each that changed.
 
-Some choices are one value: a supplier with the new record it names, a quantity with its unit, a category with what happens to its parameters, and a Part's choice with the lots that share it, as they were shown. The definition decides that, and it is the first thing to settle for each form. The trial found most of its faults there.
+Some choices are one value: a supplier with the new record it names, a quantity with its unit, a category with all the Part's parameters and what happens to each, and a Part's choice with the lots that share it, as they were shown. The definition decides that, and it is the first thing to settle for each form. The trial found most of its faults there.
 
 ### What the server needs
 
@@ -156,7 +156,9 @@ Every save already takes the lock of the batch or of its files. The comparison g
 
 A save tried again is never compared a second time, because `idempotent` looks for the key first.
 
-The refusals that exist keep their names: `record_field_changed`, `stock_field_changed`, `catalogue_draft_changed` and `region_changed`, and the trial's two. The store treats them all as "the value changed", so PR-A to PR-C change only the page. They share the 412 status with `revision_conflict`, so the code tells them apart. `classifyFailure` drops the names that come with a 412 today, and has to keep them. The values that get a base here share one new refusal.
+The refusals that exist keep their names: `record_field_changed`, `stock_field_changed`, `catalogue_draft_changed` and `region_changed`, and the trial's two. The store treats them all as "the value changed", so PR-A to PR-C change only the page. The first four answer 409 today, which `commit` takes as a plain refusal. The trial's two answer 412, as `revision_conflict` does. So the store goes by the code and not by the status, and the simulated server answers with each one's real status. `classifyFailure` drops the names that come with a 412, and has to keep them from PR-D on.
+
+`record_field_changed` also answers for a lot that no longer uses the Part, though the value is the same. A refusal whose value hasn't changed is never sent again. Its reason is shown. The values that get a base here share one new refusal.
 
 ### Typed input that replaces nothing
 
@@ -173,22 +175,22 @@ This part of the store comes in PR-A, because Records draws such input beside it
 - **A lint rule lists the files that may still use the old hooks.** Each PR shortens the list, and the last one removes it with the hooks.
 - A test goes through every definition, and fails for one that the server's own test doesn't cover.
 
-| Change                                                                               | Answer                                                                                     | In           |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------------ |
-| `record`                                                                             | Held. The server compares now                                                              | PR-A to PR-C |
-| `start_part`, `confirm_fill`, `confirm_company_part`, `choose_bought_as`             | Held. The server compares now                                                              | PR-B         |
-| `catalogue_draft`                                                                    | Held. The server compares now                                                              | PR-C         |
-| `lot`, `part`, `lot_exclusion`, `confirm_location`                                   | Held, with a base from PR-D. A lot's stock has one                                         | PR-C to PR-E |
-| `observation`, `observation_move`, `observation_same_item`, `observation_suggestion` | Held. Moves, same item and a suggested lot are compared now. A suggested new version isn't | PR-E, PR-F   |
-| `group_location`, `rename_group`, `evidence_note`, `select_attachment`               | Held                                                                                       | PR-G         |
-| Instructions                                                                         | Held. The trial adds the base                                                              | PR-H         |
-| `FieldAnswer`, which writes a lot's quantity or stock                                | Guarded by its question's basis. Joins the list                                            | PR-B         |
-| `batch_settings`                                                                     | The trial's own form                                                                       | PR-I, or not |
-| `add_part`, `add_lot`, `note`, `group`, `derive`                                     | Replaces nothing                                                                           |              |
-| `batch`                                                                              | Archiving. Its revision alone. The settings send the title                                 |              |
-| `ungroup`, `move`, `move_many`, `remove`, `restore`, `link`                          | Actions on files. Their revision, and what was shown                                       |              |
-| `select_images`                                                                      | Its revision, and the proposal it confirms                                                 |              |
-| Bulk edit, `split_lot`, `merge_lots`, `move_lots`                                    | Their preview                                                                              |              |
+| Change                                                                               | Answer                                                                                                                                                                                                                                                             | In           |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| `record`                                                                             | Held. The server compares now                                                                                                                                                                                                                                      | PR-A to PR-C |
+| `start_part`, `confirm_fill`, `confirm_company_part`, `choose_bought_as`             | Held. The server compares now                                                                                                                                                                                                                                      | PR-B         |
+| `catalogue_draft`                                                                    | Held. The server compares now                                                                                                                                                                                                                                      | PR-C         |
+| `lot`, `part`, `lot_exclusion`, `confirm_location`                                   | Held, with a base from PR-D. A lot's stock has one. The Part decision sends `part` from PR-B, and until PR-D its base is compared on the page alone. It may still be sent again, because the page compares a fresh read and the server checks that read's revision | PR-B to PR-E |
+| `observation`, `observation_move`, `observation_same_item`, `observation_suggestion` | Held. Moves, same item and a suggested lot are compared now. A suggested new version isn't                                                                                                                                                                         | PR-E, PR-F   |
+| `group_location`, `rename_group`, `evidence_note`, `select_attachment`               | Held                                                                                                                                                                                                                                                               | PR-G         |
+| Instructions                                                                         | Held. The trial adds the base                                                                                                                                                                                                                                      | PR-H         |
+| `FieldAnswer`, which writes a lot's quantity or stock                                | Guarded by its question's basis. Joins the list                                                                                                                                                                                                                    | PR-B         |
+| `batch_settings`                                                                     | The trial's own form                                                                                                                                                                                                                                               | PR-I, or not |
+| `add_part`, `add_lot`, `note`, `group`, `derive`                                     | Replaces nothing                                                                                                                                                                                                                                                   |              |
+| `batch`                                                                              | Archiving. Its revision alone. The settings send the title                                                                                                                                                                                                         |              |
+| `ungroup`, `move`, `move_many`, `remove`, `restore`, `link`                          | Actions on files. Their revision, and what was shown                                                                                                                                                                                                               |              |
+| `select_images`                                                                      | Its revision, and the proposal it confirms                                                                                                                                                                                                                         |              |
+| Bulk edit, `split_lot`, `merge_lots`, `move_lots`                                    | Their preview                                                                                                                                                                                                                                                      |              |
 
 The table can't see a pick that is kept in a component's own state and not sent yet, as in #1931. So each page's PR reads every `useState` on that page, and its review is asked to do the same.
 
@@ -274,6 +276,12 @@ Made by following the imports from each page to every component that draws a con
 `MappingReader` in Records also takes typed text, a record's ID. It only reads that record, so it holds nothing to save.
 
 **Until then, the page's old list still hears of it.** The store reports its edits for a page into the list that page has now (`draftDirty` and its like). So a form that moves early, such as `FieldQuestion` on Examine, still holds the batch back, locks what a save would remount, and asks before leaving. PR-A builds this, and the PR in the last column removes it for its page.
+
+**Records turns its forms off today when another client saves anything.** While something is unsaved the page keeps the older batch, and Records is read again at the newer revision. `RecordsStage` takes that difference as out of date, and disables everything until **Load current values**. Left alone, that would hide what this change is for: an agent saves, and the operator's typed name can't be saved.
+
+So each form is asked separately. A form that has moved is off only when Records couldn't be read or the page can't save at all, and a newer read is simply a later one. A form that hasn't moved keeps today's check, because its base comes from the older batch. PR-A makes this difference, and PR-C removes the old check. The batch on the page is still held until PR-E.
+
+**Discarding goes through the old ways too.** **Discard changes** and **Discard local edits and load saved values** draw the form again, and `KeptForm`'s Discard forgets what was reported. An edit in the store outlives all three, so from PR-A on each of them also ends the edits it covers.
 
 ### How the forms move
 
