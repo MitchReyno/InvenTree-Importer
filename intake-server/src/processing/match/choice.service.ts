@@ -102,6 +102,8 @@ export async function recordOperatorChoice(
     keys: readonly MatchKeyDto[]
     coreKeys: readonly MatchKeyDto[]
     operatorKeys?: readonly MatchKeyDto[]
+    /** The question a decision that goes on as their choice answered. */
+    questionId?: string
   },
 ) {
   const requested = await requestSearch(client, {
@@ -123,6 +125,7 @@ export async function recordOperatorChoice(
     covered: coveredOf({ candidates: [] }),
     generation,
     targetPartPk: input.partPk,
+    questionId: input.questionId,
   })
   const revision = BigInt(outcome.revision)
   await updateMatchDecided(client, input.lotId, revision.toString(), 'decided', ['images'])
@@ -156,7 +159,8 @@ export function addsStockTo(
 /**
  * Requests the search of a lot for what it is now (`identityNow`). One Examine identified whose
  * photos have left has none of Examine's identifiers, so its add stock decision, if in force, goes
- * on as the operator's own choice of that Part. Any other decision is asked again.
+ * on as the operator's own choice of that Part, with what they were told when they answered. Any
+ * other decision is asked again.
  */
 export async function requestNow(
   client: PoolClient,
@@ -167,18 +171,16 @@ export async function requestNow(
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === input.lotId)!
   const partPk = chosenPartPk(snapshot, lot, config)
-  if (
-    !row ||
-    !partPk ||
-    decodeIdentity(row).kind !== 'examine' ||
-    !addsStockTo(await standingOutcome(client, row), partPk)
-  ) {
+  const identified = row && decodeIdentity(row).kind === 'examine'
+  const standing = partPk && identified ? await standingOutcome(client, row) : undefined
+  if (!partPk || !standing || !addsStockTo(standing, partPk)) {
     return requestSearch(client, input)
   }
   const { lotId, identity, keys, coreKeys = keys, operatorKeys } = input
   return recordOperatorChoice(client, snapshot, {
     ...{ lotId, partPk, identity, keys, coreKeys },
     ...(operatorKeys ? { operatorKeys } : {}),
+    ...(standing.questionId ? { questionId: standing.questionId } : {}),
   })
 }
 

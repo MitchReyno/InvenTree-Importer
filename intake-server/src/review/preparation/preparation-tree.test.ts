@@ -163,6 +163,17 @@ describe('preparation-tree', () => {
     assert.strictEqual(accountsForPlan(plan, nodes), true)
   })
 
+  test('an existing Part says when InvenTree marked it as inactive', () => {
+    const plan = stockPlan([{ operationKey: lotA, location: null, quantity: '10' }])
+    const effects = preview([stockEffect(lotA, { part_id: '29' })])
+    const detail = (pk: string) =>
+      preparationTree(plan, effects, label, [], { inactive: (part) => part === pk }).find(
+        ({ kind }) => kind === 'part',
+      )!.detail
+    assert.strictEqual(detail('29'), 'Inactive in InvenTree')
+    assert.isNull(detail('30'))
+  })
+
   /** A plan of one new Part with its stock, in a new location and beside a new company if `drafts`. */
   function effectsPlan({ drafts = false, prior = false } = {}) {
     const binding = {

@@ -92,7 +92,7 @@ describe('answering a Match question', () => {
     assert.strictEqual(decided.state, 'decided')
     assert.deepEqual(decided.outcome?.research, { stage: 'research', mode: 'skipped' })
     assert.deepEqual(decided.outcome?.images, { stage: 'images', mode: 'stock', part_image: false })
-    assert.deepEqual(decided.target, { part_pk: '144', name: '10k resistor 0603' })
+    assert.deepEqual(decided.target, { part_pk: '144', name: 'RES-0144' })
     assert.deepEqual(
       (await stageJobs(fixture, a.id)).map((job) => [job.stage, job.match?.mode.mode]),
       [['images', 'stock']],

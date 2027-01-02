@@ -275,6 +275,20 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 7, before round 2:** round 1's two blocking findings have one cause: only a decision in force was looked at, and asking ends that. The separate cases are now one rule on the last decision recorded (DA-9). Searched for everything that reads a standing's `recorded`: `targetsExistingPart` is for a decision onto a Part, which leaving a lot out is not. Traced: an answer given again and then checked, photos that come back, Decide again and then Check again, a held lot, an edit of a lot left out with no photos, a lot moved to an existing Part, and a draft maker InvenTree doesn't have. Leaving a lot out is now an event in `intake/operator-corrections`, with the rule as an invariant, and it passed 4,000 orders. An edit that changes the identifiers of a lot left out now asks too, where `main` started Research.
 
+- **2027-01-02, task 8, scope:** what a question, preparation and Changes say of an inactive Part; a lot whose Part the search missed; Images after its Part's image changes; and one name for a Part. Not in scope: whether to keep a decision when photos arrive (DA-8), and a Part an earlier round made (#1998). A finding blocks if someone using Match normally can have stock added to an inactive Part without being told, be asked again with nothing changed, have a lot searched in a loop or left waiting, or have stock go to the wrong Part.
+
+- **2027-01-02, task 8, InvenTree checked:** in 1.7.8 `StockItem.part` only rules out virtual Parts, and the stock serializer takes any Part. On a disposable 1.7.8 (image `01d8279b07bf`, its own SQLite database, no network), an inactive Part took stock by `POST /api/stock/`, a supplier Part, a manufacturer Part, an order line and the receipt of that line.
+
+- **2027-01-02, task 8, reproduced with PostgreSQL:** #1962, #1963 and both cases of #1972, by the tests added here with each rule taken out.
+
+- **2027-01-02, task 8, impact:** searched for every reader of `chosenPartImage`, `chosenImages`, `capture_part`, an outcome's `questionId`, a target's name, the option IDs and `validationFindings`, and every caller of `remoteCandidates` and `settleInTransaction`. Only the page's batch answer and the server's know an option by ID. Only validation read an outcome's question, for the quantities it showed, and a decision kept with another Images mode now still names it. Changes shows a row's detail already. The result of a search kept from before has `chosenPartImage`, which nothing reads now.
+
+- **2027-01-02, task 8, own attempt to break it:** traced a Part that turns inactive, active and inactive again (asked once), one that turns inactive while its question is open (asked afresh, saying so), a decision made before questions said this (blocked and asked once), an inactive Part whose lot loses its photos (goes on as the operator's choice), a fill of an inactive Part, two found Parts of which one is inactive, InvenTree away, and a Part moved during each of two searches in a row. Settlement asks for another search only when it would otherwise ask the operator, and each search reads the lot's Part, so it can't loop with nothing moving. A search that an import round's claim ends early reads no Part, and isn't asked for again. Parts turn inactive in `intake/operator-corrections` too, where stock never goes to one before the operator is asked. It passed 4,000 new orders. With that rule taken out, 4,000 orders fail but the normal count passed, so one fixed order covers it too.
+
+- **2027-01-02, task 8, before round 2:** `requestNow` now passes on the question an add stock decision answered. Searched for its callers (Check again, the sweep and a Capture edit) and for `recordOperatorChoice`'s (`requestNow`, and a Part chosen in Capture, which answers no question). Readers of an outcome's question are settlement and validation, and validation reads no quantities for a choice, as it covers none. Traced the photos leaving before and after the Part turned inactive, coming back, and leaving again. The seeded sequence carries this too, and passed 4,000 new orders.
+
+- **2027-01-03, task 8, before round 3:** an open question's comparison now includes an inactive Part the lot is on even when an option offers it. `questionCoveredOf` has two callers, `standingOf` and `nextStep`, which compare an open question with a new search's result, and both sides keep `capture_part`, so equal searches still compare equal and nothing is asked twice. Every other fact the first line gives was checked: an active Part is named there only when no option offers it, and is compared then.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -446,3 +460,16 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: the question could say that nothing was searched when something was, and didn't say what had changed.
   - Pre-existing: a round that added the lot brought the question back when its stock's state changed.
   - DA-8, not built: it didn't say how Match tells that Examine will never read the photos. Added.
+- **Task 7, round 2 (`c61acb296`), Claude Opus 5.6, none blocking, four others:**
+  - Pre-existing, filed as #1987: Decide again doesn't say that an import round has the lot, and the answer isn't tied to that round.
+  - Introduced, fixed with task 8: DA-9 and the specs didn't say that a claimed lot is asked about again when what identifies it changes, that photos leaving matters only for a lot the operator added, or that only a current claim counts.
+- **Found while working on task 8:** pre-existing, filed: Decide again says nothing was searched when a search found nothing (#1997), and Changes doesn't say when a Part an earlier round made is inactive (#1998).
+- **Task 8, round 1 (`d80342776`), Claude Opus 5.6, none blocking, five others:**
+  - Pre-existing, fixed here: when an answered lot's photos left and its Part then became inactive, preparation didn't stop. The decision goes on with the question it answered now.
+  - Introduced, fixed: the design's invariant for `target.inactive` left out validations that block, and the Match guide didn't say that settlement can search again.
+  - Fixed: `TODO`s for #1987, #1997 and #1998 at their sites.
+  - Not a defect: a lot whose Part and photos both moved during a search could be searched again with Examine's identity, and then wait. Only a Capture edit takes the photos off a lot the operator added and leaves the lot, as a split or merge in Review retires it. That edit requests a search at once, so the running one no longer settles. A PostgreSQL case shows it.
+- **Task 8, round 2 (`4c29efc55`), Claude Opus 5.6, none blocking, three others:**
+  - Introduced, fixed: a question left open while the lot moved off its inactive Part, or onto it, kept its old first line.
+  - Introduced, fixed: the design's readers of `capture_part`, and two sentences of the Match guide.
+  - Pre-existing, filed as #2007: Decide again can leave out the lot's own Part, when it moved away and back during a Check again that kept the decision.

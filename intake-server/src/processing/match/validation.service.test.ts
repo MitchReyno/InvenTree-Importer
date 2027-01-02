@@ -143,14 +143,25 @@ describe('validation.service', () => {
     assert.deepEqual(chosen({ candidates: [other, partCandidate()] }), [], 'found since')
     const inactive = [{ kind: 'target_inactive' as const, part_pk: PK }]
     assert.deepEqual(chosen({}, false), inactive)
-    const before = { ...held, chosen: true }
-    assert.deepEqual(chosen({ candidates: 'not_searched' }, false, before), [], 'with no photos')
+    const knew = { ...held, inactiveAccepted: true }
+    assert.deepEqual(chosen({}, false, knew), [])
+    assert.deepEqual(chosen({ candidates: 'not_searched' }, false, knew), [], 'with no photos')
     assert.deepEqual(chosen({}, true, { ...held, covered: new Map() }), [
       { kind: 'part_not_covered', part_pk: '200', name: 'Other' },
     ])
     assert.deepEqual(chosen({ candidates: 'unavailable', chosenPart: 'unavailable' }), [
       { kind: 'unavailable' },
     ])
+  })
+
+  test('a found Part that became inactive since the decision blocks, unless the operator knew', () => {
+    const held = standing('add_stock', { [PK]: {} })
+    const found = { candidates: [partCandidate()], inactive: [PK] }
+    assert.deepEqual(kinds(held, found), [{ kind: 'target_inactive', part_pk: PK }])
+    assert.deepEqual(kinds({ ...held, inactiveAccepted: true }, found), [])
+    assert.deepEqual(kinds(held, { ...found, inactive: ['200'] }), [], 'another Part')
+    const fresh = standing('new_part', { [PK]: {} })
+    assert.deepEqual(kinds(fresh, found), [], 'no stock goes to it')
   })
 
   test('an earlier approval of the same lot always blocks, beside whatever else does', () => {
