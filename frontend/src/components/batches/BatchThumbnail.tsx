@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import styled from 'styled-components'
 import { breakpoint, color, radius } from '#/theme/generated/tokens'
 import type { InboxWorkflowDto } from '@invimport/contracts'
 import { belowCondition, EnlargeButton, LoadingImage } from '#/components/ui'
 import { coverSizes, previewImage } from '#/media/images'
+import { useKeyedState } from '#/media/useKeyedState'
 import type { Size } from '#/media/photo-frame'
 
 export function BatchThumbnail({
@@ -25,17 +25,17 @@ export function BatchThumbnail({
   /** The batch's records can't be read, so whether it has a photo isn't known. */
   unreadable?: boolean
 }) {
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useKeyedState(thumbnail?.preview_id ?? '', false)
   const unavailable = unreadable || Boolean(thumbnail)
   const sizes =
     thumbnail &&
     `${belowCondition(breakpoint.compact)} ${coverSizes(compactBox, thumbnail)}, ${coverSizes(box, thumbnail)}`
-  const photo = thumbnail && sizes && failed !== thumbnail.preview_id && (
+  const photo = thumbnail && sizes && !failed && (
     <LoadingImage
       {...previewImage(batchId, thumbnail, 'thumbnail', sizes)}
       alt={thumbnail.label}
       loading="lazy"
-      onError={() => setFailed(thumbnail.preview_id)}
+      onError={() => setFailed(() => true)}
     />
   )
   return (

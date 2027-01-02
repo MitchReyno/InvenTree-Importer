@@ -66,4 +66,7 @@ it('keeps the stage and shows its fallback when the image fails, until the image
     />,
   )
   expect(screen.getByRole('img', { name: 'Packet front' })).toHaveAttribute('src', '/replacement')
+  // Coming back tries the first again.
+  rerender(<PhotoStage image={portrait} alt="Packet front" fit="contain" />)
+  expect(screen.getByRole('img', { name: 'Packet front' })).toHaveAttribute('src', portrait.src)
 })

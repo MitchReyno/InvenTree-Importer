@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color } from '#/theme/generated/tokens'
 import type { ImageAttributes } from '#/media/images'
+import { useKeyedState } from '#/media/useKeyedState'
 import type { FrameFit } from '#/media/photo-frame'
 import { LoadingImage } from './LoadingImage'
 import { ratioStyle } from './ratio-style'
@@ -35,9 +36,8 @@ export function PhotoStage({
   children,
   className,
 }: PhotoStageProps) {
-  // Keyed by URL, so a replacement image gets its own attempt.
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  const failed = failedSrc === image.src
+  // Keyed by URL, so a replacement image gets its own attempt, and so does one that returns.
+  const [failed, setFailed] = useKeyedState(image.src, false)
   return (
     <Stage className={className} data-photo-stage={fit}>
       {failed ? (
@@ -60,7 +60,7 @@ export function PhotoStage({
               alt={alt}
               loading={loading}
               decoding="async"
-              onError={() => setFailedSrc(image.src)}
+              onError={() => setFailed(() => true)}
             />
             {fit === 'contain' && children}
           </Fitted>

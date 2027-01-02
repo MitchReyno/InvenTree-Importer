@@ -93,6 +93,9 @@ it('a page whose preview failed does not stop another page loading', async () =>
   expect(screen.queryByRole('img', { name: 'Front, page 1' })).toBeNull()
   await user.selectOptions(screen.getByLabelText('Page'), '2')
   expect(screen.getByRole('img', { name: 'Front, page 2' })).toBeInTheDocument()
+  // Going back tries it again.
+  await user.selectOptions(screen.getByLabelText('Page'), '1')
+  expect(screen.getByRole('img', { name: 'Front, page 1' })).toBeInTheDocument()
 })
 
 it('will not send a region that leaves the photo, and saves it once it fits', async () => {

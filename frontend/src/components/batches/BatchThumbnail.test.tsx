@@ -33,6 +33,10 @@ test('a batch shows its photo, or which of the two reasons it has none', () => {
   // Another photo gets its own try.
   rerender(<BatchThumbnail batchId={H.batch} box={box} thumbnail={photo(H.evidence2, 'Reel')} />)
   expect(screen.getByAltText('Reel')).toBeVisible()
+  // So does the first when it comes back.
+  const first = image.getAttribute('alt')!
+  rerender(<BatchThumbnail batchId={H.batch} box={box} thumbnail={photo(H.evidence, first)} />)
+  expect(screen.getByAltText(first)).toBeVisible()
   rerender(<BatchThumbnail batchId={H.batch} box={box} thumbnail={null} />)
   expect(screen.getByRole('img', { name: 'No photos yet' })).toHaveTextContent('✎')
 })

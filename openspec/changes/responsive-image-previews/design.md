@@ -32,7 +32,7 @@ The route takes `?size=`. A sized answer is a WebP resized once from the cut, an
 
 ### DA-3: One component renders every image
 
-`LoadingImage` is an `<img>` that shows the skeleton as its own background until `load` or `error`. It adds no element, so layouts and selectors stay as they are. It is keyed by the picture, which is the URL without `size`: another picture starts as a skeleton rather than leaving the old one up, while a sharper size of the same picture keeps the one shown. If that size then fails, the picture stays on the file that loaded, and the surface hears of a failure only when nothing can be shown. A lint rule refuses a bare `<img>` or `styled.img` elsewhere.
+`LoadingImage` is an `<img>` that shows the skeleton as its own background until `load` or `error`. It adds no element, so layouts and selectors stay as they are. It is keyed by the picture, which is the URL without `size` or `retry`: another picture starts as a skeleton rather than leaving the old one up, while a sharper size of the same picture keeps the one shown. If that size then fails, the picture stays on the file that loaded, and the surface hears of a failure only when nothing can be shown. A lint rule refuses a bare `<img>` or `styled.img` elsewhere.
 
 Rejected: a wrapper with an overlay, which would need positioning in some twenty layouts.
 
@@ -57,6 +57,6 @@ The core flow is viewing evidence, which the `capture-media-pipeline` register e
 
 ## Risks
 
-- A remounted image forgets the size that loaded. Only the viewer's rail move does that while a picture shows, and #615 owns its fix.
+- A remounted image forgets the size that loaded. It matters only if the next request also fails. The viewer's rail move (#615) and the Capture lots glance crossing the compact width both remount one that is showing a picture.
 - A wide `sizes` field makes media reads larger: at most four small entries a page.
 - A dialog opened inside a source popover must not close with it. A component test covers it.

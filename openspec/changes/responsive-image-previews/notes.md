@@ -30,9 +30,11 @@ PR-A delivers listed preview sizes, skeletons and the larger view. Only the sync
 
 - **Design change after round 2:** `LoadingImage` now owns that rule, so it holds for every image, and the three copies are gone. It also covers images that don't zoom, such as the Continue card's. `onError` now means that nothing of the picture can be shown.
 
-- **Impact of that change:** every `onError` and `onLoad` passed to `LoadingImage` was read: `EvidenceViewer`, `ImagePreviewDialog`, `PhotoStage`, `BatchThumbnail`, `EvidenceTile`, `RegionStage` and the two users of `useRetriedImage`. Each treats an error as nothing to show. The loaded size now lasts as long as the element, so a remount forgets it. Only the viewer's rail move (#615) remounts one that is showing a picture.
+- **Impact of that change:** every `onError` and `onLoad` passed to `LoadingImage` was read: `EvidenceViewer`, `ImagePreviewDialog`, `PhotoStage`, `BatchThumbnail`, `EvidenceTile`, `RegionStage` and the two users of `useRetriedImage`. Each treats an error as nothing to show. The loaded size now lasts as long as the element, so a remount forgets it. The viewer's rail move (#615) and the Capture lots glance crossing the compact width remount one that is showing a picture.
 
 - **Round 3, 2027-01-02, commit 6b460aea5 (fresh Opus 5.6 agent):** 0 blocking, 4 non-blocking. Fixed: a picture that failed earlier shows its skeleton again on return, the delta gives the kept-picture rule to every image, and these notes are complete. Left as a limit: the rail move, below.
+
+- **Round 4, 2027-01-02, commit 915d07be6 (fresh Opus 5.6 agent):** 0 blocking, 4 non-blocking, all fixed. Three corrected these documents and the record on #615. The other was `Pre-existing`: `RegionStage`, `PhotoStage`, `EvidenceTile` and `BatchThumbnail` remembered a failure after moving to another picture, so a picture that came back was never requested again. All four now key it with `useKeyedState`.
 
 ## Open items
 

@@ -56,6 +56,12 @@ describe('EvidenceTile', () => {
     expect(
       screen.getByRole('button', { name: 'Open IMG_2041.jpg' }).querySelector('img'),
     ).toHaveAttribute('src', '/replacement.jpg')
+
+    // Coming back tries the first again.
+    rerender(<EvidenceTile {...base} preview="/missing.jpg" state="ready" onOpen={() => {}} />)
+    expect(
+      screen.getByRole('button', { name: 'Open IMG_2041.jpg' }).querySelector('img'),
+    ).toHaveAttribute('src', '/missing.jpg')
   })
 
   it('shows the file name instead of a broken image and tags documents', () => {
