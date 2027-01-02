@@ -562,10 +562,10 @@ describe('a parameter on its Part', () => {
       catalogue_drafts: [],
     }))
     const { show } = open({ before: same(`part:${partA}`, using) })
-    await userEvent.type(screen.getByLabelText('Body size'), ' in')
+    await userEvent.type(screen.getByLabelText('Body size (new)'), ' in')
     show(same(`part:${partA}`, unused))
     show(same(`part:${partA}`, retiredToo))
-    expect(notice(/Body size was removed from this Part\./)).toHaveLength(1)
+    expect(notice(/Body size \(new\) was removed from this Part\./)).toHaveLength(1)
   })
 
   const removed = chooses(readBatch, partA, {
