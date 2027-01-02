@@ -208,7 +208,9 @@ export function FlagLine({
               autoFocus
               value={reason}
               maxLength={FLAG_TEXT_MAX_CHARACTERS}
-              disabled={!open || command.pending || command.busy}
+              // Not disabled, which would take the focus from a reason being typed.
+              readOnly={!open}
+              disabled={command.pending || command.busy}
               onChange={(event) => type(event.target.value)}
             />
           </Label>
