@@ -35,7 +35,7 @@ export type CaptureReadOperation = CaptureObserveDto & { includeTags?: true }
 export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
   label: string
   mapping?: InventoryMappingDto
-  /** A category's place in InvenTree's tree, and whether it holds only subcategories. */
+  /** A category's or location's place in InvenTree's tree; for a category, whether it only holds others. */
   path?: string
   structural?: boolean
   partIdentity?: ObservedPartIdentity

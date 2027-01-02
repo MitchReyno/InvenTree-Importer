@@ -24,6 +24,12 @@ The pickers for a lot's own location and supplier, the existing Part its proposa
 - **WHEN** the operator types "1N4148"
 - **THEN** "Fast diode" is listed, after any whose name or IPN matches
 
+#### Scenario: Default location found by something the page doesn't show
+
+- **GIVEN** InvenTree finds the location "Shelf 2" for the text "reels" because of a tag
+- **WHEN** the operator types "reels" in the batch's default location picker
+- **THEN** the new location "reels" is listed first, and "Shelf 2" after it
+
 #### Scenario: InvenTree unavailable
 
 - **GIVEN** a batch that has read one location, and InvenTree unreachable

@@ -33,7 +33,7 @@ That must last once the batch has read them, when only the batch's own copy is l
 
 A read into the batch turns these forms off until it ends, so two picks can't be read together, and one flag for each form is enough.
 
-An evidence group saves its location as soon as it is chosen. From the pick until that save is answered, the group counts as unsaved. The batch isn't followed meanwhile, and an agent can write to it during the read. The save then goes again on the newer batch, unless this group's location is what changed.
+An evidence group saves its location as soon as it is chosen. From the pick until that save is answered, the group counts as unsaved. The batch isn't followed meanwhile, and an agent can write to it during the read. The save then goes again on the newer batch, unless this group's location is what changed since the pick.
 
 ## State, authority and failure behavior
 

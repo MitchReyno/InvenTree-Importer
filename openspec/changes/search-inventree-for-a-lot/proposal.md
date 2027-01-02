@@ -24,7 +24,7 @@ In scope: the five pickers named above, and Parts as a model of the catalogue ro
 
 Not in scope:
 
-- The batch's default location and supplier, which search already.
+- The batch's default location and supplier, which search already. They share the list, so they also gain what InvenTree finds by something the page doesn't show.
 - Refusing a location that holds only other locations (#1537). It can be chosen today by its ID, and is as easy to find now as any other.
 - The fields that read a record by its ID. They stay, for when InvenTree can't be searched.
 
@@ -49,7 +49,7 @@ None.
 
 ## Impact and dependencies
 
-One more model on two read-only routes. The client level doesn't change, because nothing is saved differently. A location's observation also stores its path, which needs migration 0137.
+One more model on the read-only search and candidate routes, each with and without a batch. The client level doesn't change, because nothing is saved differently. A location's observation also stores its path, which needs migration 0137.
 
 ## Open decisions and assumptions
 

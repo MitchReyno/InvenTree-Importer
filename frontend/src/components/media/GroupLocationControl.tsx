@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { CaptureAssignedLocationChangeDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { AssignedLocationField } from '#/components/capture/AssignedLocationField'
 import { Small, Button } from '#/components/ui'
@@ -40,16 +40,25 @@ export function GroupLocationControl({
   const [overtaken, setOvertaken] = useState(false)
   const mounted = useMountedRef()
   const saved = groupLocation(batch, groupId)
+  // What the operator's choice replaces: what was saved when they made it, before any read of it.
+  const replaces = useRef<{ location: typeof saved } | null>(null)
 
   async function save(location: CaptureAssignedLocationChangeDto) {
+    replaces.current ??= { location: saved }
+    const before = replaces.current.location
     setDraft(location)
-    setState('saving')
     onDirtyChange(true)
+    if (!same(saved, before)) {
+      setOvertaken(true)
+      setState('failed')
+      return
+    }
+    setState('saving')
     const change = { kind: 'group_location' as const, group_id: groupId, location }
 
     // An agent can write while the location is being read; only another location here stops this.
     const replan: Replan = (latest) => {
-      if (same(groupLocation(latest, groupId), saved)) {
+      if (same(groupLocation(latest, groupId), before)) {
         return { change }
       }
       setOvertaken(true)
@@ -61,9 +70,20 @@ export function GroupLocationControl({
       setState('failed')
       return
     }
+    replaces.current = null
     setDraft(null)
     setState('idle')
     onDirtyChange(false)
+  }
+
+  // A pick is saved as its read ends, and that save is unsaved work until it is answered.
+  function reading(running: boolean) {
+    if (running) {
+      replaces.current = { location: saved }
+    } else if (draft === null) {
+      replaces.current = null
+    }
+    onDirtyChange(running || draft !== null)
   }
 
   /**
@@ -95,8 +115,7 @@ export function GroupLocationControl({
         inline
         disabled={disabled || state !== 'idle'}
         onChange={(location) => void save(location)}
-        // A pick is saved as its read ends, and that save is unsaved work until it is answered.
-        onReading={(reading) => onDirtyChange(reading || draft !== null)}
+        onReading={reading}
       />
       {state === 'saving' && <Small role="status">Saving the group location…</Small>}
       {state === 'discarding' && <Small role="status">Reloading saved values…</Small>}
