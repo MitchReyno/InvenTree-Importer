@@ -172,3 +172,7 @@ The full tiers failed on tests only.
 Three small corrections to guides and notes went with them.
 
 **Round 2**, the same reviewer on `7452fd1bf`: closed, nothing blocking. Every other deleted test file was compared with the table above. Two wording nits in these notes are corrected.
+
+### CI after round 2
+
+The full tiers failed on one test. `effects-fixture.integration.test.ts` counted the four logins a fixture makes, and the scheduler's has gone.
