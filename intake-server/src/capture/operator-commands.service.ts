@@ -1,5 +1,6 @@
 import { activeMediaGroups } from '#/media/context.service.ts'
 import type { PoolClient } from 'pg'
+import { mayReplace } from '@invimport/contracts'
 import type {
   CaptureLotContextDto,
   BulkEditDto,
@@ -280,7 +281,7 @@ export async function recordInstruction(
   }
   const latest = await latestInstructions(client, scope.batchId)
   const saved = latest.find((record) => record.groupId === input.group_id)?.text ?? ''
-  if (saved !== input.base && saved !== input.text) {
+  if (!mayReplace(saved, { base: input.base, value: input.text })) {
     fail('instructions_changed', 412)
   }
   try {

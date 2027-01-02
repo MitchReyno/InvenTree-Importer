@@ -4,6 +4,7 @@ import {
   validate,
   type CaptureReferenceDraftDto,
   type CaptureSnapshotDto,
+  type MediaReceiptDto,
   type OperatorReviewDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -22,7 +23,7 @@ import { BatchSettingsPanel } from './BatchSettingsPanel'
  *
  * 1. A save replaces only a value its field showed, or one the operator kept that draft over.
  * 2. It changes only what the operator changed.
- * 3. What the operator typed stays until it is saved or discarded.
+ * 3. What the operator typed, and the logo they chose, stays until it is saved or discarded.
  * 4. With no other client, nothing is ever a conflict.
  * 5. Once everything is answered and read, the page shows what is saved, with nothing unsaved.
  */
@@ -33,6 +34,26 @@ const STEPS = 40
 const RUN_MS = 3000
 /** Every fourth seed has no other client. */
 const ALONE = 4
+/** And every fourth, from the first, is mostly logos and composing, which are rare otherwise. */
+const LOGOS = ['logo', 'logo', 'logo', 'logo', 'their logo', 'their logo', 'compose', 'compose']
+/** Those open by turns with a logo chosen in Keep's read, and one uploaded while text is composed. */
+const OPENINGS = [
+  [
+    'type title',
+    'their logo',
+    'idle',
+    'answer',
+    'keep',
+    'logo',
+    'answer',
+    'answer',
+    'answer',
+    'answer',
+    'idle',
+    'answer',
+  ],
+  ['logo', 'compose instructions', 'answer', 'answer', 'compose'],
+]
 
 const AT = '2026-11-03T00:00:00.000Z'
 const ACTOR = '30000000-0000-4000-8000-000000000003'
@@ -61,7 +82,8 @@ const SUPPLIER: readonly Field[] = ['supplier', 'description', 'absent']
 
 const unitOf = (name: Field) => (SUPPLIER.includes(name) ? SUPPLIER : [name])
 
-beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+// Only the events move time, so that a seed replays the same on any machine.
+beforeEach(() => void vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 const generator = (seed: number) => {
@@ -95,6 +117,30 @@ function supplierOf(batch: CaptureSnapshotDto) {
   const id = selection?.mode === 'draft' ? selection.draft_id : undefined
   return batch.reference_drafts.find((draft) => draft.draft_id === id)
 }
+
+function logoOf(batch: CaptureSnapshotDto) {
+  const value = supplierOf(batch)?.value
+  return value && 'logo' in value ? (value.logo?.evidence_id ?? null) : null
+}
+
+/** What `retainOriginal` in `intake-server/src/media/media.service.ts` answers for a new image. */
+const logoReceipt = (chosen: number): MediaReceiptDto => ({
+  status: 'retained',
+  batch_id: BATCH,
+  evidence_id: uuid('7', chosen),
+  version: {
+    id: uuid('8', chosen),
+    evidence_id: uuid('7', chosen),
+    kind: 'original',
+    digest: 'a'.repeat(64),
+    byte_size: '3',
+    media_type: 'image/png',
+    state: 'queued',
+    decoder_build: null,
+    recipe: null,
+    pages: [],
+  },
+})
 
 const naming = (batch: CaptureSnapshotDto, draft: CaptureReferenceDraftDto | null) => ({
   drafts: draft ? [draft] : [],
@@ -148,6 +194,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
     cursor: { stream_id: STREAM, sequence: '1' },
   } as CaptureSnapshotDto
   let instructions = { text: 'Text', version: '1' }
+  // `lockMediaBatch` in `intake-server/src/media/batches.service.ts` compares this, not the batch's.
+  let mediaRevision = 7
 
   const stored = (): Shown => {
     const supplier = supplierOf(batch)?.value
@@ -173,6 +221,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
   const reverted = new Set<Field>()
   // The saved values each field's draft was kept over, until that draft changes.
   const permitted: Partial<Shown> = {}
+  /** Another draft changed since the press, so the page may have allowed nothing. */
+  let unsure = false
   // The drafts as they were when Keep was pressed, while it reads.
   let pressed: (Partial<Shown> & { logo: number }) | null = null
   /** The instructions Keep read, which it allows once it has read the batch too. */
@@ -180,9 +230,19 @@ async function sequence(seed: number, seen: Record<string, number>) {
   let letters = 0
   // The logo chosen and not saved yet, which counts as a change to the supplier.
   let logo = 0
+  /** The last one uploaded and not saved yet, which is left when a newer choice is refused. */
+  let uploaded = 0
+  /** The saved logo the operator's supplier was kept over, until that supplier changes. */
+  let logoOver: string | null | undefined
+  /** The saved logos the page took while the operator had none of their own waiting. */
+  const seenLogos = new Set<string | null>([null])
+  const chosenLogos = new Set<string>()
+  /** The ones Keep read, which the page may hold with a supplier it then keeps whole. */
+  const readLogos = new Set<string | null>()
+  let page = batch
   let composing: Field | null = null
   let connected = true
-  // At the end every request is answered, to see that the page settles.
+  // In an opening, and at the end to see that the page settles, every request is answered.
   let answering = false
   const trace: string[] = []
   const faults: string[] = []
@@ -212,6 +272,24 @@ async function sequence(seed: number, seen: Record<string, number>) {
     }
   }
 
+  /** The same for the supplier's logo, which the page shows only as being there. */
+  function checkLogo(before: CaptureSnapshotDto, over: string | null | undefined) {
+    const [was, now] = [logoOf(before), logoOf(batch)]
+    if (was === now || supplierOf(before)?.draft_id !== supplierOf(batch)?.draft_id) {
+      return
+    }
+    const own = was !== null && chosenLogos.has(was)
+    if (over !== was && !own && !seenLogos.has(was)) {
+      faults.push(`logo ${now} replaced unseen ${was}`)
+    }
+    // Nobody here removes a logo; one goes, or comes back, only with a supplier kept whole.
+    const whole = over === was && (now === null || readLogos.has(now))
+    const given = now !== null && (chosenLogos.has(now) || seenLogos.has(now))
+    if (!given && !whole) {
+      faults.push(`logo ${now} was never given, over ${was}`)
+    }
+  }
+
   /** A reply the real server could give. */
   const reply = <T,>(contract: Parameters<typeof validate>[0], value: T) => {
     validate(contract, value)
@@ -236,7 +314,10 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   // `idempotent` in `intake-server/src/capture/capture.service.ts`: a known key gives its receipt.
   const receipts = new Map<string, { command: string; receipt: unknown; saved: Shown }>()
-  const permittedFor = new Map<string, Partial<Shown>>()
+  const permittedFor = new Map<
+    string,
+    { fields: Partial<Shown>; logoOver: string | null | undefined }
+  >()
 
   /** The field shows what is saved, with nothing of the operator's waiting. */
   function settled(name: Field) {
@@ -251,11 +332,15 @@ async function sequence(seed: number, seen: Record<string, number>) {
     expected: string,
     sent: object,
     apply: () => T,
-    /** What a known key gives: the receipt it retained, unless this reads it again. */
-    replayed = (receipt: T) => receipt,
+    {
+      /** What a known key gives: the receipt it retained, unless this reads it again. */
+      replayed = (receipt: T) => receipt,
+      /** The revision this command is checked against. */
+      current = () => batch.revision,
+    } = {},
   ) {
     const before = { ...typed }
-    permittedFor.set(key, permittedFor.get(key) ?? { ...permitted })
+    permittedFor.set(key, permittedFor.get(key) ?? { fields: { ...permitted }, logoOver })
     const lane = 'text' in sent ? ['instructions'] : 'settings' in sent ? SETTINGS : []
     unanswered = FIELDS.filter((name) => lane.includes(name) && typed[name] !== undefined)
     await reached()
@@ -305,14 +390,14 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
     function taken() {
       // `lockCaptureForInputs` in `intake-server/src/db/authority.ts`.
-      if (expected !== batch.revision) {
+      if (expected !== current()) {
         refuse(412, 'revision_conflict')
       }
       if (how === 'refused') {
         // `idempotent` answers damage its own work meets, having saved nothing.
         refuse(409, 'stored_data_damaged')
       }
-      const was = stored()
+      const [was, replaced] = [stored(), batch]
       let result: T
       try {
         result = apply()
@@ -320,7 +405,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
         return refuse((error as IntakeRequestError).status, (error as IntakeRequestError).code)
       }
       const saved = stored()
-      check(was, saved, permittedFor.get(key)!)
+      const allowed = permittedFor.get(key)!
+      check(was, saved, allowed.fields)
+      checkLogo(replaced, allowed.logoOver)
+      // With a logo of the operator's waiting, only one this save itself put there.
+      if (logo === 0 || logoOf(replaced) !== logoOf(batch)) {
+        seenLogos.add(logoOf(batch))
+      }
       receipts.set(key, { command, receipt: result, saved })
       return result
     }
@@ -342,6 +433,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
       return
     }
     const read = { ...stored(), instructions: reviewed }
+    readLogos.add(logoOf(batch))
     for (const name of FIELDS) {
       const unit = unitOf(name)
       const supplier = SUPPLIER.includes(name)
@@ -349,7 +441,12 @@ async function sequence(seed: number, seen: Record<string, number>) {
       const changed = unit.some((each) => pressed![each] !== typed[each])
       if (drafted && !changed && (!supplier || pressed.logo === logo)) {
         permitted[name] = read[name] ?? undefined
+        logoOver = supplier ? logoOf(batch) : logoOver
       }
+    }
+    unsure = pressed.logo !== logo || FIELDS.some((name) => pressed![name] !== typed[name])
+    if (!unsure) {
+      seenLogos.add(logoOf(batch))
     }
   }
 
@@ -359,6 +456,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   function forget() {
     logo = 0
+    uploaded = 0
+    logoOver = undefined
     unanswered = []
     FIELDS.forEach((name) => {
       settled(name)
@@ -377,6 +476,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     const accept = (value: CaptureSnapshotDto) =>
       setCurrent((held) => (BigInt(value.revision) > BigInt(held.revision) ? value : held))
 
+    page = current
     follow = accept
     read = setLatest
     connect = setOnline
@@ -387,9 +487,12 @@ async function sequence(seed: number, seen: Record<string, number>) {
         return take(key, expected, change, () => {
           advance(savedSettings(batch, change))
           const sent = change.drafts.map(({ value }) => value && 'logo' in value && value.logo)
-          if (sent.some((each) => each && each.evidence_id === uuid('7', logo))) {
-            logo = 0
-          }
+
+          const saves = (each: number) =>
+            sent.some((value) => value && value.evidence_id === uuid('7', each))
+
+          logo = saves(logo) ? 0 : logo
+          uploaded = saves(uploaded) ? 0 : uploaded
           return capture()
         })
       },
@@ -414,23 +517,30 @@ async function sequence(seed: number, seen: Record<string, number>) {
             instructions = { text: edit.text, version: batch.revision }
             return review()
           },
-          review,
+          { replayed: review },
         ),
       readReview: () =>
         answered(() => {
           reviewed = instructions.text
           return review()
         }),
-      // `attachMedia` raises the batch's revision for the evidence it retains.
+      // `retainOriginal` in `intake-server/src/media/media.service.ts` raises only media's revision.
+      mediaRevision: () => answered(() => String(mediaRevision)),
       uploadLogo: (file, _title, expected, key) => {
         const chosen = Number((file as File).name)
-        return take(key, expected, { chosen }, () => {
-          advance(advanced())
-          return { evidence_id: uuid('7', chosen), version: { id: uuid('8', chosen) } } as never
-        }).catch((error: unknown) => {
+
+        const retain = () => {
+          mediaRevision += 1
+          uploaded = chosen
+          return reply<MediaReceiptDto>('MediaReceipt', logoReceipt(chosen))
+        }
+
+        const current = () => String(mediaRevision)
+
+        return take(key, expected, { chosen }, retain, { current }).catch((error: unknown) => {
           // A refused file is dropped, for the operator to choose another.
           if (error instanceof IntakeRequestError && error.status === 409 && chosen === logo) {
-            logo = 0
+            logo = uploaded
           }
           throw error
         })
@@ -465,7 +575,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   const theirs = (overrides: SettingsOverrides) =>
     advance(savedSettings(batch, settingsSave(batch, overrides)))
 
-  function theirSupplier(change: { name?: string; description?: string }) {
+  function theirSupplier(change: { name?: string; description?: string; logo?: object }) {
     const supplier = supplierOf(batch)
     if (supplier) {
       const value = { ...supplier.value, ...change }
@@ -487,6 +597,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   function give(name: Field, value: string) {
     given[name].add(value)
     unitOf(name).forEach((each) => delete permitted[each])
+    logoOver = SUPPLIER.includes(name) ? undefined : logoOver
     if (name === 'absent') {
       fireEvent.click(input(name)!)
     } else {
@@ -505,13 +616,20 @@ async function sequence(seed: number, seen: Record<string, number>) {
     give(name, before)
     // A supplier's fields go back together, once none of them is edited.
     if (keptOver !== undefined && unit.length === 1) {
-      expect([name, valueOf(name)]).toEqual([name, keptOver])
+      expect(unsure ? [keptOver, before] : [keptOver]).toContain(valueOf(name))
     }
     if (revert) {
       unit.forEach((each) => {
         reverted.add(each)
         typed[each] = valueOf(each)
       })
+    }
+  }
+
+  function startComposing(name: Field) {
+    if (!composing && open(name)) {
+      composing = name
+      fireEvent.compositionStart(input(name)!)
     }
   }
 
@@ -542,6 +660,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const events: Record<string, () => Promise<void> | void> = {
     type: () => type(composing ?? pick(FIELDS)),
+    'type title': () => type(composing ?? 'title'),
     undo() {
       const name = pick(FIELDS)
       const before = opened[name]
@@ -556,18 +675,17 @@ async function sequence(seed: number, seen: Record<string, number>) {
         endComposing()
         return
       }
-      const name = pick(TEXTS)
-      if (open(name)) {
-        composing = name
-        fireEvent.compositionStart(input(name)!)
-      }
+      startComposing(pick(TEXTS))
     },
+    'compose instructions': () => startComposing('instructions'),
     logo() {
       const field = screen.queryByLabelText('Supplier logo (optional)')
       if (field?.matches(':enabled')) {
         const file = new File(['png'], String((letters += 1)), { type: 'image/png' })
         fireEvent.change(field, { target: { files: [file] } })
         logo = letters
+        logoOver = undefined
+        chosenLogos.add(uuid('7', logo))
         SUPPLIER.forEach((each) => delete permitted[each])
       }
     },
@@ -620,6 +738,10 @@ async function sequence(seed: number, seen: Record<string, number>) {
     },
     'their rename': () => theirSupplier({ name: `Their supplier ${batch.revision}` }),
     'their description': () => theirSupplier({ description: `Theirs ${batch.revision}` }),
+    'their logo': () => {
+      const n = Number(batch.revision)
+      theirSupplier({ logo: { evidence_id: uuid('9', n), version_id: uuid('a', n) } })
+    },
     'their supplier': () => {
       const next = supplierOf(batch)
         ? null
@@ -627,10 +749,16 @@ async function sequence(seed: number, seen: Record<string, number>) {
       theirs(naming(batch, next))
     },
     'their lot': () => advance(advanced()),
+    'their photo': () => {
+      mediaRevision += 1
+    },
   }
 
   function look() {
     FIELDS.forEach((name) => shown[name].add(valueOf(name)))
+    if (!dirty) {
+      seenLogos.add(logoOf(page))
+    }
   }
 
   async function step(name: string) {
@@ -649,6 +777,8 @@ async function sequence(seed: number, seen: Record<string, number>) {
         expect([each, valueOf(each)]).toEqual([each, typed[each]])
       }
     }
+    // A chosen logo is never forgotten.
+    expect(dirty || logo === 0).toBe(true)
     if (alone) {
       expect(screen.queryByText(/another change was saved first/)).toBeNull()
     }
@@ -660,10 +790,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
     const names = [
       ...Object.keys(events),
       ...(alone ? [] : Object.keys(others)),
+      ...(seed % ALONE === 1 ? [...LOGOS, ...LOGOS] : []),
       ...['type', 'type', 'type', 'idle', 'idle', 'answer', 'answer', 'answer', 'keep', 'keep'],
     ]
+    const opening = seed % ALONE === 1 ? OPENINGS[Math.floor(seed / ALONE) % 2] : []
     for (let count = 0; count < STEPS; count += 1) {
-      await step(pick(names))
+      answering = count < opening.length
+      await step(opening[count] ?? pick(names))
     }
     if (composing) {
       await step('compose')
@@ -683,7 +816,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
         break
       }
       // A refused save waits for the operator's next change to it.
-      if (round % 3 === 0) {
+      if (dirty && round % 3 === 0) {
         const waiting = FIELDS.filter((each) => typed[each] !== undefined)
         // Only a logo can be waiting, which a change to its supplier sends again.
         for (const name of waiting.length > 0 ? waiting : (['supplier'] as const)) {
@@ -691,7 +824,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
         }
       }
     }
-    expect(dirty).toBe(false)
+    expect([dirty, logo]).toEqual([false, 0])
     expect(Object.fromEntries(FIELDS.map((name) => [name, valueOf(name)]))).toEqual(stored())
   } catch (error) {
     throw new Error(`Seed ${seed} failed after [${trace.join(', ')}]`, { cause: error })
@@ -715,7 +848,7 @@ test(
       executed.report()
     }
     if (fullCorpus()) {
-      expect(Object.keys(seen)).toHaveLength(20)
+      expect(Object.keys(seen)).toHaveLength(24)
     }
   },
 )

@@ -186,6 +186,13 @@ describe('a new record', () => {
     )
   })
 
+  test('can’t be chosen without naming it, as another client may have changed it', () => {
+    const settings = { supplier: { base: empty.settings.supplier, value: supplied(COMPANY) } }
+    assert.deepEqual(settingsAfter(state({}, [company('Acme')]), { settings, drafts: [] }), {
+      changed: [CHANGED_DRAFTS],
+    })
+  })
+
   test('can’t be left without naming it, which would drop another client’s change unseen', () => {
     const settings = { supplier: { base: supplied(COMPANY), value: empty.settings.supplier } }
     assert.deepEqual(settingsAfter(acme, { settings, drafts: [] }), {

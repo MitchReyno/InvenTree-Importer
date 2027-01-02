@@ -7,6 +7,8 @@ Capture's batch settings can save over a change that another tab or client made,
 - [#1676](https://github.com/MitchReyno/InvenTree-Importer/issues/1676): **Keep my edits** can save old custom instructions over newer ones.
 - [#1694](https://github.com/MitchReyno/InvenTree-Importer/issues/1694): **Keep my edits** also restores old values of settings the operator never changed.
 
+Building it also found [#1913](https://github.com/MitchReyno/InvenTree-Importer/issues/1913), a supplier logo refused for the wrong revision, which [#1925](https://github.com/MitchReyno/InvenTree-Importer/pull/1925) fixes alone, and [#1929](https://github.com/MitchReyno/InvenTree-Importer/issues/1929), a second logo dropped with a refused first one, which this change fixes.
+
 After this change a save carries only what the operator changed. Each change names the value it replaces, and the server refuses it when that value is no longer saved.
 
 ## Change identity and linked items

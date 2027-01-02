@@ -163,6 +163,8 @@ export function BatchSettingsPanel({
   const textEdit = useRef(false)
   const reviewRead = useRef(operatorReview !== undefined)
   const files = useRef(new Map<string, File>())
+  // By the upload's key, so that sending one again repeats it exactly.
+  const mediaRevisions = useRef(new Map<string, string>())
   const connected = ports?.connected ?? false
   // The mounting read is current; only a later reconnection must reconcile before writes.
   const reconciled = useRef(connected)
@@ -201,7 +203,7 @@ export function BatchSettingsPanel({
   })
   const hasPorts = ports !== undefined
   const instructionLane = Boolean(ports?.instruct) && operatorReview !== undefined
-  const logoLane = Boolean(ports?.uploadLogo)
+  const logoLane = Boolean(ports?.uploadLogo && ports.mediaRevision)
 
   // Registers the save queue's lanes; each lane's spec reads the latest ports when it sends.
   useEffect(() => {
@@ -223,20 +225,23 @@ export function BatchSettingsPanel({
     }
     if (logoLane) {
       queue.register<LogoPayload, LogoResult>('logo', {
-        send: async (payload, revision, key) => ({
-          receipt: await latest.current.ports!.uploadLogo!(
-            files.current.get(payload.upload_id)!,
-            'Supplier logo',
-            revision,
-            key,
-          ),
-          draftId: payload.draft_id,
-        }),
-        revisionOf: (_result, revision) => revisionAfter(revision),
+        send: async (payload, _revision, key) => {
+          const { mediaRevision, uploadLogo } = latest.current.ports!
+          const revision = mediaRevisions.current.get(key) ?? (await mediaRevision!())
+          mediaRevisions.current.set(key, revision)
+          const file = files.current.get(payload.upload_id)!
+          const receipt = await uploadLogo!(file, 'Supplier logo', revision, key)
+          return { receipt, draftId: payload.draft_id }
+        },
+        // An upload leaves the batch's own revision as it was.
+        revisionOf: (_result, revision) => revision,
         onAcknowledged: (result) => latest.current.attachLogo(result),
-        onRejected: () => {
-          setLogo({ state: 'failed', message: LOGO_REFUSED })
-          queue.discard('logo')
+        onRejected: ({ upload_id }) => {
+          // One chosen since is still to be sent.
+          if (queue.waiting<LogoPayload>('logo')?.upload_id === upload_id) {
+            setLogo({ state: 'failed', message: LOGO_REFUSED })
+            queue.discard('logo')
+          }
         },
       })
     }
@@ -374,7 +379,7 @@ export function BatchSettingsPanel({
     if (composing.current) {
       return
     }
-    show(afterChange(currentDraft()))
+    show(afterChange(currentDraft(), waitingLogo()?.draft_id))
     const values = getValues()
     const change = settingsChange(values, values.base, current)
     if (change === 'invalid') {
@@ -399,7 +404,7 @@ export function BatchSettingsPanel({
   }
 
   function queueInstructions({ immediate = false } = {}) {
-    show(afterChange(currentDraft()))
+    show(afterChange(currentDraft(), waitingLogo()?.draft_id))
     const edit = instructionsEdit()
     if (edit === 'invalid') {
       queue.invalid('instructions')
@@ -446,7 +451,7 @@ export function BatchSettingsPanel({
   }
 
   function attachLogo({ receipt, draftId }: LogoResult) {
-    setLogo({ state: 'idle' })
+    setLogo({ state: queue.waiting('logo') ? 'uploading' : 'idle' })
     const { evidence_id, version } = receipt
     show(withLogo(currentDraft(), draftId, { evidence_id, version_id: version.id }))
     schedule()
@@ -775,6 +780,11 @@ export function BatchSettingsPanel({
           const target = event.target as HTMLElement
           if (target instanceof HTMLTextAreaElement && target.dataset.lane === 'instructions') {
             updateInstructions(target.value)
+            // A logo uploaded meanwhile changed the settings too, and nothing else would send it.
+            const values = getValues()
+            if (settingsChange(values, values.base, batch)) {
+              scheduleText()
+            }
           } else {
             scheduleText()
           }

@@ -8,7 +8,7 @@ import {
   type CaptureSettingsIntentDto,
 } from './capture-intent.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
-import { canonical } from './json.ts'
+import { mayReplace, sameSaved } from './replaced-value.ts'
 
 /** Every setting of a batch, by the name its change is sent and refused under. */
 export type BatchSettings = {
@@ -24,8 +24,6 @@ export type BatchSettingsState = {
 
 /** The new records a save names, in the list of what was changed since. */
 export const CHANGED_DRAFTS = 'drafts'
-
-export const sameSetting = (left: unknown, right: unknown) => canonical(left) === canonical(right)
 
 function savedLocation(batch: CaptureSnapshotDto): CaptureDefaultLocationSettingDto {
   const draft = batch.settings_intent?.default_location_draft
@@ -103,7 +101,7 @@ export function settingsEdit(
   next: BatchSettingsState,
 ): Omit<CaptureBatchSettingsChangeDto, 'stock_defaults'> | null {
   const names = Object.keys(base.settings) as BatchSetting[]
-  const changed = names.filter((name) => !sameSetting(base.settings[name], next.settings[name]))
+  const changed = names.filter((name) => !sameSaved(base.settings[name], next.settings[name]))
   const [before, after] = [draftsInUse(base.settings), draftsInUse(next.settings)]
 
   const stays = (id: string) => after.has(id) && draftOf(next.drafts, id) !== undefined
@@ -113,7 +111,7 @@ export function settingsEdit(
     ({ draft_id: id, value }) =>
       !dropped.some((draft) => draft.draft_id === id) &&
       ((after.has(id) && !before.has(id)) ||
-        !sameSetting(draftOf(base.drafts, id)?.value ?? null, value)),
+        !sameSaved(draftOf(base.drafts, id)?.value ?? null, value)),
   )
   if (!changed.length && !edited.length && !dropped.length) {
     return null
@@ -147,25 +145,23 @@ export function settingsAfter(
   const changed: string[] = []
   const settings: Record<string, unknown> = { ...saved.settings }
 
-  const stands = (now: unknown, edit: { base: unknown; value: unknown }) =>
-    sameSetting(now, edit.base) || sameSetting(now, edit.value)
-
   for (const [name, edit] of Object.entries(change.settings)) {
-    if (!stands(settings[name], edit)) {
+    if (!mayReplace<unknown>(settings[name], edit)) {
       changed.push(name)
     }
     settings[name] = edit.value
   }
   const next = settings as BatchSettings
   const named = new Set(change.drafts.map((edit) => edit.draft_id))
-  const used = draftsInUse(next)
-  const dropped = [...draftsInUse(saved.settings)].some(
-    (id) => !used.has(id) && !named.has(id) && draftOf(saved.drafts, id),
+  const [before, used] = [draftsInUse(saved.settings), draftsInUse(next)]
+  // One the settings start or stop using has to be named, or a change to it could go unseen.
+  const unnamed = [...before, ...used].some(
+    (id) => before.has(id) !== used.has(id) && !named.has(id) && draftOf(saved.drafts, id),
   )
   const moved = change.drafts.some(
-    (edit) => !stands(draftOf(saved.drafts, edit.draft_id)?.value ?? null, edit),
+    (edit) => !mayReplace<unknown>(draftOf(saved.drafts, edit.draft_id)?.value ?? null, edit),
   )
-  if (dropped || moved) {
+  if (unnamed || moved) {
     changed.push(CHANGED_DRAFTS)
   }
   if (changed.length) {

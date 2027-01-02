@@ -16,15 +16,34 @@ The fault is that the page's judgment of what is newest decides what is written.
 
 ## Decisions and alternatives
 
-### One PR
+### Two PRs, server first
 
-The contract is strict, so the server and the page must change together for either to work. Two PRs would need the server to read both shapes, which AGENTS.md rules out. The contract and server are one commit and the page another.
+The contract is strict, so the server and the page change their requests together. The page's own logic can follow.
+
+1. **The server compares.** The contract, the server, and a small change to the page: each setting is sent with the value of the batch its save was going to replace anyway. Settings then save and conflict as they do today. Instructions are sent with the text they were typed over, so the server refuses old ones over newer ones. Keep still allows whatever the form holds once its read answers.
+2. **The page merges.** What the operator didn't change follows, and Keep permits one draft over one value. This closes #1676 and #1694.
+
+No old shape is read at any point. Each is safe alone: the first can only refuse more than today, and the second sends the same requests with fewer settings in them.
+
+### The rule is in one place
+
+`contracts/src/replaced-value.ts` holds the whole rule and knows nothing about settings: what a save may replace, how a form's value stands against what is saved, and what a permission still allows. The server and the page both call it. What a setting is, and how two edits of one new record merge, stays with the settings.
 
 ### Compare values, not versions
 
 Each changed setting is `{ base, value }`. The title, location and intent have no version for each setting, and adding them needs a migration. A value that went from A to B and back to A is the value the operator saw.
 
 The server accepts a setting when the saved value equals `base` or `value`. Otherwise it refuses with `412 setting_changed` and the names. The 412 makes every existing client path treat it as a conflict.
+
+**Changed and changed back.** From A to B and back to A, an edit typed over A is accepted. The operator saw A, and A is what it replaces. Somebody's B was already undone by somebody else, so nothing unseen is lost. The batch revision check still stops such a save first, and Keep then goes through without naming that setting.
+
+**The same thing written differently.** Equal means the same stored value. Field order doesn't count. Spaces, letter case and the order of tags do.
+
+- `base` is always what the server sent, so it matches what is stored exactly.
+- The server stores text as it is sent, and the page takes the saved form of its own save.
+- A note of only spaces and an empty one are both sent as null, and the contract refuses an empty text. Having no instructions is the empty string on both sides.
+- No setting holds a number. IDs, dates and the order number are text, and the comparison refuses a number.
+- If two clients write one thing differently, such as with an extra space, they have saved two values. The second is asked. That costs a press and never overwrites anything.
 
 ### What is one setting
 
@@ -38,7 +57,7 @@ The server accepts a setting when the saved value equals `base` or `value`. Othe
 | `purchase_order`                | The order's settings, or null before it was first turned on |
 | `batch_note`, `order_note`      | Text, or null                                               |
 
-New records travel beside them as `drafts: [{ draft_id, kind, base, value }]`. `base` is null for one the batch doesn't have, and `value` is null for one the settings no longer use. A save that stops using a new record must name it, or it is refused, so no change to that record is retired unseen.
+New records travel beside them as `drafts: [{ draft_id, kind, base, value }]`. `base` is null for one the batch doesn't have, and `value` is null for one the settings no longer use. A save that starts or stops using a new record must name it, or it is refused, so no change to that record goes unseen.
 
 Shared code in `contracts` turns a snapshot into settings, lists what differs between two, and works out the settings after a save. The server then runs its existing code for a complete state, so validation, purchase order rules and retirement don't change.
 
@@ -55,9 +74,11 @@ The form keeps two copies of the settings: `base` and `values`. What is unsaved 
 3. Both hold the same value: move `base`.
 4. Both changed it: a conflict. Nothing moves without permission. With it, `base` moves to the saved value and the edit stays.
 
-The supplier and its new record are one setting here, and so are the location and its new record. Two edits to one new record merge field by field while both sides give it the same name. Otherwise it is a different company or place, and the operator's record stays whole. A logo waiting to upload counts as an edit to its record.
+The supplier and its new record are one setting here, and so are the location and its new record. Two edits to one new record merge field by field while both sides give it the same name. Otherwise it is a different company or place, and the operator's record stays whole. A logo waiting to upload counts as an edit to its record's logo, so another client's logo saved since is a conflict even under the same name, and a kept supplier isn't put back while one waits.
 
 The purchase order is three settings here: which order and whether it is on, Receiving, and Lots without a number. They are sent as one.
+
+Each part of a setting is compared with what that part was taken from, before any other part is merged. Only the parts in conflict keep their earlier `base` when permission is given. Otherwise a second refusal, or the first order both clients turn on, would take an edit for no edit.
 
 ### Keep my edits
 
@@ -79,43 +100,49 @@ A conflict with nothing left unsaved ends, because there is nothing to choose.
 
 Nothing new is persisted. On the page:
 
-| Field                   | Meaning                                                   | Set by                                                  | Cleared by                                                                                                      | Read by                      | Invariant                                                                  |
-| ----------------------- | --------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------- |
-| `values`                | What the form shows                                       | The operator, and a merge for settings they didn't edit | Discard, following a newer batch                                                                                | Every field, the payloads    | An edit here is never replaced without the operator                        |
-| `base`                  | The saved value each setting was taken from               | A merge, and a save of this page for what it sent       | Never; always complete                                                                                          | Payloads, the merge, Discard | Moves only with the shown value, by this page's own save, or by permission |
-| `kept`                  | For each permitted conflict, its draft and earlier `base` | Keep                                                    | Its draft changing or going back, its save being confirmed, Discard, following, a merge that leaves it unedited | Each edit                    | Permits one draft over one value                                           |
-| `keeping`               | Keep's reads are under way                                | The press                                               | The reads ending                                                                                                | The Keep button              | One press at a time                                                        |
-| Lane `draft`            | The exact request to send, or none                        | An edit, or a merge                                     | Its confirmation, Discard                                                                                       | The queue                    | Base and value were paired when it was built                               |
-| Lane `ready`, `timer`   | Whether the idle wait has passed                          | An edit, leaving a field, Keep                          | The next edit                                                                                                   | The queue                    | A merge doesn't change it                                                  |
-| `inflight`, `uncertain` | A request sent, or sent without an answer                 | Sending, a lost reply                                   | Its answer                                                                                                      | Retry                        | Resent byte for byte                                                       |
-| `revision`              | The batch revision the next save expects                  | A confirmed save, Keep, following                       | Never                                                                                                           | The queue, and following     | Never lower than the last confirmed save                                   |
+| Field                     | Meaning                                                   | Set by                                                  | Cleared by                                                                                                      | Read by                      | Invariant                                                                  |
+| ------------------------- | --------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------- |
+| `values`                  | What the form shows                                       | The operator, and a merge for settings they didn't edit | Discard, following a newer batch                                                                                | Every field, the payloads    | An edit here is never replaced without the operator                        |
+| `base`                    | The saved value each setting was taken from               | A merge, and a save of this page for what it sent       | Never; always complete                                                                                          | Payloads, the merge, Discard | Moves only with the shown value, by this page's own save, or by permission |
+| `kept`                    | For each permitted conflict, its draft and earlier `base` | Keep                                                    | Its draft changing or going back, its save being confirmed, Discard, following, a merge that leaves it unedited | Each edit                    | Permits one draft over one value                                           |
+| `keeping`                 | Keep's reads are under way                                | The press                                               | The reads ending                                                                                                | The Keep button              | One press at a time                                                        |
+| Lane `draft`              | The exact request to send, or none                        | An edit, or a merge                                     | Its confirmation, Discard                                                                                       | The queue                    | Base and value were paired when it was built                               |
+| Lane `ready`, `timer`     | Whether the idle wait has passed                          | An edit, leaving a field, Keep                          | The next edit                                                                                                   | The queue                    | A merge doesn't change it                                                  |
+| The logo's media revision | What one upload is checked against, by its key            | The upload's first send                                 | The form closing                                                                                                | A retry of that upload       | A retry repeats the same request                                           |
+| `inflight`, `uncertain`   | A request sent, or sent without an answer                 | Sending, a lost reply                                   | Its answer                                                                                                      | Retry                        | Resent byte for byte                                                       |
+| `revision`                | The batch revision the next save expects                  | A confirmed save, Keep, following                       | Never                                                                                                           | The queue, and following     | Never lower than the last confirmed save                                   |
 
 ### Event orders
 
-| Order                                                      | Outcome                                                                                       |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| The batch is read before or after its review               | Instructions follow only a review at the page's revision or later                             |
-| An edit is put back, no conflict                           | Nothing to send; the form follows the newest batch                                            |
-| An edit is put back while its save is on its way           | The confirmed value becomes `base`, and the put-back value is sent as a new edit              |
-| The same, for a kept edit                                  | The field shows the value Keep replaced, and that is sent                                     |
-| A kept edit is changed before its save is answered         | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again |
-| A put-back or an edit during either of Keep's reads        | Put back: it follows. Edited: the conflict stays                                              |
-| A logo chosen during either of Keep's reads                | The supplier's conflict stays, because the press didn't cover that logo                       |
-| Another save between Keep's reads, or after them           | Refused, by the revision or by the value                                                      |
-| Composing when Keep's reads answer                         | The conflict stays                                                                            |
-| Composing when a newer batch or review arrives             | Nothing follows until composing ends                                                          |
-| The page's own save confirmed while composing              | Only sent settings move, and the text stays                                                   |
-| A reply lost, then others save, then Retry                 | The same request gives its first answer; a waiting edit is then refused                       |
-| Retry finds the request was never saved                    | It is saved, or refused as a conflict                                                         |
-| A save refused for another reason                          | The edit stays; the next change is a new payload                                              |
-| Connection or access lost                                  | Edits wait, and are compared when they are sent                                               |
-| A logo upload against a record renamed elsewhere           | Keep leaves the operator's name, and the logo joins it                                        |
-| A logo upload confirmed while its record's save is waiting | It joins the record, and a permission covers the record with its logo                         |
-| A new supplier dropped here and edited elsewhere           | Refused; Keep allows it                                                                       |
-| A new supplier edited here and dropped elsewhere           | A conflict; Keep brings it back with the edit                                                 |
-| A Part's new supplier chosen here and edited elsewhere     | Compared through the record it names                                                          |
-| A purchase order made since                                | Its settings go back to what is saved, base included                                          |
-| Discard                                                    | `values` go back to `base`, then follow                                                       |
+| Order                                                      | Outcome                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The batch is read before or after its review               | Instructions follow only a review at the page's revision or later                                             |
+| An edit is put back, no conflict                           | Nothing to send; the form follows the newest batch                                                            |
+| An edit is put back while its save is on its way           | The confirmed value becomes `base`, and the put-back value is sent as a new edit                              |
+| The same, for a kept edit                                  | The field shows the value Keep replaced, and that is sent                                                     |
+| A kept edit is changed before its save is answered         | Permission ends. Confirmed: the change is sent over the page's own save. Refused: asked again                 |
+| A put-back or an edit during either of Keep's reads        | Put back: it follows. Edited: the conflict stays                                                              |
+| A logo chosen during either of Keep's reads                | The supplier's conflict stays, because the press didn't cover that logo                                       |
+| Another save between Keep's reads, or after them           | Refused, by the revision or by the value                                                                      |
+| Composing when Keep's reads answer                         | The conflict stays                                                                                            |
+| Composing when a newer batch or review arrives             | Nothing follows until composing ends                                                                          |
+| The page's own save confirmed while composing              | Only sent settings move, and the text stays                                                                   |
+| A settings reply lost, then others save, then Retry        | The same request gives its first answer; a waiting edit is then refused                                       |
+| The same, for instructions                                 | Nothing is saved again. The answer is the review as it is by then, and only this page's own text moves `base` |
+| Keep pressed again after its save was refused              | The edits only made here are still edits, and are sent again                                                  |
+| A logo upload confirmed while composing instructions       | Both are sent once composing ends                                                                             |
+| Both clients first turn on a purchase order                | Each of its choices that differs is a conflict                                                                |
+| A photo added elsewhere before a logo upload               | The upload reads the media revision first. One added between the two is a conflict, and Keep reads it again   |
+| Retry finds the request was never saved                    | It is saved, or refused as a conflict                                                                         |
+| A save refused for another reason                          | The edit stays; the next change is a new payload                                                              |
+| Connection or access lost                                  | Edits wait, and are compared when they are sent                                                               |
+| A logo upload against a record renamed elsewhere           | Keep leaves the operator's name, and the logo joins it                                                        |
+| A logo upload confirmed while its record's save is waiting | It joins the record, and a permission covers the record with its logo                                         |
+| A new supplier dropped here and edited elsewhere           | Refused; Keep allows it                                                                                       |
+| A new supplier edited here and dropped elsewhere           | A conflict; Keep brings it back with the edit                                                                 |
+| A Part's new supplier chosen here and edited elsewhere     | Compared through the record it names                                                                          |
+| A purchase order made since                                | Its settings go back to what is saved, base included                                                          |
+| Discard                                                    | `values` go back to `base`, then follow                                                                       |
 
 ### Tried on paper
 
@@ -125,6 +152,10 @@ Nothing new is persisted. On the page:
 - **A Part's new record never used by the settings.** Naming every unused record would make each form unsaved for ever. Only records the settings stop using are named.
 - **A failed upload after Keep.** If only the logo was in conflict, the other client's logo stays until the new one joins.
 - **The server tidies a value.** A confirmed setting takes the saved form of what was sent, so it isn't sent again.
+
+### A logo upload has its own revision
+
+\#1925 makes an upload use the media revision and leave the batch's as it was. Here a second logo, chosen while the first upload is unconfirmed, also survives the first being refused ([#1929](https://github.com/MitchReyno/InvenTree-Importer/issues/1929)).
 
 ## Verification strategy
 

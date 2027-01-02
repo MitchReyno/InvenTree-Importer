@@ -220,6 +220,24 @@ describe('a supplier and its new record', () => {
     expect(afterChange(back).values).toEqual(theirs)
   })
 
+  it('keeps an edit only made here when it has to be allowed a second time', () => {
+    const mine = named({ description: 'Mine' }, true)
+    const { draft } = merge(edited(base, mine), named({ description: 'Theirs' }), ALL)
+    expect(withPermissionsEnded(draft)).toEqual(edited(base, mine))
+    const again = merge(withPermissionsEnded(draft), named({ description: 'Later' }), ALL)
+    expect(again.draft.values).toEqual(mine)
+  })
+
+  it('asks when a logo is uploading and another client saved one', () => {
+    const logo = { evidence_id: ORDER, version_id: SHELF }
+    const theirs = named({ logo })
+    expect(merge(edited(base, base), theirs, [], COMPANY).conflicts).toEqual(['supplier'])
+    // Theirs is shown until the upload is done, and stays if it fails.
+    expect(merge(edited(base, base), theirs, ALL, COMPANY).draft.values).toEqual(theirs)
+    const described = named({ description: 'Theirs' })
+    expect(merge(edited(base, base), described, [], COMPANY).conflicts).toEqual([])
+  })
+
   it('goes with No supplier as one choice', () => {
     const absent = named({}, true)
     expect(sameUnit('supplier', base, absent)).toBe(false)
@@ -248,6 +266,38 @@ describe('a supplier and its new record', () => {
     expect(attached.values.drafts).toEqual([company({ logo })])
     // The upload was allowed with the record, so it isn't a later change to it.
     expect(afterChange(attached)).toEqual(attached)
+  })
+
+  it('isn’t put back while a logo is uploading for it', () => {
+    const removed = held({})
+    const { draft } = merge(edited(base, named({}, true)), removed, ALL, COMPANY)
+    const back = { ...draft, values: base }
+    expect(afterChange(back, COMPANY)).toEqual(edited(base, base))
+    expect(afterChange(back).values).toEqual(removed)
+  })
+})
+
+describe('a purchase order first turned on by both clients', () => {
+  const turnedOn = (missing_sku: 'ask' | 'link' | 'placeholder', id = '1') =>
+    held({
+      purchase_order: {
+        draft_id: ORDER.replace(/.$/u, id),
+        enabled: true,
+        receiving: 'receive',
+        missing_sku,
+      },
+    })
+
+  it('asks about each choice that differs', () => {
+    const { conflicts } = merge(edited(held(), turnedOn('link')), turnedOn('ask', '2'), ALL)
+    expect(conflicts).toEqual(['order', 'missing_sku'])
+  })
+
+  it('has to be allowed again once one of its choices changes', () => {
+    const { draft } = merge(edited(held(), turnedOn('link')), turnedOn('ask', '2'), ALL)
+    expect(draft.base).toEqual(turnedOn('ask', '2'))
+    const changed = afterChange({ ...draft, values: turnedOn('placeholder') })
+    expect(changed.base.settings.purchase_order).toBeNull()
   })
 })
 

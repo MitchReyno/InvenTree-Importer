@@ -62,7 +62,7 @@ The settings form keeps the saved value each setting was taken from beside the o
 Every change to either goes through [`settings-merge.ts`](src/capture/settings-merge.ts). Never move a base to a newer value while the operator's own edit stays, unless they chose **Keep my edits** over that value. That choice ends when they change the draft again.
 
 [SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
-Acknowledge before advancing the revision. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
+Acknowledge before advancing the revision. A logo is checked against the media revision, which its first send reads, and moves the batch's no further. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
 
 [CaptureWorkspace](src/components/capture/CaptureWorkspace.tsx) prevents settings, evidence media and evidence note commands from overlapping while unacknowledged. After evidence changes, only the newest refresh may release settings when it adopts the new revision.
 A failed read leaves settings paused and offers explicit refresh. Discarding unsent drafts offline cannot resolve a sent request.

@@ -16,6 +16,12 @@ A save from Batch settings SHALL carry only the settings the operator changed, e
 - **WHEN** the saved title is "C"
 - **THEN** the server refuses the save and names the title, and nothing is saved
 
+#### Scenario: The value was changed and changed back
+
+- **GIVEN** a save that changes the title from "A" to "B"
+- **WHEN** another client has saved "C" and then "A" again since, and the operator keeps their edits
+- **THEN** the save is accepted, because it replaces the title the operator saw
+
 #### Scenario: Both clients chose the same value
 
 - **GIVEN** a save that changes the title from "A" to "B"
@@ -65,6 +71,22 @@ Every save of custom instructions, for the batch or an evidence group, SHALL car
 - **GIVEN** a logo chosen for a new supplier and not uploaded yet, and that supplier renamed by another client
 - **WHEN** the operator keeps their edits
 - **THEN** the supplier keeps the name shown when the logo was chosen, and the logo goes to it
+
+#### Scenario: Another logo saved while one uploads
+
+- **GIVEN** a logo chosen for a new supplier and not uploaded yet, and a different logo saved for that supplier by another client
+- **WHEN** the operator keeps edits they made before choosing it
+- **THEN** the other client's logo stays until the operator chooses again
+
+### Requirement: A supplier's logo upload doesn't depend on other saves
+
+Uploading a logo for a new supplier SHALL NOT be refused because the batch's settings were saved before it. A settings change after the upload SHALL be saved without a conflict when no other client has saved.
+
+#### Scenario: A logo after the supplier is saved
+
+- **GIVEN** a new supplier that has been saved
+- **WHEN** the operator chooses a logo for it, then changes the title
+- **THEN** both are saved
 
 ### Requirement: A kept draft's permission ends with that draft
 

@@ -84,10 +84,12 @@ export type SettingsPorts = {
   instruct?: (edit: InstructionText, revision: string, key: string) => Promise<OperatorReviewDto>
   /** Reads the saved instructions, which Keep my edits needs before it replaces them. */
   readReview?: () => Promise<OperatorReviewDto>
+  /** The revision an upload is checked against, which isn't the batch's. */
+  mediaRevision?: () => Promise<string>
   uploadLogo?: (
     file: Blob,
     label: string,
-    revision: string,
+    mediaRevision: string,
     key: string,
   ) => Promise<MediaReceiptDto>
   catalogue?: CatalogueClient

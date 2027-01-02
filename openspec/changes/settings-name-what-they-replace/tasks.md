@@ -21,10 +21,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                        | Prerequisites and merge order | Base, branch and subject                                                                                                                           | Verification and merge gates                                                                                                |
-| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | Both issues fixed                                                                                                         | 1, 2                    | A strict contract changes on both sides at once      | None                          | Base `main`; branch `fix/settings-name-what-they-replace`; subject `fix(settings-name-what-they-replace): refuse a setting saved over a newer one` | Independent review of the exact head, CI green                                                                              |
-| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 3                       | Closes the change once all delivered work has merged | PR-A merged                   | Base `main`; branch `docs/settings-name-what-they-replace-archive`; subject `docs(settings-name-what-they-replace): sync specs and archive`        | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                         | Prerequisites and merge order | Base, branch and subject                                                                                                                                  | Verification and merge gates                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | The server refuses a setting or instruction saved over a newer one                                                        | 1                       | A strict contract changes on both sides at once; the page otherwise behaves as before | None                          | Base `main`; branch `fix/settings-name-what-they-replace-server`; subject `fix(settings-name-what-they-replace): refuse a setting saved over a newer one` | Independent review of the exact head, CI green                                                                              |
+| PR-B   | Keep permits one draft over one value, and everything else follows (#1676, #1694, #1929)                                  | 2                       | The page's own logic, reviewed alone                                                  | PR-A merged                   | Base `main`; branch `fix/settings-name-what-they-replace`; subject `fix(settings-name-what-they-replace): keep only what the operator changed`            | Independent review of the exact head, CI green                                                                              |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 3                       | Closes the change once all delivered work has merged                                  | PR-B merged                   | Base `main`; branch `docs/settings-name-what-they-replace-archive`; subject `docs(settings-name-what-they-replace): sync specs and archive`               | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 ## 1. The server compares each setting
 
@@ -50,9 +51,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.3 Move the server's callers and tests to the new edits, and update the Capture and contracts guides.
 
+- [x] 1.4 Keep the rule in one module that knows nothing about settings.
+
+- [ ] 1.5 Send the new edits from the page with the batch's values as bases, and the instructions with the text they were typed over. RED then GREEN: old instructions are refused over newer ones.
+
 ## 2. The page names what each edit was made from
 
-- PR delivery: PR-A.
+- PR delivery: PR-B.
 
 - Outcome: one merge decides what follows, what stays and what needs permission.
 
@@ -73,6 +78,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [x] 2.2 GREEN: the merge, the queue, the panel and the other instruction forms.
 
 - [x] 2.3 Add the seeded sequence test of two clients, and the cases in the design's list of event orders.
+
+- [x] 2.4 RED then GREEN: a second logo survives the refusal of an unconfirmed first (#1929).
 
 ## 3. Sync specs and archive
 

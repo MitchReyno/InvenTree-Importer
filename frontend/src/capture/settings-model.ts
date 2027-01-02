@@ -4,7 +4,7 @@ import {
   draftsInUse,
   effectiveSettingsIntent,
   sameSelection,
-  sameSetting,
+  sameSaved,
   savedBatchSettings,
   settingsEdit,
   settingsIntent,
@@ -169,7 +169,7 @@ export function changedFields(before: SettingsDraft, { values, base, kept }: Set
   const was = { ...shownSettings(before.values), instructions: before.values.instructions }
   const now = { ...shownSettings(values), instructions: values.instructions }
   const names = Object.keys(now) as (keyof typeof now)[]
-  const changed = names.filter((name) => !sameSetting(was[name], now[name]))
+  const changed = names.filter((name) => !sameSaved(was[name], now[name]))
   return {
     ...Object.fromEntries(changed.map((name) => [name, now[name]])),
     base,

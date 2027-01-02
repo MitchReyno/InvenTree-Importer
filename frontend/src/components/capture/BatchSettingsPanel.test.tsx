@@ -109,6 +109,7 @@ function Host({
   operatorReview = review,
   savedReview,
   withoutReview = false,
+  mediaRevision = async () => '7',
   uploadLogo,
 }: {
   initial?: CaptureSnapshotDto
@@ -121,6 +122,7 @@ function Host({
   /** The instructions saved now, where the page hasn't read them yet. */
   savedReview?: OperatorReviewDto
   withoutReview?: boolean
+  mediaRevision?: SettingsPorts['mediaRevision']
   uploadLogo?: SettingsPorts['uploadLogo']
 }) {
   const [current, setCurrent] = useState(initial)
@@ -150,6 +152,7 @@ function Host({
       ),
     readReview: async () => savedReview ?? operatorReview,
     catalogue,
+    mediaRevision,
     uploadLogo,
   }
   return (
@@ -511,6 +514,33 @@ test('a logo chosen while what is saved is being read has to be kept again', asy
   await user.click(keepButton())
   await settle()
   expect(saves.length + uploadLogo.mock.calls.length).toBe(3)
+})
+
+test('a logo uploaded while instructions are composed is saved once that ends', async () => {
+  const [evidence_id, version_id] = [batch.id, batch.source_id]
+  const receipt = { evidence_id, version: { id: version_id } }
+  const uploaded = deferred<typeof receipt>()
+  const { user, panel } = setup({ uploadLogo: vi.fn(() => uploaded.promise as Promise<never>) })
+  await user.type(within(panel).getByRole('combobox', { name: 'Supplier' }), 'Rare Parts')
+  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
+  await settle()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await settle()
+  const file = new File(['png'], 'logo.png', { type: 'image/png' })
+  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
+
+  fireEvent.compositionStart(instructionsField())
+  await act(async () => uploaded.resolve(receipt))
+  await idle()
+  expect(saves).toHaveLength(1)
+  fireEvent.compositionEnd(instructionsField())
+  await idle()
+  expect(saves).toHaveLength(2)
+  expect(saves[1].change.drafts).toEqual([
+    expect.objectContaining({
+      value: expect.objectContaining({ logo: { evidence_id, version_id } }),
+    }),
+  ])
 })
 
 test('a kept draft changed before its save is answered is compared with what the operator saw', async () => {
@@ -907,6 +937,59 @@ test('a refused logo is reported and a replacement file can be chosen', async ()
   expect(await within(panel).findByText(/The logo was refused/)).toBeVisible()
   expect(within(panel).getByLabelText('Supplier logo (optional)')).toBeEnabled()
   expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('a logo is uploaded over the media’s own revision, and saved over the batch’s', async () => {
+  const [evidence_id, version_id] = [batch.id, batch.source_id]
+  const uploadLogo = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce({ evidence_id, version: { id: version_id } })
+  const mediaRevision = vi.fn().mockResolvedValueOnce('7').mockResolvedValue('8')
+  const { user, panel } = setup({ mediaRevision, uploadLogo })
+  await user.type(within(panel).getByRole('combobox', { name: 'Supplier' }), 'Rare Parts')
+  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
+  await settle()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await settle()
+  const file = new File(['png'], 'logo.png', { type: 'image/png' })
+  await user.upload(within(panel).getByLabelText('Supplier logo (optional)'), file)
+  await settle()
+  expect(uploadLogo.mock.calls).toEqual([[file, 'Supplier logo', '7', expect.any(String)]])
+
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await idle()
+  // The same request, though the media has moved on since.
+  expect(uploadLogo.mock.calls[1]).toEqual(uploadLogo.mock.calls[0])
+  expect(saves.map((save) => save.revision)).toEqual(['1', '2'])
+  expect(saves[1].change.drafts[0]).toMatchObject({
+    value: { logo: { evidence_id, version_id } },
+  })
+})
+
+test('a logo chosen while another is unconfirmed is uploaded once that one is refused', async () => {
+  const uploadLogo = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('network'))
+    .mockRejectedValueOnce(new IntakeRequestError(415, 'unsupported_media'))
+    .mockReturnValue(new Promise(() => undefined))
+  const { user, panel } = setup({ uploadLogo })
+  await user.type(within(panel).getByRole('combobox', { name: 'Supplier' }), 'Rare Parts')
+  await user.click(await screen.findByRole('option', { name: 'New supplier “Rare Parts”' }))
+  await settle()
+  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
+  await settle()
+  const field = within(panel).getByLabelText('Supplier logo (optional)')
+  const [first, second] = ['first.png', 'second.png'].map(
+    (name) => new File(['png'], name, { type: 'image/png' }),
+  )
+  await user.upload(field, first)
+  await settle()
+  await user.upload(field, second)
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await settle()
+  expect(uploadLogo.mock.calls.map(([file]) => file)).toEqual([first, first, second])
+  expect(within(panel).queryByText(/The logo was refused/)).not.toBeInTheDocument()
 })
 
 test('a logo picked as access is lost is kept, and goes with Try again', async () => {

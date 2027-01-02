@@ -886,6 +886,7 @@ export function Batch({
           operator.instruct(id, { expected_revision: revision, group_id: null, ...edit }, key)
       : undefined,
     readReview: operator ? () => operator.read(id) : undefined,
+    mediaRevision: media ? async () => (await media.snapshot(id)).revision : undefined,
     uploadLogo: media
       ? (file, label, revision, key) => media.upload(id, revision, label, file, key)
       : undefined,
