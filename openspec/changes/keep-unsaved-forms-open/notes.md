@@ -52,3 +52,6 @@
   - Introduced, fixed: an unsaved choice of what a lot was bought as went blank when InvenTree no longer offered it. It is still named, and can't be saved.
   - Introduced, fixed: two tests answered with projected records and another batch's counts.
   - Pre-existing, filed as #1920: the focus is lost when a record's fields are disabled before the record goes.
+- 2027-01-02T14:13:26+11:00 Review round 10 (Codex, `3dbd60686`): nothing blocking, three Low. All fixed. Two tests retired a lot without the lots a split leaves, and one question was answered at its old revision. The design also said one supplier part left closes the choice, which depends on whose it is.
+- 2027-01-02T14:13:26+11:00 From here the reviewers are fresh Claude Opus 5.6 agents, as the owner asked.
+- 2027-01-02T14:13:26+11:00 Timed at the normal PR count, scaled by an unchanged file: the slowest changed test file is at 62% of its budget, and `RecordDetail.kept` at 45%.

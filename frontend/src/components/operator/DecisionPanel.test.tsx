@@ -261,7 +261,7 @@ describe('the inline answer', () => {
 
   it.each([
     ['superseded', [{ ...question, state: 'superseded' }]],
-    ['answered elsewhere', [{ ...question, state: 'answered' }]],
+    ['answered elsewhere', [{ ...question, state: 'answered', revision: '2' }]],
     ['no longer read', []],
   ])(
     'closes once a draft is discarded for a question %s, and keeps the focus on the lot',

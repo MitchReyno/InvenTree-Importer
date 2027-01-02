@@ -3,12 +3,14 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { LotFlagDto } from '@invimport/contracts'
+import { nextCapture } from '@invimport/contracts/testing'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
 import { flagsClient, problemFlag, refusedFlag, suggestionFlag } from '#/test/lot-flags'
 import { fixtureScope, render } from '#/test/render'
+import { splitLot } from '#/test/split-lot'
 import { LotFlags } from './LotFlags'
 
 const noReport = () => {}
@@ -29,13 +31,15 @@ function show(flags: LotFlagDto[], { archived = false } = {}) {
 
   const view = render(at({ ...batch, archived }), { clients: { processing }, cache })
 
-  /** The batch once the lot is split or merged, read before the flags are. */
+  /** The batch once the lot is split, read before the flags are. */
   const retire = () =>
     view.rerender(
-      at({
-        ...batch,
-        lots: batch.lots.map((lot) => (lot.id === lotId ? { ...lot, retired: true } : lot)),
-      }),
+      at(
+        nextCapture(batch, { events: 1, batch: 1 }, (read) => ({
+          ...read,
+          lots: splitLot(read.lots, lotId),
+        })),
+      ),
     )
 
   // What a live update does to every retained read of the batch's Processing.

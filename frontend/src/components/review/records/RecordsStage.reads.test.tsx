@@ -19,6 +19,7 @@ import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
+import { splitLot } from '#/test/split-lot'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { CompanyDecision } from './CompanyDecision'
@@ -989,7 +990,7 @@ describe('an existing Part’s changes', () => {
         ...partBatch,
         settings_intent,
         revision,
-        lots: partBatch.lots.map((lot) => (lot.id === LOT_1 ? { ...lot, retired } : lot)),
+        lots: retired ? splitLot(partBatch.lots, LOT_1) : partBatch.lots,
       }
 
       const read = async () => ({

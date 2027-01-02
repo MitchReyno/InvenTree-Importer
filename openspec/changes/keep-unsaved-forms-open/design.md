@@ -26,7 +26,7 @@
 | A parameter in its Part's form           | It was removed                                               |
 | Another company or template              | No Part has it chosen                                        |
 | Stock details                            | The lot was retired or excluded                              |
-| Bought as                                | The lot goes on no order, or has only one supplier part left |
+| Bought as                                | The lot goes on no order, or there is nothing left to choose |
 | Starting a new Part                      | A Part was chosen or started                                 |
 | A proposed company                       | Its Part has one in that role, or is no longer a new one     |
 | A catalogue draft                        | It is no longer a draft                                      |
