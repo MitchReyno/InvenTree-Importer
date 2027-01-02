@@ -347,12 +347,15 @@ const keepButton = () => screen.getByRole('button', { name: KEEP })
 
 const instructionsField = () => screen.getByRole('textbox', { name: 'Custom instructions' })
 
-/** The instructions as another client saved them, in a review read at `revision`. */
-const theirs = (text: string, revision: string): OperatorReviewDto => ({
+/** The batch's review at `revision`, whose instructions were saved by the save that made it. */
+const reviewAt = (revision: string, text: string): OperatorReviewDto => ({
   ...review,
   revision,
-  instructions: [instruction(text, revision)],
+  instructions: [instruction(text, (BigInt(revision) - 1n).toString())],
 })
+
+/** The batch after another client's saves. */
+const newerBatch = { ...batch, revision: '5' }
 
 const refuse = async (send: { reject: (error: unknown) => void }, code = 'revision_conflict') => {
   await act(async () => send.reject(new IntakeRequestError(412, code)))
@@ -360,13 +363,17 @@ const refuse = async (send: { reject: (error: unknown) => void }, code = 'revisi
 }
 
 test('instructions typed over newer ones not read yet are refused, and sent over them only once kept', async () => {
-  const { user, view } = setup({ savedReview: theirs('Theirs', '5') })
+  const read = async () => latest ?? newerBatch
+
+  const savedReview = reviewAt('5', 'Theirs')
+  const { user, view } = setup({ read, savedReview })
   await user.type(instructionsField(), 'Mine')
   await idle()
   expect(instructs[0]).toMatchObject({ text: 'Mine', base: '' })
-  await refuse(instructs[0], 'instructions_changed')
+  await refuse(instructs[0])
   expect(screen.getByRole('alert')).toHaveTextContent('another change was saved first')
-  view.rerender(<Host operatorReview={theirs('Theirs', '5')} />)
+  // The page's batch waits for the edit, so the newer review isn't shown to the panel.
+  view.rerender(<Host read={read} savedReview={savedReview} withoutReview />)
   await idle()
   expect(instructionsField()).toHaveValue('Mine')
   expect(instructs).toHaveLength(1)
@@ -374,34 +381,43 @@ test('instructions typed over newer ones not read yet are refused, and sent over
   await user.click(keepButton())
   await settle()
   // The settings go first, though nothing in them changed.
+  expect(saves[0].revision).toBe('5')
   expect(changedValues(saves[0].change)).toEqual({})
-  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
-  await settle()
-  expect(instructs[1]).toMatchObject({ text: 'Mine', base: 'Theirs' })
+  await saveSettings()
+  expect(instructs[1]).toMatchObject({ text: 'Mine', base: 'Theirs', revision: '6' })
 })
+
+const saveSettings = async () => {
+  await act(async () => saves[0].resolve(nextSnapshot(newerBatch, saves[0])))
+  await settle()
+}
 
 /** An edit of "One" is refused and kept over "Two"; the settings that go before it are on their way. */
 async function keepInstructions() {
-  const page = setup({
-    operatorReview: theirs('One', '1'),
-    savedReview: theirs('Two', '5'),
-  })
+  const read = async () => latest ?? newerBatch
+
+  const savedReview = reviewAt('5', 'Two')
+  const page = setup({ read, savedReview, operatorReview: reviewAt('1', 'One') })
   await page.user.type(instructionsField(), '!')
   await idle()
-  await refuse(instructs[0], 'instructions_changed')
+  await refuse(instructs[0])
   await page.user.click(keepButton())
   await settle()
+
+  const show = (props: Parameters<typeof Host>[0]) =>
+    page.view.rerender(<Host read={read} savedReview={savedReview} {...props} />)
+
+  // The batch is now the one Keep read, and its review isn't read yet.
+  show({ withoutReview: true })
   expect(instructs).toHaveLength(1)
-  return page
+  return { ...page, show }
 }
 
-const saveSettings = async () => {
-  await act(async () => saves[0].resolve(nextSnapshot(batch, saves[0])))
-  await settle()
-}
+/** What the page reads after the settings are saved: the other client's instructions still stand. */
+const reviewAfterKeep = { ...reviewAt('5', 'Two'), revision: '6' }
 
 test('kept instructions put back before they are sent leave the newer ones saved', async () => {
-  const { user, view } = await keepInstructions()
+  const { user, show } = await keepInstructions()
   await user.type(instructionsField(), '{Backspace}')
   await saveSettings()
   await idle()
@@ -410,17 +426,17 @@ test('kept instructions put back before they are sent leave the newer ones saved
   // What is typed next was typed over the text put back, not over what Keep read.
   await user.type(instructionsField(), '?')
   await idle()
-  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One' })
+  expect(instructs[1]).toMatchObject({ text: 'One?', base: 'One', revision: '6' })
   await refuse(instructs[1], 'instructions_changed')
-  view.rerender(<Host operatorReview={theirs('Two', '5')} />)
+  show({ operatorReview: reviewAfterKeep })
   expect(instructionsField()).toHaveValue('One?')
 })
 
 test('kept instructions put back show the newer ones', async () => {
-  const { user, view } = await keepInstructions()
+  const { user, show } = await keepInstructions()
   await user.type(instructionsField(), '{Backspace}')
   await saveSettings()
-  view.rerender(<Host operatorReview={theirs('Two', '5')} />)
+  show({ operatorReview: reviewAfterKeep })
   await settle()
   expect(instructionsField()).toHaveValue('Two')
 })
@@ -436,12 +452,12 @@ test('an edit after kept instructions are saved replaces those', async () => {
 })
 
 test('discarding kept instructions ends what they may replace', async () => {
-  const { user, view } = await keepInstructions()
-  view.rerender(<Host operatorReview={theirs('One', '1')} connected={false} />)
+  const { user, show } = await keepInstructions()
+  show({ withoutReview: true, connected: false })
   await saveSettings()
   await user.click(screen.getByRole('button', { name: 'Discard unsent settings edits' }))
   expect(instructionsField()).toHaveValue('One')
-  view.rerender(<Host operatorReview={theirs('One', '1')} />)
+  show({ withoutReview: true })
   await settle()
   await user.type(instructionsField(), '?')
   await idle()
@@ -458,27 +474,6 @@ test('a lost save of kept instructions is sent again as it was, though they were
   await settle()
   const { text, base, revision, key } = instructs[1]
   expect(instructs[2]).toMatchObject({ text, base, revision, key })
-})
-
-test('instructions read while the operator types are never what their edit claims to replace', async () => {
-  const { user, view } = setup()
-  await user.type(instructionsField(), 'Mine')
-  view.rerender(<Host operatorReview={theirs('Theirs', '5')} />)
-  await idle()
-  expect(instructionsField()).toHaveValue('Mine')
-  expect(instructs.map(({ base }) => base)).toEqual([''])
-})
-
-test('instructions composed while newer ones arrive are sent with the text they were typed over', async () => {
-  const { view } = setup()
-  fireEvent.compositionStart(instructionsField())
-  fireEvent.change(instructionsField(), { target: { value: '電子' } })
-  view.rerender(<Host operatorReview={theirs('Theirs', '5')} />)
-  await settle()
-  fireEvent.compositionEnd(instructionsField())
-  await idle()
-  expect(instructionsField()).toHaveValue('電子')
-  expect(instructs).toEqual([expect.objectContaining({ text: '電子', base: '' })])
 })
 
 test('edits are kept once, however often it is asked', async () => {
@@ -521,42 +516,86 @@ function panelShowing(instruct?: SettingsPorts['instruct']) {
   )
 }
 
-test('instructions that arrived while they were typed over are followed once that is put back', async () => {
-  const shown = panelShowing()
+/** The batch moved on, and the review read with it arrives only when the test shows it. */
+async function awaitingReview() {
+  const instruct = vi.fn<NonNullable<SettingsPorts['instruct']>>(() => new Promise(() => undefined))
+  const shown = panelShowing(instruct)
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-  const view = render(shown('1', theirs('One', '1')))
+  const view = render(shown('1', reviewAt('1', 'One')))
   view.rerender(shown('2'))
   await settle()
+  return {
+    user,
+    sent: () => instruct.mock.calls.map(([edit]) => edit),
+    reviewArrives: () => view.rerender(shown('2', reviewAt('2', 'Two'))),
+  }
+}
+
+test('instructions read while the operator types are never what their edit claims to replace', async () => {
+  const { user, sent, reviewArrives } = await awaitingReview()
   await user.type(instructionsField(), '!')
-  view.rerender(shown('2', theirs('Two', '2')))
+  reviewArrives()
+  await idle()
+  expect(instructionsField()).toHaveValue('One!')
+  expect(sent()).toEqual([{ text: 'One!', base: 'One' }])
+})
+
+test('instructions composed while newer ones arrive are sent with the text they were typed over', async () => {
+  const { sent, reviewArrives } = await awaitingReview()
+  fireEvent.compositionStart(instructionsField())
+  fireEvent.change(instructionsField(), { target: { value: '電子' } })
+  reviewArrives()
+  await settle()
+  fireEvent.compositionEnd(instructionsField())
+  await idle()
+  expect(instructionsField()).toHaveValue('電子')
+  expect(sent()).toEqual([{ text: '電子', base: 'One' }])
+})
+
+test('instructions read while another field is composed are shown once that ends', async () => {
+  const { user, sent, reviewArrives } = await awaitingReview()
+  const title = screen.getByLabelText('Batch title')
+  fireEvent.compositionStart(title)
+  reviewArrives()
+  expect(instructionsField()).toHaveValue('One')
+  fireEvent.compositionEnd(title)
+  await settle()
+  expect(instructionsField()).toHaveValue('Two')
+  await user.type(instructionsField(), '!')
+  await idle()
+  expect(sent()).toEqual([{ text: 'Two!', base: 'Two' }])
+})
+
+test('instructions that arrived while they were typed over are followed once that is put back', async () => {
+  const { user, reviewArrives } = await awaitingReview()
+  await user.type(instructionsField(), '!')
+  reviewArrives()
   expect(instructionsField()).toHaveValue('One!')
   await user.type(instructionsField(), '{Backspace}')
   expect(instructionsField()).toHaveValue('Two')
 })
 
 test('a review from before instructions were saved here never replaces them', async () => {
-  const instruct = vi.fn(async ({ text }: { text: string }) => theirs(text, '3'))
+  const instruct = vi.fn(async ({ text }: { text: string }) => reviewAt('3', text))
   const shown = panelShowing(instruct)
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-  const view = render(shown('1', theirs('One', '1')))
+  const view = render(shown('1', reviewAt('1', 'One')))
   view.rerender(shown('2'))
   await user.type(instructionsField(), '!')
   await idle()
   await settle()
   expect(instruct).toHaveBeenCalledTimes(1)
-  view.rerender(shown('2', theirs('One', '2')))
+  view.rerender(shown('2', { ...reviewAt('1', 'One'), revision: '2' }))
   await settle()
   expect(instructionsField()).toHaveValue('One!')
 })
 
 test('a lost instructions save is sent again as it was, without another check', async () => {
-  const { user, view } = setup()
+  const { user } = setup()
   await user.type(instructionsField(), 'Mine')
   await idle()
   await act(async () => instructs[0].reject(new TypeError('network')))
   await settle()
-  // It was taken, so the newest instructions are now the operator's own.
-  view.rerender(<Host operatorReview={theirs('Mine', '2')} />)
   await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
   await settle()
   expect(instructs[1]).toMatchObject({
@@ -565,19 +604,6 @@ test('a lost instructions save is sent again as it was, without another check', 
     revision: '1',
     key: instructs[0].key,
   })
-})
-
-test('instructions read while another field is composed are shown once that ends', async () => {
-  const { user, title, view } = setup()
-  fireEvent.compositionStart(title)
-  view.rerender(<Host operatorReview={theirs('Theirs', '5')} />)
-  expect(instructionsField()).toHaveValue('')
-  fireEvent.compositionEnd(title)
-  await settle()
-  expect(instructionsField()).toHaveValue('Theirs')
-  await user.type(instructionsField(), '!')
-  await idle()
-  expect(instructs).toEqual([expect.objectContaining({ text: 'Theirs!', base: 'Theirs' })])
 })
 
 test('the operator’s own saves leave the instructions free to edit', async () => {

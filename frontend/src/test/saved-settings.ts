@@ -1,5 +1,6 @@
 import {
   planStockDefaultsEdit,
+  sameSaved,
   savedBatchSettings,
   settingsAfter,
   settingsIntent,
@@ -49,6 +50,21 @@ export function savedSettings(
     return [{ scope, text, ...written }]
   }
 
+  // Only what differs from the saved record gets a new version.
+  const intent = {
+    value: settingsIntent(settings),
+    default_location_draft: location.mode === 'draft' ? location.draft_id : null,
+  }
+  const kept = batch.settings_intent
+  const sameIntent =
+    kept !== null &&
+    sameSaved(kept.value, intent.value) &&
+    kept.default_location_draft === intent.default_location_draft
+  const draftRecords = drafts.map((draft) => {
+    const had = batch.reference_drafts.find(({ draft_id }) => draft_id === draft.draft_id)
+    return had && sameSaved(had.value, draft.value) ? had : { ...draft, ...written }
+  })
+
   return {
     ...batch,
     title: settings.title,
@@ -57,13 +73,9 @@ export function savedSettings(
       ...batch.defaults,
       location: location.mode === 'draft' ? { mode: 'unset' } : location,
     },
-    settings_intent: {
-      value: settingsIntent(settings),
-      default_location_draft: location.mode === 'draft' ? location.draft_id : null,
-      ...written,
-    },
+    settings_intent: sameIntent ? kept : { ...intent, ...written },
     setting_notes: [...note('batch'), ...note('order')],
-    reference_drafts: drafts.map((draft) => ({ ...draft, ...written })),
+    reference_drafts: draftRecords,
     stock: { ...batch.stock, defaults: Object.fromEntries(defaults) },
   }
 }
