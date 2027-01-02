@@ -160,7 +160,14 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - A Part's image was offered again after another lot's round gave the Part a different one. Before this change that round wrongly counted as having sent the first image, which also kept it from being offered.
   - A scenario still said to include an excluded half again.
   - The design left out the size limit on whole documents. Round 8 had found that, and a later rewrite dropped it.
-  - **Pass over the fixes:** read each kind's key with `git grep -nE "function (partImageKey|gapsFillKey|existingPartChangeKey|partTransferKey)"` against what preparation does once the place is filled. **Found and fixed:** the first finding also holds for a datasheet, a fill and a company's part, so the rule is on the key (`isFilledSince`) and not on images. **Tried:** a round that failed at the same place, which leaves the step offered, and one whose result isn't known, which doesn't. Putting the defect back failed the new test.
+  - **Pass over the fixes:** read each kind's key with `git grep -nE "function (partImageKey|gapsFillKey|existingPartChangeKey|partTransferKey)"` against what preparation does once the place is filled. **Found and fixed:** the first finding also holds for a datasheet, a fill and a company's part, so the rule is on the key and not on images. **Tried:** a round that failed at the same place, which leaves the step offered, and one whose result isn't known, which doesn't. Putting the defect back failed the new test.
+
+- **2027-01-02T10:37+11:00, round 19 (`3bdb1fe67`, same reviewer), three blocking, all Introduced, all fixed:**
+  - Round 18's rule missed a later round that stopped because the Part already had an image, and the same datasheet on another manufacturer part. Both let Added make an offer it didn't make before this change. That made four rounds in a row with one more false offer, so no more cases were added.
+  - **Design change:** what counted as taking a step up before this change is now a condition for any offer (`plansSamePlace`), beside what the lot chose (`wouldSend`). No offer can be new, whatever the events, except that a lot only linked to an order now counts for issuing and completing it (an earlier round's fix). Whether a later round made the *same* change is still `sameChange`, so what Added says of that round doesn't change.
+  - **Cost:** a lot isn't offered a step once a later round planned another value there, even if that round failed. It wasn't before either. Added to #1874.
+  - The guide and the design said preparation always leaves such a step out. It sends an image again once the first is removed, so both now call the rule cautious.
+  - **Pass over the change:** compared the conditions with those before this change, one by one: a claim on what the step makes, pages already attached, a later round of the step's lots or its own claim, and a lot that is free and not split. **Tried:** each of round 16 to 19's cases, and files on another Part or manufacturer part. Files are compared by their bytes, as preparation does, where they were by version.
 
 ## Remaining limits
 

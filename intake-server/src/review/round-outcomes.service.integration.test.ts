@@ -461,40 +461,50 @@ describe('when a round stops asking for somebody', () => {
     assert.isNull(roundNeed(await page.run(runId)))
   })
 
-  test('an image isn’t offered again once another lot’s round gave the Part one', async (t) => {
-    const batch = await releasedBatch(t)
-    const { fixture, batchId, a, b, price } = batch
-    const { pool } = fixture.db
-    const page = pages(fixture, batchId, a)
-    const partImage = (value: string | null) =>
-      pool.query('UPDATE fake_part SET image = $1 WHERE pk = 144', [value])
-    await partImage(null)
-    const [image, photo] = await crops(fixture, batchId, a, 2)
-    await confirmImages(fixture, batchId, a, image!, [photo!])
-    const [other, otherPhoto] = await crops(fixture, batchId, b, 2)
-    await confirmImages(fixture, batchId, b, null, [otherPhoto!])
-    await price(REFUSED_PRICE)
-    await price(REFUSED_PRICE, b)
-    const runId = await batch.approved(await batch.prepared([a, b]))
-    // Somebody gives the Part an image before the round does, and takes it away again.
-    await partImage('/media/part_images/r.png')
-    await batch.apply(runId)
-    await finishRound(pool, batch, runId)
-    await partImage(null)
-    const step = async () => (await page.effects(runId)).find(({ kind }) => kind === 'part_image')!
-    assert.isTrue((await step()).may_prepare_again)
+  for (const outcome of ['gave the Part one', 'found the Part had one']) {
+    test(`an image isn’t offered again once another lot’s round ${outcome}`, async (t) => {
+      const batch = await releasedBatch(t)
+      const { fixture, batchId, a, b, price } = batch
+      const { pool } = fixture.db
+      const page = pages(fixture, batchId, a)
+      const partImage = (value: string | null) =>
+        pool.query('UPDATE fake_part SET image = $1 WHERE pk = 144', [value])
+      await partImage(null)
+      const [image, photo] = await crops(fixture, batchId, a, 2)
+      await confirmImages(fixture, batchId, a, image!, [photo!])
+      const [other, otherPhoto] = await crops(fixture, batchId, b, 2)
+      await confirmImages(fixture, batchId, b, null, [otherPhoto!])
+      await price(REFUSED_PRICE)
+      await price(REFUSED_PRICE, b)
+      const runId = await batch.approved(await batch.prepared([a, b]))
+      // Somebody gives the Part an image before the round does, and takes it away again.
+      await partImage('/media/part_images/r.png')
+      await batch.apply(runId)
+      await finishRound(pool, batch, runId)
+      await partImage(null)
+      const step = async () =>
+        (await page.effects(runId)).find(({ kind }) => kind === 'part_image')!
+      assert.isTrue((await step()).may_prepare_again)
 
-    await confirmImages(fixture, batchId, b, other!, [otherPhoto!])
-    await price(TAKEN_PRICE, b)
-    await batch.round([b])
-    assert.deepEqual((await step()).wanted_by, [a])
-    for (const fact of ['may_prepare_again', 'prepared_again', 'needs_nobody']) {
-      assert.notProperty(await step(), fact)
-    }
-    // Preparation sends a Part that has an image no other.
-    const { partImages } = await batch.plan(await batch.prepared([a]))
-    assert.isEmpty(partImages)
-  })
+      await confirmImages(fixture, batchId, b, other!, [otherPhoto!])
+      await price(TAKEN_PRICE, b)
+      const later = await batch.approved(await batch.prepared([b]))
+      if (outcome === 'found the Part had one') {
+        await partImage('/media/part_images/r.png')
+      }
+      await batch.apply(later)
+      await finishRound(pool, batch, later)
+      const sent = (await page.effects(later)).find(({ kind }) => kind === 'part_image')
+      assert.strictEqual(sent!.certainty, outcome === 'gave the Part one' ? 'confirmed' : 'none')
+      assert.deepEqual((await step()).wanted_by, [a])
+      for (const fact of ['may_prepare_again', 'prepared_again', 'needs_nobody']) {
+        assert.notProperty(await step(), fact)
+      }
+      // Preparation sends a Part that has an image no other.
+      const { partImages } = await batch.plan(await batch.prepared([a]))
+      assert.isEmpty(partImages)
+    })
+  }
 
   test('a photo replaced before its lot went again is asked for only once chosen again', async (t) => {
     const batch = await releasedBatch(t)

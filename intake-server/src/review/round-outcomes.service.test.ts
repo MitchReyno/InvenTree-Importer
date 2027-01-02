@@ -4,7 +4,6 @@ import type { PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
-import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { startDatasheets } from '#test/support/datasheet-run.ts'
@@ -17,13 +16,13 @@ import {
 import { journalRead, RUN } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
-import { BOOK, ON, PAGES } from '#test/support/manufacturer-datasheets.ts'
+import { BOOK, datasheetPlan, ON, PAGES, placed } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderRun } from '#test/support/order-run.ts'
 import {
   batchLotRounds,
-  isFilledSince,
   lotRounds,
+  plansSamePlace,
   preparedAgain,
   type LotRounds,
 } from './round-outcomes.service.ts'
@@ -150,15 +149,33 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
 }
 
 describe('round-outcomes.service', () => {
-  test('a place on a Part is filled once another round wrote there, or may have', () => {
-    const step = { operationKey: 'image' }
-    const filled = (runId: string, operationKey: string, certainty: SupportedState['certainty']) =>
-      isFilledSince([{ runId, states: [{ operationKey, certainty }] }], RUN.runId, step)
-    assert.isTrue(filled(LATER_RUN.runId, 'image', 'confirmed'))
-    assert.isTrue(filled(LATER_RUN.runId, 'image', 'unknown'))
-    assert.isFalse(filled(LATER_RUN.runId, 'image', 'none'))
-    assert.isFalse(filled(LATER_RUN.runId, 'datasheet', 'confirmed'))
-    assert.isFalse(filled(RUN.runId, 'image', 'unknown'))
+  test('a later round plans for the same place whatever it puts there, and a file wherever it goes', () => {
+    const { plan: change } = changesPlan([parameterChange()])
+    const [{ kind, operationKey }] = change.effects
+    const { plan: others } = changesPlan([supplierPartAddition()])
+    assert.isTrue(plansSamePlace(change, { kind, operationKey }, structuredClone(change)))
+    assert.isFalse(plansSamePlace(change, { kind, operationKey }, others))
+
+    const { plan: sheets } = datasheetPlan('held')
+    const sheet = sheets.effects.find((effect) => effect.kind === 'manufacturer_datasheet')!
+    const onAnother = (version = PAGES) => ({
+      ...sheets,
+      effects: [],
+      manufacturerDatasheets: placed('held', version).map((item) => ({
+        ...item,
+        manufacturerPart: { pk: '99' },
+      })),
+    })
+    assert.isTrue(plansSamePlace(sheets, sheet, onAnother()))
+    assert.isFalse(plansSamePlace(sheets, sheet, onAnother(BOOK)))
+
+    const { plan: files } = newRecordsPlan()
+    const upload = files.effects.find((effect) => effect.kind === 'part_attachment')!
+    const moved = { ...files, effects: [{ ...upload, operationKey: 'another place' }] }
+    assert.isTrue(plansSamePlace(files, upload, moved))
+    const input = { ...upload.input, blob_sha256: 'e'.repeat(64) }
+    const replaced = { ...files, effects: [{ ...upload, operationKey: 'another place', input }] }
+    assert.isFalse(plansSamePlace(files, upload, replaced))
   })
 
   test('stock goes once any round finds its Part deleted, and its lot stays claimed', async () => {

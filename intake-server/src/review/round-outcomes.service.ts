@@ -439,27 +439,37 @@ async function madeDrafts(
   )
 }
 
-interface RoundStates {
-  runId: string
-  states: readonly Pick<SupportedState, 'operationKey' | 'certainty'>[]
-}
-
 /**
- * Whether another of these rounds wrote, or may have written, to the place a step was for. Its key
- * names that place without the value, such as a Part's image or a company's part of it. Preparation
- * then leaves the step out, or stops until the lot chooses again.
+ * Whether a later round planned for the place a step was for, whatever it put there. A key names
+ * that place without its value, but leaves out which Part or manufacturer part a file has become
+ * one of. What InvenTree has there by now isn't known here, so no lot is offered the step.
  */
-export function isFilledSince(
-  rounds: readonly RoundStates[],
-  runId: string,
-  { operationKey }: Pick<SupportedState, 'operationKey'>,
+export function plansSamePlace(
+  plan: EffectsPlan,
+  state: Pick<SupportedState, 'operationKey' | 'kind'>,
+  later: EffectsPlan,
 ) {
-  return rounds.some(
-    (round) =>
-      round.runId !== runId &&
-      round.states.some(
-        (state) => state.operationKey === operationKey && state.certainty !== 'none',
-      ),
+  const { operationKey } = state
+  if ([...later.effects, ...later.operations].some((item) => item.operationKey === operationKey)) {
+    return true
+  }
+  const datasheet = datasheetStep(plan, state)
+  if (datasheet) {
+    return later.manufacturerDatasheets.some(
+      (item) =>
+        item.partSubjectId === datasheet.partSubjectId &&
+        item.document === datasheet.document &&
+        item.version.blobDigest === datasheet.version.blobDigest,
+    )
+  }
+  const upload = plan.effects.find(
+    (item) => item.kind === 'part_attachment' && item.operationKey === operationKey,
+  )
+  return later.effects.some(
+    (item) =>
+      item.kind === 'part_attachment' &&
+      item.partSubjectId === upload?.partSubjectId &&
+      item.input.blob_sha256 === upload.input.blob_sha256,
   )
 }
 
@@ -468,13 +478,8 @@ const stepOf = ({ kind, operationKey }: SupportedState) => ({
   operationKey,
 })
 
-/** The runs approved after this one, by any of these claims, that planned the same change. */
-function laterRuns(
-  runId: string,
-  change: PlannedWrite,
-  chains: readonly ClaimChain[],
-  writesOf: (claim: Claim) => PlannedWrite[],
-) {
+/** What any of these chains claimed after this round, once for each round. */
+function laterClaims(runId: string, chains: readonly ClaimChain[]) {
   const later = new Map(
     chains.flatMap(({ claims }) => {
       const own = claims.findIndex((claim) => claim.runId === runId)
@@ -482,8 +487,6 @@ function laterRuns(
     }),
   )
   return [...later.values()]
-    .filter((claim) => writesOf(claim).some((write) => sameChange(change, write)))
-    .map((claim) => claim.runId)
 }
 
 /**
@@ -573,15 +576,18 @@ export async function preparedAgain(
     const own = await ownClaims(claims, plan, state)
     const ofLots = everyLotOf(run, key, lots.successors).flatMap((id) => lots.chainOf(id) ?? [])
     const write = plannedWrite(planned, stepOf(state))
+    const later = laterClaims(runId, own ? [own, ...ofLots] : ofLots)
     const isTaken =
       Boolean(own?.live) ||
       besideMadePages(plan, states, state) ||
-      isFilledSince(lots.rounds, runId, state)
+      later.some((claim) => plansSamePlace(plan, state, claim.plan))
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
     found.push({
       state,
       wanting,
-      later: write ? laterRuns(runId, write, own ? [own, ...ofLots] : ofLots, writesOf) : [],
+      later: later
+        .filter((claim) => write && writesOf(claim).some((one) => sameChange(write, one)))
+        .map((claim) => claim.runId),
       sendable: lotsLeft.filter(
         (lotId) => (write && wouldSend(write, lotId, lots.choices, made)) ?? true,
       ),
