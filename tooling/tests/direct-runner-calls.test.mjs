@@ -27,6 +27,8 @@ const EXEMPT = {
   'tooling/test-coverage/run.cjs':
     'runs a package script or a whole project from the table of measured runs, never a named file; coverage.test.cjs holds the table to the projects',
   'tooling/test-placement/vitest-collection.cjs': 'collects the frontend projects only',
+  'tooling/test-placement/deep-unit.cjs':
+    'repeats files a Vitest run has just reported, so each one has that runner',
   'tooling/test-placement/node-collection.cjs': 'reads the package scripts to check them',
   '.github/scripts/test_ci_paths.py': 'a unit test that quotes a package script as data',
   '.github/scripts/test_shard_rollups.py': 'a unit test that quotes a package script as data',

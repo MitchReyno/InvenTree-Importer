@@ -72,7 +72,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.3 GREEN: search InvenTree from both bulk forms.
 
-- [x] 2.4 Remove both the TODO markers for #1863, update the hints, check by keyboard in a headless browser, record the demo and run the checks above.
+- [x] 2.4 Remove both TODO markers for #1863, update the hints, check by keyboard in a headless browser, record the demo and run the checks above.
 
 ## 3. Sync specs and archive
 
@@ -84,11 +84,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change search-inventree-from-bulk-record-forms`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 3.2 Run `pnpm openspec:overlap --change search-inventree-from-bulk-record-forms`, then sync the delta specs into the main specs.
+- [x] 3.2 Run `pnpm openspec:overlap --change search-inventree-from-bulk-record-forms`, then sync the delta specs into the main specs.
 
-- [ ] 3.3 Record final open items in `notes.md`, archive the change as Done with its delivery, and repair active links to its new path.
+- [x] 3.3 Record final open items in `notes.md`, archive the change as Done with its delivery, and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
