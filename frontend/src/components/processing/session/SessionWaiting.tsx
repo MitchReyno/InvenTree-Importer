@@ -2,13 +2,20 @@ import styled from 'styled-components'
 import { Button } from '#/components/ui'
 import { color, space } from '#/theme/generated/tokens'
 
-type Props = { href: string; text: string } | { show: () => void }
+type Props = {
+  /** The read that says it waits can't be made now, so it may have moved on. */
+  lastKnown?: boolean
+} & ({ href: string; text: string } | { show: () => void })
 
 /** The way to a waiting session's question while its card isn't on screen. */
 export function SessionWaiting(props: Props) {
   return (
     <Waiting>
-      <span>This session is waiting for your answer.</span>
+      <span>
+        {props.lastKnown
+          ? 'This session was waiting for your answer when last checked.'
+          : 'This session is waiting for your answer.'}
+      </span>
       {'show' in props ? (
         <Button size="sm" variant="primary" onClick={props.show}>
           Show its question

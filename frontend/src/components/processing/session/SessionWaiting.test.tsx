@@ -21,3 +21,11 @@ test('shows a question the page has loaded', async () => {
 
   expect(show).toHaveBeenCalledOnce()
 })
+
+test('says so when it can only tell what was last known', () => {
+  render(<SessionWaiting lastKnown href="#batch" text="Open its question" />)
+
+  expect(
+    screen.getByText('This session was waiting for your answer when last checked.'),
+  ).toBeVisible()
+})

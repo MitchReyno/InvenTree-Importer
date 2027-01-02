@@ -3,7 +3,7 @@ import type {
   SessionHistoryAttemptDto,
   SessionHistoryDto,
 } from '@invimport/contracts'
-import type { Standing } from '#/queries/standing'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { attemptFailed } from '#/agents/failed-session'
 import { attemptsOldestFirst } from './session-history'
 
@@ -66,23 +66,24 @@ export function attemptUnderWay({ state }: Pick<SessionHistoryAttemptDto, 'state
 
 /**
  * What a session with an empty history is doing: nothing to add where a failure or a wait for the
- * operator already says so. Processing can say it ended before the history catches up, so only a
- * history read after the end shows that nothing was recorded.
+ * operator already says so. Each claim needs the reads behind it: a live one that neither read is
+ * unavailable, and "recorded nothing" a history that lists the end too. Otherwise it is unread.
  */
 export function emptySession(
-  { attempt, running }: ShownSession,
+  { attempt, running, standing }: ShownSession,
   listed: Pick<SessionHistoryAttemptDto, 'state'> | undefined,
+  historyStanding: Standing,
 ) {
   if (attemptFailed(attempt) || WAITING_ON_OPERATOR.has(attempt.state)) {
     return null
   }
-  if (running) {
-    return 'working'
+  if (!attemptUnderWay(attempt)) {
+    return listed && !attemptUnderWay(listed) ? 'ended' : 'unread'
   }
-  if (attemptUnderWay(attempt)) {
-    return 'waiting'
+  if (worstStanding([standing, historyStanding]) === 'unavailable') {
+    return 'unread'
   }
-  return listed && !attemptUnderWay(listed) ? 'ended' : 'behind'
+  return running ? 'working' : 'waiting'
 }
 
 /**

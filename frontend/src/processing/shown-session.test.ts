@@ -51,14 +51,43 @@ test.each([
       .attempts
     const running = session_state === 'running'
 
-    expect(emptySession({ attempt, running, standing: 'current' }, attempt)).toBe(doing)
+    expect(emptySession({ attempt, running, standing: 'current' }, attempt, 'current')).toBe(doing)
     expect(attemptUnderWay(attempt)).toBe(underWay)
   },
 )
 
-test('a session Processing says has ended recorded nothing only once its history says so too', () => {
-  const ready = job({ state: 'ready', session_state: 'finished' })
-  const shown = shownSession(session, 'current', { job: ready, standing: 'current' })
+test('an empty session claims only what both its reads can back', () => {
+  const states = ['running', 'queued', 'ready', 'cancelled'] as const
+  const standings = ['current', 'updating', 'unavailable'] as const
 
-  expect(emptySession(shown, session.attempts[0])).toBe('behind')
+  const ended = (state: string) => state === 'ready' || state === 'cancelled'
+
+  const cases = states.flatMap((state) =>
+    states.flatMap((listed) =>
+      standings.flatMap((processing) =>
+        standings.map((read) => ({ state, listed, processing, read })),
+      ),
+    ),
+  )
+
+  for (const { state, listed, processing, read } of cases) {
+    const said = emptySession(
+      {
+        attempt: { ...session.attempts[0], state },
+        running: state === 'running',
+        standing: processing,
+      },
+      { state: listed },
+      read,
+    )
+    const reachable = processing !== 'unavailable' && read !== 'unavailable'
+    const allowed = {
+      working: state === 'running' && reachable,
+      waiting: state === 'queued' && reachable,
+      ended: ended(state) && ended(listed),
+    }
+    const expected = Object.entries(allowed).find(([, holds]) => holds)?.[0] ?? 'unread'
+
+    expect(said, JSON.stringify({ state, listed, processing, read })).toBe(expected)
+  }
 })

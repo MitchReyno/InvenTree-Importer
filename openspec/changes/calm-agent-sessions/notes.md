@@ -36,6 +36,8 @@ None.
 
 - **2027-01-02T23:10+11:00, PR-B, round 5 (GPT-6.2 Sol on 5eb464ad3):** One blocking finding and one not, both from this change. The line for a history behind Processing said it was still updating, which is untrue once its refresh fails. It now says what the session did hasn't loaded yet, which holds either way, and the header says when a refresh failed. A clock-only time no longer formats its date first. Impact: the other empty lines claim nothing about the history's refresh.
 
+- **2027-01-02T23:40+11:00, PR-B, round 6 (GPT-6.2 Sol on 3ab1f612e):** One blocking finding, from this change. With Processing unavailable, an empty page could keep saying the session was waiting to start. Rounds 4 to 6 were one class: a line claiming something live that one of the page's two reads can't back. Rule: each claim needs the reads behind it, and without them the page says only that nothing has loaded. `emptySession` holds the rule, and a test crosses every state and standing of both reads. Impact: the waiting line makes the same kind of claim, so it now reads as last known while Processing is unavailable; the now dot already needs a current read.
+
 ## Open items
 
 - Pre-existing: an older page already loaded keeps a message's earlier mark after the session reads it. Reading older pages again belongs to [bi-028-push-agent-activity-live](../bi-028-push-agent-activity-live/proposal.md), in PR 1945.
