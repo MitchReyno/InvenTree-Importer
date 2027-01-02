@@ -5,3 +5,9 @@
 - 2027-01-02T17:07:08+11:00 Attempts to break it: a mapping read that ends after its template changed, before the new template's read ends, after the picker goes, and together with another; a category InvenTree doesn't have; a mapping moved to another template since it was listed; no connection. In the template form, two reads that landed in one render would have lost the first, because each choice was added to the draft as it was drawn. Both are now added to the draft as it is.
 - 2027-01-02T17:07:08+11:00 Checked by keyboard in a headless browser against the mock. Enter with the menu just opened picks "Not chosen", which is what is highlighted. The mapping is one arrow key further.
 - 2027-01-02T17:13:45+11:00 Timed every component file added or changed at the PR run count. The slowest, `PartCreationFields.test.tsx`, takes about a fifth of its budget.
+- 2027-01-02T17:19:02+11:00 Review round 1 (Claude Opus 5.6, `6a6558bd9`): nothing blocking, four points introduced here and all fixed.
+  - A mapping the batch read for another pair hid InvenTree's current one of the same ID. The filter that did it is gone, since InvenTree is asked only when the batch has none for the pair.
+  - After a failed refresh, the picker said only the batch's were listed while it still listed InvenTree's.
+  - A test fixture and the design said more than InvenTree's recording shows, and design D4 was true only of Records.
+  - Pre-existing, filed as #1954: Capture's form keeps a mapping chosen for an earlier category or template.
+- 2027-01-02T17:19:02+11:00 Impact check before round 2. The filter had no other reader. The status has one place, and each of its five cases has a test but the two that say a read is under way.

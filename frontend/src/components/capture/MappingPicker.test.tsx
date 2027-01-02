@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { CatalogueClient } from '#/catalogue/types'
+import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { mappingObservation, readId, renderGaining } from '#/test/inventree-picks'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id } from '#/test/records-stage'
+import { render } from '#/test/render'
 import { recordCatalogue } from './fixtures/record-catalogue'
 import { MappingPicker } from './MappingPicker'
 
@@ -73,6 +76,31 @@ test('a pair InvenTree doesn’t map says so', async () => {
   expect(
     await screen.findByText('InvenTree has no mapping for this template in this category.'),
   ).toBeVisible()
+})
+
+test('a mapping the batch read for another pair doesn’t hide it', async () => {
+  const before = mappingObservation({ ...own, template: '402' }, batch)
+  const choices = [{ value: before.id, label: 'Category 81 / template 402 (#501)' }]
+  const held = { ...batch, observations: [...batch.observations, before] }
+  const { user } = show({ choices }, { batch: held })
+  await user.click(picker('Mapping'))
+  await screen.findByRole('option', { name: OPTION })
+  expect(offered()).toEqual([choices[0].label, OPTION])
+})
+
+test('a mapping already loaded stays listed when InvenTree can’t be read again', async () => {
+  const catalogue = recordCatalogue([], batch, mappings)
+  const read = vi.spyOn(catalogue, 'categoryMappings')
+  const cache = createServerQueryClient()
+  render(field(batch, {}), { clients: { catalogue }, cache })
+  await userEvent.click(picker('Mapping'))
+  await screen.findByRole('option', { name: OPTION })
+  read.mockRejectedValue(new Error('catalogue_unavailable'))
+  await act(() => cache.refetchQueries())
+  expect(
+    await screen.findByText('InvenTree can’t be read, so only mappings already loaded are listed.'),
+  ).toBeVisible()
+  expect(offered()).toEqual([DRAFTED.label, OPTION])
 })
 
 test('nothing is looked up for a category or template InvenTree doesn’t have', async () => {

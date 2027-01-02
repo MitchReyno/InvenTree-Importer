@@ -4,7 +4,6 @@ import { useCategoryMappings } from '#/catalogue/useCategoryMappings'
 import { Small } from '#/components/ui'
 import { useApiClients } from '#/context'
 import { ChoicePicker, type PickerChoice } from '#/forms'
-import { heldPk } from '#/records/catalogue-options'
 import { mappingsFor } from '#/records/model'
 import type { CataloguePickerProps } from './CataloguePicker'
 
@@ -55,9 +54,8 @@ export function MappingPicker({
   })
 
   const name = `Category ${category} / template ${template}`
-  const held = new Set(choices.map(({ value }) => heldPk(batch, value)))
   const found = (unread ? (mappings ?? []) : [])
-    .filter((mapping) => mapping.template_pk === template && !held.has(mapping.pk))
+    .filter((mapping) => mapping.template_pk === template)
     .map(({ pk }) => ({ value: `${UNREAD}${pk}`, label: `${name} (#${pk})` }))
 
   function choose(value: string) {
@@ -73,7 +71,7 @@ export function MappingPicker({
   if (reading) {
     searched = `Reading “${reading}” into this batch…`
   } else if (unread && unavailable) {
-    searched = 'InvenTree can’t be read, so only this batch’s mappings are listed.'
+    searched = `InvenTree can’t be read, so only ${mappings ? 'mappings already loaded' : 'this batch’s mappings'} are listed.`
   } else if (unread && mappings && !found.length) {
     searched = 'InvenTree has no mapping for this template in this category.'
   } else if (unread && !mappings && !disabled) {

@@ -158,8 +158,8 @@ describe('capture-catalogue', () => {
         return
       }
       if (url.pathname === '/api/part/category/parameters/') {
-        // InvenTree adds the parents' mappings to the category's own
-        // (`category_parameter_list.json`).
+        // InvenTree adds the parents' mappings to the category's own (`CategoryParameterList`,
+        // part/api.py). `category_parameter_list.json` recorded the rows, whose details are left out.
         const results = [
           { pk: 311, category: 12, template: 165, default_value: '' },
           { pk: 300, category: 5, template: 165, default_value: '' },

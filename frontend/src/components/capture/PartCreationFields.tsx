@@ -137,6 +137,7 @@ export function PartCreationFields({
                   label="Category parameter mapping"
                   clearable
                   placeholder="Choose a mapping…"
+                  // TODO(#1954): lists and keeps mappings of other categories and templates.
                   choices={[
                     ...observed(batch, (item) => item.model === 'category_parameter'),
                     ...drafted(batch, 'category_parameter'),

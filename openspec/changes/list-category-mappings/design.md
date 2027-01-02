@@ -35,9 +35,9 @@ The picker is keyed by the pair, so a change of category or template ends a read
 
 ### D4. Reads in one form don't end each other
 
-The template form can read two mappings at once, and every form can read a template beside them. `useReadCount` tells the form of the first start and the last end. Each choice is added to the draft as it then is, so two that land together are both kept.
+In Records, the template form can read two mappings at once, and both forms can read a template beside one. Capture's form is closed during any read. `useReadCount` tells the form of the first start and the last end. Each choice is added to the draft as it then is, so two that land together are both kept.
 
-The mapping picker is closed only while the template is being read, because the template decides what it lists.
+In Records the mapping picker is closed only while the template is being read, because the template decides what it lists.
 
 ## State, authority and failure behavior
 
@@ -45,7 +45,7 @@ Nothing is stored beyond the observation, as for any other picked record.
 
 ## Verification strategy
 
-- **Server:** the filter and the refusal as unit tests, and the route against PostgreSQL with replies recorded from InvenTree.
+- **Server:** the filter and the refusal as unit tests, and the route against PostgreSQL with replies shaped as InvenTree's recorded ones.
 - **Component:** each form finds and saves a mapping the batch didn't hold. The picker's own test covers what it lists, when it asks, failed and late reads, and a change of pair.
 - **Browser:** the forms by keyboard in a headless browser against the mock, in an isolated setup.
 
