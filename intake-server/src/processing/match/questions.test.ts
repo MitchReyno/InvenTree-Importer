@@ -18,19 +18,87 @@ function question(
   return content
 }
 
+const OWN = { pk: '200', name: 'Red LED', has_image: false, state: 'active' as const }
+
 describe('questions', () => {
+  test('offers the lot’s Part in Capture first, when nothing found offers it', () => {
+    const fillable = (pk: string) =>
+      partCandidate({
+        part: { pk, name: `Part ${pk}`, has_image: true },
+        missing: [{ kind: 'datasheet' }],
+      })
+    const ids = (kind: Kind, candidates: MatchCandidateDto[], capture_part = OWN) =>
+      questionOptions(kind, { candidates, capture_part }).map(({ id }) => id)
+    const others = ['new_part', 'already_imported']
+
+    assert.deepEqual(ids('target_lost', []), ['add_stock_own', ...others])
+    assert.deepEqual(ids('unresolved', []), others)
+    assert.deepEqual(ids('candidates', [fillable('1')]), [
+      ...['add_stock_own', 'add_stock_1', 'fill_gaps_1'],
+      ...others,
+    ])
+    // A step takes six options: filling the second Part goes, never adding stock to one.
+    assert.deepEqual(ids('candidates', [fillable('1'), fillable('2')]), [
+      ...['add_stock_own', 'add_stock_1', 'fill_gaps_1', 'add_stock_2'],
+      ...others,
+    ])
+    const found = [fillable('1'), fillable('2'), fillable(OWN.pk)]
+    assert.include(ids('candidates', found), 'add_stock_own', 'one found past the second')
+    assert.notInclude(ids('candidates', [fillable(OWN.pk)]), 'add_stock_own')
+  })
+
+  test('says of the lot’s Part in Capture what changed, and offers only one InvenTree has in use', () => {
+    const keys: MatchKeyDto[] = [{ kind: 'mpn', mpn: 'ZZ-999', manufacturer: 'Yageo' }]
+    const asked = (state: 'active' | 'inactive' | 'gone', searched = keys) => {
+      const capture_part = { ...OWN, ipn: 'RES-1', state }
+      const found = { keys: searched, candidates: [], notes: [], capture_part }
+      const content = matchQuestion('target_lost', 'Packet A', found)
+      validate('QuestionStep', content.steps[0])
+      const { answer } = content.steps[0]!
+      return {
+        ...content,
+        labels: answer.kind === 'choice' ? answer.options.map(({ label }) => label) : [],
+      }
+    }
+
+    assert.include(asked('active').reason, 'RES-1 · Red LED in Capture, but what Match now knows')
+    assert.include(asked('active', []).reason, 'no identifiers to search')
+    assert.include(asked('active').labels, 'Add stock to RES-1')
+    for (const [state, says] of [
+      ['gone', 'no longer in InvenTree'],
+      ['inactive', 'marks as inactive'],
+    ] as const) {
+      assert.include(asked(state).reason, says)
+      assert.deepEqual(asked(state).labels, ["It's a new Part", 'Already imported'])
+    }
+  })
+
+  test('found Parts are asked about with the lot’s own beside them, told apart by name', () => {
+    const same = partCandidate({ part: { pk: '144', name: OWN.name, has_image: true } })
+    const found = { keys: [], candidates: [same], notes: [], capture_part: OWN }
+    const { reason } = matchQuestion('candidates', 'Packet A', found)
+
+    assert.include(reason, 'This lot is on Red LED in Capture')
+    assert.deepEqual(
+      questionOptions('candidates', found)
+        .slice(0, 2)
+        .map(({ label }) => label),
+      ['Add stock to Red LED (Part 200)', 'Add stock to Red LED (Part 144)'],
+    )
+  })
+
   test('a missing supplier Part alone offers no fill, and another batch’s lot offers no add stock', () => {
     const supplierOnly = partCandidate({ missing: [{ kind: 'supplier_part' }] })
     assert.deepEqual(
-      questionOptions('candidates', [supplierOnly]).map((option) => option.id),
+      questionOptions('candidates', { candidates: [supplierOnly] }).map((option) => option.id),
       ['add_stock_1', 'new_part', 'already_imported'],
     )
     assert.deepEqual(
-      questionOptions('candidates', [lotCandidate]).map((option) => option.id),
+      questionOptions('candidates', { candidates: [lotCandidate] }).map((option) => option.id),
       ['new_part', 'already_imported'],
     )
     assert.deepEqual(
-      questionOptions('contribution', []).map((option) => option.id),
+      questionOptions('contribution', { candidates: [] }).map((option) => option.id),
       ['already_imported', 'keep_held'],
     )
   })
@@ -58,9 +126,9 @@ describe('questions', () => {
     const third = partCandidate({ part: { pk: '146', name: 'Another', has_image: true } })
 
     assert.deepEqual(
-      questionOptions('candidates', [lotCandidate, partCandidate(), second, third]).map(
-        ({ id, label, effect }) => [id, label, 'partPk' in effect ? effect.partPk : null],
-      ),
+      questionOptions('candidates', {
+        candidates: [lotCandidate, partCandidate(), second, third],
+      }).map(({ id, label, effect }) => [id, label, 'partPk' in effect ? effect.partPk : null]),
       [
         ['add_stock_1', 'Add stock to RES-0144', '144'],
         ['add_stock_2', 'Add stock to Chip resistor', '145'],
@@ -87,19 +155,18 @@ describe('questions', () => {
     question('candidates', [long('9223372036854775807', '1%')])
     const whole = partCandidate({ part: { pk: '1', name: 'R'.repeat(67), has_image: true } })
     assert.strictEqual(
-      questionOptions('candidates', [whole])[0]!.label,
+      questionOptions('candidates', { candidates: [whole] })[0]!.label,
       `Add stock to ${'R'.repeat(67)}`,
     )
   })
 
   test('Parts that share a name, or whose name ends like a number, are told apart', () => {
     const labels = (...names: [pk: string, name: string, ipn?: string][]) =>
-      questionOptions(
-        'candidates',
-        names.map(([pk, name, ipn]) =>
+      questionOptions('candidates', {
+        candidates: names.map(([pk, name, ipn]) =>
           partCandidate({ part: { pk, name, ...(ipn ? { ipn } : {}), has_image: true } }),
         ),
-      )
+      })
         .map(({ label }) => label)
         .slice(0, names.length)
 
@@ -134,14 +201,14 @@ describe('questions', () => {
             missing: [{ kind: 'datasheet' }],
           }),
         )
-        const all = questionOptions('candidates', offered).map(({ label }) => label)
+        const all = questionOptions('candidates', { candidates: offered }).map(({ label }) => label)
         assert.strictEqual(new Set(all).size, 6, `${first} | ${second}`)
       }
     }
   })
 
   test('keeping a lot held decides nothing, and only that question refuses other words', () => {
-    const [, held] = questionOptions('contribution', [])
+    const [, held] = questionOptions('contribution', { candidates: [] })
     const other = (kind: Kind) => {
       const { answer } = question(kind).steps[0]!
       return answer.kind === 'choice' && answer.other
@@ -154,11 +221,11 @@ describe('questions', () => {
     }
   })
 
-  test('a lost Part with nothing to search with says so, and what a lot without photos can do', () => {
+  test('a lost Part with nothing to search with says so', () => {
     const lost = (keys: MatchKeyDto[]) =>
       matchQuestion('target_lost', 'Packet A', { keys, candidates: [], notes: [] }).reason
 
-    assert.include(lost([]), 'If the lot has no photos')
+    assert.include(lost([]), 'no identifiers to search')
     assert.include(
       lost([{ kind: 'mpn', mpn: 'RC0603', manufacturer: 'Yageo' }]),
       'found no candidates',

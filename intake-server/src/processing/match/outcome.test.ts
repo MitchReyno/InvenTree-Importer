@@ -13,8 +13,10 @@ import {
   coveredOf,
   decidedTarget,
   decisionModes,
+  foundFor,
   IDENTIFY_MODES,
   nextStep,
+  operatorsChoice,
   outcomeRecord,
   outcomeTarget,
   questionCoveredOf,
@@ -35,6 +37,41 @@ describe('outcome', () => {
       outcome: { outcome, covered, targetPartPk: decision === 'add_stock' ? '144' : null },
     }
   }
+
+  test('the operator’s choice over what was found stands until its Part can’t be used or more is found', () => {
+    const other = partCandidate({ part: { pk: '200', name: 'Other', has_image: true } })
+    const part = (state: 'active' | 'inactive' | 'gone') => ({
+      capture_part: { pk: '144', name: '10k', has_image: true, state },
+    })
+    for (const candidates of [[], [other]]) {
+      const covered = coveredOf({ candidates })
+      assert.isTrue(operatorsChoice({ covered, targetPartPk: '144' }))
+      const { outcome, ...lot } = decided('add_stock', covered)
+      const standing = { ...lot, captureTarget: '144', outcome: { ...outcome!, chosen: true } }
+      const step = (state: 'active' | 'inactive' | 'gone', found = candidates) =>
+        nextStep(matchResult({ candidates: found, ...part(state) }), standing)
+      const questionKind = candidates.length ? 'candidates' : 'target_lost'
+
+      assert.deepEqual(step('active'), { kind: 'keep' })
+      assert.deepEqual(step('gone'), { kind: 'question', questionKind })
+      assert.deepEqual(step('inactive'), { kind: 'question', questionKind })
+      const more = [...candidates, partCandidate()]
+      assert.deepEqual(step('active', more), { kind: 'question', questionKind: 'candidates' })
+    }
+    const covered = coveredOf({ candidates: [partCandidate()] })
+    assert.isFalse(operatorsChoice({ covered, targetPartPk: '144' }))
+    assert.isFalse(operatorsChoice({ covered: '[]', targetPartPk: null }))
+  })
+
+  test('a question follows the lot’s Part in Capture only where its candidates don’t offer it', () => {
+    const own = { pk: '144', name: '10k', has_image: true, state: 'active' as const }
+    const found = matchResult({ candidates: [partCandidate()] })
+    assert.strictEqual(questionCoveredOf({ ...found, capture_part: own }), questionCoveredOf(found))
+    const other = matchResult({ capture_part: own })
+    assert.notStrictEqual(questionCoveredOf(other), questionCoveredOf(matchResult()))
+    assert.deepEqual(foundFor(other, '144'), other)
+    assert.deepEqual(foundFor(other, undefined), matchResult(), 'Capture has moved on')
+  })
 
   function identifying(identity: MatchStanding['identity']): MatchStanding {
     const outcome = outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)

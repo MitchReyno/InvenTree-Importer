@@ -124,9 +124,33 @@ describe('validation.service', () => {
     const chosen = (chosenPart: NonNullable<Found['chosenPart']>) =>
       kinds(standing('add_stock'), { candidates: 'not_searched', chosenPart })
 
-    assert.deepEqual(chosen({ pk: PK, has_image: true } as never), [])
+    assert.deepEqual(chosen({ pk: PK, has_image: true, active: true }), [])
     assert.deepEqual(chosen('unavailable'), [{ kind: 'unavailable' }])
     assert.deepEqual(chosen('not_found'), [{ kind: 'target_not_found', part_pk: PK }])
+  })
+
+  test('a Part chosen over what was found is read by itself, and what was found is still compared', () => {
+    const other = partCandidate({ part: { pk: '200', name: 'Other', has_image: false } })
+    const held: Standing = { ...standing('add_stock', { '200': {} }), own: true }
+    const chosen = (found: Partial<Found>, active = true, from = held) =>
+      kinds(from, {
+        candidates: [other],
+        chosenPart: { pk: PK, has_image: true, active },
+        ...found,
+      })
+
+    assert.deepEqual(chosen({}), [])
+    assert.deepEqual(chosen({ candidates: [other, partCandidate()] }), [], 'found since')
+    const inactive = [{ kind: 'target_inactive' as const, part_pk: PK }]
+    assert.deepEqual(chosen({}, false), inactive)
+    const before = { ...held, chosen: true }
+    assert.deepEqual(chosen({ candidates: 'not_searched' }, false, before), [], 'with no photos')
+    assert.deepEqual(chosen({}, true, { ...held, covered: new Map() }), [
+      { kind: 'part_not_covered', part_pk: '200', name: 'Other' },
+    ])
+    assert.deepEqual(chosen({ candidates: 'unavailable', chosenPart: 'unavailable' }), [
+      { kind: 'unavailable' },
+    ])
   })
 
   test('an earlier approval of the same lot always blocks, beside whatever else does', () => {
@@ -147,7 +171,7 @@ describe('validation.service', () => {
       kinds(standing('add_stock'), {
         candidates: 'not_searched',
         contribution: readableHit,
-        chosenPart: { pk: PK, has_image: false } as never,
+        chosenPart: { pk: PK, has_image: false, active: true },
       }),
       [{ kind: 'contribution', hit: readableHit }],
     )

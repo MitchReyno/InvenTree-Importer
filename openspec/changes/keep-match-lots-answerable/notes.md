@@ -66,9 +66,12 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **2027-01-02, task 2:** the half of #1829 about lots the operator added is back in it. Rounds 10 and 11 both came from Match holding an MPN the operator had withdrawn, so #1324 does need that rule. The half about corrections stays in task 3.
 
 - **2027-01-02, task 3:** #1861 joined it. The merge now reads a draft's identifiers while the identity is Examine's, so the same rule covers it.
+
 - **2027-01-02, the delta follows `revalidate-stale-lots-in-session`.** That change archived first and changed the last scenario of "A lot waits until it is matched without its stale amendment": finished Research stays finished and is told of the drop. This change's copy of the scenario now says the same, so its sync won't undo it.
 
 - **2027-01-02, task 4:** #1909 joined it, as it breaks the same promise in the same place: the merge ended by keeping only the operator's manufacturer. #1899 and #1910 are faults of the store its sequence uses.
+
+- **2027-01-02, tasks 5 and 6:** #1936 and #1948 were planned as one change. They are now two. Offering the lot's Part takes no question away, so it goes first. Keeping a decision when photos arrive does, so it waits for the operator's agreement (DA-8).
 
 ## Unexpected challenges
 
@@ -248,6 +251,17 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **2027-01-02, task 4, before round 2, impact and own attempt to break it:** `editSetsPart` is read only by `choiceChanged`, and is true for every lot when one is added. Its other use needs a changed binding, which adding a lot never gives another. `requestSearch` is the only place that carries a chosen Part to a later search. It now asks for the same Part and an identity of the operator's, so one Examine publishes carries none, as before. The store now keeps the outcome as the server stores it, so the real code reads it, and the rule for Images is one function both use. Each new rule was removed in turn and a test failed each time. The sequence passed 4,000 orders three times.
 
 - **2027-01-02, task 4, before round 3, impact and own attempt to break it:** `target_lost` is asked by settlement and Decide again, for lots with and without photos. Wording chosen by whether the lot has photos was tried first and dropped: a question without an amendment is kept under another binding, so it would be wrong once the photos moved. `correctionNow` was the only place that gave no identifiers without asking what Match holds. On a draft it still gives none, as a name there is no identifier. An existing Part's identity with a name alone now has the same content, so nothing is searched in a loop. The new case fails without the fix.
+
+- **2027-01-02, task 5, scope:** the questions Match's own search asks of a lot that is on an existing Part, the add stock answer for that Part, and its validation. The Part can change or be cleared in Capture, and be deleted or made inactive in InvenTree, before the question, before the answer and after it. Not in scope: whether photos alone should ask (#1948, task 6), a question an amendment opened, which makes no search, and a question about an earlier round (#1764). A finding blocks if someone using Match normally can have stock added to a Part they didn't choose, lose an option or a decision they have on `main`, be asked again with nothing changed, or be left with a lot that can't be decided or prepared.
+
+- **2027-01-02, task 5, reproduced on `main` (`7e5883dc6`) with PostgreSQL:**
+  - \#1936: Examine read only a description, the operator put the lot on a Part, and Examine published again. Match asked with no way to add stock.
+  - The same for a lot they had named and put on a Part first, when Examine then read a description or an MPN InvenTree doesn't have. When it read another Part's MPN, only that Part was offered.
+  - \#1948: a lot with an MPN, on a Part, was asked about as soon as it got photos, and so was a New Part answer on a lot with only a name.
+
+- **2027-01-02, task 5, impact:** searched for every caller of `questionOptions`, `matchQuestion`, `coveredOf`, `questionCoveredOf`, `decisionModes`, `standingOf` and `latestOutcome`, and every reader of a result's `candidates`. Settlement, Decide again and an amendment's question build questions. Only the last has no search, and is as before. The API lists a question's fields by name, so `capture_part` stays in the server, and the page needs no change: it shows the options and the reason it is given, and offers a batch answer only when the first option is the found Part. `operatorsChoice` replaces asking why the decision's search was made, and is true of the same decisions as before, since only those covered nothing. `fillTargetOf` is for a fill, which this never is. `locationProposalOf` finds no candidate, so Review proposes no location, as for a Part chosen in Capture.
+
+- **2027-01-02, task 5, own attempt to break it:** tried another target context whose Part has the same number, two subjects in the batch for one Part, a question kept from before the field existed, a Part found third, two found Parts that both offer a fill (seven options, where a step takes six), a batch answer, a Part lost before and after the answer, and InvenTree away. Each of these has a rule in DA-7 or a test. Found on the way: a lot put on a Part with no name first keeps its decision when Examine reads only a description, as on `main`, because neither identity has anything to search with.
 
 ## Review findings
 

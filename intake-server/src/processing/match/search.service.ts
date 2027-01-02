@@ -31,13 +31,13 @@ import type {
 } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { identityProposals } from './identity.service.ts'
-import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
+import { companiesAgree, mpnKey, searchable, searchedKeys, selectedPartPk } from './keys.ts'
 import {
   competingLots,
   contributionApprovals,
   type ContributionApproval,
 } from './local-reads.service.ts'
-import { verdictOf, type MatchResult, type PartIdentity } from './outcome.ts'
+import { verdictOf, type CapturePart, type MatchResult, type PartIdentity } from './outcome.ts'
 import type { MatchRequest } from './state.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 
@@ -760,6 +760,56 @@ async function chosenIdentity(reader: MatchReader, partPk: string, deadline: num
   }
 }
 
+const capturePart = (
+  { pk, name, IPN, has_image }: MatchPart,
+  state: 'active' | 'inactive',
+): CapturePart => ({ pk, name, ...(IPN ? { ipn: IPN } : {}), has_image, state })
+
+/** A chosen Part's own read, in the target context the request is for. */
+function chosenRead(reader: MatchReader | undefined, config: ProcessingConfig, pk: string) {
+  return reader?.targetContextId === config.targetContextId ? reader.part(pk) : undefined
+}
+
+/**
+ * The Part the lot is on in Capture, as the search found it or else by its own read, so a question
+ * can offer it. Undefined for a lot on a draft or on none.
+ */
+async function partOnCapture(
+  pool: Pool,
+  config: ProcessingConfig,
+  reader: MatchReader | undefined,
+  request: MatchRequest,
+  candidates: readonly MatchCandidateDto[],
+  deadline: number,
+): Promise<{ part: CapturePart; identities: PartIdentity[] } | 'unavailable' | undefined> {
+  const { snapshot } = await transaction(pool, (client) =>
+    captureInTransaction(client, config, request.batch_id),
+  )
+  const lot = snapshot.lots.find(({ id }) => id === request.lot_id)
+  const pk = selectedPartPk(snapshot, lot, config.targetContextId)
+  if (!pk) {
+    return undefined
+  }
+  for (const candidate of candidates) {
+    if (candidate.kind === 'part' && candidate.part.pk === pk) {
+      return { part: { ...candidate.part, state: 'active' }, identities: [] }
+    }
+  }
+  const read = await chosenRead(reader, config, pk)
+  if (read?.kind === 'not_found') {
+    const label = snapshot.observations.find((item) => item.model === 'part' && item.pk === pk)
+    const name = label?.label ?? `Part ${pk}`
+    return { part: { pk, name, has_image: false, state: 'gone' }, identities: [] }
+  }
+  if (read?.kind !== 'found' || read.value.pk !== pk) {
+    return 'unavailable'
+  }
+  return {
+    part: capturePart(read.value, read.value.active ? 'active' : 'inactive'),
+    identities: await chosenIdentity(reader!, pk, deadline),
+  }
+}
+
 /**
  * Runs one request's reads, outside any transaction: the import reference in this app's retained
  * approvals first, then, for a searchable identity, InvenTree by each strong key and the other
@@ -791,14 +841,12 @@ export function matchSearch(
       }
     }
     if (request.chosen_part_pk) {
-      const part =
-        reader?.targetContextId === config.targetContextId
-          ? await reader.part(request.chosen_part_pk)
-          : undefined
+      const part = await chosenRead(reader, config, request.chosen_part_pk)
       if (part?.kind !== 'found' || part.value.pk !== request.chosen_part_pk) {
         return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
       }
       base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
+      base.capture_part = capturePart(part.value, part.value.active ? 'active' : 'inactive')
       base.part_identities = await chosenIdentity(reader!, part.value.pk, clock.now() + budgetMs)
       if (request.reason === 'operator_choice') {
         return {
@@ -809,48 +857,49 @@ export function matchSearch(
         }
       }
     }
-    if (!searchable(request.keys)) {
-      return {
-        ...base,
-        searched: 'local_only',
-        candidates: [],
-        verdict: 'none',
-      }
+    const deadline = clock.now() + budgetMs
+    const unavailable = {
+      ...base,
+      searched: 'unavailable' as const,
+      candidates: [],
+      verdict: 'none' as const,
     }
-    if (!reader) {
-      return {
-        ...base,
-        searched: 'unavailable',
-        candidates: [],
-        verdict: 'none',
-      }
+    const strong = searchable(request.keys)
+    if (strong && !reader) {
+      return unavailable
     }
-    const found = await remoteCandidates(
-      pool,
-      config,
-      reader,
-      request,
-      clock.now() + budgetMs,
-      undefined,
-    )
+    const found = strong
+      ? await remoteCandidates(pool, config, reader!, request, deadline)
+      : { candidates: [], identities: [] }
     if (found === 'unavailable') {
-      return {
-        ...base,
-        searched: 'unavailable',
-        candidates: [],
-        verdict: 'none',
-      }
+      return unavailable
     }
-    const { candidates, identities } = found
-    const chosen = (base.part_identities ?? []).filter(
-      (item) => !identities.some((listed) => listed.part_pk === item.part_pk),
-    )
+    const { candidates } = found
+    const own = base.capture_part
+      ? undefined
+      : await partOnCapture(pool, config, reader, request, candidates, deadline)
+    if (own === 'unavailable') {
+      return unavailable
+    }
+    const identities = [
+      ...found.identities,
+      ...(base.part_identities ?? []),
+      ...(own?.identities ?? []),
+    ]
     return {
       ...base,
-      searched: 'remote',
+      searched: strong ? 'remote' : 'local_only',
       candidates,
-      part_identities: [...identities, ...chosen],
+      ...(own ? { capture_part: own.part } : {}),
+      ...(identities.length || strong ? { part_identities: distinctIdentities(identities) } : {}),
       verdict: verdictOf(candidates, undefined),
     }
   }
+}
+
+/** One entry for each Part: the first, which is what the search itself read. */
+function distinctIdentities(identities: readonly PartIdentity[]) {
+  return identities.filter(
+    (item, at) => identities.findIndex((other) => other.part_pk === item.part_pk) === at,
+  )
 }
