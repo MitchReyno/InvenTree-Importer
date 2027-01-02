@@ -57,7 +57,7 @@ describe('authority.service', () => {
       })
       assert.strictEqual(tables.executor_guard![0]!.active_run, RUN.runId)
       assert.deepEqual(
-        tables.outbox!.map((row) => row.command_id),
+        tables.command!.map((row) => row.id),
         [RUN.commandId],
       )
       const run = await loadRun(client, RUN.runId)
@@ -169,7 +169,7 @@ describe('authority.service', () => {
 
   test('a run whose rows no longer agree is not loaded', async () => {
     for (const [table, change, code] of [
-      ['command', { queue_name: 'other' }, 'command_authority_mismatch'],
+      ['command', { kind: 'recover' }, 'command_authority_mismatch'],
       ['command', { actor_id: testId('7', 3) }, 'command_authority_mismatch'],
       ['executor_approval', { plan_bytes: Buffer.from('{}') }, 'retained_bytes_corrupt'],
       ['executor_operation', { contribution_key: testId('f', 9) }, 'operation_binding_mismatch'],

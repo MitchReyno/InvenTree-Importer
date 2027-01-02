@@ -84,7 +84,7 @@ function work(
   const pool = reachable(fixture.apply.pool, world)
   return {
     apply: async () => {
-      world.launched.set(dispatch.workflowId, (world.launched.get(dispatch.workflowId) ?? 0) + 1)
+      world.launched.set(dispatch.commandId, (world.launched.get(dispatch.commandId) ?? 0) + 1)
       world.stopping = false
       assert.strictEqual(await finishPass(), 0, 'the loop settles no claimed dispatch')
       assert.strictEqual(

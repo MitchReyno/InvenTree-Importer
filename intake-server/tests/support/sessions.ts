@@ -156,14 +156,13 @@ export async function lotSession(
     )
     await storeInputPages(client, ids.input, input.pages)
     await client.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+       VALUES($1,$2,$3,$4,'process','processing/5',$5,$6)`,
       [
         ids.command,
         fixture.identity.actor,
         fixture.identity.target,
         fixture.identity.context,
-        `processing:${ids.attempt}`,
         command.bytes,
         command.digest,
       ],
@@ -328,14 +327,13 @@ export async function leadSession(
     )
     await storeInputPages(client, ids.input, input.pages)
     await client.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       VALUES($1,$2,$3,$4,'process',$8,$5,'bench-sessions',$6,$7)`,
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+       VALUES($1,$2,$3,$4,'process',$7,$5,$6)`,
       [
         ids.command,
         fixture.identity.actor,
         fixture.identity.target,
         fixture.identity.context,
-        `processing:${ids.attempt}`,
         command.bytes,
         command.digest,
         options.handlerVersion ?? 'processing/5',
@@ -495,14 +493,13 @@ export async function nextSessionAttempt(
     )
     await storeInputPages(client, ids.input, input.pages)
     await client.query(
-      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       VALUES($1,$2,$3,$4,'process','processing/5',$5,'bench-sessions',$6,$7)`,
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+       VALUES($1,$2,$3,$4,'process','processing/5',$5,$6)`,
       [
         ids.command,
         fixture.identity.actor,
         fixture.identity.target,
         fixture.identity.context,
-        `processing:${ids.attempt}`,
         command.bytes,
         command.digest,
       ],

@@ -36,10 +36,7 @@ describe('grants', () => {
     const updates = statements.filter((statement) =>
       /^GRANT [^;]*\b(UPDATE|DELETE|ALL)\b.* ON /s.test(statement),
     )
-    assert.deepEqual(updates, [
-      'GRANT UPDATE ON outbox TO intake_api',
-      'GRANT UPDATE(head) ON ui_stream TO intake_api',
-    ])
+    assert.deepEqual(updates, ['GRANT UPDATE(head) ON ui_stream TO intake_api'])
   })
 
   test('only a runtime role is granted anything', async () => {

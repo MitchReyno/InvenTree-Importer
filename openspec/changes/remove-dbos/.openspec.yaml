@@ -6,9 +6,7 @@ x-planning:
   priority: Medium
   size: L
   decision: Planned
-  conditions: The full plan is reviewed before any code changes. BI-033
-    (`bi-033-provision-grants-once`) holds its scheduler parts until this is
-    done.
+  conditions: The full plan is reviewed before any code changes.
   prerequisites: []
   intent: The intake server keeps each session turn and apply dispatch in its
     own tables and hands a copy to DBOS, then compares the two. Remove

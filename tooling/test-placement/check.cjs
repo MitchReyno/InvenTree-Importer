@@ -20,7 +20,6 @@ const ROOT = resolve(__dirname, '../..')
 
 const CAPABILITY_MODULES = new Map([
   ['pg', 'db'],
-  ['@dbos-inc/dbos-sdk', 'db'],
   ['child_process', 'process'],
   ['worker_threads', 'process'],
   ['net', 'network'],

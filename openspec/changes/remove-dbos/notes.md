@@ -127,3 +127,25 @@ The full tiers failed on tests only.
 - **The `dbos` schema in a restored backup.** A recovery test expected it. Nothing makes that schema any more.
 
 **Round 4**, the same reviewer on `dd41362cc`, the test fixes and the merge of `main`: nothing blocking. Two gaps the change had left in the tests are closed: an attempt reads a designated writer before it claims, and a child refuses files no runner has taken up.
+
+## PR-C: the leftovers
+
+### Surprises
+
+- **A mock app's runner configuration is compared exactly.** `app.json` and the runner's own file must agree, the retired scheduler URL included. Both readers now accept the URL and ignore it, and the comparison is unchanged, so an app set up earlier still starts as long as neither copy is edited alone.
+- **Tests of earlier migrations need the old columns.** Their databases stop before migration `0135`, so the shared job rows still fill `workflow_id`, `queue_name` and `outbox` there.
+- **A lock wait was read from every database.** `runner-main.functional.test.ts` waited for any ungranted lock on the server, so another test's wait could make it kill the runner too early. It failed once beside other files, and passed twice on its own database. It now looks only at its own database's `fake_stock`.
+
+### Decisions
+
+- **The packaged Apply service still has no restart policy.** Starting it is what allows writes, so a person does it. It ends with its database, since its lock is there, and the deployment guide now says to start it again.
+- **The `dbos` schema stays until an operator drops it.** Its owner is the scheduler's login, which the migration role may not be. The operations guide gives the commands.
+
+### Impact check before review
+
+- **Readers of the removed columns and table:** found by typecheck after the schema lost them, then by searching for `outbox`, `workflow_id`, `queue_name` and `scheduler`. Raw SQL in the tests and the grants was found by the search and by the tests. One grant over two lines was missed at first, and a test caught it.
+- **Siblings:** every reader of a dispatch or an attempt's command now uses the command's ID. `agent_session_outbox` is another table and stays.
+- **Order:** an older process fails on a database with migration `0135`, as with any migration.
+- **State:** two columns and one table go, and no field is added. Existing commands keep their rows.
+- **Retained files:** both configuration readers and all three `app.json` versions are tested with the URL present.
+- **Mutations:** refusing the URL, accepting a `/1` archive and keeping `workflow_id` each fail a test.

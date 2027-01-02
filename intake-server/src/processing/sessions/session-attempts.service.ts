@@ -35,16 +35,10 @@ import {
   type SessionLotStage,
   type SealedLotGroup,
 } from '#/processing/session-input.ts'
-import {
-  sessionCommandQueue,
-  sessionHandlerVersion,
-  type SessionProfileId,
-  webAccess,
-} from './session-policy.ts'
+import { sessionHandlerVersion, type SessionProfileId, webAccess } from './session-policy.ts'
 import { insertInput } from '#/processing/inputs.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
 import { selectNextAttemptNumber } from './session-attempts.repository.ts'
-import { insertOutbox } from '#/db/outbox.repository.ts'
 import { insertAttemptLot } from '#/processing/attempts/attempt-lots.repository.ts'
 import { insertLotGroup, insertSessionLineage } from '#/processing/lot-groups.repository.ts'
 
@@ -246,8 +240,6 @@ export async function createSessionAttempt(
     targetContextId: config.targetContextId,
     kind: 'process',
     handlerVersion: sessionHandlerVersion,
-    workflowId: `processing:${attemptId}`,
-    queueName: sessionCommandQueue,
     payloadBytes: payload.bytes,
     payloadDigest: payload.digest,
   })
@@ -265,7 +257,6 @@ export async function createSessionAttempt(
     state: 'queued',
   })
   await createQueuedSession(client, attemptId, job.id)
-  await insertOutbox(client, { commandId })
   // An attempt isn't given what an earlier attempt left pending for a group since retired.
   await withdrawRetiredInstructions(client, job.id)
   return { attemptId, inputId, commandId }
@@ -283,8 +274,8 @@ export interface GroupMemberInput {
 /**
  * A lot group's attempt, in the claim's transaction on the `agent_writer` connection: each lot's
  * own sealed input (named by its membership), one attempt on the first lot's job (the anchor,
- * which only satisfies the earlier one-job constraints), its command and outbox entry, the
- * group's own session lineage and its session, and every lot job pointing at the attempt.
+ * which only satisfies the earlier one-job constraints), its command, the group's own
+ * session lineage and its session, and every lot job pointing at the attempt.
  */
 export async function createLotGroupAttempt(
   client: PoolClient,
@@ -335,8 +326,6 @@ export async function createLotGroupAttempt(
     targetContextId: config.targetContextId,
     kind: 'process',
     handlerVersion: sessionHandlerVersion,
-    workflowId: `processing:${attemptId}`,
-    queueName: sessionCommandQueue,
     payloadBytes: payload.bytes,
     payloadDigest: payload.digest,
   })
@@ -362,7 +351,6 @@ export async function createLotGroupAttempt(
   await insertSessionLineage(client, lineageId, snapshot.id, stage, 'group')
   await insertLotGroup(client, attemptId, lineageId, stage, lotsPerSession)
   await createQueuedSession(client, attemptId, lineageId)
-  await insertOutbox(client, { commandId })
   await claimLotWork(client, attemptId, entries)
   await claimHandedChat(client, attemptId, entries)
   // Each lot's new conversation isn't given what an earlier one left pending for a retired group.

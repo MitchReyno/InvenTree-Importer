@@ -27,9 +27,6 @@ import {
 /** The label approvals name the local stack by. */
 export const LOCAL_INVENTREE_LABEL = 'Local development InvenTree'
 
-/** The runner's connections: its own pool and DBOS's, which shares the scheduler role. */
-const SCHEDULER_CONNECTION_LIMIT = 12
-
 export interface LocalWriterInput {
   writerToken: string
   readerToken: string
@@ -117,12 +114,8 @@ async function writeRunnerConfig(
   writer: LocalWriterState,
   { writerToken, publicOrigin }: { writerToken: string; publicOrigin: string },
 ) {
-  await pool.query(
-    `ALTER ROLE ${new URL(state.schedulerUrl).username} CONNECTION LIMIT ${SCHEDULER_CONNECTION_LIMIT}`,
-  )
   const config: ManualRunnerConfig = {
     runnerDatabaseUrl: writer.runnerUrl,
-    schedulerDatabaseUrl: state.schedulerUrl,
     applyDatabaseUrl: writer.applyUrl,
     gateRoot: localGateRoot(root),
     deploymentId: writer.deploymentId,

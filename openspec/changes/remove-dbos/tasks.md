@@ -113,17 +113,17 @@ All branches target `main`. The plan itself merges first, as its own docs PR.
 
 - Risks and decisions: a retained runner config must still be read.
 
-- [ ] 3.1 The migration, and every reader of the outbox and the two columns moved to the command's ID.
+- [x] 3.1 The migration, and every reader of the outbox and the two columns moved to the command's ID.
 
-- [ ] 3.2 The archive format, without the scheduler.
+- [x] 3.2 The archive format, without the scheduler.
 
-- [ ] 3.3 Remove the scheduler login, URLs and connection limits from setup, operations, deployment and `pnpm dev`, with every retained config and state file still read (design D8).
+- [x] 3.3 Remove the scheduler login, URLs and connection limits from setup, operations, deployment and `pnpm dev`, with every retained config and state file still read (design D8).
 
-- [ ] 3.4 Remove the package, its test support, and its rules in test placement, obligations and the development wipe.
+- [x] 3.4 Remove the package, its test support, and its rules in test placement, obligations and the development wipe.
 
-- [ ] 3.5 Take the scheduler parts and `outbox` grants out of `bi-033-provision-grants-once`'s plan and delta spec, and lift its hold.
+- [x] 3.5 Take the scheduler parts and `outbox` grants out of `bi-033-provision-grants-once`'s plan and delta spec, and lift its hold.
 
-- [ ] 3.6 Update the guides, with how to drop the old schema.
+- [x] 3.6 Update the guides, with how to drop the old schema.
 
 ## 4. Sync specs and archive
 

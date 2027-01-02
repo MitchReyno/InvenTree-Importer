@@ -5,7 +5,7 @@ import { sha256 } from '#/digest.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { cancelRun, type StockSnapshot } from '#/execution/authority.service.ts'
 import type { Designation } from '#/execution/designation.service.ts'
-import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
+import { RECOVERY_KIND } from '#/review/recovery-command.ts'
 import { ownedProfile } from '#test/support/executor-run.ts'
 import { journalCreate, ORIGIN, RUN } from '#test/support/fake-executor.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -57,7 +57,6 @@ function runner(
   }
   const config: ManualRunnerConfig = {
     runnerDatabaseUrl: 'postgresql://runner:x@127.0.0.1:1/intake',
-    schedulerDatabaseUrl: 'postgresql://scheduler:x@127.0.0.1:1/intake',
     applyDatabaseUrl: 'postgresql://apply:x@127.0.0.1:1/intake',
     gateRoot: '/nowhere/gate',
     deploymentId: plan.deploymentId,
@@ -73,22 +72,16 @@ function runner(
     apply = refusing('apply_unexpected') as DispatchWork['apply'],
     using = pool,
   } = {}) =>
-    attemptManualDispatch(
-      using,
-      { ...config, ...changes },
-      command.workflow_id as string,
-      payload,
-      {
-        checkWriter,
-        stopping: () => stopping,
-        work: {
-          apply,
-          release: async (_config, { runId }) => {
-            released.push(runId)
-          },
+    attemptManualDispatch(using, { ...config, ...changes }, command.id as string, payload, {
+      checkWriter,
+      stopping: () => stopping,
+      work: {
+        apply,
+        release: async (_config, { runId }) => {
+          released.push(runId)
         },
       },
-    )
+    })
   const latest = () => run.dispatches()[0]!
   return { ...run, config, command, attempt, latest, released }
 }
@@ -130,7 +123,7 @@ describe('runner.service', () => {
         executeManualDispatch(
           pool,
           { ...config, profile: { ...config.profile, kind: 'designated-inventree' } },
-          command.workflow_id as string,
+          command.id as string,
           JSON.parse(String(command.payload_bytes)),
           send,
         ),
@@ -163,7 +156,7 @@ describe('runner.service', () => {
         executeManualDispatch(
           pool,
           config,
-          'manual:none',
+          testId('7', 99),
           JSON.parse(String(command.payload_bytes)),
         ),
       ).rejects.toThrow('manual_dispatch_authority_missing')
@@ -196,7 +189,6 @@ describe('runner.service', () => {
     for (const change of [
       { actor_id: testId('a', 9) },
       { handler_version: 'bench-stock/0' },
-      { queue_name: 'other' },
       { kind: RECOVERY_KIND },
     ]) {
       const { attempt, command } = runner()
@@ -228,20 +220,17 @@ describe('runner.service', () => {
         recoveryIds: [recoveryId],
       }
       const bytes = Buffer.from(canonical(payload))
-      const workflow_id = recoveryWorkflowId(row.id as string)
       const command = {
         ...tables.command![0]!,
         id: commandId,
         kind: RECOVERY_KIND,
-        queue_name: DISPATCH_QUEUE,
-        workflow_id,
         payload_bytes: bytes,
         payload_digest: sha256(bytes),
       }
       tables.manual_dispatch!.push(row)
       tables.command!.push(command)
       const attempt = () =>
-        attemptManualDispatch(rest.pool, rest.config, command.workflow_id, payload, {
+        attemptManualDispatch(rest.pool, rest.config, command.id, payload, {
           checkWriter: async () => undefined,
           stopping: () => true,
         })
@@ -292,7 +281,7 @@ describe('runner.service', () => {
         const outcome = await attemptManualDispatch(
           round.pool,
           round.pass.config,
-          command!.workflow_id as string,
+          command!.id as string,
           JSON.parse(String(command!.payload_bytes)),
           {
             checkWriter: async () => undefined,

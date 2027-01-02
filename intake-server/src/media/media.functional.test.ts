@@ -437,17 +437,9 @@ describe('media', () => {
           canonical({ batchId, subjectId, mediaManifestDigest: manifestDigest }),
         )
         await caller.query(
-          `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-       VALUES($1,$2,$3,$4,'process','owned-media-pin-fixture/1',$5,'owned-media-pin-fixture',$6,$7)`,
-          [
-            commandId,
-            actorId,
-            identity.target,
-            identity.context,
-            `media-pin:${commandId}`,
-            payload,
-            sha256(payload),
-          ],
+          `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+       VALUES($1,$2,$3,$4,'process','owned-media-pin-fixture/1',$5,$6)`,
+          [commandId, actorId, identity.target, identity.context, payload, sha256(payload)],
         )
         return commandId
       }
@@ -782,17 +774,9 @@ describe('media', () => {
         const id = randomUUID()
         const payload = Buffer.from('{}')
         await caller.query(
-          `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
-         VALUES($1,$2,$3,$4,'process','empty-scope-fixture/1',$5,'empty-scope-fixture',$6,$7)`,
-          [
-            id,
-            identity.actor,
-            identity.target,
-            identity.context,
-            `empty:${id}`,
-            payload,
-            sha256(payload),
-          ],
+          `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,payload_bytes,payload_digest)
+         VALUES($1,$2,$3,$4,'process','empty-scope-fixture/1',$5,$6)`,
+          [id, identity.actor, identity.target, identity.context, payload, sha256(payload)],
         )
         return id
       }

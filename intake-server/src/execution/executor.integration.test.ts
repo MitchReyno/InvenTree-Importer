@@ -225,7 +225,6 @@ describe('executor', () => {
       'executor_guard',
       'executor_approval',
       'command',
-      'outbox',
       'executor_run',
       'executor_operation',
       'executor_cancel',

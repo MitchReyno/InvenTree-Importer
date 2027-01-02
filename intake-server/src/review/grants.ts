@@ -103,7 +103,7 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
   return plan
 }
 
-/** Trusted provisioning only. API may approve, scheduler may dispatch, apply may only journal. */
+/** Trusted provisioning only. API may approve, the runner may dispatch, apply may only journal. */
 export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'runner' | 'apply') {
   await applyGrantPlan(pool, role, manualGrantPlan(purpose))
 }

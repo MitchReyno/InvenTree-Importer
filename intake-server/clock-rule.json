@@ -36,7 +36,6 @@
     "tests/qualification/media-load.ts",
     "tests/support/fake-vm-guest.ts",
     "tests/support/global-setup.ts",
-    "tests/support/workers/dbos-worker.ts",
     "tests/support/workers/executor-supervisor.ts",
     "tests/support/workers/executor-worker.ts"
   ],
