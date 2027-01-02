@@ -838,3 +838,4 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Impact check: the toast is the one confirmations use, so a later confirmation replaces it. The page's other command errors also show only at the top, which predates this: #1932, Low.
   - Round 4 (`e3b6ab1cf`, round 3's fix alone): one blocking, introduced. A toast's polite region is added with its message in it, which some screen readers don't announce, where the alert before it was. A refused press now shows its toast as an alert. Ordinary confirmations have the same weakness, which predates this: #1934, Low.
     - Adversarial pass: a second refusal, which is a new toast and so announced again; a confirmation after it, which is a status again; the Undo toast in `MediaWorkspace`, unchanged.
+  - Round 5 (`7eb5f3974`, round 4's fix alone): one minor, introduced. The alert toast also set `aria-live`, which can make VoiceOver on iOS say it twice. The role alone now announces it.

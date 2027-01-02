@@ -53,6 +53,8 @@ it('announces something that didn’t happen as an alert, and what follows as a 
   )
   await userEvent.click(screen.getByRole('button', { name: 'Refuse' }))
   expect(screen.getByRole('alert')).toHaveTextContent('Nothing was sent')
+  // Both together make VoiceOver on iOS say it twice.
+  expect(screen.getByRole('alert')).not.toHaveAttribute('aria-live')
   await userEvent.click(screen.getByRole('button', { name: 'Mark' }))
   expect(screen.getByRole('status')).toHaveTextContent('Marked 1 lot reviewed')
   expect(screen.queryByRole('alert')).toBeNull()

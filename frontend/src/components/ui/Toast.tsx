@@ -67,7 +67,7 @@ export function Toast({
       {/* The live region holds only the message: an open modal hides the rest, Undo included,
           and a live region would keep it exposed. */}
       {/* TODO(#1934): a polite region added with its message may go unannounced; an alert doesn't. */}
-      <span role={alert ? 'alert' : 'status'} aria-live={alert ? 'assertive' : 'polite'}>
+      <span role={alert ? 'alert' : 'status'} aria-live={alert ? undefined : 'polite'}>
         {message}
       </span>
       {action && (
