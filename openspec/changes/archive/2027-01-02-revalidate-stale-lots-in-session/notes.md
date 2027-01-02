@@ -759,6 +759,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - Introduced, in part: "Stage work is sealed with the binding" still refused work sealed under an earlier outcome even when a `match` item was waiting to move it on. The delta now modifies it. For sessions that had already started, this was wrong before this change.
   - Pre-existing: a scenario said that Match queues any finished lot again. It now leaves out a lot that a session still holds.
   - Introduced: blank lines added between older notes of `keep-match-lots-answerable` are gone.
+- **2027-01-02, PR-Z review round 2 (Opus 5.6, `73badcf40`): two blocking errors, both in round 1's rewrite of "Stage work is sealed with the binding", fixed together.** It covered a waiting `match` item but not one already applied, and its last sentence still queued again work whose binding can continue. Both were partly wrong before this change. The paragraph now follows what an attempt works under (`effectiveMatch`), as the gate and the settlement do, rather than adding another exception.
 
 ## Open items
 
