@@ -19,8 +19,6 @@ import {
   supplierRef,
   type CompanyPartAddition,
 } from '#/execution/effects/existing-part-changes.ts'
-import { orderCreateKey } from '#/execution/effects/order-steps.ts'
-import { placeholderKey } from '#/execution/effects/purchase-order-plan.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { datasheetStep } from '#/execution/effects/state-rules.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
@@ -231,9 +229,7 @@ export function madeAnywhere(
   made: MadeDrafts,
 ): SupportedState[] {
   const planned = { plan, states, made }
-  const order = plan.purchaseOrder
   const numbers = new Map([
-    ...(order ? [[orderCreateKey(plan), made.get(order.draftId)] as const] : []),
     ...plan.operations.map(({ operationKey: lot }) => [lot, made.get(lot)] as const),
     ...plan.parts.map(
       ({ subjectId }) => [logicalEffectKey(subjectId, 'create_part'), made.get(subjectId)] as const,
@@ -345,29 +341,6 @@ function newMakerThere(planned: Planned, subjectId: string): OneWant | null {
     : null
 }
 
-/**
- * A supplier part the app makes up so that lots can go on an order. No lot chooses one, and its
- * number identifies nothing, so any of the same Part and supplier will do.
- */
-const placeholderWrite = (part: RecordRef, supplier: RecordRef): PlannedWrite => ({
-  place: 'placeholder_supplier_part',
-  on: [part, supplier],
-  value: '',
-  want: LOTS,
-})
-
-/** The made-up supplier part a new Part is to have, which its key tells from the Part's own. */
-function newPlaceholder(planned: Planned, operationKey: string): PlannedWrite | null {
-  const order = planned.plan.purchaseOrder
-  const made = order?.placeholders.find((item) => placeholderKey(item.subjectId) === operationKey)
-  return order && made
-    ? placeholderWrite(
-        partRef(planned, null, made.subjectId),
-        catalogueRef(planned, order.spec.supplier),
-      )
-    : null
-}
-
 /** A manufacturer or supplier part a new Part is to have. */
 function newCompanyPart(
   planned: Planned,
@@ -431,7 +404,7 @@ export function plannedWrite(
       }
       const supplier = catalogueRef(planned, supplierRef(change))
       if (isPlaceholderSku(change.sku)) {
-        return placeholderWrite(part, supplier)
+        return null
       }
       const maker = change.manufacturerPart && makerRef(planned, change.manufacturerPart)
       const want = companyWant(planned, change)
@@ -446,7 +419,7 @@ export function plannedWrite(
     case 'manufacturer':
       return newCompanyPart(planned, kind, operationKey)
     case 'supplier':
-      return newCompanyPart(planned, kind, operationKey) ?? newPlaceholder(planned, operationKey)
+      return newCompanyPart(planned, kind, operationKey)
     case 'parameter': {
       for (const { subjectId, spec } of plan.parts) {
         for (const { template, value } of spec.parameters) {
@@ -565,9 +538,12 @@ export function plannedWrite(
       ]
       return { ...byKey(canonical(['stock', lotId, digest])), want: { by: 'any', wants } }
     }
+    case 'create_order':
+    case 'order_note':
     case 'create_order_line':
-      // Its key names only the lot, which another order can have a line for.
-      return byKey(canonical(['order_line', plan.purchaseOrder?.draftId ?? null, operationKey]))
+    case 'issue_order':
+    case 'complete_order':
+      return null
     case 'create_stock':
     case 'link_stock_barcode':
     case 'stock_tags':
@@ -579,10 +555,6 @@ export function plannedWrite(
     case 'create_category':
     case 'create_template':
     case 'create_category_link':
-    case 'create_order':
-    case 'order_note':
-    case 'issue_order':
-    case 'complete_order':
       return byKey(operationKey)
   }
 }

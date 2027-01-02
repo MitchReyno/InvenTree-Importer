@@ -336,6 +336,7 @@ export const SupportedEffectResult = object({
    * The batch's lots that still want what this step was for. Always sent for one this round never
    * made, or whose record the operator kept or left as it was, and empty when no lot is known to.
    * With `may_prepare_again`, only those that could take it into another round, excluded ones too.
+   * An order's step, or a supplier part with a made-up number, lists every lot it could be for.
    */
   wanted_by: Type.Optional(Type.Array(Id, { maxItems: 100, uniqueItems: true })),
   /**

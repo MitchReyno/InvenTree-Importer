@@ -12,13 +12,7 @@ import {
 } from '#test/support/existing-part-changes.ts'
 import { BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import {
-  orderLot,
-  orderOf,
-  orderPlan,
-  placeholderPlan,
-  PLANNED_SUPPLIER_PART,
-} from '#test/support/order-plan.ts'
+import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from '#test/support/order-plan.ts'
 import {
   everyPartStep,
   heldSheets,
@@ -693,29 +687,6 @@ describe('wanted-by.service', () => {
       LOT_A,
       LOT_B,
     ])
-  })
-
-  test('a placeholder the app made up is for the lots bought as it, whatever they chose', () => {
-    const unasked = choices({ companies: new Map() })
-    for (const on of ['new', 'existing'] as const) {
-      const { plan, operationKey, bought } = placeholderPlan(on)
-      const planned = { plan, states: [], made: new Map() }
-      const lots = wantedBy(planned, operationKey, unasked, NONE)!
-      assert.deepEqual(
-        lots.map(({ lotId }) => lotId),
-        [bought],
-        on,
-      )
-    }
-    const { plan, operationKey, bought } = placeholderPlan('existing')
-    const planned = { plan, states: [], made: new Map() }
-    const write = plannedWrite(planned, { kind: 'add_supplier_part', operationKey })!
-    const withMaker = choices({
-      parts: new Map([[bought, EXISTING_PART]]),
-      companies: new Map([chose(bought, 'manufacturer', { company: ACME, number: 'MPN-1' })]),
-    })
-    assert.isTrue(wouldSend(write, bought, withMaker, new Map()))
-    assert.isNull(wanting(twoLotPlan([supplierPartAddition()]), 'add_supplier_part', unasked))
   })
 
   test('only a value or company part says when it was chosen', () => {

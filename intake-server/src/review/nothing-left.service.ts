@@ -39,28 +39,14 @@ const GOES_ON: Record<EffectKind, readonly EffectKind[]> = {
   create_order: [],
 }
 
-/** The steps that the operator answers for by leaving the order as it is. */
-const OF_ORDER_LEFT: ReadonlySet<string> = new Set(['issue_order', 'complete_order'])
-
-/** Whether the operator left the round's order as it was, and so has answered for a step of it. */
-export function isLeftWithOrder(states: readonly Pick<SupportedState, 'conflict'>[], kind: string) {
-  return OF_ORDER_LEFT.has(kind) && states.some(({ conflict }) => conflict === 'order_left_as_is')
-}
-
-/**
- * Whether a step is still to go on a record its own round made, which is there whatever happens to
- * its lots. An order the operator left as it was is to have no more done to it.
- */
+/** Whether a step goes on a record its own round made, which is there whatever happens to its lots. */
 export function goesOnMade(
   plan: EffectsPlan,
-  states: readonly Pick<SupportedState, 'operationKey' | 'kind' | 'certainty' | 'conflict'>[],
+  states: readonly Pick<SupportedState, 'operationKey' | 'kind' | 'certainty'>[],
   operationKey: string,
 ) {
   const step = plan.effects.find((effect) => effect.operationKey === operationKey)
   if (!step) {
-    return false
-  }
-  if (isLeftWithOrder(states, step.kind)) {
     return false
   }
   const makers: readonly string[] = GOES_ON[step.kind]

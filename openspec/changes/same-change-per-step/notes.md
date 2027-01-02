@@ -212,9 +212,21 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Against main's rule** in the same 24 seeds and 901 comparisons, main's offers were wrong 171 times and these 152, and each of the 152 is one main makes too. Most are for a lot that has left the order, now listed in DR-4.
   - The first version claimed too much twice: a lot counts only for steps planned for it, and a lot preparation refuses sends nothing for now.
 
+- **2027-01-02T17:20+11:00, round 28 (`d8849f871`, a new agent on Claude Opus 5.6), one blocking and one not.**
+  - Blocking: round 1 made an order and couldn't complete it, round 2 planned the completion and failed too, and round 2's lot was then excluded. Neither round asked. With the same lot in both rounds this is Pre-existing ([#1952](https://github.com/MitchReyno/InvenTree-Importer/issues/1952)). With another lot in round 2 it was Introduced, by looking for an order's later rounds among all the batch's lots.
+  - Not blocking, Pre-existing: an order never issued can ask for good after its setting changes to link. It is in [#1951](https://github.com/MitchReyno/InvenTree-Importer/issues/1951).
+  - **Decision:** rounds 23 to 28 all found faults in order steps, so they are no longer part of this change. They are judged exactly as before it (DR-5), and #1951 has what was learnt. The code taken out is in commit `3de1b8e7e`. The committed seeded test of order steps went with it.
+  - **Departure:** the plan also ended an order left as it is, which #1505 doesn't ask for. That moves to #1951.
+  - **Is it as before?** The seeded test ran once more, changed to compare each order step with the code on `main`. Over 24 seeds and 259 order steps that were never made, every answer was the same: taken up, offered again and needing nobody. Of the other steps, 11 answers differ, all for one cause: a lot first linked to the order and then received on it. A receipt brings the barcode, so the earlier round no longer asks for one.
+  - **#1952 before this change:** a new Part's file and a value two lots confirmed were lost in two rounds each, and the last lot excluded. The code on `main` also left both rounds quiet.
+  - **Pass over the change:** searched `git grep -nE "isOrderStepKind|isOrderAction|isReceivedLot|orderCreateKey|isPlaceholderSku|purchaseOrder" -- intake-server/src/review` and read each match that this change touches. `wanted_by`, `goes_on`, a later round and the end of a step each go by `isOfOrder` now. **Found and fixed:** the new sentence in the spec said an order's line also goes on asking once the order is made. It ends with its lot.
+  - Edits to code were made before the guidelines were reread in that session. They were then read in full and the code checked against them, with nothing to change.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.
+- Pre-existing: #1951, an order's steps and made-up supplier parts can ask once they are done or nobody wants them.
+- Pre-existing: #1952, a later round that fails too ends the earlier round's step, and can then go quiet itself.
 - Pre-existing: #1859, a whole document still wanted once a picture cropped from it is chosen instead.
 - Introduced in part: #1842, a file chosen after its lot was added.
 - Pre-existing: #1702, no way to say a step was done by hand.

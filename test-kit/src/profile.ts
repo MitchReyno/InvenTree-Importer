@@ -51,7 +51,6 @@ export const CI_COUNTS = {
   'intake/gone-with-its-part': 200,
   'intake/released-rounds': 2,
   'intake/wanted-files': 2,
-  'intake/wanted-orders': 3,
   'intake/stale-amendments': 4,
   'intake/answerable-questions': 6,
   'intake/operator-lot-questions': 6,

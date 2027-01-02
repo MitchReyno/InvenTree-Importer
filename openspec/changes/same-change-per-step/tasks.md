@@ -31,7 +31,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a round asks about a change only while a lot still wants exactly that one and no later round was approved to make it.
 
-- Scope and approach: `intake-server/src/review/`, reads in `capture/` and `media/`, `contracts/src/effects.ts` and the frontend's Changes, as DR-1 to DR-4 say.
+- Scope and approach: `intake-server/src/review/`, reads in `capture/` and `media/`, `contracts/src/effects.ts` and the frontend's Changes, as DR-1 to DR-5 say.
 
 - Prerequisites: None.
 
@@ -47,7 +47,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.2 Work out which lots still want a step, following split and merged lots.
 
-- [x] 1.3 End a step by the order in DR-3, an order left as it is included.
+- [x] 1.3 End a step by the order in DR-3, and judge an order's steps as before (DR-5).
 
 - [x] 1.4 Send the lots and read only them in Added.
 

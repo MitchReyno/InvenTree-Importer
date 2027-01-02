@@ -4,8 +4,7 @@ import { settleRun } from '#/execution/apply.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { neverMade, resumable } from '#/execution/effects/state-rules.ts'
-import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { answerUnknowns, lastAnswer, onceWaited } from './create-answers.ts'
+import { answerUnknowns } from './create-answers.ts'
 import type { importRounds } from './rounds.ts'
 
 type Rounds = Pick<ReturnType<typeof importRounds>, 'apply' | 'recover' | 'states'>
@@ -81,56 +80,4 @@ export async function loseSends(
   const lost = ({ kind }: SupportedState) => loses(kind)
   await loseSend(pool, rounds, runId, lost)
   return finishRound(pool, rounds, runId, lost)
-}
-
-/**
- * Takes what a stopped round offers, a check once for each step and then an answer, until it is
- * over. That leaves an order as it was where its issue or completion did nothing.
- */
-export function finishOrderRound(
-  pool: Pool,
-  rounds: Rounds,
-  runId: string,
-  loses: (step: SupportedState) => boolean = () => false,
-) {
-  const checked = new Set<string>()
-  const chosen = (states: SupportedState[]) => {
-    const unknown = states.find(({ certainty }) => certainty === 'unknown')
-    if (!unknown) {
-      const next = states.find(resumable)
-      return next && { key: next.operationKey, choice: 'resume_effect' as const }
-    }
-    const context = { inactive: true, recoveryRequired: true }
-    const { recovery_action: offered } = supportedEffectResultState(unknown, context, states)
-    const answer = lastAnswer(unknown)
-    const choice =
-      (offered === 'verify_effect' && checked.has(unknown.operationKey)) || !offered
-        ? answer
-        : offered
-    checked.add(unknown.operationKey)
-    return { key: unknown.operationKey, choice: choice ?? offered! }
-  }
-  return onceWaited(async () => {
-    for (let tries = 0; tries < 24; tries += 1) {
-      const states = await rounds.states(runId)
-      const next = chosen(states)
-      if (!next) {
-        return states
-      }
-      const recoveryIds = [await rounds.recover(runId, next.key, next.choice)]
-      await loseSend(pool, rounds, runId, loses, recoveryIds)
-    }
-    return assert.fail('the round ends')
-  })
-}
-
-/** Applies a round with an order to its end, with every send `loses` picks lost. */
-export async function loseOrderSends(
-  pool: Pool,
-  rounds: Rounds,
-  runId: string,
-  loses: (step: SupportedState) => boolean,
-) {
-  await onceWaited(() => loseSend(pool, rounds, runId, loses))
-  return finishOrderRound(pool, rounds, runId, loses)
 }

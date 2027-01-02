@@ -4,7 +4,8 @@ import { logicalEffectKey, type EffectsPlan } from '#/execution/effects/effects-
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
-import { EXISTING_PART, id, supportedState } from '#test/support/effects-run-plan.ts'
+import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
+import { EXISTING_PART, supportedState } from '#test/support/effects-run-plan.ts'
 import {
   manufacturerPartAddition,
   parameterChange,
@@ -259,22 +260,6 @@ describe('same-change', () => {
     assert.isFalse(sameChange(file, filled(OTHER_SHEET)))
   })
 
-  test('a made-up supplier part is the same one while its Part is new and once it is made', () => {
-    const of = (on: 'new' | 'existing', made: Planned['made'] = new Map()) => {
-      const { plan, operationKey } = placeholderPlan(on)
-      const kind = on === 'new' ? 'supplier' : 'add_supplier_part'
-      return plannedWrite({ plan, states: [], made }, { kind, operationKey })!
-    }
-    const made = new Map([[id(401), EXISTING_PART]])
-    assert.isTrue(sameChange(of('new'), of('new')))
-    assert.isTrue(sameChange(of('new', made), of('existing')))
-    assert.isTrue(sameChange(of('existing'), of('existing')))
-    assert.isFalse(sameChange(of('new'), of('existing')))
-    // A number the supplier gave is another change.
-    const real = twoLotPlan([supplierPartAddition()])
-    assert.isFalse(sameChange(of('existing'), write(real, 'add_supplier_part')))
-  })
-
   for (const [kind, [step, ...others]] of Object.entries(PLANS)) {
     test(`a ${kind} is the same change only when it writes the same thing to the same place`, () => {
       const one = write(step, kind as StepKind)
@@ -362,16 +347,17 @@ describe('same-change', () => {
     assert.strictEqual(plannedWrites(planned).length, plan.effects.length + plan.operations.length)
   })
 
-  test('a lot’s line on another order is another change', () => {
-    const line = (draftId?: string) => {
-      const order = orderOf({ lots: [orderLot(2)], ...(draftId ? { draftId } : {}) })
-      return write(
-        { plan: orderPlan(order).plan, states: [], made: new Map() },
-        'create_order_line',
-      )
+  test('a step of an order, or of a made-up supplier part, isn’t compared here', () => {
+    const order = orderPlan(orderOf({ lots: [orderLot(2)], finishes: true })).plan
+    const { plan: added, operationKey: addedKey } = placeholderPlan('existing')
+    const { plan: withNew, operationKey: newKey } = placeholderPlan('new')
+    const of = (plan: EffectsPlan, step: { kind: StepKind; operationKey: string }) =>
+      plannedWrite({ plan, states: [], made: new Map() }, step)
+    for (const step of order.effects.filter(({ kind }) => isOrderStepKind(kind))) {
+      assert.isNull(of(order, step), step.kind)
     }
-    assert.isTrue(sameChange(line(), line()))
-    assert.isFalse(sameChange(line(), line(testId('f', 9))))
+    assert.isNull(of(added, { kind: 'add_supplier_part', operationKey: addedKey }))
+    assert.isNull(of(withNew, { kind: 'supplier', operationKey: newKey }))
   })
 
   test('a step its plan doesn’t hold is no change', () => {

@@ -18,9 +18,10 @@ import { planDrafts } from '#/execution/effects/catalogue-plan.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { type EffectKind, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
-import { isOrderAction, isReceivedLot, orderCreateKey } from '#/execution/effects/order-steps.ts'
+import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import {
   datasheetStep,
   deletedNeed,
@@ -30,7 +31,8 @@ import {
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
-import { goesOnMade, isLeftWithOrder, nothingLeft, type StepLot } from './nothing-left.service.ts'
+import { goesOnMade, nothingLeft, type StepLot } from './nothing-left.service.ts'
+import { isOfOrder, lotsOfOrderStep, standsOnOrder } from './order-step.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 import {
@@ -350,10 +352,6 @@ interface OwnRound {
   states: readonly SupportedState[]
 }
 
-/** The key a step's lots are found by. An order's note is needed by none, so it has the order's. */
-const neededKey = (plan: EffectsPlan, { kind, operationKey }: SupportedState) =>
-  (kind === 'order_note' ? orderCreateKey(plan) : null) ?? operationKey
-
 /** The lots a round's steps were for and went into, as the batch has them now. */
 interface LotsNow {
   /** The lots each split or merged lot went into. */
@@ -421,22 +419,6 @@ function writesByRound(made: MadeDrafts) {
   }
 }
 
-/**
- * Every round that planned for this round's order, before or after it, whichever of the batch's lots
- * it had. A round that adds to an order has no claim on it.
- */
-async function roundsOfOrder(
-  client: PoolClient,
-  claims: ClaimsReader,
-  { batchId, plan }: OwnRound,
-): Promise<Claim[]> {
-  const keys = await contributionKeys(client, batchId)
-  const chains = await claims.lots(plan.targetId, [...keys.values()])
-  return [...chains.values()]
-    .flatMap((chain): Claim[] => chain.claims)
-    .filter((claim) => claim.plan.purchaseOrder?.draftId === plan.purchaseOrder?.draftId)
-}
-
 /** The records that the drafts of these rounds and of the lots' choices became, in any round. */
 async function madeDrafts(
   claims: ClaimsReader,
@@ -447,10 +429,7 @@ async function madeDrafts(
     choice && 'draft_id' in choice.company ? [choice.company.draft_id] : [],
   )
   const plans = [plan, ...rounds.map((round) => round.plan)]
-  const planned = plans.flatMap((item) => [
-    ...planDrafts(item).map(({ draftId }) => draftId),
-    ...(item.purchaseOrder ? [item.purchaseOrder.draftId] : []),
-  ])
+  const planned = plans.flatMap((item) => planDrafts(item).map(({ draftId }) => draftId))
   const chains = await claims.records(plan, [...new Set([...chosen, ...planned])])
   return new Map(
     [...chains].flatMap(([draft, { live }]) =>
@@ -512,8 +491,7 @@ function laterClaims(runId: string, chains: readonly ClaimChain[]) {
 
 /**
  * The round's own lots that could take a step into another round, those left out included. While
- * nothing says who asked for it, any of its lots can take it along. A round issues or completes an
- * order only when it receives something, so a lot only linked to the order can't bring either.
+ * nothing says who asked for it, any of its lots can take it along.
  */
 function lotsToSend(
   run: OwnRound,
@@ -523,18 +501,11 @@ function lotsToSend(
 ) {
   const own = new Set(run.plan.operations.map(({ operationKey }) => operationKey))
   const askers =
-    wanting?.map(({ lotId }) => lotId) ??
-    everyLotOf(run, neededKey(run.plan, state), lots.successors)
+    wanting?.map(({ lotId }) => lotId) ?? everyLotOf(run, state.operationKey, lots.successors)
 
   // TODO(#1874): a lot split from one of these, or on a new Part made since, may send it too.
-  const canBring = (lotId: string) => !isOrderAction(state.kind) || isReceivedLot(run.plan, lotId)
-
   return askers.filter(
-    (lotId) =>
-      canBring(lotId) &&
-      own.has(lotId) &&
-      !lots.successors.has(lotId) &&
-      !lots.chainOf(lotId)?.live,
+    (lotId) => own.has(lotId) && !lots.successors.has(lotId) && !lots.chainOf(lotId)?.live,
   )
 }
 
@@ -562,12 +533,80 @@ function stepLot(kind: string, item: Wanting, lots: LotsNow, later: Round | unde
   return isLeftOut ? 'settled' : 'held'
 }
 
+/** What becomes of a step of an order, or of a made-up supplier part (`isOfOrder`). */
+interface OrderStep {
+  state: SupportedState
+  /** The later rounds that planned it again. */
+  others: string[]
+  again: Again
+}
+
+/** Each step of the round's order, by the lots it could be for. */
+async function orderSteps(
+  claims: ClaimsReader,
+  run: OwnRound,
+  steps: readonly SupportedState[],
+  lots: LotsNow,
+): Promise<OrderStep[]> {
+  const { plan, runId, states } = run
+  const found: OrderStep[] = []
+  for (const state of steps) {
+    const { operationKey: key, ruledOutBy } = state
+    const wanted = { wanted_by: lotsOfOrderStep(plan, key, lots.choices.subjects) }
+    if (!neverMade(state)) {
+      // The operator kept the record or left the order as it was, which offers nothing more.
+      found.push({ state, others: [], again: wanted })
+      continue
+    }
+    const own = await ownClaims(claims, plan, state)
+    // No lot needs an order's note, but a round that makes the order again is one of its lots'.
+    const needed = (state.kind === 'order_note' ? orderCreateKey(plan) : null) ?? key
+    const needing = linesNeeding(plan, needed).flatMap(({ operationKey: lotId }) => {
+      const chain = lots.chainOf(lotId)
+      const retired = lots.successors.has(lotId)
+      return chain
+        ? [{ chain, retired, excluded: lots.excluded.has(lotId), held: chain.live !== null }]
+        : []
+    })
+    const chains = needing.map(({ chain }) => chain)
+    const later = laterClaims(runId, own ? [own, ...chains] : chains)
+    const canGo = !own?.live && needing.some(({ retired, held }) => !retired && !held)
+    const isOver = nothingLeft({
+      ruledOutBy,
+      lots: standsOnOrder(needing, ruledOutBy),
+      onMade: goesOnMade(plan, states, key),
+    })
+    found.push({
+      state,
+      others: later
+        .filter((claim) => plansSameStep(plan, state, claim.plan))
+        .map((claim) => claim.runId),
+      again: {
+        ...wanted,
+        ...(canGo ? { may_prepare_again: true } : {}),
+        ...(isOver ? { needs_nobody: true } : {}),
+      },
+    })
+  }
+  return found
+}
+
+/** The last of these rounds that came after the one numbered `number`. */
+// TODO(#1952): it ends the step here even if it failed too and nobody answers for it there.
+function lastAfter(number: bigint, runIds: readonly string[], rounds: ReadonlyMap<string, Round>) {
+  return runIds
+    .flatMap((id) => rounds.get(id) ?? [])
+    .filter((round) => round.number > number)
+    .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
+}
+
 /**
  * For each step a round never made, or whose record the operator kept or left as it was: which lots
  * still want it (`wantedBy`), and the later round approved to make the same change. Without one,
  * also whether a lot that wants it can be prepared again, and whether nobody has anything left to do
  * about it (`nothingLeft`). A step with neither has no way on in the app but to clear the choice.
- * `made` has the records other rounds made for these, which such a step can go on by hand.
+ * `made` has the records other rounds made for these, which such a step can go on by hand. A step of
+ * an order goes by every lot it could be for (`orderSteps`).
  */
 export async function preparedAgain(
   client: PoolClient,
@@ -588,9 +627,12 @@ export async function preparedAgain(
   const made = madeBy([run, ...lots.rounds], drafts)
   const planned = { ...run, made }
   const writesOf = writesByRound(made)
-  const ofOrder = steps.some(({ kind }) => isOrderAction(kind))
-    ? await roundsOfOrder(client, claims, run)
-    : []
+  const ofOrder = await orderSteps(
+    claims,
+    run,
+    steps.filter((state) => isOfOrder(plan, state)),
+    lots,
+  )
 
   const found: {
     state: SupportedState
@@ -599,9 +641,8 @@ export async function preparedAgain(
     others: string[]
     sendable: string[]
   }[] = []
-  for (const state of steps) {
-    const key = neededKey(plan, state)
-    const wanting = wantedBy(planned, key, lots.choices, lots.successors)
+  for (const state of steps.filter((item) => !isOfOrder(plan, item))) {
+    const wanting = wantedBy(planned, state.operationKey, lots.choices, lots.successors)
     const own = await ownClaims(claims, plan, state)
     const write = plannedWrite(planned, stepOf(state))
     // Any lot of this round may have taken the step along since, whether or not it wanted it.
@@ -612,12 +653,10 @@ export async function preparedAgain(
       besideMadePages(plan, states, state) ||
       later.some((claim) => plansSameStep(plan, state, claim.plan))
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
-    // An order is issued or completed once for all its lots, so a round of others can do it.
-    const others = isOrderAction(state.kind) ? [...later, ...ofOrder] : later
     found.push({
       state,
       wanting,
-      others: others
+      others: later
         .filter((claim) => write && writesOf(claim).some((one) => sameChange(write, one)))
         .map((claim) => claim.runId),
       sendable: lotsLeft.filter(
@@ -628,15 +667,14 @@ export async function preparedAgain(
 
   const holderOf = (lotId: string) => lots.chainOf(lotId)?.live?.runId
 
-  const rounds = await roundsOf(
-    client,
-    reader,
-    found.flatMap(({ others, wanting }) => [
-      runId,
+  const rounds = await roundsOf(client, reader, [
+    runId,
+    ...ofOrder.flatMap(({ others }) => others),
+    ...found.flatMap(({ others, wanting }) => [
       ...others,
       ...(wanting ?? []).flatMap(({ lotId }) => holderOf(lotId) ?? []),
     ]),
-  )
+  ])
   const number = rounds.get(runId)!.number
 
   const laterRound = (lotId: string) => {
@@ -646,10 +684,7 @@ export async function preparedAgain(
 
   const again = new Map(
     found.map(({ state, others, sendable, wanting }): [string, Again] => {
-      const last = others
-        .flatMap((id) => rounds.get(id) ?? [])
-        .filter((round) => round.number > number)
-        .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
+      const last = lastAfter(number, others, rounds)
       // While nobody is known to want it, no lot is named, though one could take it along.
       const named =
         wanting && !last && sendable.length ? sendable : (wanting ?? []).map((item) => item.lotId)
@@ -657,19 +692,12 @@ export async function preparedAgain(
       if (last) {
         return [state.operationKey, { ...wanted, prepared_again: last.ref }]
       }
-      // Leaving the order answers for a lot this round added, and one still to be added asks itself.
-      const isLeft = isLeftWithOrder(states, state.kind)
-
-      const standOf = (item: Wanting) => {
-        const stand = stepLot(state.kind, item, lots, laterRound(item.lotId))
-        return isLeft && stand === 'held' ? 'settled' : stand
-      }
-
       const isOver =
         state.conflict !== 'record_kept_as_found' &&
         nothingLeft({
           ruledOutBy: state.ruledOutBy,
-          lots: wanting?.map(standOf) ?? null,
+          lots:
+            wanting?.map((item) => stepLot(state.kind, item, lots, laterRound(item.lotId))) ?? null,
           onMade: goesOnMade(plan, states, state.operationKey),
         })
       return [
@@ -682,5 +710,12 @@ export async function preparedAgain(
       ]
     }),
   )
+  for (const { state, others, again: way } of ofOrder) {
+    const last = lastAfter(number, others, rounds)
+    again.set(
+      state.operationKey,
+      last ? { wanted_by: way.wanted_by, prepared_again: last.ref } : way,
+    )
+  }
   return { steps: again, made: new Map([...made, ...stockAdded(plan, lots)]) }
 }

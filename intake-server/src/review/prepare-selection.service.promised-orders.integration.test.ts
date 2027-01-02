@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
-import { ORDER_PROMISES, type ManualRunDto, type OrderPromise } from '@invimport/contracts'
+import { ORDER_PROMISES, type OrderPromise } from '@invimport/contracts'
 import { observe } from '#test/support/batch-routes.ts'
-import { catalogueBatch, COMPONENTS } from '#test/support/catalogue-batch.ts'
+import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
-import { linkedBatch } from '#test/support/linked-batch.ts'
-import { loseSends } from '#test/support/losing-rounds.ts'
 import { supplierSettings } from '#test/support/new-supplier.ts'
 import { crash, Crash, once } from '#test/support/order-effects.ts'
 import { orderSetting } from '#test/support/order-settings.ts'
@@ -212,73 +210,12 @@ async function placeholderRound(t: TestContext) {
   const purchase_order = orderSetting({ missing_sku: 'placeholder' })
   await edit({ ...settings, intent: { ...settings.intent, purchase_order } })
   const rounds = importRounds(fixture, batch)
-  const lots = [capture.a.id, capture.b.id]
   return {
     ...rounds,
-    fixture,
-    lots,
     fake: fixture.fake,
-    preview: await batch.prepared(lots),
+    preview: await batch.prepared([capture.a.id, capture.b.id]),
   }
 }
-
-/** The rounds of `linkedBatch`, and what the page says of a round's step. */
-async function linkedRound(t: TestContext) {
-  const batch = await linkedBatch(t)
-  const { edit, fixture, settings } = batch
-  const noted = (order: string | null) => edit(settings(order))
-  await noted('Two bags')
-  const step = async (runId: string, kind: string) => {
-    const { value } = await fixture.http(`/runs/${runId}`)
-    return (value as ManualRunDto).supported_effects!.find((item) => item.kind === kind)!
-  }
-  return { ...batch, ...importRounds(fixture, batch), noted, step }
-}
-
-describe('a lot only linked to its order', () => {
-  test('can’t complete it, and is told which order to complete by hand', async (t) => {
-    const batch = await linkedRound(t)
-    const { capture, fixture, noted, step } = batch
-    const [a, b] = [capture.a.id, capture.b.id]
-    const runId = await batch.approved(await batch.prepared([a, b]))
-    await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'create_order')
-    for (const kind of ['issue_order', 'complete_order']) {
-      assert.deepInclude(await step(runId, kind), { may_prepare_again: true, wanted_by: [a] })
-    }
-
-    await noted(null)
-    const { states } = await batch.round([a])
-    assert.notInclude(
-      states.map(({ kind }) => kind),
-      'complete_order',
-    )
-    const made = states.find(({ kind }) => kind === 'create_order')!
-    const goes_on = { model: 'purchaseorder', pk: made.remotePks[0]! } as const
-    assert.strictEqual((await step(runId, 'issue_order')).prepared_again?.round_number, '2')
-    for (const kind of ['order_note', 'complete_order']) {
-      const left = await step(runId, kind)
-      assert.deepInclude(left, { goes_on }, kind)
-      assert.isTrue(left.wanted_by?.includes(b), kind)
-      assert.notProperty(left, 'may_prepare_again')
-      assert.notProperty(left, 'needs_nobody')
-    }
-  })
-
-  test('still wants it issued when a later round of another lot takes that up', async (t) => {
-    const batch = await linkedRound(t)
-    const { capture, fixture, numbered, step } = batch
-    const lots = [capture.a.id, capture.b.id]
-    const runId = await batch.approved(await batch.prepared(lots))
-    await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'create_order')
-    const third = await batch.addLotIn(String(COMPONENTS))
-    await numbered(third, 'M-6116')
-    await batch.round([third])
-
-    const issue = await step(runId, 'issue_order')
-    assert.strictEqual(issue.prepared_again?.round_number, '2')
-    assert.sameMembers(issue.wanted_by!, lots)
-  })
-})
 
 describe('new Parts on an order', () => {
   test('each is received as its made-up supplier part', async (t) => {
@@ -289,34 +226,6 @@ describe('new Parts on an order', () => {
     assert.lengthOf(items, 2)
     const [order] = (await fake.orders()) as unknown as StoredOrder[]
     assert.lengthOf(order!.lines, 2)
-  })
-
-  test('one never made is asked for by its own lot until a later round has it', async (t) => {
-    const batch = await placeholderRound(t)
-    const { fixture, lots, preview } = batch
-    const runId = await batch.approved(preview)
-    await loseSends(fixture.db.pool, batch, runId, (kind) => kind === 'supplier')
-    const made = async () => {
-      const { value } = await fixture.http(`/runs/${runId}`)
-      return (value as ManualRunDto).supported_effects!.filter(({ kind }) => kind === 'supplier')
-    }
-    const first = await made()
-    assert.sameDeepMembers(
-      first.map((step) => step.wanted_by),
-      lots.map((lot) => [lot]),
-    )
-    assert.isTrue(first.every((step) => !step.prepared_again))
-
-    // InvenTree has the Part by now, so the next round makes the number as one added to it.
-    const { states } = await batch.round([lots[0]!])
-    assert.include(
-      states.map(({ kind }) => kind),
-      'add_supplier_part',
-    )
-    for (const step of await made()) {
-      const isFirst = step.wanted_by!.includes(lots[0]!)
-      assert.strictEqual(step.prepared_again?.round_number, isFirst ? '2' : undefined)
-    }
   })
 
   test('one InvenTree made virtual isn’t received', async (t) => {

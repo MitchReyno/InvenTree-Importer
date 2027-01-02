@@ -43,20 +43,13 @@ describe('nothing-left.service', () => {
       { operationKey: 'complete', kind: 'complete_order', dependencies: ['lot'] },
     ]
     const plan = { effects } as unknown as Parameters<typeof goesOnMade>[0]
-    const on = (certainty: 'confirmed' | 'none', left = false) => {
-      const states = effects.map(({ operationKey, kind }) => ({
-        operationKey,
-        kind,
-        certainty,
-        conflict: left && kind === 'issue_order' ? ('order_left_as_is' as const) : null,
-      }))
+    const on = (certainty: 'confirmed' | 'none') => {
+      const states = effects.map(({ operationKey, kind }) => ({ operationKey, kind, certainty }))
       return effects
         .map(({ operationKey }) => operationKey)
         .filter((key) => goesOnMade(plan, states, key))
     }
     assert.deepEqual(on('confirmed'), ['file', 'note', 'issue', 'complete'])
     assert.isEmpty(on('none'))
-    // No more is to be done to an order the operator left as it was.
-    assert.deepEqual(on('confirmed', true), ['file', 'note'])
   })
 })

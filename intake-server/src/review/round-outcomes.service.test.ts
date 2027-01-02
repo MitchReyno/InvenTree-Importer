@@ -18,6 +18,7 @@ import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { BOOK, datasheetPlan, ON, PAGES, placed } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { orderRun } from '#test/support/order-run.ts'
 import {
   batchLotRounds,
@@ -289,11 +290,11 @@ describe('round-outcomes.service', () => {
     assert.deepEqual(again.get(book), wanted)
   })
 
-  test('an order left as it is needs nobody once its lots are excluded', async () => {
+  test('a step of an order goes by every lot on it, and asks while its round made the order', async () => {
     const excluded: string[] = []
     const order = { autoComplete: true, finishes: true }
     const run = await orderRun(order, undefined, { routes: batchRoutes({ excluded }) })
-    const { issue, stock } = run.keys
+    const { issue, stock, complete } = run.keys
     run.inventory.refuse('sendOrderAction', 'drop')
     await run.apply()
     run.inventory.refuse('sendOrderAction', 'drop')
@@ -303,50 +304,27 @@ describe('round-outcomes.service', () => {
     run.tables.executor_guard![0]!.active_run = null
 
     const client = run.client as unknown as PoolClient
-    const left = async () => {
+    const said = async () => {
       const states = await run.states()
       const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
       const { steps: again } = await preparedAgain(client, reader, scope)
-      const short = states.filter(({ certainty }) => certainty === 'none')
-      return short.map(({ kind, operationKey: key }) => [kind, again.get(key)?.needs_nobody])
+      return [issue, complete].map((key) => again.get(key))
     }
-    const unmade = ['issue_order', 'create_stock', 'complete_order']
-    assert.sameDeepMembers(
-      await left(),
-      unmade.map((kind) => [kind, undefined]),
-    )
+    const wanted = { wanted_by: [stock] }
+    const open = [wanted, { ...wanted, may_prepare_again: true as const }]
+    assert.deepEqual(await said(), open)
     excluded.push(stock)
-    assert.sameDeepMembers(
-      await left(),
-      unmade.map((kind) => [kind, true]),
-    )
-  })
+    assert.deepEqual(await said(), open)
 
-  test('an order left uncompleted needs nobody, since the round added its lots', async () => {
-    let dropNext = () => {}
-    const run = await orderRun(
-      { autoComplete: true, finishes: true },
-      ([method]) => {
-        if (method === 'sendReceive') {
-          dropNext()
-        }
-        return undefined
-      },
-      { routes: batchRoutes() },
-    )
-    dropNext = () => run.inventory.refuse('sendOrderAction', 'drop')
-    const { complete, stock } = run.keys
-    await run.apply()
-    dropNext()
-    await run.recovered(complete, 'resend_order_action')
-    await run.recovered(complete, 'leave_order_as_is')
-    assert.deepEqual(await run.ends(stock, complete), ['confirmed', 'order_left_as_is'])
-    run.tables.executor_guard![0]!.active_run = null
-
-    const states = await run.states()
-    const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
-    const { steps: again } = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
-    assert.deepEqual(again.get(complete), { wanted_by: [stock], needs_nobody: true })
+    const made = (await run.states()).find(({ kind }) => kind === 'create_order')!
+    const prior = { runId: RUN.runId, intentId: made.createIntentId!, pk: made.remotePks[0]! }
+    const later = orderOf({ ...order, lots: [orderLot(2)], prior, status: 'pending' })
+    await run.approveLater(orderPlan(later).plan)
+    for (const row of run.tables.executor_operation!) {
+      row.replaces_run_id = row.run_id === LATER_RUN.runId ? RUN.runId : null
+    }
+    const two = { round_number: '2', run_id: LATER_RUN.runId }
+    assert.deepEqual(await said(), [wanted, { ...wanted, prepared_again: two }])
   })
 
   test('each change says what its last round did, and whether it was confirmed since', async () => {

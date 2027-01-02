@@ -1,11 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import {
-  ORDER_DRAFT,
-  orderLot,
-  orderOf,
-  orderPlan,
-  placeholderPlan,
-} from '#test/support/order-plan.ts'
+import { ORDER_DRAFT, orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { orderStepKey } from '#/execution/effects/purchase-order-plan.ts'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
@@ -86,21 +80,5 @@ describe('needing-lines', () => {
       assert.deepEqual(lines(plan, orderStepKey(ORDER_DRAFT, kind)), [lot], kind)
     }
     assert.deepEqual(lines(plan, orderStepKey(lot, 'create_order_line')), [lot])
-
-    // One lot is received, and the other only linked to the order.
-    const linked = { ...orderLot(1), line: null, supplierPart: null }
-    const both = orderPlan(orderOf({ lots: [linked, orderLot(2)], finishes: true })).plan
-    for (const kind of ['issue_order', 'complete_order'] as const) {
-      const keys = [linked.stockOperationKey, lot]
-      assert.deepEqual(lines(both, orderStepKey(ORDER_DRAFT, kind)), keys, kind)
-    }
-  })
-
-  test('a made-up supplier part goes only with the lots bought as it', () => {
-    for (const on of ['new', 'existing'] as const) {
-      const { plan, operationKey, bought } = placeholderPlan(on)
-      assert.lengthOf(plan.operations, 2)
-      assert.deepEqual(lines(plan, operationKey), [bought], on)
-    }
   })
 })

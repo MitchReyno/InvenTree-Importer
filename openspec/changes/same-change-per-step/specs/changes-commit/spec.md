@@ -8,9 +8,9 @@ What a round fell short in SHALL be accounted for when a later round took it up,
 
 - no lot wants it any more;
 - it needed a record the operator kept, and no lot that wants it can be prepared again;
-- every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made. Issuing or completing an order the operator left as it was SHALL NOT count as going on one, and SHALL ask only while a lot that wants it is neither excluded nor in a round.
+- every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made.
 
-A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, except that a supplier part with a number the app made up is the same as any other made-up one of that Part and supplier, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL say a step on a Part InvenTree has can be prepared again only while a lot uses that Part and has chosen all the step would write: the file is the one of the lot's own Part in the batch, and a supplier part has the manufacturer part it was planned with, or none when it had none. Where the plan has only the number of a manufacturer part InvenTree already had, any the lot chose on that Part SHALL count. Added SHALL say so only for a lot the round had, never for one split or merged from it, and not while another round has the new Part, record or file the step is for. Added MAY leave an offer out once a later round of the lots the step was for has been approved. What a new Part is made with SHALL NOT be said to go again for any other lot.
+A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL say a step on a Part InvenTree has can be prepared again only while a lot uses that Part and has chosen all the step would write: the file is the one of the lot's own Part in the batch, and a supplier part has the manufacturer part it was planned with, or none when it had none. Where the plan has only the number of a manufacturer part InvenTree already had, any the lot chose on that Part SHALL count. Added SHALL say so only for a lot the round had, never for one split or merged from it, and not while another round has the new Part, record or file the step is for. Added MAY leave an offer out once a later round of the lots the step was for has been approved. What a new Part is made with SHALL NOT be said to go again for any other lot.
 
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
@@ -18,7 +18,9 @@ A lot SHALL want a step as follows, and as unknown choices can't show that nobod
 - a file, only while it is chosen: a Part's image by the lot, its datasheet or other file for the Part as the batch has it, and a lot's own file or photo by that lot. A lot's file that is also one of its photos is wanted while either is chosen, and a photo that isn't ready yet counts as chosen. A whole document sent beside its pages is wanted while the chosen file was cut from it, and on a new Part also while it is chosen itself. Two of the batch's Parts that are one in InvenTree each choose. A lot moved to another Part still wants the file while the Part it was for has it;
 - a datasheet for a manufacturer part on a Part InvenTree has, only while the lot has chosen a manufacturer part there too, and that same one if this round was to add it;
 - any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
-- anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, until a lot uses the made Part as an existing one and clears or replaces the field there, an order for each lot on it, and a supplier part with a made-up number for each lot on the order bought as it.
+- anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, until a lot uses the made Part as an existing one and clears or replaces the field there.
+
+A step of a purchase order, and a supplier part with a number the app made up, are judged by every lot they could be for, and not by what those lots want. A later round takes one up when its plan has the same step. Otherwise it SHALL ask until each of those lots is excluded and in no round. Even then it goes on asking when it is the note, issue or completion of an order its round made, or a supplier part of a Part its round made. One that needed a record the operator kept asks until each of those lots is excluded or in a round. One on an order the operator left as it was goes on asking. A lot split or merged since SHALL keep it asking until a later round takes it up.
 
 The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen none of what the step was for SHALL count as having gone in without it.
 
@@ -88,12 +90,6 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **WHEN** the operator clears that lot's manufacturer part
 - **THEN** the round asks for neither, whatever the other lot has.
 
-#### Scenario: Order left as it was
-
-- **GIVEN** a round that stopped because InvenTree didn't issue its order, and the operator left the order as it was
-- **WHEN** the operator excludes every lot on it
-- **THEN** the round stops asking.
-
 #### Scenario: Split lot
 
 - **GIVEN** a settled round that made neither a lot nor the value it confirmed
@@ -105,18 +101,6 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a round that made neither a new Part nor the file it was to have
 - **WHEN** a later round makes the Part with another upload of the same file
 - **THEN** the first round stops asking for the file.
-
-#### Scenario: Order left once its lots are added
-
-- **GIVEN** a round that added every lot on its order but couldn't complete it
-- **WHEN** the operator leaves the order as it is
-- **THEN** the round stops asking.
-
-#### Scenario: Order left, then issued by a later round
-
-- **GIVEN** a round that stopped because InvenTree didn't issue its order, and the operator left the order as it was
-- **WHEN** a later round of any lot on the order is approved to issue it
-- **THEN** the first round says that the later round took that up, and doesn't say that it isn't sent again.
 
 #### Scenario: Two of the batch's Parts are one in InvenTree
 
