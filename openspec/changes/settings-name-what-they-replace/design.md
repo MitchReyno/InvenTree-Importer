@@ -61,6 +61,8 @@ The server accepts a setting when the saved value equals `base` or `value`. Othe
 
 New records travel beside them as `drafts: [{ draft_id, kind, base, value }]`. `base` is null for one the batch doesn't have, and `value` is null for one the settings no longer use. A save that starts or stops using a new record must name it, or it is refused, so no change to that record goes unseen.
 
+**The choice and its record are two settings on the wire, and one to the operator.** A save that only edits a new record doesn't say that the settings use it. If another client has chosen something else since, and a Part keeps the record, each half would pass alone: the edit is saved to a supplier nobody sees here, and the form moves to the other client's. So the server also refuses an edit to a record that the settings wouldn't use after the save. The page sends only records its settings use, so it meets this only when the choice has changed elsewhere.
+
 Shared code in `contracts` turns a snapshot into settings, lists what differs between two, and works out the settings after a save. The server then runs its existing code for a complete state, so validation, purchase order rules and retirement don't change.
 
 `InstructionEdit` gains `base`, the text it was typed over, or an empty string. A difference is refused with `412 instructions_changed`.
@@ -105,6 +107,10 @@ A remembered permission ends at the next edit that changes the draft, once nothi
 A lane's payload is what it would change, or null. `saved`, `adoptSaved`, `savedValue` and `resend` go, because the form is the one owner of what is saved. The base travels inside the payload, so an exact retry carries the same one.
 
 A conflict with nothing left unsaved ends, because there is nothing to choose.
+
+### The question names both suppliers
+
+A conflict over the supplier is hard to judge from "settings changed elsewhere", because the form shows only the operator's. So the page merges the newest batch without permission, and when the supplier is among the conflicts it names the operator's supplier and the saved one above the same two buttons. The form keeps what was typed until one is pressed. Other settings keep today's message.
 
 ## State, authority and failure behavior
 
@@ -159,6 +165,9 @@ Nothing new is persisted. On the page:
 | An upload hangs, or its answer is lost, during a conflict                         | Unconfirmed after the time limit. Retry or dropping it frees Keep                                             |
 | The supplier is replaced while its logo uploads                                   | The logo joins the record it was chosen for, which no save sends                                              |
 | A new supplier edited here and dropped elsewhere                                  | A conflict; Keep brings it back with the edit                                                                 |
+| A new supplier edited here, which a Part keeps, and another one chosen elsewhere  | Refused, though the save names only the record. The page names both suppliers, and Keep allows the operator's |
+| The same after Keep, edited again before that save is answered                    | Permission ends, and it is refused and asked again in the same way                                            |
+| A new supplier picked while a save that retires it is on its way                  | Its `base` goes with it, so it is sent whole and nothing is asked                                             |
 | A Part's new supplier chosen here and edited elsewhere                            | Compared through the record it names                                                                          |
 | A purchase order made since                                                       | Its settings go back to what is saved, base included                                                          |
 | Discard                                                                           | `values` go back to `base`, then follow                                                                       |
@@ -169,6 +178,7 @@ Nothing new is persisted. On the page:
 - **Moving `base` whenever a newer batch arrives.** That is the fault in #1676. `base` moves only by the rules above.
 - **Remembering only the kept draft.** Then a put-back value would be sent over the newer one. So the earlier `base` is kept too.
 - **A Part's new record never used by the settings.** Naming every unused record would make each form unsaved for ever. Only records the settings stop using are named.
+- **Sending the choice with every edit to its record.** It closes the same gap from the page, but the server would then trust each page to do it. The server's own rule can't be forgotten.
 - **A logo inside a permission.** Three review rounds each found another order in which a waiting logo went over another client's. See [the upload](#an-upload-and-keep-never-overlap).
 - **Another client's logo while one uploads.** The upload replaces nothing. The logo is compared when its supplier is saved, as any edit is.
 - **The server tidies a value.** A confirmed setting takes the saved form of what was sent, so it isn't sent again.
@@ -214,5 +224,6 @@ No migration and no stored shape changes. A new client level makes the server re
 
 - Processing and the evidence groups have no Keep. Instructions refused there stay as typed, and the operator discards them to see the saved text, as they do today after a conflict.
 - Keep can need another press when others save at the same moment. Nothing is lost.
+- A client that saves a new record which neither its settings nor the save uses is refused. Only two test fixtures did that, and both now choose the supplier they add.
 - Keep waits for a logo on its way, for as long as the upload's own time limit or until the operator drops it.
 - A form closed during an upload, or a logo dropped after it did arrive, can leave an unused image in the batch's photos. The operator can remove it there.

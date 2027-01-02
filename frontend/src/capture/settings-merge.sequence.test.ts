@@ -62,9 +62,21 @@ const OPENINGS = [
     'land',
     'answer',
   ],
+  // Its save then names only the record, while another client's choice is saved.
+  [
+    'type a description',
+    'their choice',
+    'send',
+    'land',
+    'keep',
+    'type a description',
+    'send',
+    'land',
+    'answer',
+  ],
 ]
-/** In that one a Part names the new supplier, as in about half of the rest. */
-const PART_NAMES_IT = OPENINGS.length - 1
+/** From this one on a Part names the new supplier, as in about half of the rest. */
+const PART_NAMES_IT = OPENINGS.length - 2
 
 const FIELDS: readonly Field[] = ['title', 'choice', 'name', 'description', 'logo']
 const FINISH = [
@@ -81,6 +93,9 @@ const FINISH = [
 ]
 const SUPPLIER = FIELDS.filter((field) => field !== 'title')
 const RECORD: readonly Field[] = SUPPLIER.filter((field) => field !== 'choice')
+
+/** The events in which the operator picks another supplier, or takes back what they entered. */
+const UNDOES = ['pick another supplier', 'put back', 'remove the logo']
 
 function generator(seed: number) {
   let state = seed >>> 0
@@ -168,7 +183,7 @@ function run(seed: number, steps: number, alone: boolean) {
 
   const pick = <T>(values: readonly T[]) => values[Math.floor(random() * values.length)]
 
-  const partNames = seed % OPENINGS.length === PART_NAMES_IT || random() < 0.5
+  const partNames = seed % OPENINGS.length >= PART_NAMES_IT || random() < 0.5
   let saved = START
   let revision = 1
   let draft: SettingsDraft = { values: START, base: START, kept: {} }
@@ -492,8 +507,13 @@ function run(seed: number, steps: number, alone: boolean) {
   function step(name: string) {
     trace.push(name)
     const was = named()
+    const entered = was && RECORD.some((field) => typed[field] !== undefined)
     ;(mine[name] ?? theirs[name])()
     const shown = fieldsOf(draft.values)
+    // What was entered of a supplier never goes by itself because others chose another.
+    if (entered && !UNDOES.includes(name)) {
+      expect(named()).toBe(true)
+    }
     // What was typed in a supplier no longer chosen isn't shown, and can follow what is saved.
     const chosen = was && named() && name !== 'pick another supplier'
     RECORD.filter((field) => !chosen && typed[field] !== shown[field]).forEach((field) => {
@@ -508,7 +528,13 @@ function run(seed: number, steps: number, alone: boolean) {
 
   try {
     if (!alone) {
-      OPENINGS[seed % OPENINGS.length].forEach(step)
+      for (const name of OPENINGS[seed % OPENINGS.length]) {
+        // Half of them have other events in between, to reach the orders close to each opening.
+        if (seed % 2 === 1 && random() < 0.25) {
+          step(pick(events) ?? name)
+        }
+        step(name)
+      }
     }
     for (let at = 0; at < steps; at += 1) {
       step(pick(events) ?? 'type a title')
@@ -530,7 +556,7 @@ function run(seed: number, steps: number, alone: boolean) {
 
 const HARNESS = 'frontend/settings-merge-order'
 /** CI's count from here includes the seed that finds a choice both sides made being taken for an edit. */
-const FIRST_SEED = 14_501
+const FIRST_SEED = 16_201
 
 it('the form never replaces what the operator didn’t see or allow, in any order', () => {
   const executed = executedTuples(HARNESS, 'two-clients')

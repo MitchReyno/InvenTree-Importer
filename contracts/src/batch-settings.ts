@@ -136,7 +136,8 @@ export function settingsEdit(
 
 /**
  * The settings once a save is applied to what is saved now, or the names of those whose value is
- * neither what the save replaces nor what it makes them.
+ * neither what the save replaces nor what it makes them. An edit to a new record the settings
+ * wouldn't use counts as one, because they used it when the edit was made.
  */
 export function settingsAfter(
   saved: BatchSettingsState,
@@ -161,7 +162,9 @@ export function settingsAfter(
   const moved = change.drafts.some(
     (edit) => !mayReplace<unknown>(draftOf(saved.drafts, edit.draft_id)?.value ?? null, edit),
   )
-  if (unnamed || moved) {
+  // Which record is used and what it holds are sent apart, so this is how a clash of the two shows.
+  const unused = change.drafts.some(({ draft_id: id, value }) => value && !used.has(id))
+  if (unnamed || moved || unused) {
     changed.push(CHANGED_DRAFTS)
   }
   if (changed.length) {

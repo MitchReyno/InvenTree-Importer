@@ -103,6 +103,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.3 Keep the upload out of the merge, so that a logo and a permission never overlap, and run the random orders with uploads that fail, hang, lose their answer or are dropped.
 
+- [x] 3.4 RED then GREEN: refuse an edit to a new record that the settings wouldn't use, in contracts and on the server, so that the merge is always asked. Run every PostgreSQL file that saves one.
+
 ## 4. The page names what each edit was made from
 
 - PR delivery: PR-C.
@@ -134,6 +136,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [ ] 4.6 RED then GREEN: an upload refused for other photos sends itself again, and lost access is offered before a conflict's choices.
 
 - [ ] 4.7 Follow the saved values whenever nothing is unsaved, at the same revision too.
+
+- [ ] 4.8 RED then GREEN: a conflict over the supplier names the operator's and the saved one, and keeps what was typed.
 
 ## 5. Sync specs and archive
 

@@ -165,8 +165,9 @@ function mergedRecord(unit: Unit, draft: SettingsDraft, saved: Held): Merged | n
   }
   // Another client's edit to the new record this side replaced counts too.
   const first = recordNamed(unit, base)
-  const replaced = first && first !== id ? recordOf(base, first) : undefined
-  const replacedNow = replaced && recordOf(saved, replaced.draft_id)
+  const left = first !== null && first !== id ? first : null
+  const replaced = left ? recordOf(base, left) : undefined
+  const replacedNow = left ? recordOf(saved, left) : undefined
   const record: Fields = {}
   const before: Fields = {}
   let clash = chosen.clash || !sameSaved(replaced?.value ?? null, replacedNow?.value ?? null)
@@ -382,6 +383,19 @@ function withSent(
 }
 
 /**
+ * `base` without the records a save retired. One the settings used can also have been dropped by
+ * another client, so that stays for the operator to decide.
+ */
+function withoutRetired(base: Held, saved: Held): Held {
+  const used = new Set([
+    ...recordsNamed('supplier', base),
+    ...recordsNamed('default_location', base),
+  ])
+  const drafts = base.drafts.filter(({ draft_id: id }) => used.has(id) || recordOf(saved, id))
+  return { ...base, drafts }
+}
+
+/**
  * The form once its own save of the settings is confirmed as `saved`. Only what it sent was seen:
  * the rest of a supplier can have been changed elsewhere since its base.
  */
@@ -402,7 +416,7 @@ export function afterSave(
 
   const withoutSent = (kept: SettingsDraft['kept']) => [...sent].reduce(without, kept)
 
-  const base = withSent(draft.base, change, asSent, saved)
+  const base = withSent(withoutRetired(draft.base, saved), change, asSent, saved)
   const own = mergeSaved(
     { ...draft, base, kept: withoutSent(draft.kept) },
     withSent(base, change, saved, saved),
