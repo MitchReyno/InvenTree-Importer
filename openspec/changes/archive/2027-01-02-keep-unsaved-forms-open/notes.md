@@ -74,3 +74,7 @@
   - Introduced, fixed: clearing what a lot was bought as was kept as unsaved work once its Part had one supplier part left.
   - Pre-existing, filed as #1946: another company picked for a proposed one. The round 16 entry missed that form.
   - The coordinator decided not to check every form here, because `edit-saved-values-one-way` owns the rule.
+- 2027-01-02T16:42:12+11:00 Review round 18 (Claude Opus 5.6, `3faf5ac84`): no findings. Merged as `3d79a412d` (#1907).
+- 2027-01-02T16:42:12+11:00 Open items at archive. All are pre-existing, and none loses or wrongly saves work that this change was to keep.
+  - `edit-saved-values-one-way` (#1937) owns how unsaved values are held: #1900, #1905, #1908, #1931 and #1946.
+  - \#1901, #1920, #1943 and #1947 stand alone. #1947 is the time budget of `RecordsStage.editing.test.tsx`.
