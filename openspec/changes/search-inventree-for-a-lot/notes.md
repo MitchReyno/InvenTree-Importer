@@ -25,3 +25,6 @@
   - The plan said nothing is stored. It now names the migration and both deltas.
   - "Retry" stayed after a group's location was changed elsewhere, and could only be refused. It is now hidden.
 - 2027-01-03T01:45:01+11:00 Impact check and attempts to break the fixes, before round 3. Both pickers that use `useReferenceMatches`, every reader of a match's tier and every maker of a `CataloguePart` were found by search. Tried: an ID that is also a held name, a number in a description, which still finds nothing, an IPN that is also an ID, and a virtual Part as the only match, where Enter does nothing.
+- 2027-01-03T02:07:47+11:00 Round 3, by Claude Opus 5.6 on 6100aadb8: nothing blocking, five others, all `Introduced`. Fixed here: a short IPN typed in another case wasn't found when the search failed, two of the pickers had no test that their form waits, and two statements in the docs. The fifth stays: a number typed also finds a location the batch holds by its path. Held categories work that way too, and the design now says so.
+- 2027-01-03T02:07:47+11:00 Main took migration 0136, so this change's is now 0137.
+- 2027-01-03T02:07:47+11:00 Impact check and attempts to break the fixes, before round 4: `coded` has one reader, and an empty text matches no Part without an IPN. The source change only adds rows for a whole IPN.

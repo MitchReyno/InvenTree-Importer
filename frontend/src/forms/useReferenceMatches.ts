@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CatalogueCoverageDto, CatalogueRecordDto } from '@invimport/contracts'
-import { rankReferences, type RankTier } from '#/capture/reference-rank'
+import { normalizeReferenceText, rankReferences, type RankTier } from '#/capture/reference-rank'
 import type { CatalogueCheck } from '#/catalogue/check'
 
 export type PickerSearch = (
@@ -157,7 +157,12 @@ export function useReferenceMatches({ input, candidates, status, search, check }
     const results = current?.results ?? []
     // A number typed for other kinds is an ID, and nothing else is offered in its place.
     const byId = /^\d+$/.test(query)
-    const coded = candidates.filter((record) => record.kind === 'part' && record.ipn === query)
+    const typed = normalizeReferenceText(query)
+    const coded = typed
+      ? candidates.filter(
+          (record) => record.kind === 'part' && normalizeReferenceText(record.ipn) === typed,
+        )
+      : []
     const others = [
       ...new Map([...coded, ...results].map((record) => [record.pk, record])).values(),
     ].filter(({ kind, pk }) => merged.has(pk) && !shown.has(pk) && (kind === 'part' || !byId))

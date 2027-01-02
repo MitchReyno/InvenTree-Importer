@@ -109,7 +109,7 @@ These tables live in a test's own database:
 | `fake_order_line`                       | A line create, a receipt (raises `received`)                                              | The order's deletion                                          | Line lists and reads, receipts, completing an order                    |
 | `fake_order_setting`                    | `setOrderSetting`, the mock's seed                                                        | Never                                                         | Settings reads, order and line creates, receipts                       |
 | `fake_supplier_pack`                    | `packSupplierPart`                                                                        | Never                                                         | Supplier part lists and reads, receipts, a stock create that names one |
-| `fake_virtual_part`                     | `makeVirtual`                                                                             | Never                                                         | Part detail reads, receipts                                            |
+| `fake_virtual_part`                     | `makeVirtual`                                                                             | Never                                                         | Part lists and detail reads, receipts                                  |
 
 ### The records `pnpm dev`'s mock starts with
 

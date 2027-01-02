@@ -8,10 +8,17 @@ import {
   categoryCatalogue,
 } from '#/components/capture/fixtures/category-catalogue'
 import { deferred } from '#/test/deferred'
-import { a, batch } from '#/test/operator-review'
+import { a, batch, partId } from '#/test/operator-review'
 import { picker, pickOption } from '#/test/picker'
 import { partA, readBatch } from '#/test/records-stage'
-import { observationOf, place, renderGaining, supplier, withRemapped } from '#/test/inventree-picks'
+import {
+  observationOf,
+  place,
+  renderGaining,
+  stockedPart,
+  supplier,
+  withRemapped,
+} from '#/test/inventree-picks'
 import { fixtureScope, render } from '#/test/render'
 import { CaptureEditor } from './CaptureEditor'
 
@@ -196,16 +203,31 @@ test('a chosen category is unsaved, and Save waits, until it is read', async () 
 })
 
 test.each([
-  ['Location selection', 'Shelf 2 (#51)', place('51', 'Shelf 2'), 'location', 'location'],
-  ['Supplier selection', 'Mouser (#700)', supplier('700', 'Mouser'), 'company', 'context'],
-] as const)('a lot waits for its %s to be read, then saves it alone', async (...given) => {
-  const [name, option, record, model, sent] = given
+  ['Location selection', 'Shelf 2 (#51)', place('51', 'Shelf 2'), 'location', 'location', a],
+  ['Supplier selection', 'Mouser (#700)', supplier('700', 'Mouser'), 'company', 'context', a],
+  ['Existing Part selection', 'Relay (#77)', stockedPart('77', 'Relay'), 'part', 'choice', partId],
+  [
+    "Location for this Part's lots",
+    'Bin (#52)',
+    place('52', 'Bin'),
+    'location',
+    'location',
+    partId,
+  ],
+] as const)('a form waits for its %s to be read, then saves it alone', async (...given) => {
+  const [name, option, record, model, sent, subject] = given
   const edit = vi.fn<Props['edit']>(async () => true)
   const onDirty = vi.fn()
   const reading = deferred<CaptureObservationDto>()
   const { user } = renderGaining(
     (shown) => (
-      <CaptureEditor batch={shown} selected={a} frozen={false} onDirty={onDirty} edit={edit} />
+      <CaptureEditor
+        batch={shown}
+        selected={subject}
+        frozen={false}
+        onDirty={onDirty}
+        edit={edit}
+      />
     ),
     { batch: batch as Snapshot, inventree: [record], read: () => reading.promise },
   )
@@ -220,9 +242,9 @@ test.each([
   const chosen = { mode: 'set', value: { observation_id, target_context_id, model, pk } }
   expect(edit.mock.calls.map(([change]) => change)).toEqual([
     {
-      kind: 'lot',
-      id: a,
-      [sent]: sent === 'location' ? chosen : expect.objectContaining({ supplier: chosen }),
+      kind: subject === a ? 'lot' : 'part',
+      id: subject,
+      [sent]: sent === 'context' ? expect.objectContaining({ supplier: chosen }) : chosen,
     },
   ])
 })

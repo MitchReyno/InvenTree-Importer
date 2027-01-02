@@ -21,7 +21,7 @@
 
 InvenTree matches records by fields this page doesn't get, such as a Part's MPN, a location's tags or a company's website. Ranking by what is shown would drop them. They are listed after those whose own text matches, and before near spellings InvenTree didn't find.
 
-A number typed for anything but a Part still finds only its ID and names that hold it, so no other record takes the place of an ID. The record with that ID leads any other whose name or IPN is the number.
+A number typed for anything but a Part still finds only its ID and names that hold it, and a location the batch holds by its path, as a held category is. So no record found by something not shown takes the place of an ID. The record with that ID leads any other whose name or IPN is the number.
 
 ### D3. What tells records of one name apart
 
@@ -39,9 +39,9 @@ An evidence group saves its location as soon as it is chosen. From the pick unti
 
 One stored field gains a model:
 
-| Field                                    | Meaning                         | Set by                              | Cleared by                               | Read by                    | Invariant                                        |
-| ---------------------------------------- | ------------------------------- | ----------------------------------- | ---------------------------------------- | -------------------------- | ------------------------------------------------ |
-| `capture_observation.path` of a location | Its path in InvenTree when read | The read that makes the observation | Never; a later read is a new observation | Pickers' labels and search | Shown only, and never compared with a later read |
+| Field                                    | Meaning                         | Set by                              | Cleared by                               | Read by                    | Invariant                                   |
+| ---------------------------------------- | ------------------------------- | ----------------------------------- | ---------------------------------------- | -------------------------- | ------------------------------------------- |
+| `capture_observation.path` of a location | Its path in InvenTree when read | The read that makes the observation | Never; a later read is a new observation | Pickers' labels and search | Shown only, and it never makes a plan stale |
 
 ## Verification strategy
 
