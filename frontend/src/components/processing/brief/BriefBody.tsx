@@ -1,10 +1,9 @@
-import { useEffectEvent, useLayoutEffect, useRef } from 'react'
 import styled from 'styled-components'
 import type { SessionHistoryBriefDto } from '@invimport/contracts'
-import { Button } from '#/components/ui'
 import type { Standing } from '#/queries/standing'
 import { color, space } from '#/theme/generated/tokens'
 import { BriefContent } from './BriefContent'
+import { RetryButton } from './RetryButton'
 
 /** An opened brief: its entries once read, a failed read with its retry, or the read under way. */
 export function BriefBody({
@@ -39,40 +38,6 @@ export function BriefBody({
       )}
       {brief && <BriefContent item={brief} />}
     </>
-  )
-}
-
-function RetryButton({
-  retrying,
-  retry,
-  onGone,
-}: {
-  retrying: boolean
-  retry: () => void
-  onGone: () => void
-}) {
-  const button = useRef<HTMLButtonElement>(null)
-  const gone = useEffectEvent(onGone)
-  // Run just before the button leaves the page, whichever read took it away.
-  useLayoutEffect(() => {
-    const shown = button.current
-
-    return () => {
-      if (shown && document.activeElement === shown) {
-        gone()
-      }
-    }
-  }, [])
-
-  return (
-    <Button
-      ref={button}
-      size="sm"
-      aria-disabled={retrying || undefined}
-      onClick={retrying ? undefined : retry}
-    >
-      {retrying ? 'Trying again…' : 'Try again'}
-    </Button>
   )
 }
 

@@ -93,6 +93,13 @@ export function catalogueClient(
         }),
       ),
 
+    categoryMappings: (id: string, category_pk: string) =>
+      successfulData(
+        client.GET('/api/v1/batches/{id}/categories/{category_pk}/mappings', {
+          params: { path: { id, category_pk } },
+        }),
+      ),
+
     /** Settings pickers, outside any batch. */
     searchAll: (model: CatalogueModelDto, q: string, signal?: AbortSignal) =>
       successfulData(

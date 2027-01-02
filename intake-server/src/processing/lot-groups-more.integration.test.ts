@@ -2,7 +2,12 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
-import type { AgentSessionListDto, SessionHistoryDto } from '@invimport/contracts'
+import {
+  validate,
+  type AgentSessionListDto,
+  type ProcessingSnapshotDto,
+  type SessionHistoryDto,
+} from '@invimport/contracts'
 
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { selectSessionsAwaitingSlot } from '#/agents/session/session-starts.repository.ts'
@@ -839,6 +844,26 @@ describe('lot-groups', () => {
       openings[1].length > 0 && !openings[1].includes(departed.lot_id),
       JSON.stringify(openings),
     )
+  })
+
+  test('the Processing read says which lot Match took out of a running group', async (t) => {
+    const batch = await groupBatch(t, { research: 3, images: 3 })
+    const { fixture, batchId } = batch
+    const [left, ...others] = await stageJobs(fixture, batchId, 'research')
+    const stays = others.find((job) => job.attempt_id === left.attempt_id)!
+    await running(fixture, left.attempt_id!)
+    await transaction(fixture.writer.pool, (client) => finishLotWork(client, left.job_id))
+
+    const read = await fixture.http(`/batches/${batchId}/processing`)
+    validate('ProcessingSnapshot', read.value)
+    const jobs = new Map((read.value as ProcessingSnapshotDto).jobs.map((job) => [job.id, job]))
+    // Both still read with the group's running session; only the standing tells them apart.
+    for (const { job_id } of [left, stays]) {
+      assert.strictEqual(jobs.get(job_id)?.session_state, 'running')
+      assert.strictEqual(jobs.get(job_id)?.attempt_id, left.attempt_id)
+    }
+    assert.strictEqual(jobs.get(left.job_id)?.continuation?.lot?.standing, 'departed')
+    assert.isUndefined(jobs.get(stays.job_id)?.continuation?.lot)
   })
 
   test('a parked unfinished member can be cancelled independently of its finished group turn', async (t) => {

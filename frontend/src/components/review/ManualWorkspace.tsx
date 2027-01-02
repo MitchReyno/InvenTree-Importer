@@ -3,6 +3,7 @@ import { Banner, Paragraph, Heading, VisuallyHidden, Button, ReadState } from '#
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
+import { usePushedSnapshot } from '#/processing/live-progress'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { answerReadIn } from '#/changes/answer-due'
 import type { OrderChoices } from '#/changes/order-choices'
@@ -174,6 +175,10 @@ export function ManualWorkspace({
     restored: restoredProcessing,
     current: (read) => read.capture_revision === batch.revision,
   })
+  const shownProcessing = usePushedSnapshot(
+    processingFresh.data,
+    processingFresh.standing !== 'unavailable',
+  )
   const fieldQuestions = useFieldQuestions(processing, batch.id, stage === 'review')
   const restoredWorkspace = useRestoredSnapshot('review-workspace', batch.id)
   const workspaceKey = serverQueryKey(scope, 'manual', batch.id)
@@ -513,7 +518,7 @@ export function ManualWorkspace({
         media={mediaQuery.data}
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
-        processing={processingFresh.data}
+        processing={shownProcessing}
         agentLinesCurrent={processingFresh.displayCurrent}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}

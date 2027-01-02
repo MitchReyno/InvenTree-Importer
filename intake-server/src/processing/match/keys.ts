@@ -236,6 +236,20 @@ export function operatorLot(lot: Lot) {
   return !lot.retired && lot.origin !== 'agent' && !lot.evidence_observation_ids.length
 }
 
+/** The InvenTree Part a lot is on in Capture, in this target context; none for a draft or none. */
+export function selectedPartPk(
+  snapshot: CaptureSnapshotDto,
+  lot: Pick<CaptureSnapshotDto['lots'][number], 'part_subject_id'> | undefined,
+  targetContextId: string,
+): string | undefined {
+  const choice = snapshot.parts.find(({ id }) => id === lot?.part_subject_id)?.choice
+  return choice?.mode === 'set' &&
+    choice.value.model === 'part' &&
+    choice.value.target_context_id === targetContextId
+    ? choice.value.pk
+    : undefined
+}
+
 function companyDraftName(snapshot: CaptureSnapshotDto, draftId: string) {
   const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === draftId)
   return draft?.kind === 'manufacturer'

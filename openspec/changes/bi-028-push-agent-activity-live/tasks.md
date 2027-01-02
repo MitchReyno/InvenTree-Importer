@@ -448,7 +448,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] 8.1 RED: progress projection, bound, failure, rollback and frame-order tests; parity between the HTTP `latest_status.seq` and the progress frame's sequence.
 
 - [ ] 8.2 GREEN: outbox references on events, `live/progress.ts`, the summarizer, and route ordering.
-  - [ ] 8.2.1 Status lines for every subscribed stream.
+  - [x] 8.2.1 Status lines for every subscribed stream (PR-C1).
   - [ ] 8.2.2 Transcript summaries for each subscribed stream, eight per window in total.
 
 - [ ] 8.3 Regenerate contracts; confirm progress frames and HTTP reads agree on the status sequence.
@@ -492,6 +492,8 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] 9.1 RED: a matching-but-misattributed progress and `changed` pair (its batch differs from the stream's `ready` binding) rejected before publishing; store, buffering (mismatch, orphan, reset, overflow), completeness (zero frames, partial overflow, against a rolled-back pre-progress `/3` PR-B server, keeping `/3` → `/2` as a separate fail-closed `1002` test), staged-publication ordering, failed-reader recovery (Capture and the global Agents list), ordering, display-rule, status-plus-cancellation (including a failed re-read), tail watermark (failure, burst over one page), renderer and command-gate tests.
 
 - [ ] 9.2 GREEN: overlay store, buffering, hooks, renderer adoption and `status` narrowing.
+  - [x] 9.2.1 Status lines: store, buffering, every display and `status` narrowing (PR-C2).
+  - [ ] 9.2.2 Transcript entries, and older entries by `min_sort` (PR-C3).
 
 - [ ] 9.3 A discarded-progress status window with a row below the newest-page boundary fences a loaded older page and an in-flight Load older. With a covered status-only window, an unclassified key's command proof is still cleared and its effectful fetcher is not refetched; and a status-only window with progress delivered and with progress discarded moves no command cutoff either way.
 
@@ -506,9 +508,9 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [x] PR-B2: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#369](https://github.com/MitchReyno/InvenTree-Importer/pull/369).
 - [x] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#376](https://github.com/MitchReyno/InvenTree-Importer/pull/376).
 - [x] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#1763](https://github.com/MitchReyno/InvenTree-Importer/pull/1763).
-- [ ] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 
 Keep `notes.md` current. Update BI-028's status in `.openspec.yaml` as PRs land; it is Done only after PR-A, PR-B1 to PR-B5 and PR-C are merged and accepted. Before syncing or archiving, run `pnpm openspec:overlap --change bi-028-push-agent-activity-live` and update the `live-updates` Purpose by hand to mention display-only progress.

@@ -14,6 +14,8 @@ import { useRetainedPollInterval, useUpdateHealth, WriteGateContext } from '#/co
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads } from '#/queries/fresh-reads'
+import { useReadAfterHint } from '#/queries/useReadAfterHint'
+import { usePushedLines } from '#/processing/live-progress'
 import { useProviderStatus, type ProviderStatusState } from '#/components/agents/useProviderStatus'
 
 class Socket {
@@ -440,7 +442,7 @@ describe('protocol /3 frames are checked against the ready binding', () => {
     view.unmount()
   })
 
-  test('valid progress is discarded, and a status-only window refetches no batch content', async () => {
+  test('a status-only window refetches no batch content, with its progress or before it', async () => {
     const { socket, read, view } = setup()
     act(() => {
       socket.onopen?.()
@@ -1705,5 +1707,123 @@ describe('relevance-scoped reconciliation', () => {
       stop()
     }
     view.unmount()
+  })
+})
+
+describe('pushed status lines', () => {
+  const statusKey = serverQueryKey(fixtureScope, 'processing', batch, 'status', '4')
+  const transcriptKey = serverQueryKey(
+    fixtureScope,
+    'processing',
+    batch,
+    'history',
+    'job',
+    'newest',
+  )
+
+  /** A page with Capture's status read and an open transcript, connected at sequence 1. */
+  async function connected(statusRead = vi.fn(async () => 'Statuses')) {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', Socket)
+    const client = createServerQueryClient()
+    const transcriptRead = vi.fn(async () => 'Transcript')
+    /** What each render saw: the pushed line, and whether the status read was current then. */
+    const seen: [string | undefined, boolean][] = []
+
+    function Probe() {
+      useQuery({
+        queryKey: statusKey,
+        queryFn: freshReads(client).track(statusKey, () => statusRead()),
+      })
+      useQuery({ queryKey: transcriptKey, queryFn: transcriptRead })
+      const text = usePushedLines().get(session)?.text
+      seen.push([text, useReadAfterHint(statusKey, 'shown')])
+      return <output aria-label="Pushed line">{text}</output>
+    }
+
+    const view = render(
+      <ServerStateProvider scope={fixtureScope} client={client}>
+        <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
+          <Probe />
+        </LiveUpdates>
+      </ServerStateProvider>,
+    )
+    const socket = Socket.instances[0]
+    act(() => {
+      socket.onopen?.()
+      socket.frame(readyFrame())
+    })
+    await settleFrames()
+    statusRead.mockClear()
+    transcriptRead.mockClear()
+    return { client, seen, socket, statusRead, transcriptRead, view }
+  }
+
+  const pushed = () => screen.getByLabelText('Pushed line')
+
+  const covered = { progress_count: 1, status_covered: true }
+
+  test('a line shows once its window arrives, with no read but the transcript’s', async () => {
+    const { socket, statusRead, transcriptRead } = await connected()
+    act(() => socket.frame(progressFrame('2')))
+    await settleFrames()
+    expect(pushed()).toBeEmptyDOMElement()
+
+    act(() => socket.frame(changedFrame('2', covered)))
+    await settleFrames()
+    expect(pushed()).toHaveTextContent('Reading the label')
+    expect(statusRead).not.toHaveBeenCalled()
+    expect(transcriptRead).toHaveBeenCalledTimes(1)
+  })
+
+  test.each<[string, Record<string, unknown>]>([
+    ['left a session out', { progress_count: 1, status_covered: false }],
+    ['sent more frames than arrived', { progress_count: 2, status_covered: true }],
+    ['also changed a session', { ...covered, topics: ['sessions', 'status'] }],
+  ])('a window that %s reads the statuses again', async (_case, window) => {
+    const { seen, socket, statusRead } = await connected()
+    seen.length = 0
+    act(() => socket.frame(progressFrame('2')))
+    act(() => socket.frame(changedFrame('2', window)))
+
+    // The line never shows over a read its own window made stale as if that were current.
+    expect(seen.filter(([text, current]) => text !== undefined && current)).toEqual([])
+    await settleFrames()
+    expect(statusRead).toHaveBeenCalledTimes(1)
+    expect(seen.at(-1)).toEqual(['Reading the label', true])
+  })
+
+  test('a status read that failed is read again, since no pushed line can stand in for it', async () => {
+    const statusRead = vi.fn(async () => 'Statuses')
+    const { client, socket } = await connected(statusRead)
+    statusRead.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => {
+      await client.refetchQueries({ queryKey: statusKey })
+    })
+    statusRead.mockClear()
+    act(() => socket.frame(progressFrame('2')))
+    act(() => socket.frame(changedFrame('2', covered)))
+    await settleFrames()
+
+    expect(statusRead).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(statusKey)?.status).toBe('success')
+  })
+
+  test.each<[string, (socket: Socket) => void]>([
+    ['a new ready', (socket) => socket.frame({ ...readyFrame(), cursors: [] })],
+    [
+      'a reset',
+      (socket) => socket.frame(changedFrame('3', { reset: true, topics: [...LIVE_TOPICS] })),
+    ],
+    ['a lost connection', (socket) => socket.onclose?.({ code: 1012 })],
+    ['an invalid frame', (socket) => socket.frame({ type: 'from a later server' })],
+  ])('%s takes the pushed lines away', async (_case, end) => {
+    const { socket } = await connected()
+    act(() => socket.frame(progressFrame('2')))
+    act(() => socket.frame(changedFrame('2', covered)))
+    expect(pushed()).toHaveTextContent('Reading the label')
+
+    act(() => end(socket))
+    expect(pushed()).toBeEmptyDOMElement()
   })
 })

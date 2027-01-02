@@ -2,6 +2,7 @@ import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { sessionPageHref } from '#/navigation/batch-route'
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
+import { pushLine } from '#/test/pushed-line'
 import {
   clearPending,
   editPending,
@@ -993,4 +994,29 @@ test('a group’s page lists its sessions’ answered questions from every lot, 
   const answered = await screen.findByRole('region', { name: 'Answered' })
   expect(answered).toHaveTextContent('Is Packet B a reel?')
   expect(answered).not.toHaveTextContent('Is Packet B new?')
+})
+
+test('a pushed status line shows on a session row read from the batch alone', async () => {
+  const cache = createServerQueryClient()
+  const running = { ...snapshot.jobs[0], state: 'running', session_state: 'running' }
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue({ ...snapshot, jobs: [running] }),
+  }
+  render(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace
+        batch={batch}
+        client={client as ProcessingClient}
+        view="examine"
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  await screen.findByRole('button', { name: /^Open session: Examine/ })
+
+  pushLine(cache, attemptId, '5', 'Counting the reels')
+  expect(screen.getByText('Counting the reels')).toBeVisible()
 })

@@ -866,3 +866,51 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A brief's retry moved focus although another media change had kept its button.
     - Adversarial pass: a range newer and older than a page with nothing older, and one landing after the next page; a retry overtaken, failing and succeeding.
   - Round 3 (`4168dfa0f`, round 2's fixes alone): one minor, introduced. A brief's retry button could go later, with a follow-up read, and take focus with it. It was the third finding about when that button goes, so focus now moves as the button leaves the page, whichever read took it away, and the card no longer predicts it.
+  - Round 4 (`018f453a9`, round 3's fix alone): one nitpick, introduced. `RetryButton` should have its own file; PR-C2 moves it, as it opens that folder's checks anyway. Merged as #1945 (`4e21dbdf0`).
+
+## PR-C
+
+- PR-C is three pull requests: PR-C1 sends status lines, PR-C2 shows them, and PR-C3 adds the other transcript entries on both sides. Status lines are most of what an operator watches and need no change to how the agent tools record their events; the other entries do (task 8's outbox references).
+- PR-C1 decisions:
+  - The window's own `session_status` events name the rows, so progress needs no other record. Its payloads are read only for that kind (`selectEventWindow`).
+  - Two reads, one of each owner's tables, in place of one joined read: the lines by place, and which of the sessions are the batch's. A session of another batch, a missing row or an unreadable name leaves the window uncovered, and the other lines still go.
+  - A row was validated when written, so its frame needs no check of its own beyond the one every frame gets.
+  - A failed read fails the pass, as any other statement of it does, and the browser falls back to reading.
+  - Today's pages accept a `progress` frame and drop it, without moving their cursor, so the server can ship first and the client level stays.
+  - Cost on a local PostgreSQL: 2.4 ms for a pass with nothing new, and 31 ms for the largest window there can be, 128 status lines. The pass has 5 s.
+  - Impact check: searched every caller of `selectEventWindow`, `passFrames` and `liveProjection`, and every reader of `progress` frames. Adversarial pass: two sessions in one window; lines out of order and at one time; a line named twice over two passes; sequences past the safe integer range; a batch moved out of the subscription; more sessions than a window may name; a reset; an event from before lines were named.
+  - PR-C1 round 1 (`5b6ec5ff7`): one blocking, introduced. A damaged status event failed the pass, and each reconnect would have met it again. Bytes that don't parse, and a sequence past PostgreSQL's `bigint`, now leave the window uncovered like any other name that can't be used.
+    - Adversarial pass: truncated bytes, `null`, a list, a number, and the largest sequence there is and the one after it.
+  - PR-C1 round 2 (`a8f47a234`, round 1's fix alone): one minor, introduced. A skipped status event left no trace. A window that lacks an announced line is now logged, once for each batch until a window has them all (`live_status_left_out`).
+    - Adversarial pass: a window of damaged events alone; several sockets meeting the same event; more sessions than the cap, which is no damage and isn't logged.
+  - PR-C1 round 3 (`f280bbdb2`, round 2's fix alone): one minor, introduced, filed as #1958 (Low). A page reconnecting from an older position logs a missing line again.
+  - CI on `f280bbdb2` failed once in `session-worker-main.functional.test.ts`, which this change doesn't touch. Filed as #1959 (Low, pre-existing).
+  - Merged as #1955 (`0c31b2a56`).
+- PR-C2 decisions:
+  - **Departure: a pushed line stays while its read is being read again, marked as updating.** The plan hid it. With pushed lines no longer refetching, a read's own line can be many lines old, so hiding would show that old line, or nothing, each time an agent records anything. The line is never shown as current meanwhile, and a failed read or an ended session still removes it.
+  - **Departure: no sequence floor.** Every event that clears pushed lines also makes every read stale as a boundary, so an older line already shows as updating until a read started after it lands.
+  - **Departure: no 64 KiB limit on waiting frames.** At most 16 wait, and the contract bounds each one.
+  - Whether a read failed or paused is decided once for a window, before anything is stamped or cancelled. Such a read is read again as if the lines hadn't been pushed.
+  - Capture's status read is classed with the other reads that show status lines. What makes it stale is unchanged when lines aren't pushed.
+  - `min_sort` is not used yet: a transcript is still read again on every status window, and its older entries follow in PR-C3.
+  - Impact check: searched every reader of `latest_status` and every caller of `relevanceOf`, `LiveSignal`, `retainedJobsSource`, `subjectStatuses` and `mergedRows`. Recent activity's agent note still comes from its own read, which each status window refetches. No command reads a status line.
+  - Adversarial pass: a line before its window; a window with one frame missing, one too many, or another position; a status line and a session change in one window; a failed and a paused read; a new `ready`, a reset, a lost connection and an invalid frame; a finished, stopping, cancelled and replaced attempt; a session's first line; a line from a server that sends no sequence; sequences of different lengths and past the safe integer range; a row on a later page that can't be read.
+  - Event order is covered by a seeded test through the real `LiveUpdates` (`LiveUpdates.pushed-lines.test.tsx`), with lines, session changes, lost progress, slow and failed reads, resets and reconnects. It fails when a window is wrongly taken as complete, when an older pushed line beats a newer read, and when lines aren't published.
+  - PR-C2 round 1 (`a521c4f31`): two blocking, one introduced and one pre-existing, and one minor, introduced. All fixed.
+    - The overlay had its own rule for which sessions could show a pushed line, and it was stricter than the displays'. A lot awaiting a new photo's preparation reads as `superseded` while its session goes on, so its pushed line was refused although its window no longer caused a read. **Departure: the overlay has no such rule.** It gives the row a read made now would return.
+    - Pre-existing: Capture and Review went on showing a session's line on a lot cancelled out of a group that continued. `subjectStatuses` leaves cancelled jobs out.
+    - Capture kept a line when its refresh outlasted its deadline. It now follows the read's standing, as the other displays do.
+    - Impact check: searched every display of `latest_status` and how each leaves ended sessions out. The session lists and the drawer show an ended session's last line on purpose, as history. The header lists sessions that hold or wait for a slot.
+    - Adversarial pass: a cancelled lot with a running peer; a lot superseded by a new photo; a stopping session that posts once more; a finished session; a refresh that never lands.
+  - PR-C2 round 2 (`82f59e135`, round 1's fixes alone): one blocking and one minor, both gaps that were there before and that this change reached further into. Both fixed.
+    - A lot that Match takes out of a group reads as `superseded`, like one awaiting a photo, and showed the group's line. This is the same class as round 1's: which session lines a lot shows. The rule is now one test in `subjectStatuses`: the session must still work on the lot, which the read's `continuation.lot.standing` says. The job's state can't tell the two apart.
+    - That standing was missing while the session ran, which is the case that matters. The fix's first version (`6dfceb23c`) tested against a fixture the server never sends, and would have changed nothing. My check before its review found it. The server now reports a lot that left a running group (`besideRunningGroup`). Other readers of the standing gain by it: the inbox already refuses such a lot's messages, and the page now says why.
+    - A new capture revision brought back a line hidden by a deadline. `keepPrevious: 'unless-failed'` now counts a passed deadline as a failure.
+    - Impact check: searched every use of `standing`, `subjectStatuses` and `unless-failed`; Capture's status read is the only user of the last. The header and session lists have a row for each session, not each lot, so a departed lot can't borrow a line there.
+    - Adversarial pass: a cancelled, a skipped and a waiting lot in one group with a line pushed to all; a held lot, whose session goes on and will return to it; a batch-level lead, which has no lot standing; a stalled refresh, then a new revision.
+  - PR-C2 round 3 (`a489502db`, round 2's fixes alone): one blocking, pre-existing, fixed. After the last lot leaves a group, its attempt is superseded while the worker has yet to settle the turn. The read then calls the session history, with no standing, and the lot went on showing its line.
+    - Three rounds found one class: whose line a lot shows. The rule is now one function, `sessionWorksOn`, and its test walks every session state, continuation, standing and job state against the written rule, so a case can't be missed by not being thought of.
+    - Impact check: `sessionWorksOn` has one caller, `subjectStatuses`, used by Capture and Review. The header leaves superseded and cancelled attempts out by their own state. Session rows show an ended session's line as history.
+    - Adversarial pass: the walk above; a read from a server that sends no continuation, which keeps the earlier rule.
+  - PR-C2 round 4 (`4eb80f3c2`, round 3's fix alone): one blocking, pre-existing, fixed. Asked for every state still wrong, it found one: a session that only a fresh one can replace, as after its sign-in expires. `sessionWorksOn` leaves those out.
+    - Checked each continuation action against the server's table (`BY_STATE` and `decideContinuation`): `message`, `queued`, `running` and `none` are the same session going on, now or once something clears. `fresh`, `replaced` and `history` are not.

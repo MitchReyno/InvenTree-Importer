@@ -169,12 +169,17 @@ export function unavailable(error: unknown): MatchUnavailable {
   return { kind: 'unavailable', reason: 'transport' }
 }
 
-export function requirePk(value: string) {
-  const valid =
+/** Whether a text is an ID InvenTree can have. */
+export function isPk(value: string) {
+  return (
     typeof value === 'string' &&
     new RegExp(PositivePk.pattern!).test(value) &&
     BigInt(value) <= MAX_PK
-  if (!valid) {
+  )
+}
+
+export function requirePk(value: string) {
+  if (!isPk(value)) {
     throw new Error('read_operation_refused')
   }
 }

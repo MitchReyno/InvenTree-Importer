@@ -5,8 +5,8 @@ import type { QueryKey } from '@tanstack/react-query'
  * Which live signals make a cached read stale, per query family. A frame yields two relevance
  * sets: command relevance moves the cutoffs commands wait on, and display relevance the cutoff
  * displays show as updating against. They differ only for `status`, which changes no command
- * input. Until progress frames are delivered, a `status` topic counts as `sessions` for the display
- * of reads that show status text (`SHOWS_STATUS`).
+ * input. For the display of reads that show status text (`SHOWS_STATUS`), a `status` topic counts as
+ * `sessions`, unless the frame's progress already gave the page every line.
  */
 export const QUERY_FAMILIES = [
   'agent-batch-names',
@@ -21,6 +21,7 @@ export const QUERY_FAMILIES = [
   'bought-as',
   'capture',
   'catalogue-candidates',
+  'category-mappings',
   'existing-part',
   'header-connection',
   'header-connection-recovery',
@@ -70,6 +71,7 @@ const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
   'bought-as': 'target-catalogue',
   capture: 'batch',
   'catalogue-candidates': 'target-catalogue',
+  'category-mappings': 'target-catalogue',
   'existing-part': 'target-catalogue',
   'header-connection': 'scope-only',
   // The forced connection probe, which the server treats as a command.
@@ -83,7 +85,7 @@ const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
   'operator-review': 'batch',
   'preparation-issues': 'batch',
   'preparation-tree': 'scope-summary',
-  // Refined per key below: status lines, transcripts and activity follow status traffic.
+  // Refined per key below: transcripts and activity follow status traffic.
   processing: 'batch-sessions',
   'processing-images': 'batch-sessions',
   // A forced provider check.
@@ -100,8 +102,8 @@ const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
 
 /**
  * Families whose session-affected reads also show status lines (Processing's job rows, the session
- * list, the header pill). Until progress frames are delivered, status traffic makes them stale for
- * display as a session change would; it never moves their command cutoff.
+ * list, the header pill). Status traffic makes them stale for display as a session change would,
+ * unless its lines were pushed; it never moves their command cutoff.
  */
 const SHOWS_STATUS: ReadonlySet<string> = new Set(['processing', 'agent-sessions', 'header-work'])
 
@@ -113,7 +115,13 @@ const BATCH_CONTENT: readonly LiveTopic[] = ['capture', 'media', 'processing', '
  * `agent_settings` names no batch, and any read may depend on the settings.
  */
 export type LiveSignal =
-  | { kind: 'changed'; batchId: string; topics: readonly LiveTopic[] }
+  | {
+      kind: 'changed'
+      batchId: string
+      topics: readonly LiveTopic[]
+      /** The page has every status line the frame announces, so showing them needs no read. */
+      statusPushed?: boolean
+    }
   | { kind: 'agent_settings' }
   | { kind: 'boundary' }
 
@@ -157,8 +165,11 @@ export function classifyKey(queryKey: QueryKey): ClassifiedKey | undefined {
     return undefined
   }
   const relevanceClass = refinedClass(family, rest)
-  // Processing's own snapshot shows job status lines; its sub-reads are classified apart.
-  const showsStatus = SHOWS_STATUS.has(family) && (family !== 'processing' || rest.length === 1)
+  // Processing's own snapshot and Capture's copy of it show job status lines; its other
+  // sub-reads are classified apart.
+  const showsStatus =
+    SHOWS_STATUS.has(family) &&
+    (family !== 'processing' || rest.length === 1 || rest[1] === 'status')
   return { family, relevanceClass, batchId: batchOf(family, relevanceClass, rest), showsStatus }
 }
 
@@ -173,7 +184,7 @@ function refinedClass(family: string, rest: string[]): RelevanceClass | undefine
   }
   if (family === 'processing') {
     const [, part, , view] = rest
-    if (part === 'status' || part === 'activity') {
+    if (part === 'activity') {
       return 'batch-status'
     }
     // A job's mounted transcript pages; its earlier-attempts list is a session read.
@@ -248,7 +259,7 @@ export function relevanceOf(queryKey: QueryKey, signal: LiveSignal): Relevance {
   const displayTopics =
     key.relevanceClass === 'batch-status'
       ? new Set(signal.topics)
-      : key.showsStatus
+      : key.showsStatus && !signal.statusPushed
         ? new Set(
             signal.topics.map((topic): LiveTopic => (topic === 'status' ? 'sessions' : topic)),
           )

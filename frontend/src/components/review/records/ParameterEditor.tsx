@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   isDraftReference,
   referenceKey,
@@ -6,14 +7,16 @@ import {
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
-import { linkChoices, templateChoices } from '#/records/catalogue-drafts'
+import { existingPk, linkChoices, templateChoices } from '#/records/catalogue-drafts'
 import { Button } from '#/components/ui'
-import { ChoicePicker, Input, Label } from '#/forms'
+import { Input, Label } from '#/forms'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { FieldChanged } from '#/components/capture/FieldChanged'
+import { MappingPicker } from '#/components/capture/MappingPicker'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { SaveRow, sendNoted, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
+import { useReadCount } from '#/capture/useReadCount'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
 
@@ -154,6 +157,8 @@ export function NewParameter({
       return added !== undefined && wanted !== undefined && sameValue(added, wanted)
     },
   )
+  const [readingTemplate, setReadingTemplate] = useState(false)
+  const onReading = useReadCount(setReading)
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   const used = new Set(spec.parameters.map((item) => referenceKey(item.template)))
   const templates = templateChoices(batch).filter(
@@ -201,20 +206,30 @@ export function NewParameter({
         )}
         value={draft.template}
         disabled={disabled || busy}
-        onReading={setReading}
+        onReading={(now) => {
+          setReadingTemplate(now)
+          onReading(now)
+        }}
         onChange={(value) => setDraft({ template: value, mapping: '', value: draft.value })}
       />
       {template && (
         <>
-          <ChoicePicker
+          <MappingPicker
+            key={`${existingPk(spec.category)}:${existingPk(template.reference)}`}
+            batch={batch}
+            category={existingPk(spec.category)}
+            template={existingPk(template.reference)}
             label="Mapping in this category"
             clearable
-            noun="mappings"
             placeholder="Choose a mapping…"
             choices={mappings.map(({ value, label }) => ({ value, label }))}
             value={draft.mapping}
-            disabled={disabled || busy || reading}
-            onChange={(value) => setDraft({ ...draft, mapping: value })}
+            disabled={disabled || busy || readingTemplate}
+            onReading={onReading}
+            onChange={(value) =>
+              // A read can end after another template is chosen.
+              amend((now) => (now.template === draft.template ? { ...now, mapping: value } : now))
+            }
           />
           <Label>
             Value
@@ -222,6 +237,7 @@ export function NewParameter({
               value={draft.value}
               maxLength={256}
               disabled={disabled || busy}
+              // TODO(#1968): drops a mapping read since this was drawn.
               onChange={(event) => setDraft({ ...draft, value: event.target.value })}
             />
           </Label>

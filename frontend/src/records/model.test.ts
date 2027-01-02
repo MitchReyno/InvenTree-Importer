@@ -211,6 +211,17 @@ describe('what a batch has observed', () => {
     expect(pks(mappingsFor(batch, '81', '201'))).toEqual(['301'])
     expect(mappingsFor(batch, '82', '201')).toEqual([])
     expect(mappingsFor(batch, '81', '202')).toEqual([])
+
+    // InvenTree has since given the mapping another template.
+    const [before] = mappingsFor(batch, '81', '201')
+    const since = {
+      ...before,
+      id: id(99),
+      mapping: { kind: 'category_parameter' as const, category_id: '81', template_id: '202' },
+    }
+    const reread = { ...batch, observations: [...batch.observations, since] }
+    expect(mappingsFor(reread, '81', '201')).toEqual([])
+    expect(mappingsFor(reread, '81', '202')).toEqual([since])
   })
 
   it('leaves out one read without its details', () => {

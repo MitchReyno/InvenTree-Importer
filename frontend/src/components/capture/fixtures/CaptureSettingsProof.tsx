@@ -116,6 +116,11 @@ const searchAll = async (model: CatalogueModelDto, q: string) => ({
 const catalogue = {
   candidates: (_id: string, model: CatalogueModelDto) => candidatesAll(model),
   search: (_id: string, model: CatalogueModelDto, q: string) => searchAll(model, q),
+  categoryMappings: async (_id: string, category_pk: string) => ({
+    target_context_id: scope.targetContextId,
+    category_pk,
+    mappings: [],
+  }),
   candidatesAll,
   searchAll,
 } as CatalogueClient
