@@ -105,6 +105,9 @@ describe('progress.service', () => {
       ['it names another batch', event({ batch_id: OTHER_BATCH, session_id: B, seq: '3' })],
       ['it names no row, as before lines were named', event({})],
       ['its name is not one', event({ batch_id: BATCH, session_id: 'x', seq: '3' })],
+      ['its place is past any row', announces({ session: B, seq: '9999999999999999999' })],
+      ['its bytes are damaged', { kind: 'session_status', payload: Buffer.from('{"batch_id":') }],
+      ['its bytes say nothing', event(null)],
     ]
     for (const [name, broken, own] of cases) {
       const stored = [line, { session: B, seq: '3' }]

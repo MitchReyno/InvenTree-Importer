@@ -30,9 +30,21 @@ export const NO_PROGRESS: WindowProgress = { sessions: [], statusCovered: false 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SEQUENCE = /^[1-9][0-9]{0,18}$/
 
+/** PostgreSQL's largest `bigint`, which a query refuses to go past. */
+const MAX_SEQUENCE = 2n ** 63n - 1n
+
+/** What an event's bytes say, or null for bytes that say nothing readable. */
+function namedBy(payload: Buffer | null) {
+  try {
+    return payload && (JSON.parse(payload.toString('utf8')) as Record<string, unknown> | null)
+  } catch {
+    return null
+  }
+}
+
 /** The row a status event names, or null when it names none this batch could have written. */
 function statusRef(payload: Buffer | null, batchId: string): StatusRef | null {
-  const named = payload && (JSON.parse(payload.toString('utf8')) as Record<string, unknown>)
+  const named = namedBy(payload)
   const sessionId = named?.session_id
   const seq = named?.seq
   const readable =
@@ -40,7 +52,8 @@ function statusRef(payload: Buffer | null, batchId: string): StatusRef | null {
     typeof sessionId === 'string' &&
     UUID.test(sessionId) &&
     typeof seq === 'string' &&
-    SEQUENCE.test(seq)
+    SEQUENCE.test(seq) &&
+    BigInt(seq) <= MAX_SEQUENCE
 
   return readable ? { sessionId, seq } : null
 }
