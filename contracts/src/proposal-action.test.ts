@@ -22,7 +22,7 @@ describe('proposalAction', () => {
       },
     )
     assert.strictEqual(identity({ mpn: 'HEF4016BP', confidence: 'low' }).did, 'suggested')
-    assert.strictEqual(identity({ mpn: 'HEF4016BP', confidence: 'medium' }).did, 'identified')
+    assert.strictEqual(identity({ mpn: 'HEF4016BP', confidence: 'medium' }).did, 'suggested')
     assert.strictEqual(
       identity({ description: 'Red 5 mm LED', confidence: 'high' }).what,
       'Red 5 mm LED',
@@ -44,7 +44,7 @@ describe('proposalAction', () => {
     })
   })
 
-  test('research claims details only when it gives the Part some', () => {
+  test('research proposes details only when it gives the Part some', () => {
     const research = (fields: object) => action({ schema_version: 'research/1', ...fields })
     const gap = { config_gaps: [{}] }
 
@@ -53,8 +53,9 @@ describe('proposalAction', () => {
     assert.strictEqual(research(gap).did, 'reported')
     assert.strictEqual(research({ conflicts: [{}], notes: [{}] }).what, 'conflicting values')
     assert.deepEqual(research({ tags: [{}] }), { did: 'suggested', what: 'tags' })
+    assert.deepEqual(research({ match_notes: [{}] }), { did: 'recorded', what: 'notes' })
     assert.deepEqual(research({ notes: [{}] }), { did: 'recorded', what: 'notes' })
-    assert.strictEqual(research({}).what, 'no new Part details')
+    assert.strictEqual(research({}).what, 'no Part details')
   })
 
   test('an MPN is confirmed only when its source was read plainly', () => {
@@ -64,7 +65,7 @@ describe('proposalAction', () => {
       identity({ resolution: 'resolved', mpn: 'BC547B', mpn_evidence: { confidence } })
 
     assert.deepEqual(mpn('high'), { did: 'confirmed', what: 'BC547B', named: true })
-    assert.strictEqual(mpn('medium').did, 'identified')
+    assert.strictEqual(mpn('medium').did, 'suggested')
     assert.strictEqual(mpn('low').did, 'suggested')
     assert.strictEqual(identity({ resolution: 'resolved' }).did, 'checked')
     assert.strictEqual(identity({ resolution: 'unresolved' }).did, 'couldn’t confirm')
@@ -72,5 +73,17 @@ describe('proposalAction', () => {
 
   test('images are counted', () => {
     assert.strictEqual(action({ schema_version: 'images/1', images: [{}] }).what, '1 image')
+  })
+
+  test('an output carried over is earlier work, whatever it holds', () => {
+    const images = { schema_version: 'images/1', images: [{}] } as unknown as StageProposalDto
+    const kept_from = '20000000-0000-4000-8000-000000000001'
+
+    assert.strictEqual(proposalAction(images, { kept_from }).did, 'kept')
+    assert.strictEqual(proposalAction(images, { kept_from, patched_fields: [] }).did, 'kept')
+    assert.strictEqual(
+      proposalAction(images, { kept_from, patched_fields: ['images'] }).did,
+      'updated',
+    )
   })
 })

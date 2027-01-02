@@ -24,6 +24,8 @@ Match is an app step with no progress to draw. Its tab is one row above, and its
 
 `proposalAction` in `contracts` names it from the proposal's values. The server makes the session page's row titles from it, and the page makes Recent activity's sentences. The entry's own title was not reused there, because it can already name the lot that the sentence links.
 
+Its verbs hold for any proposal of their kind, so no reader has to check what a proposal supports. "Identified" and "confirmed" need high confidence, which means the value was read plainly. "Found" was dropped, because a proposal can offer a guess.
+
 ### Only Archive goes in the menu
 
 An archived batch keeps its Resume button in view, because it is the one thing to do there and several messages say to press it.

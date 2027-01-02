@@ -47,7 +47,7 @@ describe('recent activity', () => {
     const list = show([item(proposed)])
     const row = within(list).getByRole('listitem')
 
-    expect(row).toHaveTextContent('Research found no new Part details for GE S2CN1 diodes')
+    expect(row).toHaveTextContent('Research proposed no Part details for GE S2CN1 diodes')
     expect(within(row).getByRole('link', { name: 'GE S2CN1 diodes' })).toHaveAttribute(
       'href',
       expect.stringContaining(H.lot),
@@ -303,7 +303,7 @@ describe('recent activity', () => {
       'Recent activity couldn’t be refreshed; showing the last copy.',
     )
     expect(screen.getByRole('list', { name: 'Recent activity' })).toHaveTextContent(
-      'Research found no new Part details',
+      'Research proposed no Part details',
     )
   })
 

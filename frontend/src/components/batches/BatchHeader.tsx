@@ -199,9 +199,22 @@ export function BatchHeader({
   // Whether archived when the operator last used either, so the other takes the focus it held.
   const handoff = useRef<boolean | null>(null)
 
+  const sent = useRef(false)
+
   useEffect(() => {
-    // Waits for the change, and for the replacement to be enabled.
-    if (handoff.current === null || handoff.current === archived || busy) {
+    if (handoff.current === null) {
+      return
+    }
+    // Waits for the answer, which also enables the replacement.
+    if (busy) {
+      sent.current = true
+      return
+    }
+    if (handoff.current === archived) {
+      // Answered without the change, so a later one from elsewhere takes no focus.
+      if (sent.current) {
+        handoff.current = null
+      }
       return
     }
     handoff.current = null
@@ -220,6 +233,7 @@ export function BatchHeader({
 
   function changeArchived() {
     handoff.current = archived
+    sent.current = false
     onArchive()
   }
 

@@ -126,10 +126,7 @@ export function activityHeadline(item: BatchActivityEntryDto, stepLabel: string)
   const details = entry.details
   switch (details.kind) {
     case 'proposal': {
-      // An output kept from before found nothing now, whatever it holds.
-      const { did, what } = details.kept_from
-        ? { did: details.patched_fields?.length ? 'updated' : 'kept', what: 'its earlier work' }
-        : proposalAction(details.proposal)
+      const { did, what } = proposalAction(details.proposal, details)
       return {
         lead: `${stepLabel} ${did}`,
         parts: [` ${what}`, ...about('for', linkTo(entry, 'lot', 'lot'))],

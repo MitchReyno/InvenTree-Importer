@@ -26,6 +26,8 @@ None.
 
 - **2027-01-03T21:00+11:00, PR-B, round 2 (GPT-6.2 Sol on 7e5a6b6ce):** Three blocking, one not, all fixed. Each blocking one was round 1's class again: words that claim more than was recorded. An MPN is now confirmed only at high confidence, identified at medium and suggested at low, output kept from before says so, and a conflict is "conflicting values". Every other phrase was then checked against all that its fields can hold. That changed one more: an identity settled without an MPN is "checked", not "confirmed". Session titles share the rule, so they change the same way. Enter still held after choosing Archive could press Resume, which now refuses a held key.
 
+- **2027-01-03T22:10+11:00, PR-B, round 3 (GPT-6.2 Sol on a6ce27460):** Two blocking, two not, all fixed. Both blocking ones were the same class a third time, so the rule changed instead of the phrases: every verb must hold for any proposal of its kind. Only a value read plainly is identified or confirmed; the rest are proposed or suggested, and Research proposes Part details. Kept output is now worded in the shared rule, so the session page says it too, which it didn't before this change. A refused archive no longer leaves a focus move waiting.
+
 ## Open items
 
 - Pre-existing: #2008, a failed attention read drops a Match question from Needs you.

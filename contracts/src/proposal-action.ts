@@ -1,4 +1,5 @@
 import type { StageProposalDto } from './processing.ts'
+import type { SessionHistoryDetailsDto } from './sessions.ts'
 
 type ExamineFacts = Extract<StageProposalDto, { schema_version: 'examine-facts/1' }>
 type Research = Extract<StageProposalDto, { schema_version: 'research/1' }>
@@ -10,6 +11,12 @@ export type ProposalAction = {
   /** `what` names the thing itself, so a title reads without its lot. */
   named?: true
 }
+
+/** How an output kept from an earlier one came about; absent for work done now. */
+type Carried = Pick<
+  Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>,
+  'kept_from' | 'patched_fields'
+>
 
 const FACT_NAMES = [
   ['quantity', 'quantity'],
@@ -33,13 +40,10 @@ function factsAction(facts: ExamineFacts): ProposalAction {
 
 type ResearchGiven = Exclude<
   keyof Research,
-  'schema_version' | 'subject_id' | 'summary' | 'relies_on' | 'sources' | 'match_notes'
+  'schema_version' | 'subject_id' | 'summary' | 'relies_on' | 'sources'
 >
 
-/** An MPN is confirmed only when read plainly from a source, not inferred or guessed. */
-const RESEARCHED_MPN = { high: 'confirmed', medium: 'identified', low: 'suggested' } as const
-
-const DETAILS: ProposalAction = { did: 'found', what: 'Part details' }
+const DETAILS: ProposalAction = { did: 'proposed', what: 'Part details' }
 
 /** What each field lets it claim, most telling first. A new field must be placed here to compile. */
 const RESEARCH_GAVE = {
@@ -54,20 +58,25 @@ const RESEARCH_GAVE = {
   config_gaps: { did: 'reported', what: 'something missing in InvenTree’s setup' },
   tags: { did: 'suggested', what: 'tags' },
   notes: { did: 'recorded', what: 'notes' },
+  match_notes: { did: 'recorded', what: 'notes' },
 } as const satisfies Record<ResearchGiven, ProposalAction>
 
 function researchAction(research: Research): ProposalAction {
   const given = (Object.keys(RESEARCH_GAVE) as ResearchGiven[]).find(
     (key) => research[key] !== undefined,
   )
-  return given ? RESEARCH_GAVE[given] : { did: 'found', what: 'no new Part details' }
+  return given ? RESEARCH_GAVE[given] : { did: 'proposed', what: 'no Part details' }
 }
 
 /**
  * What a proposal did, from its structured values. The agent's own summary can run to several
- * sentences, so it is never used here.
+ * sentences, so it is never used here. Every verb holds for any proposal of its kind: only a value
+ * read plainly (`high`) is identified or confirmed, and the rest are proposed or suggested.
  */
-export function proposalAction(proposal: StageProposalDto): ProposalAction {
+export function proposalAction(proposal: StageProposalDto, carried: Carried = {}): ProposalAction {
+  if (carried.kept_from) {
+    return { did: carried.patched_fields?.length ? 'updated' : 'kept', what: 'its earlier work' }
+  }
   switch (proposal.schema_version) {
     case 'examine-identity/2': {
       const [likeliest] = proposal.candidates
@@ -76,7 +85,7 @@ export function proposalAction(proposal: StageProposalDto): ProposalAction {
         return { did: 'recorded', what: 'markings' }
       }
       return {
-        did: likeliest!.confidence === 'low' ? 'suggested' : 'identified',
+        did: likeliest!.confidence === 'high' ? 'identified' : 'suggested',
         what: name,
         named: true,
       }
@@ -89,7 +98,7 @@ export function proposalAction(proposal: StageProposalDto): ProposalAction {
       }
       return proposal.mpn
         ? {
-            did: RESEARCHED_MPN[proposal.mpn_evidence!.confidence],
+            did: proposal.mpn_evidence!.confidence === 'high' ? 'confirmed' : 'suggested',
             what: proposal.mpn,
             named: true,
           }

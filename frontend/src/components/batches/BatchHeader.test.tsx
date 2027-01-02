@@ -531,6 +531,16 @@ describe('archiving from the header', () => {
     expect(document.body).toHaveFocus()
   })
 
+  it('takes no focus from a change made elsewhere after its own was refused', async () => {
+    const user = userEvent.setup()
+    const view = render(shown(false))
+    await archiveBatch(user)
+    view.rerender(shown(false, vi.fn(), true))
+    view.rerender(shown(false))
+    view.rerender(shown(true))
+    expect(screen.getByRole('button', { name: 'Resume archived batch' })).not.toHaveFocus()
+  })
+
   it('archives nothing while another change is being saved', async () => {
     const user = userEvent.setup()
     const onArchive = vi.fn()
