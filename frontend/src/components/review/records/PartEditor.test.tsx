@@ -8,7 +8,9 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { specOf } from '#/records/model'
+import { partName, partTags } from '#/edits/part-text'
 import { deferred } from '#/test/deferred'
+import { drawLive } from '#/test/live-batch'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { batch, chooses, partA, readBatch, ref } from '#/test/records-stage'
 import { category } from '#/components/capture/fixtures/category-catalogue'
@@ -109,51 +111,70 @@ async function retype(name: string, value: string) {
   }
 }
 
+/** Part A's editor on a page whose saves and other clients change the batch. */
+function live() {
+  const reports = vi.fn()
+  const page = drawLive((batch) => (
+    <PartEditor
+      dropped={false}
+      recordTitle={NO_TITLE}
+      batch={batch}
+      partId={partA}
+      spec={specOf(batch, partA)!}
+      save={vi.fn<Save>()}
+      disabled={false}
+      reportFor={() => reports}
+    />
+  ))
+
+  return { ...page, reports }
+}
+
 test('a name is saved trimmed over the one it replaces, and never empty', async () => {
-  const { save, reports } = show()
+  const { changes, reports } = live()
   expect(button('Save name')).toBeDisabled()
   await retype('Name', '')
   expect(button('Save name')).toBeDisabled()
   await retype('Name', ' Metal film resistor ')
-  expect(reports.name).toBe(true)
+  expect(reports.mock.lastCall![0]).toBe(true)
   await press('Save name')
-  expect(save.mock.calls).toEqual([
-    [change({ op: 'set_name', value: 'Metal film resistor', base: 'Carbon film resistor' })],
+  expect(changes()).toEqual([
+    change({ op: 'set_name', value: 'Metal film resistor', base: 'Carbon film resistor' }),
   ])
-  await waitFor(() => expect(reports.name).toBe(false))
+  await waitFor(() => expect(reports.mock.lastCall![0]).toBe(false))
+  expect(box('Name')).toHaveValue('Metal film resistor')
 })
 
 test('a name saved elsewhere must be kept or taken first', async () => {
-  const { save, savedElsewhere } = show()
+  const { changes, savedElsewhere } = live()
   await retype('Name', 'Mine')
-  savedElsewhere({ name: 'Theirs' })
+  savedElsewhere(partName(partA), 'Theirs')
   expect(
     screen.getByRole('group', { name: 'Name changed since you started editing' }),
   ).toHaveTextContent('now Theirs.')
   expect(button('Save name')).toBeDisabled()
   await press('Keep mine')
   await press('Save name')
-  expect(save.mock.calls).toEqual([[change({ op: 'set_name', value: 'Mine', base: 'Theirs' })]])
+  expect(changes()).toEqual([change({ op: 'set_name', value: 'Mine', base: 'Theirs' })])
 })
 
 test('tags are saved once each, without blanks, and may all be removed', async () => {
-  const { save } = show()
+  const { changes } = live()
   expect(box('Tags')).toHaveValue('SMD')
   await retype('Tags', ' SMD, , axial,SMD ')
   await press('Save tags')
-  expect(save.mock.lastCall).toEqual([
-    change({ op: 'set_tags', tags: ['SMD', 'axial'], base: ['SMD'] }),
-  ])
-  await waitFor(() => expect(box('Tags')).toBeEnabled())
   await retype('Tags', '')
   await press('Save tags')
-  expect(save.mock.lastCall![0]).toMatchObject({ operation: { op: 'set_tags', tags: [] } })
+  expect(changes()).toEqual([
+    change({ op: 'set_tags', tags: ['SMD', 'axial'], base: ['SMD'] }),
+    change({ op: 'set_tags', tags: [], base: ['SMD', 'axial'] }),
+  ])
 })
 
 test('tags emptied elsewhere say so', async () => {
-  const { savedElsewhere } = show()
+  const { savedElsewhere } = live()
   await retype('Tags', 'axial')
-  savedElsewhere({ tags: [] })
+  savedElsewhere(partTags(partA), [])
   expect(
     screen.getByRole('group', { name: 'Tags changed since you started editing' }),
   ).toHaveTextContent('now empty.')
@@ -253,7 +274,7 @@ test('taking the new value stops dropping it', async () => {
   await moveToCapacitors()
   await userEvent.click(screen.getByRole('checkbox', { name: 'Drop Composition' }))
   savedElsewhere({ parameters: [{ ...composition, value: 'Ceramic' }] })
-  await press('Take the new value')
+  await press('Use the saved one')
   expect(screen.getByRole('checkbox', { name: 'Drop Composition' })).not.toBeChecked()
 })
 

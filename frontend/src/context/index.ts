@@ -10,6 +10,7 @@ export {
 export { CommandWaitContext, useCommandWait } from './CommandWaitContext'
 export { CompactStatusContext, useCompactStatus } from './CompactStatusContext'
 export { ConfirmationProvider, useConfirmation } from './ConfirmationContext'
+export { EditsContext, useEdits } from './EditsContext'
 export {
   HeaderObservationsProvider,
   useSharedHeaderObservations,

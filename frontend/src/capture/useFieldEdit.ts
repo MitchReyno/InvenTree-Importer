@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FieldValues, UseFormWatch } from 'react-hook-form'
-import type { CaptureEditDto } from '@invimport/contracts'
+import type { FormChange } from '#/edits/kinds'
 import { same, useReplan, type Replaced } from './replan'
 import type { CaptureEdit, Snapshot } from './types'
 
@@ -21,7 +21,7 @@ interface FieldEdit {
   /** The same fields as the form would save them now. */
   entered: EditFields
   /** The edit of just the fields named, on `batch`. */
-  change: (batch: Snapshot, names: readonly string[]) => CaptureEditDto['change']
+  change: (batch: Snapshot, names: readonly string[]) => FormChange
 }
 
 /**

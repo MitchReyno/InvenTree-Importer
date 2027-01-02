@@ -3,12 +3,15 @@ import userEvent from '@testing-library/user-event'
 import type {
   BatchRecordDto,
   BatchRecordsDto,
+  CaptureEditDto,
   CaptureSnapshotDto,
   RecordExistingLookupRequestDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from '#/test/render'
+import { ReadsBatch } from '#/test/live-batch'
+import { recordSaved } from '#/test/records-page'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
@@ -41,9 +44,10 @@ describe('Descriptions on records', () => {
         truncated: false,
       }),
     )
-    const edit = vi.fn(async () => true)
+    const edit = vi.fn(async (change: CaptureEditDto['change']) => recordSaved(snapshot, change))
     render(
       <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+        <ReadsBatch batch={snapshot} />
         <RecordsStage
           batch={snapshot}
           client={{ read: vi.fn(async () => read), existingLookup }}
@@ -644,7 +648,7 @@ describe('Descriptions on records', () => {
     expect(within(detail).getByText('250 / 250')).toBeInTheDocument()
     expect(field).not.toHaveAttribute('aria-invalid')
     await user.click(within(detail).getByRole('button', { name: 'Save description' }))
-    expect(edit).toHaveBeenLastCalledWith({
+    expect(edit.mock.lastCall![0]).toEqual({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
       operation: { op: 'set_description', value: 'x'.repeat(250), base: 'Through-hole' },

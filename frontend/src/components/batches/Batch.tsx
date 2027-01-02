@@ -30,7 +30,7 @@ import type {
 } from '@invimport/contracts'
 import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
-import type { EditBasis, Replan, SettingsPorts } from '#/capture/types'
+import type { CaptureEdit, EditBasis, Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
@@ -60,6 +60,7 @@ import {
   useReportRefreshing,
   useWriteGate,
   BatchCommandsProvider,
+  EditsContext,
   ReloadContext,
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
@@ -124,7 +125,7 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  const { drawerRestore, answerOutcomes, savedStatus } = useBatchStores(id)
+  const { drawerRestore, answerOutcomes, savedStatus, edits } = useBatchStores(id)
   if (batchRoute?.tab === 'changes' && batchRoute.view === 'ready' && batchRoute.preparationId) {
     shownPreparation.current = batchRoute.preparationId
   }
@@ -225,6 +226,14 @@ export function Batch({
   }
 
   useSnapshotWriter('batch', id, batch ?? undefined)
+
+  // The newest read, and not `batch`, which something unsaved can hold at an older one.
+  const newestRead = captureQuery.data
+  useEffect(() => {
+    if (newestRead) {
+      edits.read(newestRead)
+    }
+  }, [edits, newestRead])
 
   /**
    * Caches a saved value, unless the reply landed after a newer read, which the cache keeps for the
@@ -356,8 +365,7 @@ export function Batch({
   ])
 
   /** As `editOrUnknown`, for callers that need only know it isn't confirmed. */
-  const edit = async (...args: Parameters<typeof editOrUnknown>) =>
-    (await editOrUnknown(...args)) ?? false
+  const edit = async (...args: Parameters<CaptureEdit>) => (await editOrUnknown(...args)) ?? false
 
   async function editOrUnknown(
     change: CaptureEditDto['change'],
@@ -386,6 +394,11 @@ export function Batch({
         }),
       given,
     )
+  }
+
+  function forgetUnanswered() {
+    editIntent.current = null
+    setError((shown) => (shown === SAVE_NOT_CONFIRMED ? '' : shown))
   }
 
   /**
@@ -633,6 +646,7 @@ export function Batch({
   function adoptSavedValues(value: CaptureSnapshotDto) {
     editIntent.current = null
     acceptSavedBatch(value)
+    edits.loaded(value)
     // Re-keying Processing remounts it; a drawer an answer armed comes back on that mount.
     drawerRestore.carry()
     setReset((revision) => revision + 1)
@@ -688,7 +702,10 @@ export function Batch({
   }
 
   /** Drops exactly the named changes, then reads; a draft left unsaved keeps the batch as shown. */
-  function discardUnsaved() {
+  async function discardUnsaved() {
+    if (!(await edits.settled(reloadSavedValues))) {
+      return
+    }
     for (const change of unsaved) {
       change.discard()
     }
@@ -705,6 +722,7 @@ export function Batch({
       // Unsent Ask messages are record drafts, wherever the batch is shown.
       clearDrafts(`${id}:ask:`)
       forgetSent(id)
+      edits.clear()
       setDiscarded((count) => count + 1)
     }
   }
@@ -1070,7 +1088,7 @@ export function Batch({
             dirty={draftDirty}
             unsaved={unsaved}
             onTryNow={() => void retrySavedValues()}
-            onDiscard={discardUnsaved}
+            onDiscard={() => void discardUnsaved()}
           />
         )}
         {visibleError && (
@@ -1119,6 +1137,7 @@ export function Batch({
             edit,
             answerField,
             editOrUnknown,
+            forgetUnanswered,
             observe,
             problem: error,
             reviewUnread: operatorReviewFailed
@@ -1131,7 +1150,7 @@ export function Batch({
             reload: reloadForStage,
           }}
         >
-          {content}
+          <EditsContext.Provider value={edits}>{content}</EditsContext.Provider>
         </BatchCommandsProvider>
       </PageContent>
     </>

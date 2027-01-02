@@ -2,6 +2,7 @@ import { same } from '#/capture/replan'
 import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
+  applyRecordChange,
   validate,
   type BulkEditDto,
   type CaptureEditDto,
@@ -14,7 +15,7 @@ import {
   type RestructureDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { captureLot, nextCapture } from '@invimport/contracts/testing'
+import { batchRecords, captureLot, nextCapture } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { AttentionClient } from '#/attention/useBatchAttention'
 import type { Client } from '#/capture/client'
@@ -436,6 +437,7 @@ export function mountFollowed(
     chat: vi.fn(),
   }
 
+  const records = { read: vi.fn(async () => batchRecords(current)) }
   const manual = manualClient()
   // Every lot of the batch, at its revision, reviewed only with nothing in the way
   // (`manualWorkspace` in `intake-server/src/review/manual.service.ts`).
@@ -467,7 +469,13 @@ export function mountFollowed(
 
   const view = render(page(tab), {
     cache,
-    clients: { operator, processing: processing as unknown as ProcessingClient, media, attention },
+    clients: {
+      operator,
+      processing: processing as unknown as ProcessingClient,
+      media,
+      attention,
+      records,
+    },
   })
 
   const readAgain = (resource: QueryFamily) =>
@@ -480,6 +488,7 @@ export function mountFollowed(
     manual,
     operator,
     processing,
+    records,
     readAgain,
     saved: () => current,
     review: () => review,
@@ -540,6 +549,17 @@ export function applied(
     return {
       ...read,
       parts: read.parts.map((part) => (part.id === id ? { ...part, choice } : part)),
+    }
+  }
+  if (change.kind === 'record') {
+    // `applyRecordEdit` runs this same function.
+    const { specs } = applyRecordChange(read, change)
+    return {
+      ...read,
+      parts: read.parts.map((part) => {
+        const spec = specs.get(part.id)
+        return spec ? { ...part, choice: { mode: 'create' as const, spec } } : part
+      }),
     }
   }
   if (change.kind === 'lot_exclusion') {

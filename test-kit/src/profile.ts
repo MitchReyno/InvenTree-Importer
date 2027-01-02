@@ -91,6 +91,7 @@ export const CI_COUNTS = {
   'frontend/region-choice': 2000,
   'frontend/agent-messages': 100,
   'frontend/picker-highlight': 80,
+  'frontend/saved-value-edits': 150,
   'frontend/session-chat': 200,
 } as const satisfies Record<string, number>
 

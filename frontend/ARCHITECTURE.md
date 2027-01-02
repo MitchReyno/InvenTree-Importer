@@ -64,6 +64,17 @@ Acknowledge before advancing the revision. A logo is checked against the media r
 [CaptureWorkspace](src/components/capture/CaptureWorkspace.tsx) prevents settings, evidence media and evidence note commands from overlapping while unacknowledged. After evidence changes, only the newest refresh may release settings when it adopts the new revision.
 A failed read leaves settings paused and offers explicit refresh. Discarding unsent drafts offline cannot resolve a sent request.
 
+## Who owns an edit
+
+An edit to a saved value belongs to the page's store, [`createEdits`](src/edits/edits.ts), and not to the form that draws it. `useBatchStores` makes one for each batch, above every remount.
+An edit holds the value chosen and the saved value it replaces. Whether it is unsaved, and whether the saved value changed since, is worked out from those and the newest read. Never keep either.
+The store compares with the newest read and not with the batch the page shows, which unsaved work elsewhere can hold at an older one.
+
+To move a form, describe its value in `src/edits/` ([`SavedValue`](src/edits/saved-value.ts)): where it is read, how typed text is parsed, and the change that saves it. Draw it with `useSavedValue`, or `SavedField` where it has its own button. Set its kind to `held` in [`kinds.ts`](src/edits/kinds.ts), which then stops any other sender, and take its file out of [the list of old ways](src/edits/old-ways.policy.test.ts).
+
+One save is on its way at a time. A save over a value that changed is refused and asked about. A save without an answer is only sent again as it was, or settled by a later read.
+Before dropping unsaved work, wait for `settled`, and drop nothing if it gives false. Part name, tags and description have moved. The rest follow in [`edit-saved-values-one-way`](../openspec/changes/edit-saved-values-one-way/design.md).
+
 ## Retained media and crop state
 
 Bootstrap exposes optional media capability only for an initialized, explicitly configured

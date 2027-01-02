@@ -61,7 +61,7 @@ import { MappingReader } from '#/components/capture/MappingReader'
 import { RecordDetail } from './RecordDetail'
 import { HiddenRequests } from '#/components/processing/HiddenRequests'
 import { ParameterMatrix } from './ParameterMatrix'
-import { type Save } from './draft'
+import type { RecordSave } from './draft'
 import {
   useApiClients,
   useServerScope,
@@ -70,6 +70,7 @@ import {
   SavingContext,
   AskReasonContext,
   useBatchCommands,
+  useEdits,
 } from '#/context'
 
 type Props = {
@@ -102,9 +103,10 @@ export function RecordsStage({
   rounds,
 }: Props) {
   const { editOrUnknown, observe } = useBatchCommands()
+  const edits = useEdits()
 
   // Record editors need an outcome: false when nothing was saved, null when that isn't known.
-  const save: Save = async (change, basis, after, replan, given) => {
+  const save: RecordSave = async (change, basis, after, replan, given) => {
     const saved = await (replan
       ? editOrUnknown(change, after, basis, replan, given)
       : basis
@@ -154,6 +156,11 @@ export function RecordsStage({
   const fromSnapshot = restored !== undefined
   useSnapshotWriter('records', batch.id, recordsFresh.verifiedData, recordsFresh.verifiedOrder)
   const records = query.data ?? lastGood.current ?? restored
+  // Once this mount has read Records, a form the page's edits hold compares its own newest read.
+  const [readHere, setReadHere] = useState(false)
+  if (!readHere && recordsFresh.commandsReady) {
+    setReadHere(true)
+  }
   useReportRefreshing(records !== undefined && query.isFetching)
   const type: RecordTypeDto =
     chosenType ??
@@ -326,13 +333,8 @@ export function RecordsStage({
   const refreshing = query.isPlaceholderData && query.isFetching
   const stale = query.isError || (!refreshing && records.revision !== batch.revision)
   // Edits wait for a read of this mount's own, so cached records never enable one.
-  const disabled =
-    stale ||
-    refreshing ||
-    !recordsFresh.commandsReady ||
-    batch.archived ||
-    fromSnapshot ||
-    displayOnly
+  const unsavable = query.isError || !readHere || batch.archived || fromSnapshot || displayOnly
+  const disabled = stale || refreshing || !recordsFresh.commandsReady || unsavable
 
   function choose(nextType: RecordTypeDto, key: string | null) {
     if (drafts.isDirty()) {
@@ -350,7 +352,10 @@ export function RecordsStage({
     )
   }
 
-  function discardChanges() {
+  async function discardChanges() {
+    if (!(await edits.settled(async () => (await reload?.()) ?? false))) {
+      return
+    }
     if (selected) {
       clearDrafts(`${batch.id}:ask:${selected.key}:`)
       selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
@@ -363,6 +368,7 @@ export function RecordsStage({
     }
     // The detail mounts again before the focus moves to it.
     flushSync(() => {
+      drafts.clear()
       setDiscards((value) => value + 1)
       setBlocked(false)
     })
@@ -470,7 +476,7 @@ export function RecordsStage({
                     </Button>
                   }
                 >
-                  Records may be out of date, so editing waits for current values.
+                  Records may be out of date, so some fields wait for current values.
                   {!dropped && ' Unsaved record changes stay.'}
                 </Banner>
               )}
@@ -479,7 +485,7 @@ export function RecordsStage({
                   <Banner
                     tone="warn"
                     action={
-                      <Button size="sm" variant="ghost" onClick={discardChanges}>
+                      <Button size="sm" variant="ghost" onClick={() => void discardChanges()}>
                         Discard changes
                       </Button>
                     }
@@ -496,7 +502,7 @@ export function RecordsStage({
                   <Banner
                     tone="warn"
                     action={
-                      <Button size="sm" variant="ghost" onClick={discardChanges}>
+                      <Button size="sm" variant="ghost" onClick={() => void discardChanges()}>
                         Discard changes
                       </Button>
                     }
@@ -564,6 +570,7 @@ export function RecordsStage({
                     records={records.records}
                     save={save}
                     disabled={disabled || dropped !== null}
+                    unsavable={unsavable || dropped !== null}
                     dropped={dropped !== null}
                     reportFor={drafts.forSource}
                     dirty={drafts.dirty}

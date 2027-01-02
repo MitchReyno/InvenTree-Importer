@@ -20,6 +20,8 @@ export interface BatchCommands {
   answerField: FieldAnswerCommand
   /** `edit`, but null rather than false when this edit may have been applied: its answer was lost. */
   editOrUnknown: CaptureEditOrUnknown
+  /** Gives up the unanswered save, once a read has shown how it ended. */
+  forgetUnanswered: () => void
   observe: CaptureObserve
   /** Why the latest command was not saved, for a dialog that covers the page's own message. */
   problem: string

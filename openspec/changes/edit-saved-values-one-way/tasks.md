@@ -61,23 +61,23 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: Two ways to hold an edit exist until PR-I. `commit` must carry both.
 
-- [ ] 1.1 Take the baseline for the [first stop point](design.md#when-to-stop) and record it in `notes.md`: Records' lines without tests, its special cases and its test times.
+- [x] 1.1 Take the baseline for the [first stop point](design.md#when-to-stop) and record it in `notes.md`: Records' lines without tests, its special cases and its test times.
 
-- [ ] 1.2 Confirm the trial's rule as merged, and bring this design up to date with it.
+- [x] 1.2 Confirm the trial's rule as merged, and bring this design up to date with it.
 
-- [ ] 1.3 RED: the seeded sequence test, including reads that change without a new revision, and one failing test each for #1426 and #1900.
+- [x] 1.3 RED: the seeded sequence test, including reads that change without a new revision, and one failing test each for #1426 and #1900.
 
-- [ ] 1.4 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
+- [x] 1.4 GREEN: the transitions, picks still being read included, the store, `useSavedValue`, the notice, and the three definitions.
 
-- [ ] 1.5 Let input that replaces nothing join the store, and report the store's edits into each page's list as it is now.
+- [x] 1.5 Report the store's edits into each page's list as it is now.
 
-- [ ] 1.6 Keep a moved form on when Records is read at a newer revision than the page's batch, and take nothing for it from that batch. Have the three old ways to discard read the saved values and then end the store's edits. Test on the page: type a name, let an unrelated save raise the revision, wait for Records, and save without a question. Then the same with the name itself changed, and **Keep mine**. Then a lost reply followed by **Discard changes**.
+- [x] 1.6 Keep a moved form on when Records is read at a newer revision than the page's batch, and take nothing for it from that batch. Have the three old ways to discard read the saved values and then end the store's edits. Test on the page: type a name, let an unrelated save raise the revision, wait for Records, and save without a question. Then the same with the name itself changed, and **Keep mine**. Then a lost reply followed by **Discard changes**.
 
-- [ ] 1.7 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
+- [x] 1.7 Put `commit` behind the sender interface, and send edits again by comparing them. Read what is saved from the query, not from the batch on the page.
 
-- [ ] 1.8 Add the table that answers for every kind of change, the clients' types that follow it, and the lint list with every file that still uses an old hook.
+- [x] 1.8 Add the table that answers for every kind of change, the clients' types that follow it, and the list of every file that still uses an old hook.
 
-- [ ] 1.9 Update `frontend/ARCHITECTURE.md` with who owns an edit.
+- [x] 1.9 Update `frontend/ARCHITECTURE.md` with who owns an edit.
 
 ## 2. The other Records fields
 
@@ -103,9 +103,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.3 Move each form, and give the Part decision a base, also when it is saved unchanged.
 
-- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), and a read that lands meanwhile doesn't end it.
+- [ ] 2.4 RED then GREEN: a pick still being read keeps the base from when it was made (#1863), and a read that lands meanwhile doesn't end it. Typing just after a mapping was read doesn't drop the mapping (#1968).
 
-- [ ] 2.5 Move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave. Then have another question take its place meanwhile.
+- [ ] 2.5 Let input that replaces nothing join the store, and move `FieldQuestion` off `useDraft`. Test it on Examine too: type, save something beside it, leave. Then have another question take its place meanwhile.
 
 - [ ] 2.6 RED then GREEN: a page that reloads itself after a lost reply on an existing Part still offers to send it again.
 

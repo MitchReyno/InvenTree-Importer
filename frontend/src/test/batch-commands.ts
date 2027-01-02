@@ -5,7 +5,9 @@ export function batchCommands(commands: Partial<BatchCommands> = {}): BatchComma
   return {
     edit: async () => false,
     answerField: async () => false,
-    editOrUnknown: (...edit) => (commands.edit ?? (async () => false))(...edit),
+    // A test that gives `edit` alone is told of the edits the page's store sends too.
+    editOrUnknown: (commands.edit as BatchCommands['editOrUnknown']) ?? (async () => false),
+    forgetUnanswered: () => undefined,
     observe: async () => null,
     problem: '',
     reviewUnread: null,

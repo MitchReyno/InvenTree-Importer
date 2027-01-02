@@ -3,32 +3,25 @@ import {
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
-  type RecordChangeDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
 import { useState, type RefObject } from 'react'
-import { Banner, Button, Link, Small } from '#/components/ui'
+import { Banner, Button, Link, Small, SavedElsewhere } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { MappingPicker } from '#/components/capture/MappingPicker'
 import { useReadCount } from '#/capture/useReadCount'
 import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
+import type { FormRecordChange } from '#/edits/kinds'
+import { partName, partTags } from '#/edits/part-text'
 import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { categoryChoices, existingPk, linkChoices } from '#/records/catalogue-drafts'
 import { useLastShown } from '#/records/useLastShown'
-import { FieldChanged } from '#/components/capture/FieldChanged'
-import {
-  SaveRow,
-  sendNoted,
-  useDraft,
-  useFieldDraft,
-  useRecordSave,
-  useShownAtPick,
-  type Save,
-} from './draft'
+import { SaveRow, sendNoted, useDraft, useRecordSave, useShownAtPick, type Save } from './draft'
 import { KeptForm } from './KeptForm'
 import { ParameterEditor, NewParameter, templateLabel } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
+import { SavedField } from './SavedField'
 import { SourcingEditor } from './SourcingEditor'
 
 type Props = {
@@ -37,6 +30,10 @@ type Props = {
   spec: CapturePartSpecDto
   save: Save
   disabled: boolean
+  /** Nothing can be saved at all, however the page's reads stand to each other. Else `disabled`. */
+  unsavable?: boolean
+  /** The batch has nothing here to edit any more. */
+  closed?: boolean
   reportFor: (source: string) => (dirty: boolean) => void
   /** Some draft on the page is unsaved, such as one of this Part's fields or a question. */
   dirty?: boolean
@@ -63,16 +60,19 @@ export function PartEditor({
   spec,
   save,
   disabled,
+  unsavable = disabled,
+  closed = false,
   reportFor,
   dirty = false,
   record,
   dropped,
   recordTitle,
 }: Props) {
-  const target = { kind: 'part' as const, part_subject_id: partId }
   const reuse = record?.reuse
   const reasoning = record?.category_reason
   const reusing = useRecordSave(batch, save)
+  // Each asks the newest read, so a newer one than the page's batch leaves them on.
+  const text = { of: spec.name, disabled: unsavable || closed }
   const parameters = useLastShown(spec, partParameters, parameterKey)
   return (
     <>
@@ -103,47 +103,56 @@ export function PartEditor({
           )}
         </Banner>
       )}
-      <TextField
-        batch={batch}
-        label="Name"
-        saved={spec.name}
-        maxLength={256}
-        disabled={disabled}
+      <SavedField
+        {...text}
+        definition={partName(partId)}
+        shown={spec.name}
         report={reportFor('name')}
-        normalize={(value) => value.trim()}
-        onSave={(value, base, send) =>
-          send({ kind: 'record', target, operation: { op: 'set_name', value, base } })
-        }
-        save={save}
-        required
-      />
+        valid={(name) => name !== ''}
+      >
+        {({ text, disabled, onText, onLeave }) => (
+          <Label>
+            Name
+            <Input
+              value={text}
+              maxLength={256}
+              disabled={disabled}
+              onChange={(event) => onText(event.target.value)}
+              onBlur={onLeave}
+            />
+          </Label>
+        )}
+      </SavedField>
       <PartDescriptionField
+        {...text}
         batch={batch}
         partId={partId}
-        saved={spec.description ?? ''}
+        shown={spec.description ?? null}
         field={record?.fields?.find((item) => item.name === 'description')}
-        save={save}
-        disabled={disabled}
         report={reportFor('description')}
       />
-      <TextField
-        batch={batch}
-        label="Tags"
-        hint="Separate tags with commas."
-        saved={spec.tags.join(', ')}
-        maxLength={3300}
-        disabled={disabled}
+      <SavedField
+        {...text}
+        definition={partTags(partId)}
+        shown={spec.tags}
         report={reportFor('tags')}
-        normalize={(value) => tagList(value).join(', ')}
-        onSave={(value, _base, send) =>
-          send({
-            kind: 'record',
-            target,
-            operation: { op: 'set_tags', tags: tagList(value), base: spec.tags },
-          })
-        }
-        save={save}
-      />
+      >
+        {({ text, disabled, onText, onLeave }) => (
+          <>
+            <Label>
+              Tags
+              <Input
+                value={text}
+                maxLength={3300}
+                disabled={disabled}
+                onChange={(event) => onText(event.target.value)}
+                onBlur={onLeave}
+              />
+            </Label>
+            <Small>Separate tags with commas.</Small>
+          </>
+        )}
+      </SavedField>
       <CategoryField
         batch={batch}
         partId={partId}
@@ -229,83 +238,6 @@ export function PartEditor({
         </Link>
         .
       </Small>
-    </>
-  )
-}
-
-// TODO(#1421): a saved tag that contains a comma is split in two.
-const tagList = (value: string) => [
-  ...new Set(
-    value
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean),
-  ),
-]
-
-function TextField({
-  batch,
-  label,
-  hint,
-  saved,
-  maxLength,
-  required = false,
-  disabled,
-  report,
-  normalize = (value) => value,
-  onSave,
-  save,
-}: {
-  batch: CaptureSnapshotDto
-  label: string
-  hint?: string
-  saved: string
-  maxLength: number
-  required?: boolean
-  disabled: boolean
-  report: (dirty: boolean) => void
-  /** The form the server stores, which is sent. */
-  normalize?: (value: string) => string
-  /** Sends the value over `base`, the saved one it replaces. */
-  onSave: (
-    value: string,
-    base: string,
-    send: ReturnType<typeof useRecordSave>['send'],
-  ) => ReturnType<Save>
-  save: Save
-}) {
-  const draft = useFieldDraft(saved, report, { normalize })
-  const { value, changed } = draft
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
-  return (
-    <>
-      <Label>
-        {label}
-        <Input
-          value={value}
-          maxLength={maxLength}
-          disabled={disabled || busy}
-          onChange={(event) => draft.setValue(event.target.value)}
-        />
-      </Label>
-      {hint && <Small>{hint}</Small>}
-      {changed && (
-        <FieldChanged
-          label={label}
-          now={saved || 'empty'}
-          disabled={disabled || busy}
-          onKeep={draft.keep}
-          onTake={draft.reset}
-        />
-      )}
-      <SaveRow
-        label={`Save ${label.toLowerCase()}`}
-        disabled={disabled || !draft.dirty || changed || (required && !value.trim())}
-        busy={busy}
-        problem={problem}
-        retry={retry}
-        onSave={() => void draft.save((next, base) => onSave(next, base, send))}
-      />
     </>
   )
 }
@@ -421,7 +353,7 @@ function CategoryField({
     )
     const dropped = drops.map((parameter) => referenceKey(parameter.template))
     const droppedDrafts = droppedKeys(dropped, 'draft:')
-    const change: RecordChangeDto = {
+    const change: FormRecordChange = {
       kind: 'record',
       target: { kind: 'part', part_subject_id: partId },
       operation: {
@@ -462,7 +394,7 @@ function CategoryField({
         }
       />
       {moved && (
-        <FieldChanged
+        <SavedElsewhere
           label="Category"
           now={specReferenceLabel(batch, spec.category) ?? 'a category no longer in this batch'}
           disabled={disabled || busy || reading}
@@ -513,7 +445,7 @@ function CategoryField({
                 Drop {name}
               </CheckboxLabel>
               {droppedChanged.includes(parameter) && (
-                <FieldChanged
+                <SavedElsewhere
                   label={name}
                   now={parameter.value}
                   disabled={disabled || busy || reading}

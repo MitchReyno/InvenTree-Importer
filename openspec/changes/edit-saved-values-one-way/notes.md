@@ -25,3 +25,18 @@
   - A moved form takes nothing from the page's older batch, and every way to discard reads first. Only one does today.
   - The page can forget an unanswered save when it reloads itself.
   - PR-A also needed #1907, which has merged.
+- 2027-01-02T19:43:01+11:00 Baseline for the first stop point, taken on `438c0ba3a`, before PR-A.
+  - Size: 82 files, 13,739 lines, of which 11,885 are code. Counted without tests, over `components/review/records/`, `records/` and the notice. The store in `edits/` counts once it exists.
+  - Special cases, as uses of each name: `sent` 100, `setReading` 38, `useDirtySources` 15, `atPick` 15, `amend` 15, `useUnsaved` 10, `landed` 10, `useShownAtPick` 9, `useReadCount` 9, `useKeptForm` 8, `settleDraft` 7, `savedUnseen` 7, `tellEdited` 6, `sendNoted` 5, `acceptedOver` 5, `sentAfter` 4, `keepFieldDraft` 3, `editFieldDraft` 3.
+  - Test times at CI's counts, two runs: 92 files and 936 tests took 82.6 s and 84.1 s, which is 10.98 and 10.72 times the control, `Batch.review.test.tsx`.
+  - \#1977 then split `RecordsStage.editing.test.tsx` into four files without changing a test. Three more files start up, which adds about 2 s, or 0.27 of that ratio. It belongs to the split, so take it off before comparing.
+- 2027-01-02T19:43:01+11:00 PR-A. The random-order test found four faults in the store before any form used it, and the component tests a fifth. Those with an order of events have a test of their own in `edits.test.ts`.
+  - Another client saved the typed value while a pick was being read, and the failed pick brought the edit back.
+  - Sending again used the edit's base, so typing what someone had just saved gave leave to replace it. A save now keeps its own base.
+  - A save seen to land and then refused was asked about.
+  - A save ending dropped a pick still being read.
+  - Text stayed untrimmed in the field after its save.
+- 2027-01-02T19:43:01+11:00 Departures from the plan in PR-A:
+  - Input that replaces nothing joins the store in PR-B, because no form PR-A moves has any.
+  - The list of files still using an old hook is a policy test and not a lint rule. Two lint blocks already set `no-restricted-imports`, and the later one wins.
+  - Sending several values in one save comes with PR-C, the first form that needs it.

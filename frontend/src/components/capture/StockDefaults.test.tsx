@@ -64,14 +64,14 @@ test.each([
   const changed = within(screen.getByRole('group', { name: new RegExp(`^${label} changed`) }))
   expect(changed.getByText(/now NEW\./)).toBeVisible()
   await userEvent.click(changed.getByRole('button', { name: 'Keep mine' }))
-  await userEvent.click(changed.getByRole('button', { name: 'Take the new value' }))
+  await userEvent.click(changed.getByRole('button', { name: 'Use the saved one' }))
   expect([onKeep.mock.calls, onTake.mock.calls]).toEqual([[[field]], [[field]]])
 })
 
 test('a change can’t be settled while a save is unconfirmed', () => {
   show({ conflicts: [{ field: 'batch', now: 'NEW' }], resolving: true })
   expect(screen.getByRole('button', { name: 'Keep mine' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Take the new value' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Use the saved one' })).toBeDisabled()
 })
 
 test('what stops the defaults saving, or applying, is said', () => {

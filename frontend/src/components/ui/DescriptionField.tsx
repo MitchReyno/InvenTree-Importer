@@ -16,6 +16,8 @@ type DescriptionFieldProps = {
   source?: ReactNode
   /** Makes the description editable; without it the value is read-only. */
   onChange?: (value: string) => void
+  /** The operator left the editable description. */
+  onLeave?: () => void
   /** The text InvenTree will store, when it differs from the draft (such as trimmed); it is counted. */
   counted?: string
   /** Holds an editable description while its save is in flight. */
@@ -36,6 +38,7 @@ export function DescriptionField({
   limit,
   source,
   onChange,
+  onLeave,
   counted,
   disabled = false,
   disabledReason,
@@ -77,6 +80,7 @@ export function DescriptionField({
           aria-invalid={over || undefined}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
+          onBlur={onLeave}
         />
         {meta}
       </Field>

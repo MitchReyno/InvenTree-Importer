@@ -1,9 +1,12 @@
 import type { ReactNode, RefObject } from 'react'
 import styled from 'styled-components'
-import { ReloadContext, useRecordReload } from '#/context'
+import { ReloadContext, useEdits, useRecordReload } from '#/context'
 import { useFocusOnLeaving } from '#/navigation/focus-after'
 import { KeptNotice } from './KeptNotice'
 import { useKeptForm } from './useKeptForm'
+
+/** Where nothing can be read, nothing can show how a save ended. */
+const noReload = async () => false
 
 type Parts = {
   /** Given to the form, which can save nothing once the batch has nothing for it to edit. */
@@ -43,13 +46,24 @@ export function KeptForm<View extends object>({
   const { shown, closed, subject: drawn, discard, reportFor } = useKeptForm(view, report, subject)
   const { ref } = useFocusOnLeaving(recordTitle)
   const reload = useRecordReload()
+  const edits = useEdits()
   if (!shown) {
     return null
   }
+
+  async function discardWork() {
+    if (await edits.settled(reload ?? noReload)) {
+      discard()
+    }
+  }
+
   return (
     <Whole key={drawn} ref={ref}>
       {closed && !dropped && (
-        <KeptNotice why={typeof why === 'string' ? why : why(shown)} onDiscard={discard} />
+        <KeptNotice
+          why={typeof why === 'string' ? why : why(shown)}
+          onDiscard={() => void discardWork()}
+        />
       )}
       {/* No reload makes a closed form's work savable, so none is offered for a refused save. */}
       <ReloadContext.Provider value={closed ? undefined : reload}>
